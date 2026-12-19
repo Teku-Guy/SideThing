@@ -29,3 +29,17 @@ Suggested flow per feature:
 - **Car Thing**: Amlogic S905D2, 512 MB RAM, 800x480 touch, dial + 4 buttons + settings button. Debian 11 kiosk image.
 - **Desktop rig**: Windows 11, NVIDIA GPUs. Car Thing plugs in here over USB. Runs Basalt (Prometheus metrics; URL in `config/local.toml`).
 - **Laptop rig**: Windows 11, NVIDIA GPU, wired Ethernet (for Wake-on-LAN). Runs Strata. Reachable over LAN or VPN.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on Teku-Guy/SideThing. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created as terms and decisions are resolved. See `docs/agents/domain.md`.
