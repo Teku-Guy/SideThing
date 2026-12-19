@@ -6,12 +6,12 @@ screen_off_after_min = 10
 
 [[rigs]]
 name = "desktop"
-host = "192.168.7.1"        # USB link address (guess)
+host = "<desktop-usb-ip>"   # USB link address
 mac = "00:00:00:00:00:00"
 
 [[rigs]]
 name = "laptop"
-host = "laptop.local"        # or LAN IP
+host = "<laptop-host>"      # LAN IP or VPN name
 mac = "00:00:00:00:00:00"   # wired NIC, for Wake-on-LAN
 
 [[engines]]

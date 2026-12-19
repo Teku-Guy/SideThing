@@ -8,6 +8,7 @@ This repo is built to be worked on one module at a time, often by local models w
 - Do not add a dependency without a line in the module's SPEC saying why.
 - Memory budgets are hard limits: device core under 60 MB RSS, device UI one Chromium tab, agent under 15 MB idle on Windows. Measure before and after.
 - Anything marked `(guess)` in docs has not been checked on real hardware. Verify it, then remove the marker.
+- This repo is public. Never commit, or write into issues or PRs, real hostnames, IPs, ports of the owner's services, MAC addresses, VPN names, emails or hardware details. Use placeholders like `<host>` and `<basalt-port>`; real values live only in the git-ignored `config/local.toml` and `AGENTS.local.md`.
 
 ## Skills (Claude Code)
 This repo enables two skill packs in `.claude/settings.json`. Trust the folder when Claude Code asks, then install each once:
@@ -29,6 +30,7 @@ Suggested flow per feature:
 - **Car Thing**: Amlogic S905D2, 512 MB RAM, 800x480 touch, dial + 4 buttons + settings button. Debian 11 kiosk image.
 - **Desktop rig**: Windows 11, NVIDIA GPUs. Car Thing plugs in here over USB. Runs Basalt (Prometheus metrics; URL in `config/local.toml`).
 - **Laptop rig**: Windows 11, NVIDIA GPU, wired Ethernet (for Wake-on-LAN). Runs Strata. Reachable over LAN or VPN.
+- Real names, addresses and specs for these machines: read `AGENTS.local.md` if it exists (git-ignored, on the owner's machines only).
 
 ## Agent skills
 
