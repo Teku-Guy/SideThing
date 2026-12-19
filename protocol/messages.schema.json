@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Teku-Guy/SideThing/protocol/messages.schema.json",
+  "title": "Side Thing message envelope v0",
+  "type": "object",
+  "required": [
+    "v",
+    "type",
+    "id",
+    "ts",
+    "from",
+    "payload"
+  ],
+  "properties": {
+    "v": {
+      "const": 0
+    },
+    "type": {
+      "enum": [
+        "hello",
+        "input.event",
+        "media.state",
+        "media.command",
+        "stats.snapshot",
+        "engine.status",
+        "deck.layout",
+        "action.run",
+        "action.result",
+        "pomodoro.state",
+        "pomodoro.command",
+        "notify",
+        "power.command",
+        "companion.mood",
+        "error"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "re": {
+      "type": "string"
+    },
+    "ts": {
+      "type": "integer"
+    },
+    "from": {
+      "type": "string",
+      "pattern": "^(device|ui|agent:[a-z0-9-]+)$"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

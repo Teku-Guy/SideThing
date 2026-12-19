@@ -1,2 +1,19 @@
-# SideThing-
-The Side companion
+# Side Thing
+
+Custom software for the Spotify Car Thing: a desk companion and programmable control deck (think a cheaper Stream Deck with a dial) with a little animated companion on screen.
+
+The Car Thing runs on its own. Small agents on your PCs add PC features while those PCs are on.
+
+| Folder | What it is | Language | Runs on |
+| --- | --- | --- | --- |
+| [`device/core`](device/core) | Hub: dial and buttons, Pomodoro, voice, talks to agents and the phone | Python 3 | Car Thing (Debian) |
+| [`device/ui`](device/ui) | The screen: decks, now playing, stats, companion | HTML/CSS/JS | Car Thing (Chromium kiosk) |
+| [`agent`](agent) | Headless tray agent: media sessions, stats, actions, power | Rust | Desktop and laptop (Windows 11) |
+| [`companion`](companion) | Settings app: decks, actions, buttons, rigs | Rust + Slint | Windows, opened on demand |
+| [`plugins/engines`](plugins/engines) | Stats readers for llama.cpp, Basalt, Strata | Rust (in agent) | Agent |
+| [`protocol`](protocol) | Every message between the pieces | JSON over WebSocket | All |
+| [`assets/companion`](assets/companion) | Companion sprite sheets per state | WebP / PNG | Device UI |
+
+Start with [docs/architecture.md](docs/architecture.md), then [docs/setup-device.md](docs/setup-device.md) to flash the Car Thing and run hello world.
+
+Working on this with a coding model? Read [AGENTS.md](AGENTS.md) first.
