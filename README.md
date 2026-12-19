@@ -1,0 +1,2 @@
+# SideThing-
+The Side companion
