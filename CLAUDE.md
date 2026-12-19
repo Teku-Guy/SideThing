@@ -19,7 +19,7 @@ This repo is public-facing. Never commit, or write into issues, PRs or comments:
 - emails, account names, or other personal details
 - descriptions of the owner's personal setup beyond what the docs already say in general terms
 
-Use placeholders (`<host>`, `<port>`, `00:00:00:00:00:00`, `example.local`) and put real values in `config/local.toml`, which is git-ignored. `config/example.toml` should hold only placeholders, but the scaffold version still has some concrete addresses and ports: don't treat anything in it as safe to copy. If you find a real value in the repo, point it out instead of copying it elsewhere.
+Use placeholders (`<host>`, `<port>`, `00:00:00:00:00:00`, `example.local`) and put real values in `config/local.toml`, which is git-ignored. `config/example.toml` holds only placeholders. Real machine details live in the git-ignored `AGENTS.local.md`. If you find a real value in the repo, point it out instead of copying it elsewhere.
 
 ## Working conventions
 
