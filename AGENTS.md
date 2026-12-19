@@ -9,6 +9,18 @@ This repo is built to be worked on one module at a time, often by local models w
 - Memory budgets are hard limits: device core under 60 MB RSS, device UI one Chromium tab, agent under 15 MB idle on Windows. Measure before and after.
 - Anything marked `(guess)` in docs has not been checked on real hardware. Verify it, then remove the marker.
 
+## Skills (Claude Code)
+This repo enables two skill packs in `.claude/settings.json`. Trust the folder when Claude Code asks, then install each once:
+- **gstack** ([garrytan/gstack](https://github.com/garrytan/gstack)): run `/plugin install gstack@gstack`, then `/gstack:gstack-setup` (needs Bun; on Windows also Node.js). Its setup adds hooks to your user `~/.claude/settings.json`.
+- **Matt Pocock's skills** ([mattpocock/skills](https://github.com/mattpocock/skills)): run `/plugin install mattpocock-skills@mattpocock`, then `/setup-matt-pocock-skills` once in this repo. For other agents (opencode, Cursor): `npx skills@latest add mattpocock/skills -a <agent>`.
+
+Suggested flow per feature:
+1. `/grill-me` or `/office-hours` to pressure-test the idea.
+2. `/plan-eng-review` to settle architecture, data flow and the test plan.
+3. `/to-spec` then `/to-tickets` to split it into GitHub issues.
+4. `/implement` (TDD) on one ticket, one module at a time.
+5. `/review` and `/code-review` on the diff, then `/gstack-ship` to open the PR.
+
 ## Commands
 - Device core tests: `cd device/core && python3 -m unittest discover -s tests`
 - Agent build: `cd agent && cargo build` (Windows-only features are behind `cfg(windows)`)
