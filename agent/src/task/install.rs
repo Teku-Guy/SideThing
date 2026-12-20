@@ -113,27 +113,30 @@ struct DefinitionFile {
 impl DefinitionFile {
     fn write(path: &Path, document: &[u8]) -> io::Result<DefinitionFile> {
         use std::io::Write;
+        let could_not_write = |why: &io::Error| {
+            io::Error::new(
+                why.kind(),
+                format!("install could not write the task definition for schtasks.exe: {why}"),
+            )
+        };
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(path)
-            .map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!(
-                        "install could not write the task definition for schtasks.exe: {error}"
-                    ),
-                )
-            })?;
-        if let Err(error) = file.write_all(document) {
-            return Err(io::Error::new(
-                error.kind(),
-                format!("install could not write the task definition for schtasks.exe: {error}"),
-            ));
-        }
-        Ok(DefinitionFile {
+            .map_err(|error| could_not_write(&error))?;
+        // The file exists from that line on, so the promise to delete it is
+        // made now rather than after a write that might stop part way: half a
+        // definition still holds a user name.
+        let definition = DefinitionFile {
             path: path.to_path_buf(),
-        })
+        };
+        let wrote = file.write_all(document);
+        // The handle goes back before the guard could take the file away,
+        // because on Windows a file somebody is still writing to is not
+        // freely gone: this drop is what makes the deletion real.
+        drop(file);
+        wrote.map_err(|why| could_not_write(&why))?;
+        Ok(definition)
     }
 }
 

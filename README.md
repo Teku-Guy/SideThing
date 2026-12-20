@@ -20,15 +20,17 @@ Working on this with a coding model? Read [AGENTS.md](AGENTS.md) first.
 
 ## Installing the agent on a fresh Windows PC
 
+From the repo root:
+
 ```
-cd agent
-cargo build --release
+cargo build --release -p sidething-agent
 ```
 
-Copy `sidething-agent.exe` and `sidething-agentw.exe` from `target\release` into a
-folder that will stay put — `%LOCALAPPDATA%\sidething-agent` is a good one. Both
-have to go in it: the task runs the windowless one, and `install` registers the
-copy sitting next to the one you typed at.
+The programs are built into `target\release` at the repo root, not under
+`agent`. Copy `sidething-agent.exe` and `sidething-agentw.exe` from there into
+a folder that will stay put — `%LOCALAPPDATA%\sidething-agent` is a good one.
+Both have to go in it: the task runs the windowless one, and `install`
+registers the copy sitting next to the one you typed at.
 
 From that folder:
 
@@ -42,10 +44,15 @@ find "Side Thing agent" in Task Scheduler. What it writes down goes to
 `%LOCALAPPDATA%\sidething-agent\agent.log`, capped at 256 KB with one older file
 (`agent.log.old`) behind it.
 
+To update an installed agent: run `uninstall`, copy the new files over, and run
+`install` again.
+
 To take it out again, `sidething-agent.exe uninstall`: it stops the running copy
 and removes the task, and does no harm when nothing was installed. If Windows
 answers "Access is denied", run that command once from an elevated prompt — the
-agent itself runs with normal rights.
+agent itself runs with normal rights. The task follows whichever Windows
+account runs `install`, so an elevated prompt has to belong to that same
+account.
 
 ## Notes
 - Side Thing is an independent project and is not affiliated with or endorsed by Spotify. "Car Thing" is Spotify's product name.

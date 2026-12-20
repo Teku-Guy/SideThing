@@ -3,12 +3,10 @@
 //!
 //! The settings are these: start when this user signs in, with normal rights, a
 //! check every five minutes that starts the agent again when it is not running,
-//! one copy at a time, and no time limit. A check, rather than Task Scheduler's
-//! own RestartOnFailure, because on the desktop rig the agent was ended, Windows
-//! recorded its error exit code, and it was never started again: RestartOnFailure
-//! stops after ten attempts and forgets everything at the next sign-in, whereas a
-//! check keeps going whatever ended the agent. While the agent runs, the check is
-//! the nothing that `IgnoreNew` makes it.
+//! one copy at a time, and no time limit. A check rather than Task Scheduler's
+//! own `RestartOnFailure`, because a repeating check starts the agent again
+//! however it stopped, while the agent runs the check is the nothing that
+//! `IgnoreNew` makes it, and a check never stops counting.
 
 use crate::task::PRINCIPAL_ID;
 

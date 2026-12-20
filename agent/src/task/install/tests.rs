@@ -239,6 +239,14 @@ fn refused_install_explains_the_administrator_run() {
     // Stopping is tried, because install always tries it; registering is where it
     // ran into Windows, so the task is never started.
     fake.expect_calls(2);
+    // And the definition file is gone with the failure: it holds a user name,
+    // and nobody is left to delete it. A half-written file counts as much as a
+    // finished one, because write_all can stop part way through.
+    assert!(
+        !xml.join("task.xml").exists(),
+        "a refused install left its definition behind at {}",
+        xml.join("task.xml").display()
+    );
 }
 
 /// Run install with its definition file inside a temp folder of its own, and fail

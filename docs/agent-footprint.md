@@ -36,7 +36,3 @@ merged until these are written down under the table:
 | Date | Change | Host | Memory | CPU (one core) | Over? |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-19 | Agent that opens its log and waits, started directly — not polled yet, no server | desktop | 6.4 MB | 0.00% | No |
-
-The first row's numbers came from the same 60-second window read straight off the
-Windows process-memory API, because PowerShell scripts could not be run on that
-PC at the time; `WorkingSet64` is the same figure either way.

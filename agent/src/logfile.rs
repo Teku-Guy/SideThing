@@ -7,11 +7,17 @@
 //! them, which is what makes a rotated log readable on its own. A rotation
 //! Windows can refuse — a viewer or a virus scan holding one of the files for a
 //! moment — costs the one write that needed it rather than the rest of the run.
+//!
+//! Every line leads with its UTC time, as in "2026-12-20T03:44:00Z first
+//! check". The time goes on in `write` alone, the one place a line reaches the
+//! file, so whatever logs later carries a time too without being told, and the
+//! limit counts the time like any other byte of the line.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The name of the file the log moves to when it is full. Only one is kept.
 const OLD_SUFFIX: &str = ".old";
@@ -58,10 +64,19 @@ impl LogFile {
         self.max_bytes
     }
 
-    /// Write all of `text`, moving the file aside first when it would pass the
-    /// limit. The answer is how much went in, so a write the limit refused
-    /// reports itself the same way any refused write does.
+    /// Write one line: `text` led by the current UTC time and a space, moved
+    /// into a new file first when the whole line would pass the limit. The
+    /// answer is how many bytes went in, the time included, so a write the
+    /// limit refused reports itself the same way any refused write does.
     pub fn write(&self, text: &[u8]) -> io::Result<usize> {
+        // The time goes on here and nowhere else, and it counts against the
+        // limit like any other byte of the line.
+        let time = utc_text(now_seconds());
+        let mut line = Vec::with_capacity(time.len() + 1 + text.len());
+        line.extend_from_slice(time.as_bytes());
+        line.push(b' ');
+        line.extend_from_slice(text);
+
         let mut open = self.hold();
         if open.closed {
             return Err(io::Error::new(
@@ -77,13 +92,13 @@ impl LogFile {
         // Only a write that would pass the limit moves the file aside, and never
         // an empty one: a line longer than the whole limit then goes into a new
         // file in one piece rather than rotating a log of nothing away.
-        if open.size > 0 && open.size + text.len() as u64 > self.max_bytes {
+        if open.size > 0 && open.size + line.len() as u64 > self.max_bytes {
             rotate(&self.path, &mut open)?;
         }
         let file = open.file.as_mut().expect("the log was opened just above");
-        file.write_all(text)?;
-        open.size += text.len() as u64;
-        Ok(text.len())
+        file.write_all(&line)?;
+        open.size += line.len() as u64;
+        Ok(line.len())
     }
 
     /// Close the log. Closing it again is not an error, and nothing after this
@@ -140,13 +155,60 @@ fn old_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The clock in whole seconds since the epoch, which is what a line's time is
+/// made from. A clock set before the epoch reads as the epoch: there is no
+/// earlier time to say.
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// The whole seconds since 1970-01-01 as a UTC time, "2026-12-20T03:44:00Z".
+/// The standard library keeps no calendar of its own, so this is Howard
+/// Hinnant's days-from-civil arithmetic: days become year, month and day by
+/// counting 400-year eras, and with them the calendar's own rules — every
+/// fourth year, the centuries left out, the centuries divisible by 400 put
+/// back. Nothing is measured, so the same seconds always give the same text.
+fn utc_text(seconds: u64) -> String {
+    let days = (seconds / 86_400) as i64;
+    let within_day = seconds % 86_400;
+    // Count from 0000-03-01 rather than from the year's start: from that day
+    // every month runs whole through the shifted year.
+    let shifted = days + 719_468;
+    let era = shifted / 146_097; // whole 400-year eras; the epoch lands inside one
+    let day_of_era = shifted - era * 146_097;
+    // The day's place inside its era is [0, 146096]. To find the year inside
+    // the era: 1460, 36524 and 146096 are the leap days an era's years carry,
+    // every fourth minus the century years plus its 400th.
+    let leap_days = day_of_era / 1460 - day_of_era / 36_524 + day_of_era / 146_096;
+    let year_of_era = (day_of_era - leap_days) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153; // [0, 11] with March first
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1; // [1, 31]
+    let month = if month_from_march < 10 {
+        month_from_march + 3
+    } else {
+        month_from_march - 9
+    }; // [1, 12]
+    let year = year_of_era + era * 400 + i64::from(month <= 2); // January back a year
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        within_day / 3_600,
+        within_day % 3_600 / 60,
+        within_day % 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::LogFile;
+    use super::{utc_text, LogFile};
     use crate::testutil::TempDir;
     use std::fs;
     use std::io::ErrorKind;
     use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     // Tests write under a temporary folder and listen to nothing, so they run on
     // any computer. They also have to run on Windows, because only Windows
@@ -159,6 +221,10 @@ mod tests {
     /// must not answer like this, because that would stop the log for good.
     const CLOSED: ErrorKind = ErrorKind::BrokenPipe;
 
+    /// The time each line leads with: a UTC time and the space after it, as in
+    /// "2026-12-20T03:44:00Z ".
+    const TIME_FIELD: &str = "2026-12-20T03:44:00Z ";
+
     /// A log in the folder given. Nothing needs closing it twice, so a test that
     /// looks at the files first can close the log itself.
     fn open(path: &Path, max_bytes: u64) -> LogFile {
@@ -168,14 +234,17 @@ mod tests {
         }
     }
 
-    /// Write all of it, and check that all of it went in.
+    /// Write all of it, and check that all of it went in — the line's time on
+    /// the front included, since that is what reached the file as well.
     fn must_write(log: &LogFile, text: &str) {
         match log.write(text.as_bytes()) {
             Ok(written) => assert_eq!(
                 written,
+                TIME_FIELD.len() + text.len(),
+                "a write of {} bytes of text put in {written}, which is not that \
+                 many plus the time's {}",
                 text.len(),
-                "a write of {} bytes put in {written}",
-                text.len()
+                TIME_FIELD.len()
             ),
             Err(why) => panic!("write of {} bytes: {why}", text.len()),
         }
@@ -191,6 +260,44 @@ mod tests {
     /// What the path holds.
     fn content(path: &Path) -> String {
         fs::read_to_string(path).unwrap_or_else(|why| panic!("reading {}: {why}", path.display()))
+    }
+
+    /// Is this a time field — digits where digits belong, and the letters
+    /// between them exactly where they belong?
+    fn is_time_field(field: &str) -> bool {
+        field.len() == TIME_FIELD.len()
+            && field.bytes().enumerate().all(|(place, byte)| match place {
+                4 | 7 => byte == b'-',
+                10 => byte == b'T',
+                13 | 16 => byte == b':',
+                19 => byte == b'Z',
+                20 => byte == b' ',
+                _ => byte.is_ascii_digit(),
+            })
+    }
+
+    /// The time at the front of a line belongs to the log rather than to the
+    /// test, and its exact value moves with the clock, so a test says the text
+    /// it wrote without the times. Every line of the file has to lead with one,
+    /// or this says so: a log that dropped the times fails here rather than
+    /// passing a text check by accident.
+    fn without_times(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let line = match rest.find('\n') {
+                Some(ends) => &rest[..ends + 1],
+                None => rest,
+            };
+            let field = line.get(..TIME_FIELD.len()).unwrap_or_default();
+            assert!(
+                is_time_field(field),
+                "a log line does not lead with the time: {line:?}"
+            );
+            out.push_str(&line[TIME_FIELD.len()..]);
+            rest = &rest[line.len()..];
+        }
+        out
     }
 
     /// The names in the folder, sorted, so a test can say exactly how many
@@ -215,13 +322,84 @@ mod tests {
         assert_eq!(listed(dir), want, "{} holds the wrong files", dir.display());
     }
 
+    /// What the path holds, times taken off (see `without_times`).
     fn want_text(path: &Path, want: &str) {
         assert_eq!(
-            content(path),
+            without_times(&content(path)),
             want,
-            "{} holds the wrong text",
+            "{} holds the wrong text after the line times",
             path.display()
         );
+    }
+
+    /// The calendar text at the points where its leap rules change the answer:
+    /// the epoch, a leap day, the last second of a year, the day March starts
+    /// in a century year that is not a leap year and the day before it, and
+    /// the year divisible by 400 that is.
+    #[test]
+    fn the_utc_time_text_covers_the_days_the_leap_rules_change() {
+        assert_eq!(utc_text(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc_text(1_709_210_096), "2024-02-29T12:34:56Z");
+        assert_eq!(utc_text(1_767_225_599), "2025-12-31T23:59:59Z");
+        assert_eq!(utc_text(4_107_542_400), "2100-03-01T00:00:00Z");
+        assert_eq!(utc_text(4_107_542_399), "2100-02-28T23:59:59Z");
+        assert_eq!(utc_text(951_868_799), "2000-02-29T23:59:59Z");
+    }
+
+    /// Every line the log takes leads with the current UTC time, and the
+    /// text follows it. The time is the clock's own rather than a fixed text:
+    /// it is the second the line went in, give or take the two around it.
+    #[test]
+    fn every_line_leads_with_the_utc_time() {
+        let dir = TempDir::new("log-time");
+        let path = dir.join(LOG_NAME);
+
+        let log = open(&path, 4096);
+        must_write(&log, "first\n");
+        must_write(&log, "second\n");
+        close_log(&log);
+
+        let text = content(&path);
+        // without_times has insisted that both lines lead with a time-shaped
+        // field; this says the first of them is now, to the second.
+        assert_eq!(without_times(&text), "first\nsecond\n");
+        let said = &text[..TIME_FIELD.len() - 1];
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("the clock is set before the epoch")
+            .as_secs();
+        assert!(
+            (now.saturating_sub(2)..=now + 2).any(|second| said == utc_text(second)),
+            "the line leads with {said}, which is not near the time ({})",
+            utc_text(now)
+        );
+    }
+
+    /// The limit counts the time on the front of a line as well as its text:
+    /// on text alone these lines share the file with room to spare, and with
+    /// each one's time on the front they fill it exactly, so the next moves
+    /// the file aside.
+    #[test]
+    fn the_limit_counts_the_time_as_well_as_the_text() {
+        let dir = TempDir::new("log-time-counts");
+        let path = dir.join(LOG_NAME);
+        const LINE: &str = "0123456789\n";
+        const MAX_BYTES: u64 = 2 * (TIME_FIELD.len() as u64 + LINE.len() as u64);
+
+        let log = open(&path, MAX_BYTES);
+        must_write(&log, LINE);
+        must_write(&log, LINE);
+        want_files(dir.path(), &[LOG_NAME]);
+
+        must_write(&log, "x\n");
+        close_log(&log);
+
+        want_text(&path, "x\n");
+        want_text(
+            &dir.join(format!("{LOG_NAME}.old")),
+            &format!("{LINE}{LINE}"),
+        );
+        want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
     }
 
     /// The log opens where it was asked for even when the folder is not there
@@ -245,31 +423,37 @@ mod tests {
     }
 
     /// The point a new file starts: only a write that would pass the limit moves
-    /// the old file aside, and the numbers below are chosen so the limit itself
-    /// is written up to exactly once.
+    /// the old file aside, and the numbers below are chosen so each file in turn
+    /// is written up to the limit exactly — time and newline of each line
+    /// included.
     #[test]
     fn starts_new_file_at_limit() {
         let dir = TempDir::new("log-limit");
         let path = dir.join(LOG_NAME);
-        const MAX_BYTES: u64 = 10;
+        // One line of 31 text bytes and a newline, with its time on the front,
+        // is the limit itself.
+        const MAX_BYTES: u64 = 53;
 
         let log = open(&path, MAX_BYTES);
         // Filling the file to the limit is still within it, so nothing moves.
-        must_write(&log, "0123456789");
+        let fill = format!("{}\n", "0123456789".repeat(3) + "0");
+        must_write(&log, &fill);
         want_files(dir.path(), &[LOG_NAME]);
 
-        // One byte more would pass the limit, so this file is moved aside whole
-        // and the byte lands in a new one.
-        must_write(&log, "x");
+        // A byte more would pass the limit, so this file is moved aside whole
+        // and the new line — its time and its byte together — lands in a new
+        // one.
+        must_write(&log, "x\n");
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
 
-        // The new file counts from nothing, so it reaches the limit on its own
-        // before a second file moves aside.
-        must_write(&log, "012345678");
+        // The new file counts from the 23 bytes the rotation put in it, not
+        // from the old one's 53, so a line of 30 more reaches the limit on its
+        // own before a second file moves aside.
+        must_write(&log, "01234567\n");
         close_log(&log);
 
-        want_text(&path, "x012345678");
-        want_text(&dir.join(format!("{LOG_NAME}.old")), "0123456789");
+        want_text(&path, "x\n01234567\n");
+        want_text(&dir.join(format!("{LOG_NAME}.old")), &fill);
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
     }
 
@@ -283,15 +467,15 @@ mod tests {
         const MAX_BYTES: u64 = 4;
 
         let log = open(&path, MAX_BYTES);
-        must_write(&log, "aaaa");
+        must_write(&log, "aaaa\n");
         want_files(dir.path(), &[LOG_NAME]);
-        must_write(&log, "bbbb");
+        must_write(&log, "bbbb\n");
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
-        must_write(&log, "cccc");
+        must_write(&log, "cccc\n");
         close_log(&log);
 
-        want_text(&path, "cccc");
-        want_text(&dir.join(format!("{LOG_NAME}.old")), "bbbb");
+        want_text(&path, "cccc\n");
+        want_text(&dir.join(format!("{LOG_NAME}.old")), "bbbb\n");
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
     }
 
@@ -302,17 +486,19 @@ mod tests {
     fn counts_existing_size() {
         let dir = TempDir::new("log-existing");
         let path = dir.join(LOG_NAME);
-        const MAX_BYTES: u64 = 10;
+        const MAX_BYTES: u64 = 40;
 
-        // A log left by the run before this one, and not open while it works.
-        fs::write(&path, "8 bytes!").expect("the earlier log could not be written");
+        // A log left by the run before this one, time on its line as that run
+        // wrote it, and not open while it works.
+        fs::write(&path, "2026-12-20T03:44:00Z 8 bytes!\n")
+            .expect("the earlier log could not be written");
 
         let log = open(&path, MAX_BYTES);
-        must_write(&log, "7 more!");
+        must_write(&log, "7 more!\n");
         close_log(&log);
 
-        want_text(&path, "7 more!");
-        want_text(&dir.join(format!("{LOG_NAME}.old")), "8 bytes!");
+        want_text(&path, "7 more!\n");
+        want_text(&dir.join(format!("{LOG_NAME}.old")), "8 bytes!\n");
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
     }
 
@@ -326,18 +512,18 @@ mod tests {
         let dir = TempDir::new("log-oversized");
         let path = dir.join(LOG_NAME);
         const MAX_BYTES: u64 = 10;
-        const OVERSIZED: &str = "a line longer than the whole limit";
+        const OVERSIZED: &str = "a line longer than the whole limit\n";
 
         let log = open(&path, MAX_BYTES);
         must_write(&log, OVERSIZED);
         // Nothing moved: the file was empty, so there was no log to replace.
         want_files(dir.path(), &[LOG_NAME]);
 
-        must_write(&log, "next");
+        must_write(&log, "next\n");
         close_log(&log);
 
         want_text(&dir.join(format!("{LOG_NAME}.old")), OVERSIZED);
-        want_text(&path, "next");
+        want_text(&path, "next\n");
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
     }
 
@@ -353,7 +539,7 @@ mod tests {
         const MAX_BYTES: u64 = 10;
 
         let log = open(&path, MAX_BYTES);
-        must_write(&log, "0123456789");
+        must_write(&log, "0123456789\n");
 
         // Something in the way of the file the log moves to. A folder that is not
         // empty cannot be renamed over, on Windows or on a Mac, so this refuses
@@ -365,7 +551,7 @@ mod tests {
 
         // The line that needed the rotation is refused rather than written
         // somewhere else, and the log still holds what it held.
-        match log.write(b"new") {
+        match log.write(b"new\n") {
             Ok(_) => panic!("a write that needed a blocked rotation returned no error"),
             Err(why) => assert_ne!(
                 why.kind(),
@@ -373,11 +559,11 @@ mod tests {
                 "a blocked rotation gave {why}, which stops the log for good"
             ),
         }
-        want_text(&path, "0123456789");
+        want_text(&path, "0123456789\n");
 
         // The next write tries again while the way is still blocked, and is
         // refused again rather than written past the limit.
-        match log.write(b"later") {
+        match log.write(b"later\n") {
             Ok(_) => panic!("a second write that needed a blocked rotation returned no error"),
             Err(why) => assert_ne!(
                 why.kind(),
@@ -385,7 +571,7 @@ mod tests {
                 "a second blocked rotation gave {why}, which stops the log for good"
             ),
         }
-        want_text(&path, "0123456789");
+        want_text(&path, "0123456789\n");
 
         // The viewer or the scan has moved on.
         fs::remove_dir_all(&blocked).expect("the blocked .old folder could not be cleared");
@@ -393,11 +579,11 @@ mod tests {
         // This write opens the log again. It knows the size the log really has,
         // so it still rotates and moves the old text aside, rather than adding to
         // the end of a file that is already at the limit.
-        must_write(&log, "new");
+        must_write(&log, "new\n");
         close_log(&log);
 
-        want_text(&path, "new");
-        want_text(&dir.join(format!("{LOG_NAME}.old")), "0123456789");
+        want_text(&path, "new\n");
+        want_text(&dir.join(format!("{LOG_NAME}.old")), "0123456789\n");
         want_files(dir.path(), &[LOG_NAME, &format!("{LOG_NAME}.old")]);
 
         // Close is the end of it: no later write opens the log again.
@@ -409,6 +595,6 @@ mod tests {
                 "write after Close gave {why}, want the log's own closed answer"
             ),
         }
-        want_text(&path, "new");
+        want_text(&path, "new\n");
     }
 }
