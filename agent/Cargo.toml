@@ -7,8 +7,7 @@ license = "MIT"
 # `cargo run -p sidething-agent` runs the agent with its log lines on screen.
 default-run = "side-agent-setup"
 
-# One code base, two programs: the library holds everything, and the two
-# programs under src/ differ only in whether they own a window.
+# The library holds everything. The two programs in src/bin only call it.
 [lib]
 name = "sidething_agent"
 path = "src/lib.rs"

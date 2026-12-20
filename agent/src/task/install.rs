@@ -37,10 +37,7 @@ pub fn install(
     // so the old copy has to be gone first. Without one, /End fails harmlessly.
     let _ = run.run(&["/End", "/TN", TASK_NAME]);
     if !wait(&program) {
-        return Err(io::Error::other(format!(
-            "the old copy of {WINDOWLESS_NAME} is still running; close it in Task Manager and \
-             install again"
-        )));
+        return Err(still_running("install again"));
     }
 
     let document = definition::document(&program.display().to_string(), user);
@@ -66,8 +63,19 @@ pub fn uninstall(folder: &Path, run: &mut dyn Schtasks, wait: Wait) -> io::Resul
     // It may not be running, which is fine.
     let _ = run.run(&["/End", "/TN", TASK_NAME]);
     ask(run, "remove the task", &["/Delete", "/F", "/TN", TASK_NAME])?;
-    wait(&folder.join(WINDOWLESS_NAME));
+    if !wait(&folder.join(WINDOWLESS_NAME)) {
+        return Err(still_running(
+            "replace or delete its files; the task itself is removed",
+        ));
+    }
     Ok(())
+}
+
+/// A copy that the task did not start, which Task Scheduler cannot stop.
+fn still_running(then: &str) -> io::Error {
+    io::Error::other(format!(
+        "{WINDOWLESS_NAME} is still running; close it in Task Manager, then {then}"
+    ))
 }
 
 fn ask(run: &mut dyn Schtasks, doing: &str, args: &[&str]) -> io::Result<()> {

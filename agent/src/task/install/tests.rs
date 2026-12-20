@@ -307,6 +307,19 @@ fn install_stops_while_the_old_copy_is_still_running() {
     fake.expect_call(0, "end");
 }
 
+/// The task is gone, but a copy started by hand is not: uninstall has to say so.
+#[test]
+fn uninstall_says_when_a_copy_is_still_running() {
+    let mut fake = FakeSchtasks::new();
+    let folder = windowless_folder();
+    let xml = TempDir::new("xml-by-hand");
+    install_from(folder.path(), &xml, &mut fake);
+
+    let error = uninstall(folder.path(), &mut fake, &mut |_| false).unwrap_err();
+    assert!(error.to_string().contains("still running"), "{error}");
+    assert!(fake.names().is_empty(), "the task has to be gone anyway");
+}
+
 /// A file nobody runs, and a file that is not there, are not waited for.
 #[test]
 fn a_program_that_is_not_running_needs_no_wait() {
