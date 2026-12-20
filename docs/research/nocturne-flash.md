@@ -12,8 +12,8 @@ device was touched. Licences for anything #25 would reuse:
 
 | Route | Overwrites | Leaves |
 | --- | --- | --- |
-| Nocturne first flash (`flashthing-cli`, or the Terbium button) | `boot0` and `boot1` (vendor boot image); then the user area from LBA 0 down ~1.3 GiB: new GPT, its own `env` partition, new `boot`/`root` slots, and everything stock in the way — the stock env area, `reserved`, `cache`, both FIP copies, `logo`, both `dtbo`s, both `vbmeta`s, both `boot`s, both `system`s, `misc`, the start of `settings`; then a `bandaid` partition | stock `data` |
-| Terbium button on Nocturne's page | the same manifest, so the same writes — but its runner defaults to fastboot, which AGENTS.md rule 3 bans | stock `data` |
+| Nocturne first flash (`flashthing-cli`, or the Terbium button) | `boot0` and `boot1` (vendor boot image); then the user area from LBA 0 down ~1.3 GiB: new GPT, its own `env` partition, new `boot`/`root` slots, and everything stock in the way — the stock env area, `reserved`, `cache`, both FIP copies, `logo`, both `dtbo`s, both `vbmeta`s, both `boot`s, both `system`s, `misc`, the start of `settings`; then a `bandaid` partition | nothing usable: the old `data` area is past the image, but the new partition table does not have it and a new `data` is made at first boot |
+| Terbium button on Nocturne's page | the same manifest, so the same writes — but its runner defaults to fastboot, which AGENTS.md rule 3 bans | the same |
 | Debian kiosk (`superbird-tool --restore_device`) | stock env first, then the named stock partitions, plus `data`/`settings` if the folder carries them; and if the folder holds a `bootloader.dump`, a bootloader write last — the user-area mirror and, as the device program treats that write, `boot0` and `boot1` too (guess: inferred from the published vendor U-Boot) | `reserved` |
 
 The backup misses `reserved`. `--dump_device` saves the bootloader, env, the stock
@@ -23,8 +23,8 @@ and whether the key area holds anything unique to one device is unknown. No dump
 `boot0`/`boot1` either.
 
 A finished run is not proof. The tool ignores a failed `amlmmc` command ([S: superbird_device.py#L215, #L295-L323](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L295-L323)),
-so errors can end "complete". Dump twice, compare hashes, and take raw `mmc read`
-copies of `reserved`, `boot0` and `boot1` yourself — no dump tool does that for you.
+so errors can end "complete". Dump twice and compare hashes. Raw copies of `reserved`,
+`boot0` and `boot1` need a small read-only script that does not exist yet.
 
 Getting back: upstream documents a way, and reports testing it; this project has not.
 Mask ROM USB mode survives any wipe (buttons 1+4 at boot, then `--burn_mode`), burn
@@ -50,29 +50,25 @@ Links below use those prefixes for the repo at that commit.
 
 ## 1. What the Nocturne flash sends
 
-Nocturne's image inherits `flashthing` ([N: image/meta-nocturne/recipes-core/images/nocturne-glucose-image-mainline.bb#L4-L7](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/images/nocturne-glucose-image-mainline.bb#L4-L7)),
-so its manifest is five steps ([B: meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L87-L95](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L87-L95)):
+Nocturne's image inherits `mainline-flashthing` from the board layer and turns on its
+`bandaid` step ([N: nocturne-image-base.inc#L4-L7](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L4-L7)). That class writes the
+manifest, which has five steps ([B: mainline-flashthing.bbclass#L87-L95](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L87-L95)):
 
 | # | Step | Writes |
 | --- | --- | --- |
-| 1 | `key` (`amlmmc key <24 hex>`) | a vendor unlock |
-| 2 | `writeBootPartition` hwpart `1`, `superbird-boot.bin` | **eMMC boot partition `boot0`** |
-| 3 | `writeBootPartition` hwpart `2`, same file | **eMMC boot partition `boot1`** |
-| 4 | `writeUserArea` lba `0`, sparse, `superbird-sparse-remap-patch.py --emit-padded`, whole `.wic` | user area from LBA 0 up (~1.3 GiB, geometry guess), whole erase groups inside the span |
-| 5 | `bandaid` partition | a tiny FAT with `boot.scr` |
+| 1 | `bulkcmd` `amlmmc key` | nothing |
+| 2 | `writeBootPartition` hwpart 1, `superbird-boot.bin` | **`boot0`** |
+| 3 | `writeBootPartition` hwpart 2, the same file | **`boot1`** |
+| 4 | `writeUserArea` at LBA 0, sparse, the whole `.wic` image | the user area from its first block, about 1.3 GiB (guess: added up, not measured) |
+| 5 | `writeUserArea` at the start of `bandaid`, `bandaid.ext4` | the `bandaid` partition |
 
-The new layout starts over from LBA 0: GPT, a small `env` partition, `boot_a`,
-`root_a`, `boot_b`, `root_b`, `bandaid`
-([N: image/meta-nocturne/files/wic/nocturne-gxl-internal.wks.in#L5](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-gxl-internal.wks.in#L5)).
-So it overwrites the stock env area (first sector of the 116 MiB mark, [F: lib/src/partitions.rs#L37-L40](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L37-L40))
-as raw blocks, writes its own new env partition with the boot config
-([B: nocturne-mainline-flashthing.bbclass#L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L91)),
-and rewrites `boot0` and `boot1`; the env-only flasher Nocturne also ships
-([#L124-L141](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L124-L141))
-writes that new partition too. On the stock table the span covers everything listed in
-the opening table and stops above `data`, which starts at 1590 MiB
-([F: lib/src/partitions.rs#L103-L123](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L103-L123)).
-It also covers `reserved` — that is what breaks the name-based tools later (section 4).
+The image brings a new partition table: `env`, `boot_a`, `root_a`, `boot_b`, `root_b` and
+`bandaid`, with `data` made at first boot ([N: nocturne-mainline.wks.in#L1-L12](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L1-L12)).
+Step 4 therefore covers the stock bootloader mirror, `reserved` and the stock env area
+([F: lib/src/partitions.rs#L21-L111](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L21-L111)). It does not put a
+bootloader back in the user area: what lands there is the new table. The env written is the new
+`env` partition. Nocturne also builds a small package that rewrites only that partition
+([B: mainline-flashthing.bbclass#L124-L141](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L124-L141)).
 
 Terbium reads the same manifest from the same archive. Its runner defaults to fastboot
 (`useBurnMode` starts false, [T: src/lib/settings.svelte.ts#L21](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/settings.svelte.ts#L21)),
@@ -103,13 +99,16 @@ vendor program reports `MMC: block number ... exceeds max`.
 Who sends it: `flashthing-cli --stock` (burn mode) issues `amlmmc write bootloader`
 per chunk and logs any error as an "expected timeout" at debug level, invisible by
 default ([F: lib/src/aml.rs#L1266-L1284](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1266-L1284)).
-`superbird-tool --restore_device` with a `bootloader.dump` in the folder does it on
-the legacy transfer path ([S: superbird_device.py#L843-L850](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L843-L850));
-its default fast path sends `download store bootloader` instead, truncating the file
-to 2 MiB ([S: #L628-L644, #L661](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L628-L661)),
-whose handler is not in the published source — that it also reaches all three targets
-is part of the same `(guess)`. Either way, `--stock`, and `--restore_device` when the
-folder holds a dump, attempt the user mirror **and** `boot0` and `boot1`.
+`superbird-tool --restore_device` with a `bootloader.dump` in the folder gets there too. Its
+default transfer cuts the file to 2 MiB and sends `download store bootloader`
+([S: superbird_device.py#L628-L661](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L628-L661)). The vendor program hands
+that to `store_boot_write`
+([UB: optimus_download.c#L179-L203](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c#L179-L203)),
+which runs `amlmmc write bootloader`
+([UB: common/store_interface.c#L1421](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/store_interface.c#L1421)). So both tools attempt
+the user area, `boot0` and `boot1`. Because the data starts at block 1, even 2 MiB runs one block
+past the end of a 2 MiB boot area, so on those parts `boot0` may be incomplete and `boot1`
+untouched `(guess)`.
 
 ## 3. The Debian kiosk route
 
@@ -117,11 +116,11 @@ folder holds a dump, attempt the user mirror **and** `boot0` and `boot1`.
 `data`/`settings`, and the bootloader last ([S: superbird_tool.py#L360-L407](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L360-L407)).
 It does not write `reserved`. The kiosk README's procedure is to restore a full
 `--dump_device` folder with it ([D: README.md#L95-L105](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/README.md#L95-L105)),
-and such a folder holds `bootloader.dump`, so that last step runs — with the three
-targets and the silent-error behaviour of section 2. Its `Flashing bootloader failed`
-message appears only when the file is missing; a failed `amlmmc` write never reaches
-that handler, it is swallowed by the ignore list, and the run prints "Device restore
-complete".
+and if the folder holds a `bootloader.dump`, that last step runs with the three targets of
+section 2. Its `Flashing bootloader failed` message covers a missing file. A transfer that
+keeps failing ends the program with an error, but the device's own answer after a
+bootloader write is ignored, so the run can still print "Device restore complete"
+([S: superbird_device.py#L646-L692](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L646-L692)).
 
 Env is not optional on this route: the kiosk's `env_switchable.txt` sets `avb2=0` and
 carries the only Debian boot entry, `root=/dev/mmcblk0p18` ([D: files/env/env_switchable.txt#L5, #L44, #L54-L56](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/files/env/env_switchable.txt#L44)),
@@ -134,7 +133,9 @@ Upstream documents this and reports testing it; we have run none of it. Mask ROM
 in the die: USB mode comes up even after the user area is zeroed or `boot0`/`boot1`
 are wiped — buttons 1+4 held at power-on, `1b8e:c003`, then `--burn_mode` — and the
 README says the full path was "empirically verified by wiping the eMMC user area down
-to zeros and reflashing everything from USB" ([FT: README.md, "Recovery"](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/README.md)).
+to zeros and re-flashing everything from USB" ([FT: README.md, "Recovery"](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/README.md)).
+Its table of failures says the device still boots with `boot0` bad and `boot1` good, and drops
+to USB mode with both wiped ([FT: docs/emmc-layout.md#L144-L157](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L144-L157)).
 In burn mode, `python/flash_boot_partition.py stock` restores `boot0` and `boot1`
 from shipped stock images, and the boot ROM reads `boot1` on shipped devices ([FT: docs/flash-howto.md, "Recovery"](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md),
 [FT: docs/emmc-layout.md](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md)).
@@ -166,13 +167,13 @@ it. This PR does not touch AGENTS.md; proposed wording, for the owner:
 
 > **Rule 1.** Take a full dump before the first flash and keep it out of the repo.
 > Take two dumps with `--dump_device` into two new folders and compare hashes file by
-> file — the tool ignores some device errors, so one finished run is not proof. Also
-> take raw `mmc read` copies of `reserved`, `boot0` and `boot1`; the dump does not
-> save them.
+> file — the tool ignores some device errors, so one finished run is not proof. Before
+> any image that writes `reserved`, also take raw copies of `reserved`, `boot0` and
+> `boot1`; the dump does not save them.
 
 > **Rule 2.** Never write the bootloader, `boot0`, `boot1`, env or `reserved`, except
-> as part of a whole-image flash or restore that the owner approved and for which
-> verified copies (rule 1) exist.
+> as part of a whole-image flash or restore that the owner approved, and only when all
+> of it can be put back from verified copies (rule 1) or from stock images.
 
 Rule 1's additions are forced by the findings: `reserved` and the boot partitions sit
 outside every dump, and silent failures make single dumps untrustworthy. If rule 2
@@ -184,8 +185,8 @@ to it), backups before anything, no dumps or `keys/` committed.
 
 ## 7. Not verified
 
-- The burn-mode program on the device matching `spsgsb/uboot` at the cited commit, and
-  with it everything in section 2 including which regions `download store` writes — `(guess)`.
+- The burn-mode program on the device matching `spsgsb/uboot` at the cited commit. Section 2
+  depends on it. `(guess)`
 - Whether `superbird-boot.bin` clears Terbium's fastboot 2 MiB check (blob not opened).
 - The ~1.3 GiB span: geometry arithmetic, not measured on a `.wic` file.
 - Whether the `reserved` key area holds anything unique to one device.
