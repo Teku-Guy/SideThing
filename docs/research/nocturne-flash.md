@@ -1,498 +1,196 @@
 # What a Nocturne flash writes (research for #29)
 
-Question: when someone flashes Nocturne onto a Spotify Car Thing (codename superbird),
-which eMMC partitions are written, and are the bootloader or env partitions ever touched?
+Question: when someone flashes a Spotify Car Thing (codename superbird) — Nocturne,
+Terbium, the Debian kiosk image, or a backup restore — what does the flash overwrite,
+what does our backup miss, and how do we get back?
 
-Answered from source files only. No archive, image or binary was downloaded, no code was
-run, no device was touched, nothing was flashed.
+Answered from source files only: nothing was downloaded, built, run or flashed, and no
+device was touched. Licences for anything #25 would reuse:
+[flash-licences.md](flash-licences.md).
 
-Repos read, and the commit each citation points at:
+## For an owner of one device
 
-| Repo | Commit read | Why this is the upstream |
+| Route | Overwrites | Leaves |
 | --- | --- | --- |
-| `usenocturne/nocturne` | `fda77b69735f5be8c82d99898adacb749baa85ba` | The Nocturne project monorepo (org `usenocturne`, homepage `usenocturne.com`). The image build lives in its `image/` folder. |
-| `JoeyEamigh/yocto-superbird` | `bcba74441aa9e35b3a07cc8f087277e8281a5a46` | The superbird board support layer. Nocturne pins this exact commit in its build config ([N: image/kas/nocturne.yml#L32-L38](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/kas/nocturne.yml#L32-L38)). |
-| `JoeyEamigh/flashthing` | `80146130826532482d703d8f351fb2aede0bf54a` | The host-side flasher. Named by Nocturne's README ([N: README.md#L44](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/README.md#L44)) and by the image docs ([N: image/README.md#L18](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/README.md#L18)). |
-| `addidotlol/terbium` | `419da73c8f6f9103e52fa64bf64db7408522c183` | The web flasher behind the "Flash with Terbium" button. The site's front page links to `github.com/addidotlol/terbium` ([T: src/routes/+page.svelte#L184-L188](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/routes/+page.svelte#L184-L188)) and its built-in manifest index names the same repo for issues ([T: static/manifests/default.json#L14](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L14)). |
-| `ThingLabsOSS/superbird-tool` | `da05fb49f7ebb2d0aebff128d3e197fd087d1709` | The burn-mode flasher our own setup doc starts with ([docs/setup-device.md#L5](../setup-device.md#L5)), and the one the Debian kiosk README tells you to flash with ([D: README.md#L98-L105](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/README.md#L98-L105)). |
-| `bishopdynamics/superbird-debian-kiosk` | `9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f` | The Debian kiosk image named in our setup doc ([docs/setup-device.md#L8](../setup-device.md#L8)). Its README is the flashing procedure ticket #2 follows. |
+| Nocturne first flash (`flashthing-cli`, or the Terbium button) | `boot0` and `boot1` (vendor boot image); then the user area from LBA 0 down ~1.3 GiB: new GPT, its own `env` partition, new `boot`/`root` slots, and everything stock in the way — the stock env area, `reserved`, `cache`, both FIP copies, `logo`, both `dtbo`s, both `vbmeta`s, both `boot`s, both `system`s, `misc`, the start of `settings`; then a `bandaid` partition | stock `data` |
+| Terbium button on Nocturne's page | the same manifest, so the same writes — but its runner defaults to fastboot, which AGENTS.md rule 3 bans | stock `data` |
+| Debian kiosk (`superbird-tool --restore_device`) | stock env first, then the named stock partitions, plus `data`/`settings` if the folder carries them; and if the folder holds a `bootloader.dump`, a bootloader write last — the user-area mirror and, as the device program treats that write, `boot0` and `boot1` too (guess: inferred from the published vendor U-Boot) | `reserved` |
 
-Link prefixes (always at the commit above):
+The backup misses `reserved`. `--dump_device` saves the bootloader, env, the stock
+partitions and data, never `reserved`, and the tool refuses to read it ([S: superbird_device.py#L410-L412](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L410-L412)).
+In it sit the Amlogic partition table and a hardware-guarded key area ([FT: docs/emmc-layout.md](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md)),
+and whether the key area holds anything unique to one device is unknown. No dump reads
+`boot0`/`boot1` either.
 
-- `N:` <https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba>
-- `B:` <https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46>
-- `F:` <https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a>
-- `T:` <https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183>
-- `S:` <https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709>
-- `D:` <https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f>
+A finished run is not proof. The tool ignores a failed `amlmmc` command ([S: superbird_device.py#L215, #L295-L323](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L295-L323)),
+so errors can end "complete". Dump twice, compare hashes, and take raw `mmc read`
+copies of `reserved`, `boot0` and `boot1` yourself — no dump tool does that for you.
 
-There are two ways people flash Nocturne: the "Flash with Terbium" button on the Nocturne
-install page ([N: README.md#L39](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/README.md#L39)),
-and `flashthing-cli` on a `*-superbird-flashthing.zip` from Releases
-([N: README.md#L44](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/README.md#L44),
-[N: image/Justfile#L42](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/Justfile#L42)
-and [#L302-L303](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/Justfile#L302-L303)).
-Both read the same `meta.json`, because the image build generates it. The web client is
-`addidotlol/terbium`, read at the commit above: it opens the download for its `meta.json`
-([T: src/lib/flasher/archive.ts#L124-L134](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/archive.ts#L124-L134))
-and runs those steps in the browser, so the manifest is shared and the commands on the wire are
-not. Its two runners are in section 2 under "Terbium".
+Getting back: upstream documents a way, and reports testing it; this project has not.
+Mask ROM USB mode survives any wipe (buttons 1+4 at boot, then `--burn_mode`), burn
+mode can rewrite `boot0`/`boot1` (`python/flash_boot_partition.py stock`), and with
+the partition table gone — which a Nocturne flash overwrites — only raw writes work,
+not the name-based tools (section 4). Everything here is untested by us; the full list
+is section 7.
 
-## 1. The answer
+## Sources
 
-**Does a Nocturne flash write the bootloader? YES.**
-The `mainline-flashthing` class writes the eMMC boot hardware partitions: two
-`writeBootPartition` steps, `hwpart: 1` (eMMC `boot0`) and `hwpart: 2` (eMMC `boot1`), both
-with `superbird-boot.bin`
-([B: meta-superbird/classes/mainline-flashthing.bbclass#L87-L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L87-L91)).
-The manifest spec says `hwpart` 1 is `boot0` and 2 is `boot1`, and that the step writes at
-LBA 0 of that hardware partition
-([F: docs/meta.md#L85-L91](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/docs/meta.md#L85-L91)).
-The flasher implements it as `mmc dev 1 <hwpart>` then `mmc write <ram> 0 <sectors>`
-([F: lib/src/aml.rs#L1023-L1051](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1023-L1051)).
-Nocturne turns this path on by inheriting the class
-([N: image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L4](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L4)),
-and its class comment states the purpose: "signed FIP + BL2; written to boot0 + boot1"
-([B: mainline-flashthing.bbclass#L4](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L4)).
-
-**Does a Nocturne flash write env? YES — both writes below are env, and they write the new
-partition.** The answer is only useful once the two different `env` areas are told apart:
-
-- The stock Amlogic env area, at LBA 237568 (116 MiB)
-  ([F: lib/src/partitions.rs#L37-L40](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L37-L40)).
-- The `env` partition of Nocturne's own GPT, first in the table, which with the wks's
-  `--align 4096` (4 MiB) starts near LBA 8192 (4 MiB)
-  ([N: image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L5](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L5)).
-  The build reads that start out of the finished image's GPT, so it is the new partition's start and
-  never the stock one ([B: mainline-flashthing.bbclass#L66-L68](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L66-L68)).
-
-The two areas are far apart, and the Nocturne image writes only its own. LBA 237568 falls inside the
-new `root_a`, which starts near LBA 155648 (76 MiB), while the new `env` partition starts far below
-it, near LBA 8192. So a Nocturne flash does not write the stock env area as env: the raw write at
-LBA 0 covers it with `root_a` content, which destroys it, and the flash writes a separate new `env`
-partition in the new GPT instead. See "Raw write by offset" in section 2 for the arithmetic.
-
-1. The disk image written at user-area LBA 0 contains the new `env` partition, built as a rawcopy
-   of `superbird-uenv.vfat`, so that new partition is rewritten by that raw write
-   ([B: mainline-flashthing.bbclass#L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L91),
-   [N: image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L5](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L5)).
-2. Nocturne also builds an env-only flash zip. Its manifest has one step, `writeUserArea` at the
-   new `env` partition's own start LBA (`env_lba`, read from the built image's GPT), writing
-   `superbird-uenv.vfat`, and is described as "Env-only re-flash. Writes the env partition LBA
-   range." It writes the new partition, not the stock env area
-   ([B: mainline-flashthing.bbclass#L124-L141](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L124-L141)),
-   run by `just flash-env`
-   ([N: image/Justfile#L305-L307](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/Justfile#L305-L307)).
-
-Wording note: the new `env` partition is rewritten as raw blocks here. The U-Boot `env default`,
-`setenv` and `saveenv` commands do not appear in Nocturne's generated manifest. flashthing's own
-`writeEnv` step loads env into RAM with `amlmmc env` plus `env import`
-([F: lib/src/flash.rs#L378-L409](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/flash.rs#L378-L409)),
-and `saveenv` appears only in flashthing's own stock-restore manifest
-([F: lib/resources/stock-meta.json#L139-L147](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/resources/stock-meta.json#L139-L147))
-and in its fastboot path when `save` is set
-([F: lib/src/fastboot/flash.rs#L207-L231](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L207-L231)).
-A `saveenv` is an env write, so any path that runs it writes env too.
-
-A route we plan to use is not exempt. `superbird_tool.py --restore_device`, the command
-[docs/setup-device.md#L8](../setup-device.md#L8) tells us to flash the Debian kiosk with, writes
-env itself and then tries the `bootloader` partition last. That route stays on the stock layout, so
-its env is the stock env area at LBA 237568, not the new partition Nocturne's image carries. See
-"The Debian kiosk route" in section 2.
-
-## 2. Every partition written by a Nocturne first flash
-
-Manifest order, as run by `flashthing-cli`, which drives a device in Amlogic burn mode over USB
-([F: docs/meta.md#L48-L61](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/docs/meta.md#L48-L61)).
-Terbium reads the same manifest but on the default setting runs it over fastboot; its own table is
-under "Terbium" below, and there steps 2 and 3 depend on a size check.
-
-| # | Target | What is written | Tool / step | Source |
-| --- | --- | --- | --- | --- |
-| 1 | nothing (unlock) | U-Boot `amlmmc key` | flashthing `bulkcmd` | [B: mainline-flashthing.bbclass#L88](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L88) |
-| 2 | eMMC `boot0` hardware partition | `superbird-boot.bin` | `writeBootPartition hwpart=1` | [B: mainline-flashthing.bbclass#L89](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L89) |
-| 3 | eMMC `boot1` hardware partition | `superbird-boot.bin` | `writeBootPartition hwpart=2` | [B: mainline-flashthing.bbclass#L90](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L90) |
-| 4 | eMMC user area, from LBA 0; only the whole erase groups inside the span are erased first | `superbird.wic`: GPT + new `env` + `boot_a` + `root_a` + `boot_b` + `root_b` | `writeUserArea lba=0 sparse=true` | [B: mainline-flashthing.bbclass#L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L91), erase at [F: lib/src/aml.rs#L1078-L1095](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1078-L1095), 4 MiB erase group at [#L303-L305](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/lib.rs#L303-L305) |
-| 5 | `bandaid` partition (LBA read out of the built image's GPT) | `bandaid.ext4` | `writeUserArea lba=<bandaid start>` | [B: mainline-flashthing.bbclass#L68-L73](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L68-L73) and [#L93-L95](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L93-L95) |
-
-The manifest has no reboot step; the last step is the bandaid write.
-
-`MAINLINE_FLASHTHING_WITH_BANDAID = "1"` is what adds step 5 for Nocturne
-([N: image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L6-L7](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L6-L7)).
-The `data` partition is not in the image; the kickstart says "data is carved at first boot"
-([N: image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L1](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L1)).
-
-Raw write by offset, and what it lands on. Step 4 is not a write to named partitions. With
-`sparse: true` it erases only the whole erase groups that fall inside the span — from the first
-erase-group boundary at or after LBA 0 to the last boundary at or before the end of the span — and
-then writes the whole image from LBA 0, so any remainder at the start or the end is written in full
-without being erased, and a span covering no whole group erases nothing at all
-([F: lib/src/aml.rs#L1078-L1095](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1078-L1095)).
-An erase group is 8192 sectors, 4 MiB, on the superbird eMMC
-([F: lib/src/lib.rs#L303-L305](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/lib.rs#L303-L305)).
-The image geometry is about 1361 MiB (1 MiB at the start, then 8 + 64 + 516 + 64 + 516 + 192
-MiB of partitions, plus alignment), so the rewritten span reaches to roughly LBA 2.79M. flashthing's
-own table of the stock Amlogic layout, in the same LBAs
-([F: lib/src/partitions.rs#L21-L111](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L21-L111)),
-puts the stock `bootloader` area at LBA 0 and the stock `env` area at LBA 237568 (116 MiB).
-
-So on a stock device step 4 erases that span and writes the new layout across it. That covers the
-stock `bootloader` area at LBA 0, the stock `env` area, `reserved`, `cache`, both FIP copies,
-`logo`, both `dtbo` copies, both `vbmeta` copies, `boot_a`, `boot_b`, `system_a`, `system_b`,
-`misc`, and the start of `settings`, and it stops before the stock `data` partition, which starts
-at LBA 3256496 (1590 MiB). None of those areas comes back: the new layout covers them, it does not
-restore them. What lands where the stock `bootloader` area was, LBA 0 to 4095, is the new GPT header
-and partition table and the padding — not a bootloader. The new `env` partition begins a little past
-it, near LBA 8192, in space the stock table leaves unnamed. The boot image goes only to `boot0` and
-`boot1`, through steps 2 and 3. This paragraph is arithmetic on two tables, not a sentence copied
-from code; see "Not verified".
-
-Stock layout offsets used above, first LBA of each, from the same file:
-`bootloader` 0, `reserved` 73728, `cache` 221184, `env` 237568, `fip_a` 270336,
-`fip_b` 294912, `logo` 319488, `dtbo_a` 352256, `dtbo_b` 376832, `vbmeta_a` 401408,
-`vbmeta_b` 419840, `boot_a` 438272, `boot_b` 487424, `system_a` 536576, `system_b` 1609816,
-`misc` 2683056, `settings` 2715824, `data` 3256496.
-
-The new layout's own starts, same arithmetic and the same 4 MiB alignment, all approximate: `env`
-8192 (4 MiB), `boot_a` 24576, `root_a` 155648, `boot_b` 1212416, `root_b` 1343488, `bandaid`
-2400256, end near 2793472. Comparing the two lists: the stock `env` area at LBA 237568 lands inside
-the new `root_a`, so the new layout writes over it, and the new `env` partition at 8192 lands in the
-gap the stock table leaves between the `bootloader` area and `reserved`.
-
-Other write paths in the same code, none of which is a standard Nocturne install:
-
-| Path | What it writes | Source |
+| Repo | Commit | Why this one |
 | --- | --- | --- |
-| `restorePartition` with `name: "bootloader"` (burn mode) | a size exception for this one name, then `amlmmc write` at that partition's offset | [F: lib/src/aml.rs#L1218-L1290](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1218-L1290) |
-| `flashthing-cli --fastboot`, `writeBootPartition` | the boot image into the named boot hardware partition | [F: lib/src/fastboot/flash.rs#L471-L475](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L471-L475) |
-| `flashthing-cli --fastboot`, `restorePartition` with `name: "bootloader"` | raw write at user-area LBA 0, then `write_boot_hwpart(1)` and `write_boot_hwpart(2)` | [F: lib/src/fastboot/flash.rs#L477-L488](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L477-L488) |
-| `flashthing-cli --fastboot`, named partitions | looks the partition up in the stock table and writes at its offset | [F: lib/src/fastboot/flash.rs#L495-L513](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L495-L513) |
-| `flashthing-cli --stock` | bundled restore manifest: 14 `restorePartition` steps (`env`, `fip_a`, `fip_b`, `logo`, `dtbo_a`, `dtbo_b`, `vbmeta_a`, `vbmeta_b`, `boot_a`, `boot_b`, `system_a`, `system_b`, `misc`, `bootloader`), then `writeEnv`, then `saveenv`. There is no `writeBootPartition` step in the file, and the burn-mode `restorePartition` handler is `restore_partition`, which writes no boot hardware partition ([F: lib/src/aml.rs#L1218-L1232](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1218-L1232)), so `--stock` in burn mode leaves `boot0` and `boot1` alone | [F: lib/resources/stock-meta.json#L13-L147](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/resources/stock-meta.json#L13-L147) |
-| `flashthing-cli --unbrick` (burn mode) | `unbrick()` (line 1410) hands the bundled image to `unbrick_from()` (line 1384), which calls `write_large_memory_to_disk(0, ...)` at line 1388: a write at user-area LBA 0, staged through RAM (`mmc dev 1` at line 410, `amlmmc key` at line 411, `mmc write` at line 437). Nothing in this path writes a boot hardware partition, so `--unbrick` restores nothing outside the user area | [F: lib/src/aml.rs#L1384-L1416](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1384-L1416), writer at [#L394-L440](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L394-L440) |
-| `just flash-fast <partlabel>` | the script reboots the device into U-Boot fastboot and runs `fastboot flash <partlabel>` then `fastboot reboot`. It calls the `fastboot` binary directly. Valid partlabels are listed in the header comment, `env` first | [N: image/scripts/nocturne-flash-fast#L1-L6](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/scripts/nocturne-flash-fast#L1-L6) and [#L79-L83](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/scripts/nocturne-flash-fast#L79-L83), target at [N: image/Justfile#L394-L395](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/Justfile#L394-L395) |
+| `usenocturne/nocturne` | `fda77b69735f5be8c82d99898adacb749baa85ba` | the image build, in `image/`. `N:` |
+| `JoeyEamigh/yocto-superbird` | `bcba74441aa9e35b3a07cc8f087277e8281a5a46` | Nocturne pins it in [N: image/kas/nocturne.yml#L32-L38](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/kas/nocturne.yml#L32-L38). `B:` |
+| `JoeyEamigh/flashthing` | `80146130826532482d703d8f351fb2aede0bf54a` | named by [N: README.md#L44](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/README.md#L44) and [N: image/README.md#L18](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/README.md#L18). `F:` |
+| `addidotlol/terbium` | `419da73c8f6f9103e52fa64bf64db7408522c183` | the web flasher behind the page. `T:` |
+| `ThingLabsOSS/superbird-tool` | `da05fb49f7ebb2d0aebff128d3e197fd087d1709` | the one [docs/setup-device.md](../setup-device.md) tells you to use. The Debian kiosk README names `github.com/bishopdynamics/superbird-tool` instead ([D: README.md#L98](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/README.md#L98)); we read the ThingLabsOSS one, not that fork. `S:` |
+| `bishopdynamics/superbird-debian-kiosk` | `9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f` | the image in step 4 of [docs/setup-device.md](../setup-device.md). `D:` |
+| `spsgsb/uboot` | `fd61b37038ab815bf62a62fc1231f3df2ff68334` | published vendor U-Boot, Spotify's fork. That the program running on the device in burn mode matches it is an inference — everything from it is `(guess)`. `UB:` |
+| `ThingLabsOSS/superbird-fip-tools` | `a1696cfec849223134e55e85d5ba273f149addf3` | the burn-mode toolchain behind the flashers, with the recovery docs. `FT:` |
 
-### Terbium
+Links below use those prefixes for the repo at that commit.
 
-`addidotlol/terbium` runs in the browser over WebUSB. It takes the steps from the `meta.json`
-inside the download, as above, then picks one of two runners. The setting alone picks the runner:
-`connect()` sets `this.method = settings.useBurnMode ? 'burn-mode' : 'fastboot'`, and
-`settings.useBurnMode` defaults to false, so a fresh browser takes the fastboot runner
-([T: src/lib/settings.svelte.ts#L21](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/settings.svelte.ts#L21),
-[T: src/lib/flasher/state.svelte.ts#L136-L147](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/state.svelte.ts#L136-L147)).
-The USB ids only filter which device the runner already chosen is allowed to open, burn mode
-`1b8e:c807` and `1b8e:efec` and fastboot `18d1:fada`
-([T: src/lib/flasher/state.svelte.ts#L80-L83](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/state.svelte.ts#L80-L83),
-[T: src/lib/fastboot/client.ts#L3-L4](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/fastboot/client.ts#L3-L4),
-[#L31-L32](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/fastboot/client.ts#L31-L32)).
-The device's mode decides nothing. A device sitting in burn mode does not switch Terbium to the
-burn-mode runner: on the default setting the fastboot runner is the one that opens, and it takes a
-fastboot device, or a maskrom device `1b8e:c003` which it bootstraps into fastboot itself, and
-throws `that device is not a Car Thing in USB mode` for anything else
-([#L163-L182](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/state.svelte.ts#L163-L182),
-[T: src/lib/fastboot/maskrom.ts#L3-L4](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/fastboot/maskrom.ts#L3-L4),
-[#L25-L27](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/fastboot/maskrom.ts#L25-L27)).
-Flashing a device that is in burn mode through the page means turning that setting on by hand.
+## 1. What the Nocturne flash sends
 
-| Step | Burn-mode runner ([T: burn-mode-runner.ts#L23-L85](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L23-L85)) | Fastboot runner ([T: fastboot-runner.ts#L59-L178](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L59-L178)) |
+Nocturne's image inherits `flashthing` ([N: image/meta-nocturne/recipes-core/images/nocturne-glucose-image-mainline.bb#L4-L7](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/images/nocturne-glucose-image-mainline.bb#L4-L7)),
+so its manifest is five steps ([B: meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L87-L95](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L87-L95)):
+
+| # | Step | Writes |
 | --- | --- | --- |
-| `writeBootPartition` | hands `hwpart` to `bird.writeBootPartition` ([#L63-L68](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L63-L68)) | rejects any `hwpart` but 1 and 2, rebuilds the payload as a 4 MiB boot image and trims it to the 2 MiB hardware partition, throwing before it flashes anything if any byte past 2 MiB is non-zero, so the write on this path is conditional, then flashes `mmc0boot0` or `mmc0boot1` and puts the device back on `mmc dev 0 0` ([#L80-L84](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L80-L84), [#L295-L303](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L295-L303), [#L305-L319](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L305-L319)) |
-| `writeUserArea` | hands `lba` to `bird.writeUserArea` ([#L69-L73](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L69-L73)) | chunks the stream, points a raw target at each chunk's LBA and flashes it, erasing whole erase groups first when the step is sparse. Nocturne's image at LBA 0 is far over 4 MiB, so it goes through unmodified ([#L68-L78](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L68-L78), [#L199-L204](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L199-L204), [#L349-L394](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L349-L394)) |
-| `writeEnv` | `bird.writeEnv(text)`, no options ([#L74-L75](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L74-L75)) | imports the env and runs `saveenv`; if the bootloader reports no env partition it falls back to flashing an env image at the stock `env` offset, so both sub-paths write env ([#L116-L128](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L116-L128), [#L419-L446](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L419-L446)) |
-| `restorePartition` with `bootloader` | no `bootloader` case in the file: the name goes to `bird.restorePartition` ([#L54-L62](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L54-L62)) | has one: the image goes to user-area LBA 0 and then into both boot hardware partitions ([#L86-L92](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L86-L92), [#L285-L293](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L285-L293)). Other names flash by GPT label, or at the stock offset when the name is in the stock table ([#L94-L113](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L94-L113)) |
-| every other step | `bulkcmd`, `run`, `writeSimpleMemory`, `writeLargeMemory`, `writeAMLCData`, `bl2Boot`, `log`, `wait`; anything else throws ([#L24-L84](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L24-L84)) | `log`, `wait`, the four writes, `bulkcmd`, `bulkcmdStat`, `identify`, `validatePartitionSize`; `bl2Boot`, `run` and the memory writes are skipped as done by the bootloader, and `readSimpleMemory` and `readLargeMemory` throw ([#L163-L174](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L163-L174)) |
+| 1 | `key` (`amlmmc key <24 hex>`) | a vendor unlock |
+| 2 | `writeBootPartition` hwpart `1`, `superbird-boot.bin` | **eMMC boot partition `boot0`** |
+| 3 | `writeBootPartition` hwpart `2`, same file | **eMMC boot partition `boot1`** |
+| 4 | `writeUserArea` lba `0`, sparse, `superbird-sparse-remap-patch.py --emit-padded`, whole `.wic` | user area from LBA 0 up (~1.3 GiB, geometry guess), whole erase groups inside the span |
+| 5 | `bandaid` partition | a tiny FAT with `boot.scr` |
 
-A Nocturne manifest through Terbium therefore attempts every write the table at the head of this
-section lists — `boot0`, `boot1`, the user area from LBA 0, and the bandaid area — because that
-manifest uses only `bulkcmd`, `writeBootPartition` and `writeUserArea`. Neither `writeEnv` nor
-`restorePartition` appears in it, so the env and `bootloader` handling above is reached only by a
-manifest that adds those steps, or by the built-in stock package below. On the fastboot path the two
-boot writes are conditional: `writeBootHwpart` throws, before it flashes, if any byte of the rebuilt
-boot image past the 2 MiB hardware partition is non-zero
-([#L295-L303](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L295-L303)),
-and `runFastbootFlash` is a plain loop with no per-step catch, so a throw at the `boot0` step, which
-comes first in the manifest, ends the run before `boot1` is reached either
-([#L43-L52](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L43-L52),
-[#L176-L180](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L176-L180));
-the Flasher catches the error and shows it
-([T: src/lib/flasher/state.svelte.ts#L299-L309](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/state.svelte.ts#L299-L309)).
-Whether `superbird-boot.bin` clears that 2 MiB test was not checked, the blob was not opened, so this
-path is recorded as an attempt at `boot0` and `boot1`, not a confirmed write. The new `env` partition
-is still rewritten, because it sits inside the image written at LBA 0; the stock env area is covered
-by that write rather than written as env (section 1). Two differences on the
-fastboot path: `amlmmc key` never reaches the device, because commands matching `amlmmc key`,
-`amlmmc part` and `aml mmc` are dropped and the rest of `amlmmc` is rewritten to `mmc`
-([#L29-L30](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L29-L30),
-[#L130-L144](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L130-L144),
-[#L448-L454](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L448-L454)); and the sparse write at LBA 0
-erases the whole erase groups it spans before writing
-([#L349-L394](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L349-L394)).
+The new layout starts over from LBA 0: GPT, a small `env` partition, `boot_a`,
+`root_a`, `boot_b`, `root_b`, `bandaid`
+([N: image/meta-nocturne/files/wic/nocturne-gxl-internal.wks.in#L5](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-gxl-internal.wks.in#L5)).
+So it overwrites the stock env area (first sector of the 116 MiB mark, [F: lib/src/partitions.rs#L37-L40](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L37-L40))
+as raw blocks, writes its own new env partition with the boot config
+([B: nocturne-mainline-flashthing.bbclass#L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L91)),
+and rewrites `boot0` and `boot1`; the env-only flasher Nocturne also ships
+([#L124-L141](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/nocturne-mainline-flashthing.bbclass#L124-L141))
+writes that new partition too. On the stock table the span covers everything listed in
+the opening table and stops above `data`, which starts at 1590 MiB
+([F: lib/src/partitions.rs#L103-L123](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L103-L123)).
+It also covers `reserved` — that is what breaks the name-based tools later (section 4).
 
-Its built-in package goes the way `--restore_device` goes. `static/manifests/default.json` is the
-index of it: project `car-thing-stock`, name "Factory Reset to Spotify", description "Restore the
-original Spotify firmware and undo any custom install."
-([T: static/manifests/default.json#L5-L8](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L5-L8)),
-and release `8.2.5`, whose changelog reads "Restores the stock bootloader, partition table and
-every stock partition, returning the device to how it left the factory. This can also act as an
-unbrick script, as it restores the original partition table."
-([#L31-L36](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L31-L36)). No backup step appears in the
-files read: neither runner has a read or backup step type, and both throw on one
-([T: src/lib/flasher/burn-mode-runner.ts#L83-L84](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L83-L84),
-[T: src/lib/flasher/fastboot-runner.ts#L172-L174](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L172-L174)).
+Terbium reads the same manifest from the same archive. Its runner defaults to fastboot
+(`useBurnMode` starts false, [T: src/lib/settings.svelte.ts#L21](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/settings.svelte.ts#L21)),
+so the default click issues `fastboot flash` commands AGENTS.md rule 3 bans, and its
+two boot-partition writes are conditional on a size check at 2 MiB we could not confirm
+`superbird-boot.bin` passes ([T: src/lib/flasher/fastboot-runner.ts#L295-L303](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L295-L303)).
+The burn-mode setting runs the same burn commands instead
+([T: src/lib/flasher/burn-mode-runner.ts#L83-L84](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L83-L84)).
+Neither runner can read or dump — both throw on any read step
+([T: fastboot-runner.ts#L172-L174](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L172-L174))
+— so a Terbium flash backs nothing up.
 
-That fastboot path is a conflict with rule 3 in `AGENTS.md` as written. On the default setting that
-button runs `fastboot flash` against the Car Thing, and for a `bootloader` restore it runs
-`fastboot flash mmc0boot0` and `mmc0boot1`, provided the size check above lets the boot image past
-([#L267-L319](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L267-L319),
-[#L374-L394](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L374-L394)). Rule 3 says never run any
-`fastboot` command. This doc does not change the rule; it records that the button and the rule
-disagree.
+## 2. What the device does with a bootloader write
 
-### The Debian kiosk route
+`amlmmc write ... bootloader` does not write one place. It calls
+`amlmmc_write_bootloader(dev, AML_BL_ALL, ...)`, and `AML_BL_ALL` means user area,
+`boot0` **and** `boot1` ([UB: common/cmd_aml_mmc.c#L982-L984, #L459-L523](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L459-L523),
+[UB: include/amlogic/aml_mmc.h#L12-L16](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/include/amlogic/aml_mmc.h#L12-L16)).
+The data starts at block 1 of each target, block 0 being the info sector; a failing
+target stops the rest, so one bad target leaves the others untouched — and the whole
+thing returns an error code most callers ignore.
 
-Our own setup doc has the same problem ([docs/setup-device.md#L7-L8](../setup-device.md#L7-L8)).
-The kiosk README's flashing procedure is: hold 1 and 4 while plugging in for burn mode, then
-`python3 superbird_tool.py --restore_device <image folder>`
-([D: README.md#L96-L106](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/README.md#L96-L106)). Ticket #2 is that procedure. What
-`--restore_device` writes, in order
-([S: superbird_tool.py#L360-L408](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L360-L408)):
+Size limit: the boot areas are 4 MiB on Samsung S40004 parts and 2 MiB on Kioxia
+004GA0 parts, measured on seven devices ([FT: docs/flash-howto.md](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md)),
+so a 4 MiB `bootloader.dump` starting at block 1 cannot fit a 2 MiB part and the
+vendor program reports `MMC: block number ... exceeds max`.
 
-1. `env.txt` is sent to the device and `env save` is run. Env goes first, before any partition
-   ([#L379-L380](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L379-L380)).
-2. Every file the two tables near the top of the tool name, in table order: `fip_a` and `fip_b`,
-   both copies of the Amlogic bootloader, then `logo`, `dtbo_a`, `dtbo_b`, `vbmeta_a`, `vbmeta_b`,
-   `boot_a`, `boot_b` and `misc` ([#L37-L48](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L37-L48)), then `system_a` and
-   `system_b` ([#L49-L52](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L49-L52)). Each goes through `restore_partition`
-   by name ([#L382-L383](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L382-L383)).
-3. `data` and `settings`, if the folder carries them. If it does not, it runs `setenv firstboot 1`
-   or `0` followed by `saveenv` instead: a second env write
-   ([#L385-L400](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L385-L400)).
-4. `bootloader.dump` last, at user-area LBA 0, inside a `try` whose failure only prints "Flashing
-   bootloader failed. If you encounter any issues, try flashing again."
-   ([#L402-L406](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L402-L406)). A folder with no `bootloader.dump` still
-   passes the check at the start of the command, which requires only the files of those two tables
-   and `env.txt` ([#L366-L377](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L366-L377)), so that last step fails with a
-   message and the command carries on. Whether the kiosk release ships a `bootloader.dump` was not
-   checked, because the archive was not downloaded.
+Who sends it: `flashthing-cli --stock` (burn mode) issues `amlmmc write bootloader`
+per chunk and logs any error as an "expected timeout" at debug level, invisible by
+default ([F: lib/src/aml.rs#L1266-L1284](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1266-L1284)).
+`superbird-tool --restore_device` with a `bootloader.dump` in the folder does it on
+the legacy transfer path ([S: superbird_device.py#L843-L850](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L843-L850));
+its default fast path sends `download store bootloader` instead, truncating the file
+to 2 MiB ([S: #L628-L644, #L661](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L628-L661)),
+whose handler is not in the published source — that it also reaches all three targets
+is part of the same `(guess)`. Either way, `--stock`, and `--restore_device` when the
+folder holds a dump, attempt the user mirror **and** `boot0` and `boot1`.
 
-The comment over those tables says it in one line: "Bootloader, env, data, settings are
-special-cased in the handlers below" ([#L34](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L34)). So the route ticket #2
-plans also writes env, and also attempts the `bootloader` partition, and it conflicts with rule 2
-in `AGENTS.md` as written in the same way the Nocturne path does. That the kiosk image boots
-afterwards is not evidence that rule 2 is safe to drop, and not evidence that it is not: whether
-the kiosk boots because of the env and `bootloader` it wrote, or would boot on a stock env without
-them, is not established here. (guess)
+## 3. The Debian kiosk route
 
-## 3. The partition layout Nocturne's image expects
+`superbird-tool --restore_device` writes env first, then the named partitions, then
+`data`/`settings`, and the bootloader last ([S: superbird_tool.py#L360-L407](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L360-L407)).
+It does not write `reserved`. The kiosk README's procedure is to restore a full
+`--dump_device` folder with it ([D: README.md#L95-L105](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/README.md#L95-L105)),
+and such a folder holds `bootloader.dump`, so that last step runs — with the three
+targets and the silent-error behaviour of section 2. Its `Flashing bootloader failed`
+message appears only when the file is missing; a failed `amlmmc` write never reaches
+that handler, it is swallowed by the ignore list, and the run prints "Device restore
+complete".
 
-GPT, from the kickstart the image selects (`WKS_FILE` at
-[N: image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L29](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/images/nocturne-image-base.inc#L29),
-file [N: image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L5-L12](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L5-L12)):
+Env is not optional on this route: the kiosk's `env_switchable.txt` sets `avb2=0` and
+carries the only Debian boot entry, `root=/dev/mmcblk0p18` ([D: files/env/env_switchable.txt#L5, #L44, #L54-L56](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/files/env/env_switchable.txt#L44)),
+while `superbird-tool`'s stock env has `avb2=1` and no Debian entry ([S: stock_env.txt#L4](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/stock_env.txt#L4)).
+Restoring boot, system and data without the kiosk's env cannot boot Debian.
 
-| Order | Partition | Filesystem | Source line | Contents |
-| --- | --- | --- | --- | --- |
-| 1 | `env` | vfat | wks line 5 | `superbird-uenv.vfat` (rawcopy) |
-| 2 | `boot_a` | vfat | wks line 6 | extlinux config and kernels (`bootimg-partition`) |
-| 3 | `root_a` | `${SUPERBIRD_WKS_ROOTFS_FSTYPE}` | wks line 7 | rootfs slot A |
-| 4 | `boot_b` | vfat | wks line 8 | inactive kernel slot |
-| 5 | `root_b` | same as `root_a` | wks line 9 | inactive rootfs slot |
-| 6 | `bandaid` | ext4 | wks line 10 | rescue and overlay packages |
-| - | GPT | - | wks line 12 (`bootloader --ptable gpt`) | partition table only, no bootloader installed by wic |
+## 4. Getting back
 
-Sizes come from the board layer, in MiB: env 8, boot 64, root 516, bandaid 192
-([B: meta-superbird/conf/distro/superbird.conf#L46-L50](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/conf/distro/superbird.conf#L46-L50)).
-They are soft `?=` defaults, so an image can change the geometry. Every `part` line also carries
-`--align 4096`, so each partition begins on a 4 MiB boundary and `env` begins near LBA 8192 rather
-than just past the header; the starts that come out of this are listed under "Raw write by offset"
-in section 2. `data` is not in the
-image at all (wks line 1). The bandaid write offset is not fixed either: the build runs
-`sfdisk --json` over the finished `.wic` and takes that partition's start sector
-([B: mainline-flashthing.bbclass#L59-L63](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L59-L63)
-and [#L68-L73](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L68-L73)).
+Upstream documents this and reports testing it; we have run none of it. Mask ROM is
+in the die: USB mode comes up even after the user area is zeroed or `boot0`/`boot1`
+are wiped — buttons 1+4 held at power-on, `1b8e:c003`, then `--burn_mode` — and the
+README says the full path was "empirically verified by wiping the eMMC user area down
+to zeros and reflashing everything from USB" ([FT: README.md, "Recovery"](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/README.md)).
+In burn mode, `python/flash_boot_partition.py stock` restores `boot0` and `boot1`
+from shipped stock images, and the boot ROM reads `boot1` on shipped devices ([FT: docs/flash-howto.md, "Recovery"](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md),
+[FT: docs/emmc-layout.md](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md)).
 
-This is a GPT layout. An untouched stock device uses an Amlogic MPT table instead, read on
-the device with `amlmmc part`
-([F: lib/resources/stock-meta.json#L7-L11](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/resources/stock-meta.json#L7-L11)),
-with the offsets listed in section 2.
+The catch for us: every name-based command resolves partitions through the Amlogic
+partition table, which lives in `reserved` — and a Nocturne flash overwrote it. FT's
+howto records such commands failing `Cannot find dev` afterwards ([FT: docs/flash-howto.md, "Common pitfalls"](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md)).
+So `--restore_device` and `flashthing-cli --stock` probably cannot undo a Nocturne
+flash; undoing it means raw writes, by hand or by `flash_boot_partition.py`, from
+verified copies — including of `reserved`, which no dump gives you (opening section).
+`flashthing-cli --unbrick` writes the user area only and restores nothing in the boot
+partitions ([F: lib/src/aml.rs#L1384-L1416](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1384-L1416)).
 
-## 4. Licences for anything #25 would reuse
+## 5. Starting from RAM, no storage write
 
-Anything copied from Nocturne goes under our `image/`, which is GPL-3.0. flashthing is MIT,
-so it need not live under `image/`; we would not copy it anyway, only run `flashthing-cli`.
+`superbird-tool --burn_mode [CUSTOM_FIP]` loads a custom signed FIP into RAM instead
+of the vendor's burn-mode program — it starts only from mask ROM, and must be signed
+with a key matching the SoC's fused hash ([S: superbird_tool.py#L207-L227, #L513-L518](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L207-L227)).
+`--boot_adb_kernel A|B` boots a kernel with adb from the chosen slot, "(not
+persistent)" per the tool's help. `fip-tool ramboot <fip>` does the same RAM burn load
+from mask ROM in pure Go, hardware-verified ([FT: fip-tool/README.md#L43-L44](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/fip-tool/README.md#L43-L44)).
+None of the three writes to storage.
 
-| Path upstream | Licence | Where that licence comes from |
-| --- | --- | --- |
-| `usenocturne/nocturne` : `image/kas/*.yml`, `image/Justfile`, `image/scripts/*` | GPL-3.0 | folder licence file [N: image/LICENSE](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/LICENSE) and [N: image/README.md#L181-L183](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/README.md#L181-L183) |
-| `usenocturne/nocturne` : `image/meta-nocturne/**` (distro conf, image recipes, `.wks.in`) | upstream says MIT for the layer, and the layer ships an MIT file, but the same files sit inside `image/`, whose licence file says GPL-3.0. Treat anything we take as GPL-3.0 | [N: image/meta-nocturne/README.md#L88-L90](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/README.md#L88-L90), [N: image/meta-nocturne/COPYING.MIT](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/COPYING.MIT), [N: image/LICENSE](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/LICENSE) |
-| `usenocturne/nocturne` : whole repo | GPL-3.0 claimed in the README; **no licence file at the repo root** | [N: README.md#L206-L208](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/README.md#L206-L208). Listing the tree at this commit, the licence blobs are `image/LICENSE`, `image/meta-nocturne/COPYING.MIT`, `packages/ui/LICENSE` and vendored third-party files |
-| `JoeyEamigh/yocto-superbird` : `meta-superbird/**` (classes, distro conf, wks, recipes) | **no licence file for the layer**; README says MIT | [B: README.md#L139-L142](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/README.md#L139-L142). The only licence blob in the whole tree at this commit is a vendored `meta-bridgething/recipes-devtools/bun-native/files/LICENSE.md` |
-| `JoeyEamigh/yocto-superbird` : `meta-superbird/recipes-bsp/superbird-stock-firmware/files/*.dump` (4 MiB each, vendored in git) | `CLOSED` | [B: meta-superbird/recipes-bsp/superbird-stock-firmware/superbird-stock-firmware.bb#L1-L9](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-stock-firmware/superbird-stock-firmware.bb#L1-L9) |
-| `JoeyEamigh/flashthing` : `lib/`, `cli/`, `docs/` | MIT | [F: LICENSE](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/LICENSE) |
-| `ThingLabsOSS/superbird-fip-tools` (fetched by the build; the repo also carries `stock.bootloader.bin` and `keys/aml-user-key.sig`) | recipe declares MIT for the tool | [B: meta-superbird/recipes-bsp/superbird-fip-tools/superbird-fip-tools-native_git.bb#L3-L7](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-fip-tools/superbird-fip-tools-native_git.bb#L3-L7), install of the blob at [#L36-L38](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-fip-tools/superbird-fip-tools-native_git.bb#L36-L38) |
-| `ThingLabsOSS/superbird-uboot` (fetched, not copied) | not checked | [B: meta-superbird/recipes-bsp/superbird-uboot/superbird-uboot_git.bb#L10](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-uboot/superbird-uboot_git.bb#L10) |
-| `addidotlol/terbium` : whole repo | **no licence file**, so do not copy its code. Cite it | Listing the tree at this commit with a case-insensitive name search finds no `LICENSE`, `LICENSE.md`, `COPYING` or similar ([T: tree at `419da73`](https://github.com/addidotlol/terbium/tree/419da73c8f6f9103e52fa64bf64db7408522c183)). Its own manifest index carries `"license": null` ([T: static/manifests/default.json#L11](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L11)) |
+## 6. Recommendation for #25
 
-One licence fact that matters for #25. `superbird-boot.bin`, the file
-written to `boot0` and `boot1`, is **not** blob-free. The build signs mainline U-Boot into
-a FIP and then combines it with a stock Amlogic bootloader image:
-`fip-tool sign ... && fip-tool flash ours --stock-bootloader .../stock.bootloader.bin
---signed-fip ...`
-([B: meta-superbird/recipes-bsp/superbird-uboot/superbird-uboot_git.bb#L20-L31](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-uboot/superbird-uboot_git.bb#L20-L31)).
-So "mainline U-Boot" means mainline as BL33; the first stages are still vendor firmware,
-and the board layer also keeps the stock `bootloader.dump` and `fip_a/b.dump` under
-`LICENSE = "CLOSED"`. Do not commit any of those into this repo.
+Docs only; name `superbird-tool` and `flashthing-cli`, run nothing. Every route we
+plan to document writes the bootloader or env, so rules 1 and 2 in AGENTS.md decide
+it. This PR does not touch AGENTS.md; proposed wording, for the owner:
 
-Practical rule: copy Nocturne files only under `image/` and keep them GPL-3.0. Do not copy
-files out of `meta-superbird`, because that repo has no licence file, so nothing grants us
-the copy; reference it the way Nocturne does, as an external layer pinned by commit
-([N: image/kas/nocturne.yml#L32-L38](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/kas/nocturne.yml#L32-L38)).
+> **Rule 1.** Take a full dump before the first flash and keep it out of the repo.
+> Take two dumps with `--dump_device` into two new folders and compare hashes file by
+> file — the tool ignores some device errors, so one finished run is not proof. Also
+> take raw `mmc read` copies of `reserved`, `boot0` and `boot1`; the dump does not
+> save them.
 
-## 5. Recommendation for #25
+> **Rule 2.** Never write the bootloader, `boot0`, `boot1`, env or `reserved`, except
+> as part of a whole-image flash or restore that the owner approved and for which
+> verified copies (rule 1) exist.
 
-What fits today, with every `AGENTS.md` brick-safety rule kept:
+Rule 1's additions are forced by the findings: `reserved` and the boot partitions sit
+outside every dump, and silent failures make single dumps untrustworthy. If rule 2
+stays as written the strict route is out — it cannot boot the Debian kiosk, whose
+Debian entry lives in its env (section 3). If the owner accepts these writes under
+the wording above, the way back is section 4: real, upstream-tested, and still
+unverified by us. Either way: no fastboot (rule 3 — note the Terbium button defaults
+to it), backups before anything, no dumps or `keys/` committed.
 
-1. Documentation only, as the ticket says. No image build is needed to finish #29 or to
-   write the #25 note. Flashing stays a human action (`AGENTS.md`: "Flashing is done by a
-   human, never by a coding agent").
-2. Our docs name `flashthing-cli` as the tool and never script or automate it. Nothing in
-   this repo should reach USB.
-3. Any procedure we write starts with rule 1: full dump before the first flash, kept out of
-   the repo.
-4. If we build an image later, inherit rather than copy: pin `JoeyEamigh/yocto-superbird` by
-   commit in our own `kas` file, exactly as Nocturne pins it, and keep our own files under
-   `image/` at GPL-3.0. Ask upstream to add a licence file to `yocto-superbird` instead of
-   lifting its files.
-5. Never commit `bootloader.dump`, `fip_a.dump`, `fip_b.dump`, `stock.bootloader.bin` or
-   `aml-user-key.sig`. Rule 1 also says our own dumps stay out of the repo.
-6. Never use `fastboot`, `--fastboot` or `just flash-fast` (rule 3). `flashthing-cli --fastboot`
-   looks named partitions up in the stock table and writes at their offsets
-   ([F: lib/src/fastboot/flash.rs#L495-L513](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L495-L513));
-   `just flash-fast` writes by partition label through the `fastboot` binary, with no offset
-   arithmetic, and its list of valid labels names `env` first
-   ([N: image/scripts/nocturne-flash-fast#L1-L6](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/scripts/nocturne-flash-fast#L1-L6),
-   [#L79-L83](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/scripts/nocturne-flash-fast#L79-L83)).
-7. Do not use `--stock` or `--unbrick` in anything we write up; note that they exist, and do not
-   call either one a recovery route. Neither is verified as one. `--stock` rewrites the whole stock
-   user-area layout and, in burn mode, no boot hardware partition at all, because its manifest has
-   no `writeBootPartition` step (section 2, and Route B below). `--unbrick` writes only the user
-   area, at LBA 0
-   ([F: lib/src/aml.rs#L1384-L1416](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1384-L1416)),
-   so it puts nothing back into `boot0` or `boot1`, and whether a bad write to either one is
-   recoverable at all is unverified (section 6).
-8. Keep rule 4 real: record the exact `kas` commit, the image version and the dump location
-   so a known-good image is always available.
+## 7. Not verified
 
-The blocker, and it is a single sentence of `AGENTS.md`: rule 2 says "Never write the
-bootloader or env partitions. Flash only boot, system and data, only with superbird-tool or
-flashthing." Nocturne's build does not have a mode that obeys that. The two
-`writeBootPartition` steps are emitted unconditionally by the class Nocturne inherits, and
-the new `env` partition is inside the image written at LBA 0, which also covers the stock env area
-([B: mainline-flashthing.bbclass#L87-L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L87-L91)).
-The exact rule needing an owner decision is **brick-safety rule 2 in `AGENTS.md`**. Two
-routes, not chosen here:
-
-- Route A, rule 2 unchanged: do not adopt Nocturne's mainline image. Stay on the stock boot
-  chain and write only boot, system and data. It is **not** what the Debian kiosk route does
-  today: `--restore_device`, the command our setup doc names, also writes env, both FIP copies,
-  `logo`, `dtbo_a/b`, `vbmeta_a/b`, `misc`, and `settings` when the folder carries it, and then
-  the `bootloader` partition, so rule 2 as written rules that command out too. See "The Debian
-  kiosk route" in section 2. Keeping rule 2 means restoring one partition at a time by name, and
-  `superbird-tool` has that: `--restore_partition PARTITION_NAME INPUT_FILE`
-  ([S: superbird_tool.py#L538](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L538), handler
-  [#L336-L339](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L336-L339)) — `boot_a`, `system_a` and `data`, with no
-  `env save`, no FIP copies and no `bootloader` write. The kiosk README does not use it; it names
-  only `--restore_device` ([D: README.md#L105](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/README.md#L105)), and nothing in Nocturne or
-  the pinned board layer produces such a procedure, so it is ours to write and unproven. Cost: we
-  keep carrying a boot chain we do not control, and vendor firmware stays either way, because
-  `superbird-boot.bin` also contains it (section 4).
-- Route B, rule 2 relaxed: accept that the first flash writes `boot0`, `boot1` and the new `env`
-  partition. This route was first written as "rule 1's full dump plus `flashthing-cli --stock` gets
-  us back", and that does not hold. `lib/resources/stock-meta.json` has no `writeBootPartition` step
-  at all, and the burn-mode `restorePartition` handler is `restore_partition`, which writes into the
-  named partition at its own offset and never selects a boot hardware partition
-  ([F: lib/src/aml.rs#L1218-L1232](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1218-L1232)),
-  so `--stock`
-  in burn mode restores the user-area `bootloader` and the stock partitions and leaves `boot0` and
-  `boot1` as the Nocturne flash left them
-  ([F: lib/resources/stock-meta.json#L13-L147](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/resources/stock-meta.json#L13-L147)).
-  The path in flashthing that does write both is `restorePartition` with `name: "bootloader"` under
-  `--fastboot` — a raw write at user-area LBA 0, then `write_boot_hwpart(1)` and
-  `write_boot_hwpart(2)`
-  ([F: lib/src/fastboot/flash.rs#L477-L488](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L477-L488))
-  — and rule 3 bans `fastboot`. Rule 1 does not close the gap either: `cmd_dump_device` names
-  `bootloader`, `env`, the standard, system and userdata partitions, and never names `boot0` or
-  `boot1`, so the "full dump" as documented does not show those two hardware partitions being backed
-  up ([S: superbird_tool.py#L342-L356](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L342-L356)).
-  **There is therefore no verified way back for `boot0` and `boot1` today.** Before this route can be
-  chosen it needs a tested way to dump and restore both hardware partitions, with evidence that it
-  works. If the owner chooses it after that, rule 2 needs an explicit wording change. This ticket does
-  not change `AGENTS.md`.
-
-A third fact worth having in that decision: later updates are a different matter from the
-first flash. The image carries A/B slots (`boot_b` and `root_b` in the kickstart), and the
-image docs list full and delta `.swu` OTA payloads
-([N: image/README.md#L34-L35](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/README.md#L34-L35))
-and say "Full SWUs stream zstd-compressed boot and rootfs members directly into the inactive
-slot"
-([N: image/README.md#L94](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/README.md#L94)).
-So after the first flash, day-to-day writes look like `boot_a/b`, `root_a/b` and `bandaid`.
-I did not audit the update manifest generator or the device-side updater, so I make no claim
-here about whether an update can touch `boot0`/`boot1`; see below.
-
-## 6. Not verified
-
-- What `libsuperbird` puts on the wire. Terbium's burn-mode runner forwards its steps to that
-  package (`bird.writeBootPartition`, `bird.writeUserArea`, `bird.restorePartition`,
-  `bird.writeEnv`), and the `STOCK_META` fallback and the stock partition table its fastboot
-  runner reuses come from it too
-  ([T: src/lib/flasher/burn-mode-runner.ts#L54-L76](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L54-L76),
-  [T: src/lib/flasher/archive.ts#L3](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/archive.ts#L3),
-  [#L136-L143](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/archive.ts#L136-L143),
-  [T: package.json#L53](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/package.json#L53)). It is an npm dependency (`libsuperbird@^0.3.2`),
-  not vendored in the repo, so its burn-mode commands, and the units of the stock offsets the
-  fastboot runner reuses, were not read here.
-- The overlap paragraph in section 2, and the two lists of starts under it. It is my arithmetic:
-  image geometry from the kickstart and the MiB defaults, the new layout's starts from the same
-  numbers and the `--align 4096` in every `part` line, stock offsets from `lib/src/partitions.rs`. I
-  did not measure a real `.wic` (images were not downloaded), and GPT and alignment padding make the
-  exact starts and end uncertain, including the new `env` start near LBA 8192 and where `root_a`
-  begins. (guess)
-- Where the Amlogic BootROM actually reads BL33 from, the `boot0`/`boot1` hardware partitions
-  or the stock `bootloader` area at user-area LBA 0. The Nocturne path covers both, `boot0` and
-  `boot1` with the boot image and that user-area with the new GPT, so the two answers do not depend
-  on this. (guess)
-- `lib/src/partitions.rs` documents its `offset` field as "Offset in bytes"
-  ([F: lib/src/partitions.rs#L10-L11](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L10-L11))
-  while the fastboot path passes that value where a start LBA is expected
-  ([F: lib/src/fastboot/flash.rs#L505-L513](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L505-L513)).
-  I read those numbers as LBAs. Unconfirmed upstream behaviour.
-- What an OTA writes. `just flash` is a full flash. The `.swu` payloads are described in the
-  docs (section 5), but I did not read the code that builds them or the code on the device
-  that applies them.
-- Whether a bad `boot0`/`boot1` write is recoverable without opening the device. Nothing in the
-  sources read here says it is: burn-mode `--unbrick` writes only the user area, and `unbrick.bin` is
-  a binary I did not open; `--stock` in burn mode has no `writeBootPartition` step; and
-  `cmd_dump_device` never names either hardware partition, so the documented dump does not show a
-  copy of them being taken (Route B in section 5).
-- Whether `superbird-boot.bin` clears the size check on Terbium's fastboot path.
-  `writeBootHwpart` refuses to flash a boot image carrying non-zero content past the 2 MiB hardware
-  partition
-  ([T: src/lib/flasher/fastboot-runner.ts#L295-L303](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L295-L303)),
-  and the blob was not opened, so it is unresolved whether that path writes `boot0` and `boot1` or
-  throws on the first step and writes neither.
-- The contents of the current release artifact `nocturne_image_v4.1.10.zip`. I read the
-  asset name through the API only; the file was not downloaded. Whether it wraps the
-  `*-flashthing.zip` files is inferred from the docs. (guess)
-- Neither top-level licence claim rests on a licence file for the whole repo, which is what
-  section 4 says of both, and neither was confirmed with upstream. `usenocturne/nocturne` has
-  `image/LICENSE` and `image/meta-nocturne/COPYING.MIT` and nothing at its root;
-  `JoeyEamigh/yocto-superbird` has one vendored third-party file,
-  `meta-bridgething/recipes-devtools/bun-native/files/LICENSE.md`, and nothing for
-  `meta-superbird`; `addidotlol/terbium` has no licence file at all.
-- `SUPERBIRD_*_PART_SIZE` are `?=` defaults; I checked `superbird.conf` and
-  `image/meta-nocturne/conf/distro/nocturne.conf` for overrides and found none there. Other
-  config layers were not checked.
-- Whether the Debian kiosk release ships a `bootloader.dump` in its image folder. That decides
-  whether the last step of `--restore_device` writes the `bootloader` partition or just prints
-  its failure message ([S: superbird_tool.py#L402-L406](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L402-L406)). The
-  archive was not downloaded.
-- Nothing was executed, built, opened or flashed. There is no hardware evidence in this doc.
+- The burn-mode program on the device matching `spsgsb/uboot` at the cited commit, and
+  with it everything in section 2 including which regions `download store` writes — `(guess)`.
+- Whether `superbird-boot.bin` clears Terbium's fastboot 2 MiB check (blob not opened).
+- The ~1.3 GiB span: geometry arithmetic, not measured on a `.wic` file.
+- Whether the `reserved` key area holds anything unique to one device.
+- `libsuperbird`, the npm dependency behind Terbium's burn-mode runner, was not read.
+- Whether the current kiosk release folder carries `bootloader.dump`.
+- The `bishopdynamics/superbird-tool` fork the kiosk README names — its code was not read.
+- The contents of the OTA `.swu` payload.
+- Nothing was executed, built, opened or flashed. There is no hardware evidence here.
