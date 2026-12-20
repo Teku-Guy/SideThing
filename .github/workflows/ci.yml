@@ -82,7 +82,8 @@ jobs:
     # The Python device core until #28 replaces it. 3.9 is what the Car Thing's
     # Debian 11 ships; the rest are the versions on the owner's PC.
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # Pinned: setup-python has no 3.9 build for newer Ubuntu releases.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
