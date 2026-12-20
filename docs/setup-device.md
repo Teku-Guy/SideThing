@@ -8,9 +8,9 @@ bans: "Never write the bootloader or env partitions. Flash only boot, system and
 They wait for the owner to change that rule; this doc neither changes it nor assumes it has. Step 6 writes `logo`, also outside
 rule 2's allow list, so the owner should rule on that too.
 
-**A dump is not the whole way back.** Restoring a folder that holds a `bootloader.dump` does not stop at the user area: it also
-attempts `boot0` and `boot1`, and `--dump_device` saves neither `reserved` nor `boot0` nor `boot1` ([research/nocturne-flash.md §2-3](research/nocturne-flash.md)).
-Step 4 backs up those three; until it has run, steps 7 and 8 have no verified way back.
+**A dump is not the whole way back.** A restore with a `bootloader.dump` in the folder also attempts `boot0` and `boot1`, and
+`--dump_device` saves neither of those nor `reserved` ([research](research/nocturne-flash.md), sections 2 and 3). For `boot0` and `boot1` the way back is the
+stock image that upstream ships (step 5). Debian does not write `reserved`, so its missing copy matters only for Nocturne.
 
 **Nocturne and Terbium stay out of this procedure.** Debian does not write `reserved`. Nocturne does, and `reserved` holds the
 Amlogic partition table that every name-based command, including these restores, resolves partitions through, so a Nocturne
@@ -63,17 +63,18 @@ The plan: prove the way back first (steps 1 to 7), then flash an image (step 8),
      No output means the two dumps match; hashing several gigabytes takes a while. (guess)
    - Any difference, even one only in `data` or `settings`: stop until a person knows why.
 
-4. Save raw copies of `reserved`, `boot0` and `boot1`. Blocked; do not improvise it. (guess)
-   - No command in the pinned tool reads them, and the tool refuses to read `reserved` ([research/nocturne-flash.md](research/nocturne-flash.md)).
-   - This step waits for a small read-only script that is reviewed first, then run by the owner; this doc gives no commands for
-     it on purpose. Store the copies with the dumps from step 5, out of any repo.
+4. Save raw copies of `reserved`, `boot0` and `boot1`. (guess)
+   - No command in the pinned tool reads them ([research](research/nocturne-flash.md)). This waits for a small read-only script that is reviewed first and run
+     by the owner. Do not improvise it.
+   - Good to have before Debian, and required before any image that writes `reserved`, such as Nocturne.
 
 5. Keep copies. (guess)
    - Copy both dumps, their hashes and the step 4 copies to storage that is not on this PC; a backup on the PC that does the
      flashing is not a backup. Never put a dump in this repo or any repo (`AGENTS.md` rule 1).
-   - A dump saves what is on the device now, which may not be factory Spotify firmware: if the device is already custom, the
-     dumps restore the custom state, not factory. So keep a verified stock image as a second way back too; the owner still has
-     to pick and check one, so this doc links none.
+   - A dump saves what is on the device now, which may not be factory Spotify firmware. Keep a stock image as a second way
+     back. The owner still has to pick and check one, so this doc links none.
+   - Keep a copy of `ThingLabsOSS/superbird-fip-tools` too. Its `python/flash_boot_partition.py stock` puts the stock `boot0`
+     and `boot1` back in burn mode ([flash-howto.md](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md)).
 
 6. Test one harmless write. (guess)
    - Put the device back in USB Mode (step 2), then rewrite one small partition with the bytes it already holds:
@@ -82,24 +83,19 @@ The plan: prove the way back first (steps 1 to 7), then flash an image (step 8),
 
 7. Test the full way back. Do not run until the owner changes rule 2 (note at the top). (guess)
    - In USB Mode, run `python3 superbird_tool.py --restore_device backup-1`. Use the tool's default transfer and add no
-     `--slow_burn` or `--slower_burn`: nothing checked here shows those paths report failures any better. On the default path
-     the bootloader file is truncated to 2 MiB, and whether that write reaches all three targets is a `(guess)` ([research/nocturne-flash.md §2](research/nocturne-flash.md)).
+     `--slow_burn` or `--slower_burn`: nothing checked here shows those paths report failures any better.
    - What it writes, in order: `env` first of everything, from the folder's `env.txt`; then `fip_a`, `fip_b`, `logo`, `dtbo_a`,
      `dtbo_b`, `vbmeta_a`, `vbmeta_b`, `boot_a`, `boot_b` and `misc`; then `system_a` and `system_b`; then `data` and `settings`
      if the folder carries them; and the `bootloader` partition last, and only if the folder holds a `bootloader.dump`. That
      last write attempts the user-area mirror **and** `boot0` and `boot1` ([research/nocturne-flash.md §2-3](research/nocturne-flash.md)).
-   - This route leaves `reserved` alone, so step 4 is the only backup it has.
    - This step carries some risk; no write to a boot chain is risk-free. Do it before any new image anyway, because the thing
      being proven is the way back: if it breaks, it breaks while the device still holds only what it held at the start, with two
      verified dumps in hand and nothing new to confuse the forensics.
-   - Here too a failed `amlmmc` command is swallowed, so the run can print "Device restore complete. Replug your Car Thing to
-     start using it." after a write the device rejected. The `Flashing bootloader failed. If you encounter any issues, try
-     flashing again.` message means the folder held no `bootloader.dump`, not that a write failed, so it never appears for a
-     write the device rejected ([research/nocturne-flash.md §3](research/nocturne-flash.md)).
-   - A bad bootloader write is not the unrecoverable case. Upstream documents that mask ROM USB mode comes up even after `boot0`
-     and `boot1` are wiped — buttons 1+4 held at power-on, then `--burn_mode` — and that burn mode can rewrite `boot0` and
-     `boot1` from stock images; upstream says it checked this by zeroing the eMMC user area and reflashing everything from USB.
-     This project has run none of it ([research/nocturne-flash.md §4](research/nocturne-flash.md)).
+   - "Device restore complete" is not proof. The device's answer after the bootloader write is ignored, and a
+     `Flashing bootloader failed` message only means the folder held no `bootloader.dump` ([research](research/nocturne-flash.md), section 3).
+   - A bad bootloader write should be recoverable. Upstream says USB Mode comes up even with `boot0` and `boot1` wiped, and
+     that it tested recovery by zeroing the user area and flashing everything again over USB. This project has not tested it
+     ([research](research/nocturne-flash.md), section 4).
    - When it prints "Device restore complete", replug without holding any button and check the device works as before. Only a
      pass here proves the way back.
 
@@ -114,6 +110,7 @@ The plan: prove the way back first (steps 1 to 7), then flash an image (step 8),
 
 9. If something breaks. (guess)
    - Go back to step 2, then run step 7 with `backup-1`. If that fails, retry with `backup-2`.
+   - If it still does not boot, restore the stock `boot0` and `boot1` as in step 5, then run step 7 again.
    - What this cannot fix: hardware faults, and a USB recovery mode that no longer connects. If `--find_device` never finds
      the device again, no software step left here can help; these dumps cover only writes that left the device reachable.
 
