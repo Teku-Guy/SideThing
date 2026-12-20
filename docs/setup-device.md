@@ -3,10 +3,9 @@
 Nothing here has been run on this project's device yet. Steps marked (guess) need checking, and that is nearly all of the doc.
 A person does every step by hand (`AGENTS.md`: "Flashing is done by a human, never by a coding agent").
 
-**Steps 7 and 8 are blocked today.** Both write the `env` and `bootloader` partitions, which brick-safety rule 2 in `AGENTS.md`
-bans: "Never write the bootloader or env partitions. Flash only boot, system and data, only with superbird-tool or flashthing."
-They wait for the owner to change that rule; this doc neither changes it nor assumes it has. Step 6 writes `logo`, also outside
-rule 2's allow list, so the owner should rule on that too.
+**Follow the brick-safety rules in `AGENTS.md`.** Steps 7 and 8 write env and the bootloader. Rule 2 allows that only when the
+owner approved that run and everything it overwrites can be put back, so do the steps in order and stop
+if one fails. Debian does not need step 4.
 
 **A dump is not the whole way back.** A restore with a `bootloader.dump` in the folder also attempts `boot0` and `boot1`, and
 `--dump_device` saves neither of those nor `reserved` ([research](research/nocturne-flash.md), sections 2 and 3). For `boot0` and `boot1` the way back is the
@@ -81,7 +80,7 @@ The plan: prove the way back first (steps 1 to 7), then flash an image (step 8),
      `python3 superbird_tool.py --restore_partition logo backup-1/logo.dump` ([superbird_tool.py#L335-L339, #L538-L539](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L335-L339)).
    - Unplug, then plug in without holding any button. It should boot with its logo, same as before. If it does not boot: step 9.
 
-7. Test the full way back. Do not run until the owner changes rule 2 (note at the top). (guess)
+7. Test the full way back. (guess)
    - In USB Mode, run `python3 superbird_tool.py --restore_device backup-1`. Use the tool's default transfer and add no
      `--slow_burn` or `--slower_burn`: nothing checked here shows those paths report failures any better.
    - What it writes, in order: `env` first of everything, from the folder's `env.txt`; then `fip_a`, `fip_b`, `logo`, `dtbo_a`,
@@ -99,8 +98,8 @@ The plan: prove the way back first (steps 1 to 7), then flash an image (step 8),
    - When it prints "Device restore complete", replug without holding any button and check the device works as before. Only a
      pass here proves the way back.
 
-8. Only then flash the Debian image. Do not run until the owner changes rule 2: `--restore_device` writes env and, with a
-   `bootloader.dump` in the folder, the bootloader, exactly as in step 7. (guess)
+8. Only after step 7 passes, flash the Debian image. It writes env and, with a `bootloader.dump` in the folder, the
+   bootloader, as in step 7. (guess)
    - Download the landscape release of <https://github.com/bishopdynamics/superbird-debian-kiosk>.
    - The kiosk README names `github.com/bishopdynamics/superbird-tool`, a different, older fork. This doc uses the ThingLabsOSS
      tool pinned in step 1, and pairing that tool with this image is untested `(guess)` ([research/nocturne-flash.md](research/nocturne-flash.md)).

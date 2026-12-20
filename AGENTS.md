@@ -36,9 +36,9 @@ Flashing is never handed off: it stays with the owner.
 The app (everything outside `image/`) is MIT. Nocturne is GPL-3.0, so anything copied or adapted from it, including Yocto recipes, goes under `image/` and that folder is GPL-3.0 with its own LICENSE file. Never copy Nocturne code into the MIT parts.
 
 ## Brick safety (hard rules)
-The Car Thing's USB recovery mode lives in its read-only boot ROM, so a full backup can always restore it. Only these rules keep that true:
-1. Take a full dump before the first flash, and keep it out of the repo.
-2. Never write the bootloader or env partitions. Flash only boot, system and data, only with superbird-tool or flashthing.
+The Car Thing's USB recovery mode lives in its read-only boot ROM, so a bad flash should be recoverable as long as we can put back everything it overwrote. These rules keep that true. The sources are in [`docs/research/nocturne-flash.md`](docs/research/nocturne-flash.md), and the steps in [`docs/setup-device.md`](docs/setup-device.md).
+1. Before the first flash, take two full dumps into two new folders and compare their hashes, because the tool can hide errors. Keep copies off the PC and out of the repo. The dump does not save `reserved`, `boot0` or `boot1`: save raw copies of those before any image that writes `reserved`, such as Nocturne.
+2. Never write the bootloader, `boot0`, `boot1`, env or `reserved`, unless the owner approved that flash or restore and everything it overwrites can be put back from checked copies or stock images. Use only superbird-tool or flashthing, plus superbird-fip-tools to put back stock `boot0` and `boot1`.
 3. Never run any `fastboot` command (`fastboot flashing unlock` has bricked every device it was tried on).
 4. Every image change keeps a known-good image to fall back to.
 5. Flashing is done by a human, never by a coding agent.
@@ -60,7 +60,8 @@ Suggested flow per feature:
 
 ## Commands
 - Device core tests: `cd device/core && python3 -m unittest discover -s tests`
-- Agent build: `cd agent && cargo build` (Windows-only features are behind `cfg(windows)`)
+- Rust, from the repo root: `cargo build --workspace` and `cargo test --workspace` (Windows-only features are behind `cfg(windows)`)
+- Before a PR: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 
 ## Machines
 - **Car Thing**: Amlogic S905D2, 512 MB RAM, 800x480 touch, dial + 4 buttons + settings button. Debian 11 kiosk image.
