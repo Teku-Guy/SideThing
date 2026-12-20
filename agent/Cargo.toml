@@ -4,5 +4,14 @@ version = "0.1.0"
 edition = "2021"
 description = "Side Thing PC agent: media, stats, actions and power for the Car Thing"
 license = "MIT"
+# Two programs come from this package, so `cargo run -p sidething-agent` has to
+# be told which one `run` means: the one a person types at.
+default-run = "sidething-agent"
+
+# One code base, two programs: the library holds everything, and the two
+# programs under src/ differ only in whether they own a window.
+[lib]
+name = "sidething_agent"
+path = "src/lib.rs"
 
 [dependencies]
