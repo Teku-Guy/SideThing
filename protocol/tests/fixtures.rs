@@ -4,11 +4,17 @@
 //! JSON, and `invalid/` frames must fail for the reason their name says.
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 use serde_json::Value;
-use sidething_protocol::{Envelope, ErrorKind, MessageType, Payload};
+use sidething_protocol::{
+    Control, EngineKind, Envelope, ErrorKind, InputAction, MediaCommandKind, MediaSource,
+    MessageType, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind,
+};
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
 const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid");
@@ -309,6 +315,102 @@ fn the_crate_knows_exactly_the_types_v1_uses() {
         known, expected,
         "the crate and the table in PROTOCOL.md disagree about v1 types"
     );
+}
+
+/// One row per value of every enum in the crate, next to the exact text
+/// PROTOCOL.md gives for it. Most of these spellings appear in no fixture, so
+/// without this table a typo in a `rename_all` or a `rename` would pass.
+#[test]
+fn every_enum_value_is_written_and_read_as_the_text_in_protocol_md() {
+    fn check<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, text: &str) {
+        let written = serde_json::to_string(&value)
+            .unwrap_or_else(|e| panic!("{value:?} cannot be written: {e}"));
+        assert_eq!(written, format!("\"{text}\""), "{value:?} is not `{text}`");
+        let read: T = serde_json::from_str(&written)
+            .unwrap_or_else(|e| panic!("`{text}` does not read back: {e}"));
+        assert_eq!(read, value, "`{text}` does not read as {value:?}");
+    }
+
+    // control: "dial"|"b1".."b4"|"settings"|"dial_press"
+    for (value, text) in [
+        (Control::Dial, "dial"),
+        (Control::B1, "b1"),
+        (Control::B2, "b2"),
+        (Control::B3, "b3"),
+        (Control::B4, "b4"),
+        (Control::Settings, "settings"),
+        (Control::DialPress, "dial_press"),
+    ] {
+        check(value, text);
+    }
+    // action: "turn"|"press"|"hold"|"release"
+    for (value, text) in [
+        (InputAction::Turn, "turn"),
+        (InputAction::Press, "press"),
+        (InputAction::Hold, "hold"),
+        (InputAction::Release, "release"),
+    ] {
+        check(value, text);
+    }
+    // source: "spotify"|"pc"|"phone"
+    for (value, text) in [
+        (MediaSource::Spotify, "spotify"),
+        (MediaSource::Pc, "pc"),
+        (MediaSource::Phone, "phone"),
+    ] {
+        check(value, text);
+    }
+    // media.command: "play_pause"|"next"|"prev"|"seek"|"skip_seconds"|"volume"
+    for (value, text) in [
+        (MediaCommandKind::PlayPause, "play_pause"),
+        (MediaCommandKind::Next, "next"),
+        (MediaCommandKind::Prev, "prev"),
+        (MediaCommandKind::Seek, "seek"),
+        (MediaCommandKind::SkipSeconds, "skip_seconds"),
+        (MediaCommandKind::Volume, "volume"),
+    ] {
+        check(value, text);
+    }
+    // engine: "llama.cpp"|"basalt"|"strata"
+    for (value, text) in [
+        (EngineKind::LlamaCpp, "llama.cpp"),
+        (EngineKind::Basalt, "basalt"),
+        (EngineKind::Strata, "strata"),
+    ] {
+        check(value, text);
+    }
+    // phase: "work"|"break"|"idle"
+    for (value, text) in [
+        (PomodoroPhase::Work, "work"),
+        (PomodoroPhase::Break, "break"),
+        (PomodoroPhase::Idle, "idle"),
+    ] {
+        check(value, text);
+    }
+    // pomodoro.command: "start"|"pause"|"skip"|"reset"
+    for (value, text) in [
+        (PomodoroCommandKind::Start, "start"),
+        (PomodoroCommandKind::Pause, "pause"),
+        (PomodoroCommandKind::Skip, "skip"),
+        (PomodoroCommandKind::Reset, "reset"),
+    ] {
+        check(value, text);
+    }
+    // power.command: "sleep"|"shutdown"|"wake"
+    for (value, text) in [
+        (PowerCommandKind::Sleep, "sleep"),
+        (PowerCommandKind::Shutdown, "shutdown"),
+        (PowerCommandKind::Wake, "wake"),
+    ] {
+        check(value, text);
+    }
+
+    // The `type` of the envelope is an enum too, and its names are in no enum.
+    for name in V1_TYPES {
+        let kind = MessageType::from_name(name);
+        assert!(kind.is_known(), "`{name}` should be a known type");
+        assert_eq!(kind.as_str(), name, "`{name}` is not round-tripped");
+    }
 }
 
 #[test]
