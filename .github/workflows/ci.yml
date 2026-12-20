@@ -1,0 +1,79 @@
+name: CI
+
+# A pull request runs this once, on the pull request. The push trigger is for
+# main only: a push to a pull request branch fires pull_request and nothing
+# else, so a branch with an open pull request is not built twice.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Only the repository contents are read. No secrets, and no pull_request_target,
+# so code from a fork runs with a read-only token and nothing else to reach.
+permissions:
+  contents: read
+
+# A new commit cancels the older run of the same pull request. Runs on main have
+# no pull request number, so each gets its own group and finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    strategy:
+      # Both operating systems run to the end, so a Windows failure does not
+      # cancel the Linux run that would have shown whether it also broke.
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show the toolchain the runner ships with
+        shell: bash
+        run: rustup show active-toolchain
+
+      # The runners ship rustup, so the two required components are asked for
+      # from it rather than from a third-party setup action. Ubuntu 24.04 lists
+      # rustfmt but not clippy in its installed-tools readme, so this makes the
+      # run not depend on which components the image happens to carry.
+      - name: Add rustfmt and clippy
+        shell: bash
+        run: rustup component add rustfmt clippy
+
+      # Keyed on the OS and Cargo.lock, the pattern the cache action documents
+      # for Cargo. runner.os separates Windows from Linux, so no cache is ever
+      # restored across an OS. The restore-keys prefix falls back to the cache
+      # from the last Cargo.lock, so a dependency change reuses most of it.
+      # Cargo rebuilds whatever target is missing, so a partial cache costs
+      # time, not a wrong answer.
+      - name: Cache the cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Test
+        run: cargo test --workspace --locked
