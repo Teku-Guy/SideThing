@@ -1,7 +1,8 @@
 //! `encode` is the only way a frame leaves this crate, so what it writes has to
 //! be a frame some receiver accepts: a `type` and a `payload` that belong
-//! together, and numbers JSON can actually hold. These tests build envelopes by
-//! hand, which is exactly how a caller gets a bad pair onto the link.
+//! together, a `from` that names a sender, and numbers JSON can actually hold.
+//! These tests build envelopes by hand, which is exactly how a caller gets a
+//! bad value onto the link.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -493,5 +494,44 @@ fn every_finite_number_still_encodes() {
         let back =
             Envelope::decode(&text).unwrap_or_else(|e| panic!("{value} was written badly: {e}"));
         assert_eq!(back, envelope);
+    }
+}
+
+#[test]
+fn encode_refuses_an_agent_name_that_decode_would_refuse() {
+    // `Source::Agent` is public and holds a plain `String`, so a caller can put
+    // any name in it and `as_str` writes it verbatim:
+    // `Source::Agent("My PC".to_string())` goes out as `"from":"agent:My PC"`,
+    // which `decode` refuses. Such a frame would be readable by nobody but the
+    // sender, so `encode` has to stop it leaving.
+    for rig in ["My PC", "my rig", "Desktop", ""] {
+        let envelope = Envelope {
+            from: Source::Agent(rig.to_string()),
+            ..frame(MessageType::Hello, sample(&MessageType::Hello))
+        };
+        let wire = format!("agent:{rig}");
+        let error = envelope
+            .encode()
+            .expect_err(&format!("`{wire}` is not a sender decode takes"));
+        assert_eq!(error.kind(), ErrorKind::InvalidFrom, "for `{wire}`");
+        assert!(
+            error.to_string().contains(&wire),
+            "the error should name the `from` value it refused: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_rig_name_decode_accepts_still_encodes() {
+    // The rule is only about names the schema pattern would not match.
+    for rig in ["desktop", "laptop-rig", "a", "rig-2", "x1-2"] {
+        let envelope = Envelope {
+            from: Source::Agent(rig.to_string()),
+            ..frame(MessageType::Hello, sample(&MessageType::Hello))
+        };
+        let text = written(&envelope, Path::new("agent"));
+        let back = Envelope::decode(&text)
+            .unwrap_or_else(|e| panic!("`agent:{rig}` was written badly: {e}"));
+        assert_eq!(back, envelope, "`agent:{rig}` changed on the round trip");
     }
 }

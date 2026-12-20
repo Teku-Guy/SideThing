@@ -118,11 +118,18 @@ impl Envelope {
     /// Write this frame as one line of JSON.
     ///
     /// Refuses a frame no receiver would take: a `v` this build does not speak,
-    /// a `payload` that does not belong to `kind`, and a payload holding a
-    /// number that is not finite, which JSON would carry as `null`.
+    /// an `Agent` rig name `Source::parse` would refuse — `Source::Agent("My
+    /// PC")` would otherwise write `"from":"agent:My PC"`, which no `decode`
+    /// takes back — a `payload` that does not belong to `kind`, and a payload
+    /// holding a number that is not finite, which JSON would carry as `null`.
     pub fn encode(&self) -> Result<String, ProtocolError> {
         if self.v != PROTOCOL_VERSION {
             return Err(ProtocolError::UnsupportedVersion(i64::from(self.v)));
+        }
+        if let Source::Agent(rig) = &self.from {
+            if !is_rig(rig) {
+                return Err(ProtocolError::InvalidFrom(self.from.as_str().into_owned()));
+            }
         }
         self.payload.check_type(&self.kind)?;
         self.payload.check_finite()?;

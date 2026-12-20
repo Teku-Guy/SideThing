@@ -491,7 +491,7 @@ impl Payload {
 
     /// Refuse a payload holding a number that is not finite. `serde_json` writes
     /// a NaN or an infinity as `null`, PROTOCOL.md has no null in any of these
-    /// fields, and the frame would come back from `decode` a `FieldType`
+    /// fields, and the frame would come back from `decode` an `InvalidPayload`
     /// rejection. Every `f64` field of a known payload is named here by the path
     /// the receiver reads it under, so the message says which one to go fix.
     pub(crate) fn check_finite(&self) -> Result<(), ProtocolError> {

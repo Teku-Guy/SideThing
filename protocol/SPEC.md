@@ -57,8 +57,9 @@ validation library is not affordable here. Ticket #14 set that limit.
   refuses to write a frame whose `v` is not what this build speaks.
 - `encode` refuses a `type` and a `payload` that were not built as a pair — an
   `Unknown` naming a type this build knows, an `Unknown` payload that is not an
-  object, a typed payload under the wrong type — so every frame `encode` writes
-  is one `decode` takes back.
+  object, a typed payload under the wrong type — and an `Agent` whose rig name
+  `Source::parse` would refuse, so `Source::Agent("My PC")` cannot write
+  `"from":"agent:My PC"`. Every frame `encode` writes is one `decode` takes back.
 - `encode` refuses a payload holding a NaN or an infinity in any `f64` field,
   because `serde_json` writes those as `null` and the receiver would reject the
   frame it got.
