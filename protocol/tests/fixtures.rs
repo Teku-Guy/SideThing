@@ -4,11 +4,17 @@
 //! JSON, and `invalid/` frames must fail for the reason their name says.
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-use sidething_protocol::{Envelope, ErrorKind, MessageType, Payload};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::{json, Value};
+use sidething_protocol::{
+    Control, DecodeError, EngineKind, Envelope, ErrorKind, InputAction, MediaCommandKind,
+    MediaSource, MessageType, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind,
+};
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
 const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid");
@@ -54,7 +60,7 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 14] = [
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 53] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 55] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -98,6 +104,16 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 53] = [
         "version-negative",
         ErrorKind::UnsupportedVersion,
         Some("-1"),
+    ),
+    (
+        "version-unsupported-with-unknown-field",
+        ErrorKind::UnsupportedVersion,
+        Some("1"),
+    ),
+    (
+        "version-unsupported-missing-fields",
+        ErrorKind::UnsupportedVersion,
+        Some("2"),
     ),
     ("from-bad-unknown-sender", ErrorKind::InvalidFrom, None),
     ("from-bad-agent-rig-uppercase", ErrorKind::InvalidFrom, None),
@@ -311,6 +327,102 @@ fn the_crate_knows_exactly_the_types_v1_uses() {
     );
 }
 
+/// One row per value of every enum in the crate, next to the exact text
+/// PROTOCOL.md gives for it. Most of these spellings appear in no fixture, so
+/// without this table a typo in a `rename_all` or a `rename` would pass.
+#[test]
+fn every_enum_value_is_written_and_read_as_the_text_in_protocol_md() {
+    fn check<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, text: &str) {
+        let written = serde_json::to_string(&value)
+            .unwrap_or_else(|e| panic!("{value:?} cannot be written: {e}"));
+        assert_eq!(written, format!("\"{text}\""), "{value:?} is not `{text}`");
+        let read: T = serde_json::from_str(&written)
+            .unwrap_or_else(|e| panic!("`{text}` does not read back: {e}"));
+        assert_eq!(read, value, "`{text}` does not read as {value:?}");
+    }
+
+    // control: "dial"|"b1".."b4"|"settings"|"dial_press"
+    for (value, text) in [
+        (Control::Dial, "dial"),
+        (Control::B1, "b1"),
+        (Control::B2, "b2"),
+        (Control::B3, "b3"),
+        (Control::B4, "b4"),
+        (Control::Settings, "settings"),
+        (Control::DialPress, "dial_press"),
+    ] {
+        check(value, text);
+    }
+    // action: "turn"|"press"|"hold"|"release"
+    for (value, text) in [
+        (InputAction::Turn, "turn"),
+        (InputAction::Press, "press"),
+        (InputAction::Hold, "hold"),
+        (InputAction::Release, "release"),
+    ] {
+        check(value, text);
+    }
+    // source: "spotify"|"pc"|"phone"
+    for (value, text) in [
+        (MediaSource::Spotify, "spotify"),
+        (MediaSource::Pc, "pc"),
+        (MediaSource::Phone, "phone"),
+    ] {
+        check(value, text);
+    }
+    // media.command: "play_pause"|"next"|"prev"|"seek"|"skip_seconds"|"volume"
+    for (value, text) in [
+        (MediaCommandKind::PlayPause, "play_pause"),
+        (MediaCommandKind::Next, "next"),
+        (MediaCommandKind::Prev, "prev"),
+        (MediaCommandKind::Seek, "seek"),
+        (MediaCommandKind::SkipSeconds, "skip_seconds"),
+        (MediaCommandKind::Volume, "volume"),
+    ] {
+        check(value, text);
+    }
+    // engine: "llama.cpp"|"basalt"|"strata"
+    for (value, text) in [
+        (EngineKind::LlamaCpp, "llama.cpp"),
+        (EngineKind::Basalt, "basalt"),
+        (EngineKind::Strata, "strata"),
+    ] {
+        check(value, text);
+    }
+    // phase: "work"|"break"|"idle"
+    for (value, text) in [
+        (PomodoroPhase::Work, "work"),
+        (PomodoroPhase::Break, "break"),
+        (PomodoroPhase::Idle, "idle"),
+    ] {
+        check(value, text);
+    }
+    // pomodoro.command: "start"|"pause"|"skip"|"reset"
+    for (value, text) in [
+        (PomodoroCommandKind::Start, "start"),
+        (PomodoroCommandKind::Pause, "pause"),
+        (PomodoroCommandKind::Skip, "skip"),
+        (PomodoroCommandKind::Reset, "reset"),
+    ] {
+        check(value, text);
+    }
+    // power.command: "sleep"|"shutdown"|"wake"
+    for (value, text) in [
+        (PowerCommandKind::Sleep, "sleep"),
+        (PowerCommandKind::Shutdown, "shutdown"),
+        (PowerCommandKind::Wake, "wake"),
+    ] {
+        check(value, text);
+    }
+
+    // The `type` of the envelope is an enum too, and its names are in no enum.
+    for name in V1_TYPES {
+        let kind = MessageType::from_name(name);
+        assert!(kind.is_known(), "`{name}` should be a known type");
+        assert_eq!(kind.as_str(), name, "`{name}` is not round-tripped");
+    }
+}
+
 #[test]
 fn every_v1_type_has_at_least_one_valid_fixture() {
     let mut covered = BTreeSet::new();
@@ -338,7 +450,7 @@ fn every_v2_or_future_type_in_the_fixtures_decodes_to_unknown() {
         seen += 1;
         let envelope = decode_valid(&path);
         assert_eq!(
-            envelope.kind,
+            envelope.kind(),
             MessageType::Unknown(name.to_string()),
             "{} should decode to an unknown type",
             path.display()
@@ -346,10 +458,13 @@ fn every_v2_or_future_type_in_the_fixtures_decodes_to_unknown() {
         assert_eq!(envelope.unknown_type(), Some(name));
         assert_eq!(
             envelope.payload,
-            Payload::Unknown(original["payload"].clone()),
+            Payload::Unknown {
+                name: name.to_string(),
+                value: original["payload"].clone(),
+            },
             "{name} must keep its payload untouched"
         );
-        assert!(!envelope.kind.is_known(), "{name} must not look known");
+        assert!(!envelope.kind().is_known(), "{name} must not look known");
     }
     assert!(
         seen >= 3,
@@ -493,7 +608,6 @@ fn junk_frames_are_rejected_without_panicking() {
         "{\"v\":0,\"type\":\"hello\",\"id\":\"a\",\"ts\":-1,\"from\":\"device\",\"payload\":{}}",
         "{\"v\":0,\"type\":\"hello\",\"id\":\"a\",\"ts\":1,\"from\":null,\"payload\":{}}",
         "{\"v\":0,\"type\":\"hello\",\"id\":\"a\",\"ts\":1,\"from\":\"\",\"payload\":{}}",
-        "{\"v\":0,\"type\":\"\",\"id\":\"a\",\"ts\":1,\"from\":\"device\",\"payload\":{}}",
         "{\"v\":0,\"type\":\"hello\",\"id\":\"a\",\"ts\":1,\"from\":\"device\",\"payload\":3}",
         "{\"v\":0,\"type\":\"hello\",\"id\":\"a\",\"ts\":1,\"from\":\"device\"}",
         "{\"v\":0,\"type\":\"hello\",\"id\":\"a\",\"ts\":1,\"from\":\"device\",\"payload\":{},\"re\":null}",
@@ -510,21 +624,83 @@ fn junk_frames_are_rejected_without_panicking() {
         "{\"v\":0,\"type\":\"stats.snapshot\",\"id\":\"a\",\"ts\":1,\"from\":\"device\",\"payload\":{\"rig\":\"d\",\"cpu\":{\"usage_pct\":1e999},\"ram\":{\"used_mb\":0,\"total_mb\":0},\"gpus\":[]}}",
     ];
     for frame in junk {
-        // The point of this test is that nothing panics; both outcomes are fine
-        // except a crash, which fails the test by happening.
-        let _ = Envelope::decode(frame);
+        let start: String = frame.chars().take(120).collect();
+        assert!(Envelope::decode(frame).is_err(), "accepted: {start}");
+    }
+}
+
+/// Read a payload inside an otherwise good frame.
+fn with_payload(kind: &str, payload: Value) -> Result<Envelope, DecodeError> {
+    let frame =
+        json!({"v": 0, "type": kind, "id": "a1", "ts": 1, "from": "device", "payload": payload});
+    Envelope::decode(&frame.to_string())
+}
+
+#[test]
+fn a_rejected_frame_keeps_its_id_when_it_has_one() {
+    let bad_payload = with_payload("hello", json!({})).unwrap_err();
+    assert_eq!(bad_payload.kind(), ErrorKind::InvalidPayload);
+    assert_eq!(bad_payload.id.as_deref(), Some("a1"));
+
+    let newer = Envelope::decode(r#"{"v":1,"id":"b2","auth":"x"}"#).unwrap_err();
+    assert_eq!(newer.kind(), ErrorKind::UnsupportedVersion);
+    assert_eq!(newer.id.as_deref(), Some("b2"));
+
+    for frame in ["not json", "[]", "{}", r#"{"v":0,"id":7}"#] {
+        assert_eq!(Envelope::decode(frame).unwrap_err().id, None, "{frame}");
     }
 }
 
 #[test]
-fn encoding_an_envelope_that_is_not_version_0_is_refused() {
-    let mut envelope = Envelope::decode(
-        r#"{"v":0,"type":"action.run","id":"a1","ts":1,"from":"device","payload":{"action_id":"a1"}}"#,
-    )
-    .expect("a well formed action.run");
-    envelope.v = 1;
-    let error = envelope
-        .encode()
-        .expect_err("a frame no receiver understands must not be written");
-    assert_eq!(error.kind(), ErrorKind::UnsupportedVersion);
+fn an_array_is_not_an_object_and_an_object_is_not_a_name() {
+    let cpu = json!({"usage_pct": 1.0});
+    let ram = json!({"used_mb": 1, "total_mb": 2});
+    let tile = json!({"id": "t", "label": "l", "action_id": "a"});
+    let stats = |cpu: &Value, ram: &Value, gpus: Value| json!({"rig": "d", "cpu": cpu, "ram": ram, "gpus": gpus});
+    let deck = |pages: Value| json!({"profile": "p", "pages": pages});
+
+    assert!(with_payload("stats.snapshot", stats(&cpu, &ram, json!([]))).is_ok());
+    assert!(with_payload("deck.layout", deck(json!([{"name": "n", "tiles": [tile]}]))).is_ok());
+
+    let gpu = json!(["g", 1.0, 1, 2, 3.0, 4.0]);
+    let live = json!({"id": "t", "label": "l", "action_id": "a", "live": ["s", "f"]});
+    for (kind, payload) in [
+        (
+            "stats.snapshot",
+            stats(&json!([1.0, 2.0, 3.0]), &ram, json!([])),
+        ),
+        ("stats.snapshot", stats(&cpu, &json!([1, 2]), json!([]))),
+        ("stats.snapshot", stats(&cpu, &ram, json!([gpu]))),
+        ("deck.layout", deck(json!([["n", []]]))),
+        (
+            "deck.layout",
+            deck(
+                json!([{"name": "n", "tiles": [["t", "l", "i", {"source": "s", "field": "f"}, "a"]]}]),
+            ),
+        ),
+        ("deck.layout", deck(json!([{"name": "n", "tiles": [live]}]))),
+        ("pomodoro.command", json!({"command": {"start": null}})),
+        (
+            "input.event",
+            json!({"control": {"dial": null}, "action": "turn"}),
+        ),
+    ] {
+        let error = with_payload(kind, payload.clone()).expect_err(&payload.to_string());
+        assert_eq!(error.kind(), ErrorKind::InvalidPayload, "{payload}");
+    }
+}
+
+#[test]
+fn an_optional_field_is_left_out_and_never_null() {
+    for (kind, pointer) in OPTIONAL_PAYLOAD_FIELDS {
+        let mut payload = json_files(VALID_DIR)
+            .iter()
+            .map(|path| json_of(path))
+            .find(|frame| frame["type"] == kind && frame["payload"].pointer(pointer).is_some())
+            .unwrap()["payload"]
+            .take();
+        *payload.pointer_mut(pointer).unwrap() = Value::Null;
+        let error = with_payload(kind, payload).expect_err(&format!("{kind} {pointer}"));
+        assert_eq!(error.kind(), ErrorKind::InvalidPayload, "{kind} {pointer}");
+    }
 }

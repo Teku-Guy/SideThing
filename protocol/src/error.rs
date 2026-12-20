@@ -25,10 +25,7 @@ pub enum ErrorKind {
     InvalidFrom,
     /// A known `type` whose payload does not match PROTOCOL.md.
     InvalidPayload,
-    /// A frame this crate was asked to write is one no receiver would take:
-    /// a `payload` that does not belong to its `type`, a number that is not
-    /// finite, which `serde_json` would silently write as `null`, or text the
-    /// writer itself refused.
+    /// `encode` was given a message no receiver would take.
     Encode,
 }
 
@@ -102,3 +99,30 @@ impl fmt::Display for ProtocolError {
 }
 
 impl std::error::Error for ProtocolError {}
+
+/// A frame `decode` refused. `id` is the frame's own id when it had a readable
+/// one, so the receiver can set `re` on the `error` it sends back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodeError {
+    pub id: Option<String>,
+    pub error: ProtocolError,
+}
+
+impl DecodeError {
+    /// The category of the error inside.
+    pub fn kind(&self) -> ErrorKind {
+        self.error.kind()
+    }
+}
+
+impl fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for DecodeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}

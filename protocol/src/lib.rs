@@ -16,7 +16,7 @@
 //! let frame = r#"{"v":0,"type":"action.run","id":"b1","ts":1766140000123,
 //!                 "from":"ui","payload":{"action_id":"wake-desktop"}}"#;
 //! let envelope = Envelope::decode(frame).expect("a well formed frame");
-//! assert_eq!(envelope.kind, MessageType::ActionRun);
+//! assert_eq!(envelope.kind(), MessageType::ActionRun);
 //! assert_eq!(envelope.re, None);
 //! let written = envelope.encode().expect("it goes back out");
 //! assert!(written.contains("\"action_id\":\"wake-desktop\""));
@@ -28,7 +28,7 @@ mod error;
 mod messages;
 
 pub use envelope::{Envelope, Source, ENVELOPE_FIELDS};
-pub use error::{ErrorKind, ProtocolError};
+pub use error::{DecodeError, ErrorKind, ProtocolError};
 pub use messages::{
     ActionResultPayload, ActionRunPayload, Control, CpuStats, DeckLayoutPayload, DeckPage,
     DeckTile, EngineKind, EngineStatusPayload, ErrorPayload, GpuStats, HelloPayload, InputAction,
