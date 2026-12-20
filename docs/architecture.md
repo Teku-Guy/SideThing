@@ -11,7 +11,7 @@ The Car Thing is the hub and works alone. Agents on the desktop and laptop add P
                                           |  device/ui  (Chromium)   |
                                           |      ^  ws://localhost   |
                                           |      v  :8765            |
-                                          |  device/core (Python)    |
+                                          |  device-core (Rust)      |
                                           +------------+-------------+
                                                        | USB network link
                                                        | ws://<desktop>:7420

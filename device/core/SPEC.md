@@ -1,3 +1,5 @@
+> **Scaffold only.** This Python hello world is replaced by the Rust `device-core` crate in #28 (v1 spec #13). The limits below were for Python; the Rust core's limit is 15 MB.
+
 # device/core spec
 
 The hub on the Car Thing. Python 3.9+ (Debian 11 ships 3.9), one process, asyncio.

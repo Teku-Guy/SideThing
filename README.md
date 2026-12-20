@@ -6,7 +6,7 @@ The Car Thing runs on its own. Small agents on your PCs add PC features while th
 
 | Folder | What it is | Language | Runs on |
 | --- | --- | --- | --- |
-| [`device/core`](device/core) | Hub: dial and buttons, Pomodoro, voice, talks to agents and the phone | Python 3 | Car Thing (Debian) |
+| [`device/core`](device/core) | Hub: dial and buttons, Pomodoro, screen sleep, talks to agents. Python hello world for now; replaced by the Rust `device-core` in #28 | Python 3 → Rust | Car Thing |
 | [`device/ui`](device/ui) | The screen: decks, now playing, stats, companion | HTML/CSS/JS | Car Thing (Chromium kiosk) |
 | [`agent`](agent) | Headless tray agent: media sessions, stats, actions, power | Rust | Desktop and laptop (Windows 11) |
 | [`companion`](companion) | Settings app: decks, actions, buttons, rigs | Rust + Slint | Windows, opened on demand |
