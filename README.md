@@ -18,6 +18,35 @@ Start with [docs/architecture.md](docs/architecture.md), then [docs/setup-device
 
 Working on this with a coding model? Read [AGENTS.md](AGENTS.md) first.
 
+## Installing the agent on a fresh Windows PC
+
+```
+cd agent
+cargo build --release
+```
+
+Copy `sidething-agent.exe` and `sidething-agentw.exe` from `target\release` into a
+folder that will stay put — `%LOCALAPPDATA%\sidething-agent` is a good one. Both
+have to go in it: the task runs the windowless one, and `install` registers the
+copy sitting next to the one you typed at.
+
+From that folder:
+
+```
+sidething-agent.exe install    # registers "Side Thing agent" at sign-in, and starts it
+sidething-agent.exe version    # what this program is
+```
+
+Check it is running with `tasklist /FI "IMAGENAME eq sidething-agentw.exe"`, or
+find "Side Thing agent" in Task Scheduler. What it writes down goes to
+`%LOCALAPPDATA%\sidething-agent\agent.log`, capped at 256 KB with one older file
+(`agent.log.old`) behind it.
+
+To take it out again, `sidething-agent.exe uninstall`: it stops the running copy
+and removes the task, and does no harm when nothing was installed. If Windows
+answers "Access is denied", run that command once from an elevated prompt — the
+agent itself runs with normal rights.
+
 ## Notes
 - Side Thing is an independent project and is not affiliated with or endorsed by Spotify. "Car Thing" is Spotify's product name.
 - The app is MIT licensed. The firmware image layer under `image/` will be GPL-3.0, because it builds on Nocturne.
