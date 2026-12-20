@@ -13,11 +13,10 @@ on:
 permissions:
   contents: read
 
-# An older run of the same pull request is cancelled when a new commit lands.
-# github.head_ref is the branch name and is only set for pull requests, hence
-# the fallback to the run id so a push to main never joins a pull request group.
+# A new commit cancels the older run of the same pull request. Runs on main have
+# no pull request number, so each gets its own group and finishes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
