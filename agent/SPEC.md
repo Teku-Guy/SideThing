@@ -13,7 +13,7 @@ Headless Rust program on each Windows PC (desktop, laptop). Starts with Windows,
 
 ## Must not
 - Use a browser engine or a managed runtime.
-- Exceed 15 MB working set idle (measure in Task Manager, details tab).
+- Exceed 20 MB working set (measured over one minute while polled).
 - Run scripts that are not in config.
 
 ## Dependencies (add as each feature lands, with a reason)
