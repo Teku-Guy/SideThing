@@ -10,6 +10,24 @@ This repo is built to be worked on one module at a time, often by local models w
 - Anything marked `(guess)` in docs has not been checked on real hardware. Verify it, then remove the marker.
 - This repo is public. Never commit, or write into issues or PRs, real hostnames, IPs, ports of the owner's services, MAC addresses, VPN names, emails or hardware details. Use placeholders like `<host>` and `<basalt-port>`; real values live only in the git-ignored `config/local.toml` and `AGENTS.local.md`.
 
+## Branching and review
+- One branch per ticket (`feat/<issue>-<slug>`, `fix/...`, `docs/...`), PR into `main`. Only the owner merges.
+- A PR is ready when CI is green and Claude has reviewed it. PRs that touch auth, pairing, power or flashing always get a Claude review before merge.
+- Agents never push to `main`, never force-push, never change repo settings or visibility.
+
+## When a local model gets stuck
+After two failed attempts at a ticket (tests still red, build still broken, or a Yocto build that will not complete), hand it to Claude Code with limited tools and turns, then continue from its result:
+
+```
+claude -p "Fix #<issue>: see the ticket and AGENTS.md. Make cargo test pass." --allowedTools "Read,Edit,Bash(cargo *)" --max-turns 25
+claude -p "Get the Yocto build for #<issue> to complete: see the ticket and AGENTS.md." --allowedTools "Read,Edit,Bash(kas-container *)" --max-turns 25
+```
+
+Flashing is never handed off: it stays with the owner.
+
+## Licenses
+The app (everything outside `image/`) is MIT. Nocturne is GPL-3.0, so anything copied or adapted from it, including Yocto recipes, goes under `image/` and that folder is GPL-3.0 with its own LICENSE file. Never copy Nocturne code into the MIT parts.
+
 ## Brick safety (hard rules)
 The Car Thing's USB recovery mode lives in its read-only boot ROM, so a full backup can always restore it. Only these rules keep that true:
 1. Take a full dump before the first flash, and keep it out of the repo.
