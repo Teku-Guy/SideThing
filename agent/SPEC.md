@@ -4,9 +4,9 @@ Headless Rust program on each Windows PC (desktop, laptop). Installs itself as a
 Task Scheduler task named `Side Thing agent` that starts when that person signs
 in, and runs with no window (a tray icon is still to come).
 
-Two programs from one code base: `sidething-agent.exe` is the console one a person
-types `install`, `uninstall` or `version` at, and `sidething-agentw.exe` has no
-window and is what the task runs. They sit in the same folder, and install
+Two programs from one code base: `side-agent.exe` has no window and is what the
+task runs, and `side-agent-setup.exe` is the console one a person types
+`install`, `uninstall` or `version` at. They sit in the same folder, and install
 registers the windowless one sitting next to itself. Given nothing to do, the
 agent opens its log, writes one start line and waits without asking for CPU — it
 must not exit on its own, because the task checks every five minutes and would
@@ -25,7 +25,7 @@ start it again. The server and the pollers start where that wait begins (#34).
   in, normal rights, checked every five minutes for good, one copy at a time, no
   time limit, normal priority, not stopped on battery, definition written as UTF-16 little endian
   with a byte order mark and its elements in schema order.
-- Log: `%LOCALAPPDATA%\sidething-agent\agent.log`, 256 KB and one `.old` behind
+- Log: `%LOCALAPPDATA%\side-agent\agent.log`, 256 KB and one `.old` behind
   it. Each line opens and closes the file, so two copies can share it. A line that
   cannot be written is dropped and the agent carries on.
 

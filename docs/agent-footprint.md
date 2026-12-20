@@ -10,7 +10,7 @@ row here after every ticket that adds a feature.
 Build with `cargo build --release -p sidething-agent`, then run this in PowerShell from the repo root. It starts the windowless agent, reads its memory every second for a minute, and stops only that process. Always measure this way, so the rows can be compared.
 
 ```powershell
-$p = Start-Process .\target\release\sidething-agentw.exe -PassThru
+$p = Start-Process .\target\release\side-agent.exe -PassThru
 Start-Sleep 2
 $cpu = $p.TotalProcessorTime.TotalSeconds
 $clock = [Diagnostics.Stopwatch]::StartNew()

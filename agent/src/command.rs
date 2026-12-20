@@ -13,7 +13,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The size limit of the log. One older file of the same size is kept.
 pub const LOG_MAX_BYTES: u64 = 256 * 1024;
 
-const FOLDER_NAME: &str = "sidething-agent";
+const FOLDER_NAME: &str = "side-agent";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -33,27 +33,25 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["uninstall"] => Ok(Command::Uninstall),
         ["version"] => Ok(Command::Version),
         _ => Err(format!(
-            "unknown command {:?}: sidething-agent.exe takes install, uninstall, version, or \
+            "unknown command {:?}: side-agent-setup.exe takes install, uninstall, version, or \
              nothing at all",
             args.join(" ")
         )),
     }
 }
 
-/// Do what the arguments ask and return the exit code. The windowless program
-/// passes false, because it may have no output to print to.
-pub fn dispatch(args: &[String], has_console: bool) -> i32 {
+/// Do what the arguments ask, print the answer and return the exit code.
+pub fn dispatch(args: &[String]) -> i32 {
     let outcome = match parse(args) {
-        Ok(Command::Run) => serve(has_console),
+        Ok(Command::Run) => serve(true),
         Ok(Command::Install) => do_install().map_err(|error| error.to_string()),
         Ok(Command::Uninstall) => do_uninstall().map_err(|error| error.to_string()),
         Ok(Command::Version) => Ok(VERSION.to_string()),
         Err(message) => Err(message),
     };
     match &outcome {
-        Ok(said) if has_console => println!("{said}"),
-        Err(message) if has_console => eprintln!("{message}"),
-        _ => {}
+        Ok(said) => println!("{said}"),
+        Err(message) => eprintln!("{message}"),
     }
     i32::from(outcome.is_err())
 }
@@ -101,8 +99,8 @@ fn log_in(local_app_data: Option<&OsStr>) -> Option<LogFile> {
 }
 
 /// Run the agent. It does not return: the task would start it again within five
-/// minutes.
-fn serve(has_console: bool) -> ! {
+/// minutes. Without a console, it only writes to the log.
+pub fn serve(has_console: bool) -> ! {
     let log = log_in(std::env::var_os("LOCALAPPDATA").as_deref());
     // A line that cannot be logged is not a reason to stop.
     let say = |line: &str| {
@@ -115,7 +113,7 @@ fn serve(has_console: bool) -> ! {
         }
     };
     let rig = std::env::var("SIDETHING_RIG").unwrap_or_else(|_| "desktop".to_string());
-    say(&format!("sidething-agent {VERSION} started on {rig}"));
+    say(&format!("side-agent {VERSION} started on {rig}"));
 
     // The WebSocket server (#34) goes here.
     loop {
@@ -158,8 +156,8 @@ mod tests {
     /// Running the agent is left out, because that does not return.
     #[test]
     fn the_exit_code_says_whether_it_worked() {
-        assert_eq!(dispatch(&args(&["version"]), false), 0);
-        assert_eq!(dispatch(&args(&["intall"]), false), 1);
+        assert_eq!(dispatch(&args(&["version"])), 0);
+        assert_eq!(dispatch(&args(&["intall"])), 1);
     }
 
     #[test]
@@ -170,7 +168,7 @@ mod tests {
         let dir = TempDir::new("log-here");
         let log = log_in(Some(dir.path().as_os_str())).unwrap();
         log.write("hello").unwrap();
-        assert!(dir.join("sidething-agent").join("agent.log").is_file());
+        assert!(dir.join("side-agent").join("agent.log").is_file());
         assert_eq!(LOG_MAX_BYTES, 256 * 1024);
     }
 }

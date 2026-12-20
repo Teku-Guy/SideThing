@@ -115,7 +115,7 @@ mod tests {
     // them asks Task Scheduler anything. The path and the user below are
     // placeholders, so the tests say what the definition holds rather than what
     // happens to be on the machine running them.
-    const TEST_EXE: &str = r"C:\Users\someone\AppData\Local\sidething-agent\sidething-agentw.exe";
+    const TEST_EXE: &str = r"C:\Users\someone\AppData\Local\side-agent\side-agent.exe";
     const TEST_USER: &str = "PC-NAME\\someone";
     const FIRST_LINE: &str = r#"<?xml version="1.0" encoding="UTF-16"?>"#;
 
@@ -258,7 +258,7 @@ mod tests {
         let command = task.command();
         assert_eq!(
             file_name(&command),
-            "sidething-agentw.exe",
+            "side-agent.exe",
             "the task starts {command}, and a console program started at sign-in \
              would leave a window on the desktop all day"
         );
@@ -296,7 +296,7 @@ mod tests {
     /// must not end the element early.
     #[test]
     fn a_value_needing_escaping_stays_one_value() {
-        let tricky = r"C:\somewhere\strange & <name>\sidething-agentw.exe";
+        let tricky = r"C:\somewhere\strange & <name>\side-agent.exe";
         let user = "PC-NAME\\some&one";
         let task = TaskFile::read(&document(tricky, user));
         assert_eq!(task.command(), tricky, "the path did not survive the write");

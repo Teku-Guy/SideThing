@@ -21,7 +21,7 @@ impl TempDir {
     pub fn new(tag: &str) -> TempDir {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "sidething-agent-{tag}-{}-{}",
+            "side-agent-{tag}-{}-{}",
             std::process::id(),
             COUNT.fetch_add(1, Ordering::Relaxed)
         ));
