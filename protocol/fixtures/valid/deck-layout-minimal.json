@@ -1,0 +1,22 @@
+{
+  "v": 0,
+  "type": "deck.layout",
+  "id": "g1",
+  "ts": 1766140000135,
+  "from": "device",
+  "payload": {
+    "profile": "compact",
+    "pages": [
+      {
+        "name": "Main",
+        "tiles": [
+          {
+            "id": "t1",
+            "label": "Example Tile",
+            "action_id": "a1"
+          }
+        ]
+      }
+    ]
+  }
+}

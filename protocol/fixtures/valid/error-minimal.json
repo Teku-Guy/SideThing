@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "error",
+  "id": "k1",
+  "ts": 1766140000143,
+  "from": "device",
+  "payload": {
+    "code": "bad_frame",
+    "message": "Example frame rejected"
+  }
+}

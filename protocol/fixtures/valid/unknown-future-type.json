@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "voice.transcript",
+  "id": "l3",
+  "ts": 1766140000148,
+  "from": "ui",
+  "payload": {
+    "text": "Example phrase"
+  }
+}

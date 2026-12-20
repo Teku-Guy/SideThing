@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "companion.mood",
+  "id": "l2",
+  "ts": 1766140000147,
+  "from": "device",
+  "payload": {
+    "state": "idle"
+  }
+}

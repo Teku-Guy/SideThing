@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "media.command",
+  "id": "d2",
+  "ts": 1766140000130,
+  "from": "ui",
+  "payload": {
+    "source": "spotify",
+    "command": "restart",
+    "value": 45000.0
+  }
+}

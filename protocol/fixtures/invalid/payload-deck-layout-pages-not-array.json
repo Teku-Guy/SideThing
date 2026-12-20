@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "deck.layout",
+  "id": "g2",
+  "ts": 1766140000136,
+  "from": "device",
+  "payload": {
+    "profile": "default",
+    "pages": {}
+  }
+}

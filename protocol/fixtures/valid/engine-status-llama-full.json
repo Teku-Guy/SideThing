@@ -1,0 +1,16 @@
+{
+  "v": 0,
+  "type": "engine.status",
+  "id": "f2",
+  "ts": 1766140000134,
+  "from": "agent:desktop",
+  "payload": {
+    "rig": "desktop",
+    "engine": "llama.cpp",
+    "up": true,
+    "model": "example-model",
+    "tokens_per_s": 24.7,
+    "prompt_tokens_total": 1024,
+    "predicted_tokens_total": 512
+  }
+}

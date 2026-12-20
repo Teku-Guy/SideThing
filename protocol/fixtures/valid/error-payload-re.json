@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "error",
+  "id": "k3",
+  "ts": 1766140000145,
+  "from": "device",
+  "payload": {
+    "code": "bad_payload",
+    "message": "Example payload rejected",
+    "re": "d1"
+  }
+}

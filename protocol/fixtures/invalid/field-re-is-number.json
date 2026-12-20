@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "error",
+  "id": "k2",
+  "ts": 1766140000144,
+  "from": "agent:desktop",
+  "re": 7,
+  "payload": {
+    "code": "engine_unreachable",
+    "message": "Example engine did not answer"
+  }
+}

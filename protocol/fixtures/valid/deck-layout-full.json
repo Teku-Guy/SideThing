@@ -1,0 +1,46 @@
+{
+  "v": 0,
+  "type": "deck.layout",
+  "id": "g2",
+  "ts": 1766140000136,
+  "from": "device",
+  "payload": {
+    "profile": "default",
+    "pages": [
+      {
+        "name": "Main",
+        "tiles": [
+          {
+            "id": "t1",
+            "label": "Example Tile",
+            "icon": "example-icon",
+            "live": {
+              "source": "media",
+              "field": "title"
+            },
+            "action_id": "a1"
+          },
+          {
+            "id": "t2",
+            "label": "Example Tile 2",
+            "action_id": "a2"
+          }
+        ]
+      },
+      {
+        "name": "Stats",
+        "tiles": [
+          {
+            "id": "t3",
+            "label": "Example Tile 3",
+            "live": {
+              "source": "stats",
+              "field": "cpu_usage"
+            },
+            "action_id": "a3"
+          }
+        ]
+      }
+    ]
+  }
+}

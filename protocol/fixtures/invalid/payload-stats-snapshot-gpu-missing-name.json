@@ -1,0 +1,36 @@
+{
+  "v": 0,
+  "type": "stats.snapshot",
+  "id": "e2",
+  "ts": 1766140000132,
+  "from": "agent:laptop",
+  "payload": {
+    "rig": "laptop",
+    "cpu": {
+      "usage_pct": 41.5,
+      "power_w": 62.5,
+      "temp_c": 71.0
+    },
+    "ram": {
+      "used_mb": 24576,
+      "total_mb": 65536
+    },
+    "gpus": [
+      {
+        "usage_pct": 99.0,
+        "vram_used_mb": 8000,
+        "vram_total_mb": 16384,
+        "power_w": 310.5,
+        "temp_c": 66.0
+      },
+      {
+        "name": "Example GPU 2",
+        "usage_pct": 0.0,
+        "vram_used_mb": 512,
+        "vram_total_mb": 8192,
+        "power_w": 15.0,
+        "temp_c": 40.0
+      }
+    ]
+  }
+}
