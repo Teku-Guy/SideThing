@@ -5,4 +5,10 @@ edition = "2021"
 description = "Side Thing PC agent: media, stats, actions and power for the Car Thing"
 license = "MIT"
 
+# One code base, two programs: the library holds everything, and the two
+# programs under src/ differ only in whether they own a window.
+[lib]
+name = "sidething_agent"
+path = "src/lib.rs"
+
 [dependencies]
