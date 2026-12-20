@@ -1,0 +1,57 @@
+# Side Thing config example. Copy to config/local.toml (git-ignored) and edit, or use the companion app.
+
+[device]
+wake_word = "side"
+screen_off_after_min = 10
+
+[[rigs]]
+name = "desktop"
+host = "<desktop-usb-ip>"   # USB link address
+mac = "00:00:00:00:00:00"
+
+[[rigs]]
+name = "laptop"
+host = "<laptop-host>"      # LAN IP or VPN name
+mac = "00:00:00:00:00:00"   # wired NIC, for Wake-on-LAN
+
+[[engines]]
+rig = "desktop"
+kind = "basalt"
+url = "http://127.0.0.1:<basalt-port>"
+
+[[engines]]
+rig = "desktop"
+kind = "llama.cpp"
+url = "http://127.0.0.1:8080"
+
+[[engines]]
+rig = "laptop"
+kind = "strata"
+url = "http://127.0.0.1:0"  # TBD
+
+[[actions]]
+id = "open-basalt"
+rig = "desktop"
+kind = "launch"
+target = "http://127.0.0.1:<basalt-port>"
+
+[[actions]]
+id = "discord-mute"
+rig = "desktop"
+kind = "hotkey"
+keys = ["ctrl", "shift", "m"]
+
+[pomodoro]
+blocks = [
+  { phase = "work", minutes = 50 },
+  { phase = "break", minutes = 10 },
+  { phase = "work", minutes = 50 },
+]
+
+[buttons]
+b1 = { press = "screen:now-playing", hold = "media:switch-source" }
+b2 = { press = "screen:pomodoro", hold = "pomodoro:start-stop" }
+b3 = { press = "screen:stats", hold = "stats:toggle-rig" }
+b4 = { press = "screen:deck", hold = "screen:notifications" }
+settings = { press = "nav:back", hold = "screen:off" }
+dial = { turn = "context", press = "media:play-pause", hold = "voice:push-to-talk" }

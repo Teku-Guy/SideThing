@@ -1,0 +1,9 @@
+/* 800x480, no GPU acceleration: keep effects flat, avoid blur and big shadows. */
+html, body { margin: 0; width: 800px; height: 480px; overflow: hidden; background: #111; color: #f2f2f2; font-family: system-ui, sans-serif; }
+main { height: 100%; display: grid; place-content: center; text-align: center; gap: 12px; }
+h1 { margin: 0; font-size: 40px; }
+#status { margin: 0; font-size: 16px; opacity: .6; }
+#event { margin: 0; font-size: 22px; }
+#pomodoro { display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 24px; }
+button { font-size: 20px; padding: 10px 18px; border: 0; border-radius: 10px; background: #2a2a2a; color: inherit; }
+button:active { background: #444; }

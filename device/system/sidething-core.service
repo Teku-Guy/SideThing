@@ -1,0 +1,13 @@
+[Unit]
+Description=Side Thing device core
+After=network.target
+
+[Service]
+User=superbird
+WorkingDirectory=/home/superbird/sidething/core
+ExecStart=/usr/bin/python3 -m sidething.main --ui /home/superbird/sidething/ui
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
