@@ -161,7 +161,8 @@ A Nocturne manifest through Terbium therefore writes what the table at the head 
 lists — `boot0`, `boot1`, the user area from LBA 0, and the bandaid area — because that manifest
 uses only `bulkcmd`, `writeBootPartition` and `writeUserArea`. Neither `writeEnv` nor
 `restorePartition` appears in it, so the env and `bootloader` handling above is reached only by a
-manifest that adds those steps, or by the built-in stock package below. Two differences on the
+manifest that adds those steps, or by the built-in stock package below. The `env` partition is
+still rewritten, because it is inside the image written at LBA 0. Two differences on the
 fastboot path: `amlmmc key` never reaches the device, because commands matching `amlmmc key`,
 `amlmmc part` and `aml mmc` are dropped and the rest of `amlmmc` is rewritten to `mmc`
 ([#L29-L30](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L29-L30),
@@ -172,12 +173,14 @@ erases the whole erase groups it spans before writing
 clears that 2 MiB test was not checked, the blob was not opened.
 
 Its built-in package goes the way `--restore_device` goes. `static/manifests/default.json` is the
-index of it: project `car-thing-stock`, "Factory Reset to Spotify", restoring "the stock
-bootloader, partition table and every stock partition", changelog "Restores the original stock
-bootloader, partition table and partitions ... can also act as an unbrick script"
-([T: static/manifests/default.json#L5-L11](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L5-L11),
-[#L30-L45](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L30-L45)). No backup step appears in the files read:
-neither runner has a read or backup step type, and both throw on one
+index of it: project `car-thing-stock`, name "Factory Reset to Spotify", description "Restore the
+original Spotify firmware and undo any custom install."
+([T: static/manifests/default.json#L5-L8](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L5-L8)),
+and release `8.2.5`, whose changelog reads "Restores the stock bootloader, partition table and
+every stock partition, returning the device to how it left the factory. This can also act as an
+unbrick script, as it restores the original partition table."
+([#L31-L36](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/static/manifests/default.json#L31-L36)). No backup step appears in the
+files read: neither runner has a read or backup step type, and both throw on one
 ([T: src/lib/flasher/burn-mode-runner.ts#L83-L84](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/burn-mode-runner.ts#L83-L84),
 [T: src/lib/flasher/fastboot-runner.ts#L172-L174](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/src/lib/flasher/fastboot-runner.ts#L172-L174)).
 
