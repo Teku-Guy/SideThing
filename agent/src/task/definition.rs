@@ -1,12 +1,9 @@
 //! The Task Scheduler definition that starts the agent when its user signs in.
 //! It only writes the text; `install` is what hands it to `schtasks.exe`.
 //!
-//! The settings are these: start when this user signs in, with normal rights, a
-//! check every five minutes that starts the agent again when it is not running,
-//! one copy at a time, and no time limit. A check rather than Task Scheduler's
-//! own `RestartOnFailure`, because a repeating check starts the agent again
-//! however it stopped, while the agent runs the check is the nothing that
-//! `IgnoreNew` makes it, and a check never stops counting.
+//! It starts when this user signs in, with normal rights, one copy at a time and
+//! no time limit. A check every five minutes starts it again however it stopped;
+//! while it runs, `IgnoreNew` makes the check do nothing.
 
 use crate::task::PRINCIPAL_ID;
 
@@ -25,6 +22,10 @@ const SCHEMA_VERSION: &str = "1.2";
 /// begin right after an install, with no signing out, and there is no Duration,
 /// so they never stop.
 const CHECKS_START_AT: &str = "2026-01-01T00:00:00";
+
+/// Normal priority. The default, 7, is below normal, and the apps the agent
+/// starts would inherit it.
+const PRIORITY: u8 = 4;
 
 /// The definition that starts `exe_path` when `user` signs in, as the bytes a
 /// file handed to `schtasks.exe /Create /XML` has to hold: UTF-16 little endian
@@ -62,6 +63,7 @@ pub fn document(exe_path: &str, user: &str) -> Vec<u8> {
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>{PRIORITY}</Priority>
   </Settings>
   <Actions Context="{PRINCIPAL_ID}">
     <Exec>
@@ -153,6 +155,7 @@ mod tests {
             (&["Settings", "StopIfGoingOnBatteries"], "false"),
             // No limit: the default Windows applies is three days.
             (&["Settings", "ExecutionTimeLimit"], "PT0S"),
+            (&["Settings", "Priority"], "4"),
             (&["Triggers", "LogonTrigger", "Enabled"], "true"),
             (&["Triggers", "LogonTrigger", "UserId"], TEST_USER),
             (&["Triggers", "TimeTrigger", "Enabled"], "true"),
@@ -195,19 +198,11 @@ mod tests {
         );
     }
 
-    /// Restarting is left to the check rather than to Task Scheduler. On the
-    /// desktop rig the agent was ended, Windows recorded its error exit code,
-    /// and it was never started again — a RestartOnFailure would repeat that.
+    /// The five-minute check does the restarting, so this setting stays out.
     #[test]
     fn restart_is_the_check_and_not_task_scheduler() {
         let task = TaskFile::read(&document(TEST_EXE, TEST_USER));
-        assert_eq!(
-            task.restart_on_failure(),
-            (String::new(), String::new()),
-            "Task Scheduler stops restarting after ten attempts and remembers \
-             nothing after the next sign-in, whereas the check every few minutes \
-             keeps going whatever ended the agent"
-        );
+        assert_eq!(task.restart_on_failure(), (String::new(), String::new()));
     }
 
     /// Windows reads a definition in the order its schema lists the elements, so

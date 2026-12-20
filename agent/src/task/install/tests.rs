@@ -1,7 +1,7 @@
 //! The tests' stand-in for `schtasks.exe`, and the six ported tests for install
 //! and uninstall.
 
-use super::{install, uninstall};
+use super::{install, uninstall, wait_until_closed};
 use crate::task::schtasks::Schtasks;
 use crate::task::WINDOWLESS_NAME;
 use crate::testutil::{TaskFile, TempDir};
@@ -148,7 +148,13 @@ fn install_needs_the_windowless_agent() {
     let xml = TempDir::new("xml-missing");
     let mut fake = FakeSchtasks::new();
 
-    let error = install(folder.path(), &xml.join("task.xml"), TEST_USER, &mut fake);
+    let error = install(
+        folder.path(),
+        &xml.join("task.xml"),
+        TEST_USER,
+        &mut fake,
+        &mut closed,
+    );
     match error {
         Ok(()) => panic!("install into a folder with no windowless agent said nothing; it should say what is missing"),
         Err(error) => {
@@ -169,15 +175,15 @@ fn install_needs_the_windowless_agent() {
 fn uninstall_with_nothing_installed() {
     let mut fake = FakeSchtasks::new();
 
-    if let Err(error) = uninstall(&mut fake) {
+    if let Err(error) = uninstall(Path::new("gone"), &mut fake, &mut closed) {
         panic!("uninstall with nothing installed: {error}");
     }
 
-    // Stopping and removing a task that is not there is not just wasted work:
-    // each refusal would come back as a failure.
-    fake.expect_calls(1);
+    // Only two questions: is it there, and is it in the full list.
+    fake.expect_calls(2);
     let query = fake.expect_call(0, "query");
     assert_eq!(query.value("tn"), WANT_TASK_NAME, "wrong task looked for");
+    fake.expect_call(1, "query");
 }
 
 /// With a task installed, uninstall stops it and then removes it, so it is
@@ -190,7 +196,7 @@ fn uninstall_stops_and_removes() {
     install_from(folder.path(), &xml, &mut fake);
     fake.calls.clear(); // forget the install: below is only what uninstall asked for
 
-    if let Err(error) = uninstall(&mut fake) {
+    if let Err(error) = uninstall(folder.path(), &mut fake, &mut closed) {
         panic!("uninstall: {error}");
     }
 
@@ -222,7 +228,13 @@ fn refused_install_explains_the_administrator_run() {
     let mut fake = FakeSchtasks::new();
     fake.deny = Some("ERROR: Access is denied.".to_string());
 
-    let error = match install(folder.path(), &xml.join("task.xml"), TEST_USER, &mut fake) {
+    let error = match install(
+        folder.path(),
+        &xml.join("task.xml"),
+        TEST_USER,
+        &mut fake,
+        &mut closed,
+    ) {
         Ok(()) => panic!("install said nothing while Windows refused it"),
         Err(error) => error.to_string().to_lowercase(),
     };
@@ -249,12 +261,73 @@ fn refused_install_explains_the_administrator_run() {
     );
 }
 
+/// The same answers from a Windows in another language: only the list decides.
+#[test]
+fn uninstall_does_not_depend_on_the_language_of_windows() {
+    let mut fake = FakeSchtasks::new();
+    fake.cannot_find = "FEHLER: Das System kann die angegebene Datei nicht finden.";
+    uninstall(Path::new("gone"), &mut fake, &mut closed).expect("nothing is installed");
+
+    // The look-up fails, but the list still has the task: that is a failure.
+    fake.tasks.insert(WANT_TASK_NAME.to_string(), vec![]);
+    fake.hide_look_up = true;
+    let error = uninstall(Path::new("gone"), &mut fake, &mut closed).unwrap_err();
+    assert!(error.to_string().contains("FEHLER"), "{error}");
+}
+
+/// Without the rights to see the task, uninstall must not say it is gone.
+#[test]
+fn uninstall_without_the_rights_is_not_a_success() {
+    let mut fake = FakeSchtasks::new();
+    fake.cannot_find = "ERROR: Access is denied.";
+    let error = uninstall(Path::new("gone"), &mut fake, &mut closed).unwrap_err();
+    assert!(
+        error.to_string().contains("same Windows account"),
+        "{error}"
+    );
+}
+
+/// Windows ignores a start while the old copy is closing, so install gives up
+/// before it registers anything.
+#[test]
+fn install_stops_while_the_old_copy_is_still_running() {
+    let folder = windowless_folder();
+    let xml = TempDir::new("xml-busy");
+    let mut fake = FakeSchtasks::new();
+    let mut asked = vec![];
+    let mut busy = |program: &Path| {
+        asked.push(program.to_path_buf());
+        false
+    };
+    let xml_path = xml.join("task.xml");
+    let error = install(folder.path(), &xml_path, TEST_USER, &mut fake, &mut busy).unwrap_err();
+    assert!(error.to_string().contains("still running"), "{error}");
+    assert_eq!(asked, [folder.join(WINDOWLESS_NAME)]);
+    fake.expect_calls(1);
+    fake.expect_call(0, "end");
+}
+
+/// A file nobody runs, and a file that is not there, are not waited for.
+#[test]
+fn a_program_that_is_not_running_needs_no_wait() {
+    let folder = windowless_folder();
+    let start = std::time::Instant::now();
+    assert!(wait_until_closed(&folder.join(WINDOWLESS_NAME)));
+    assert!(wait_until_closed(&folder.join("missing.exe")));
+    assert!(start.elapsed().as_secs() < 1);
+}
+
+/// The stand-in for waiting: the old copy closed at once.
+fn closed(_program: &Path) -> bool {
+    true
+}
+
 /// Run install with its definition file inside a temp folder of its own, and fail
 /// the test if it answers an error. The file has to be gone afterwards as well: a
 /// definition left in the temp folder holds a user name for anyone to read.
 fn install_from(folder: &Path, xml: &TempDir, run: &mut dyn Schtasks) {
     let xml_path = xml.join("task.xml");
-    if let Err(error) = install(folder, &xml_path, TEST_USER, run) {
+    if let Err(error) = install(folder, &xml_path, TEST_USER, run, &mut closed) {
         panic!("install from {}: {error}", folder.display());
     }
     assert!(
@@ -301,6 +374,8 @@ struct FakeSchtasks {
     calls: Vec<Call>,                // every call, in the order it came
     deny: Option<String>,            // when set, the one answer every call gets
     started: Option<StartedCopy>,    // the copy Task Scheduler has running, if any
+    cannot_find: &'static str,       // what Windows prints for a task it does not have
+    hide_look_up: bool,              // the look-up by name fails although the task is there
 }
 
 /// The copy Windows has running: which task was started, and what that task held
@@ -337,6 +412,8 @@ impl FakeSchtasks {
             calls: vec![],
             deny: None,
             started: None,
+            cannot_find: CANNOT_FIND_FILE,
+            hide_look_up: false,
         }
     }
 
@@ -450,9 +527,16 @@ impl Schtasks for FakeSchtasks {
                     Ok(()),
                 )
             }
+            "query" if name.is_empty() => {
+                let mut list = "\"\\Another task\",\"N/A\",\"Ready\"\r\n".to_string();
+                for name in self.names() {
+                    list.push_str(&format!("\"\\{name}\",\"N/A\",\"Running\"\r\n"));
+                }
+                (list, Ok(()))
+            }
             "query" => {
-                if !held {
-                    return (CANNOT_FIND_FILE.to_string(), Err(exit_status()));
+                if !held || self.hide_look_up {
+                    return (self.cannot_find.to_string(), Err(exit_status()));
                 }
                 (format!("TaskName:     {name}"), Ok(()))
             }

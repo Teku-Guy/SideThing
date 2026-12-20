@@ -20,39 +20,34 @@ Working on this with a coding model? Read [AGENTS.md](AGENTS.md) first.
 
 ## Installing the agent on a fresh Windows PC
 
-From the repo root:
+You need [Git](https://git-scm.com/downloads/win), Rust through [rustup](https://rustup.rs), and the Visual Studio C++ Build Tools, which rustup offers to install. All commands are for PowerShell.
 
-```
-cargo build --release -p sidething-agent
-```
+1. Build the two programs:
+   ```powershell
+   git clone https://github.com/Teku-Guy/SideThing
+   cd SideThing
+   cargo build --release -p sidething-agent
+   ```
+2. Copy both to a folder that stays put. The task runs them from there:
+   ```powershell
+   $folder = "$env:LOCALAPPDATA\sidething-agent"
+   mkdir -Force $folder
+   copy target\release\sidething-agent.exe, target\release\sidething-agentw.exe $folder
+   cd $folder
+   ```
+3. Install. The agent starts now and each time you sign in:
+   ```powershell
+   .\sidething-agent.exe install
+   ```
+4. Check that it runs. This shows one process, and the log has a line saying it started:
+   ```powershell
+   Get-Process sidething-agentw
+   Get-Content .\agent.log
+   ```
 
-The programs are built into `target\release` at the repo root, not under
-`agent`. Copy `sidething-agent.exe` and `sidething-agentw.exe` from there into
-a folder that will stay put — `%LOCALAPPDATA%\sidething-agent` is a good one.
-Both have to go in it: the task runs the windowless one, and `install`
-registers the copy sitting next to the one you typed at.
+To update, run `.\sidething-agent.exe uninstall` in that folder, copy the new files over, and install again. To remove the agent, uninstall and delete the folder.
 
-From that folder:
-
-```
-sidething-agent.exe install    # registers "Side Thing agent" at sign-in, and starts it
-sidething-agent.exe version    # what this program is
-```
-
-Check it is running with `tasklist /FI "IMAGENAME eq sidething-agentw.exe"`, or
-find "Side Thing agent" in Task Scheduler. What it writes down goes to
-`%LOCALAPPDATA%\sidething-agent\agent.log`, capped at 256 KB with one older file
-(`agent.log.old`) behind it.
-
-To update an installed agent: run `uninstall`, copy the new files over, and run
-`install` again.
-
-To take it out again, `sidething-agent.exe uninstall`: it stops the running copy
-and removes the task, and does no harm when nothing was installed. If Windows
-answers "Access is denied", run that command once from an elevated prompt — the
-agent itself runs with normal rights. The task follows whichever Windows
-account runs `install`, so an elevated prompt has to belong to that same
-account.
+If Windows answers "Access is denied", run the command once from an administrator prompt of the same Windows account.
 
 ## Notes
 - Side Thing is an independent project and is not affiliated with or endorsed by Spotify. "Car Thing" is Spotify's product name.

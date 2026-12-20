@@ -23,10 +23,11 @@ start it again. The server and the pollers start where that wait begins (#34).
 - Task: register and remove `Side Thing agent` through `schtasks.exe`, which sits
   behind an interface so the tests answer for Windows. Starts when this user signs
   in, normal rights, checked every five minutes for good, one copy at a time, no
-  time limit, not stopped on battery, definition written as UTF-16 little endian
+  time limit, normal priority, not stopped on battery, definition written as UTF-16 little endian
   with a byte order mark and its elements in schema order.
 - Log: `%LOCALAPPDATA%\sidething-agent\agent.log`, 256 KB and one `.old` behind
-  it. A log that cannot be opened is no log, not a stopped agent.
+  it. Each line opens and closes the file, so two copies can share it. A line that
+  cannot be written is dropped and the agent carries on.
 
 ## Must not
 - Use a browser engine or a managed runtime.

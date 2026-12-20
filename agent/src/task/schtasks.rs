@@ -1,78 +1,51 @@
-//! The one place the agent starts another program, and the three answers of
-//! Windows' own scheduler that both commands have to handle.
+//! The only place the agent starts another program: Windows' `schtasks.exe`.
 
+use std::ffi::OsString;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Ask Windows' own scheduler to do something. Install and uninstall are the
-/// only callers, and the agent that serves never reaches this.
-///
-/// It is a trait rather than a call so the tests can stand in for Windows: the
-/// wording of its answers is what the two commands read, so they have to be
-/// tested against those words, and no test may register a task on the machine
-/// running it.
+/// Ask Task Scheduler for something. Tests answer in its place, because no test
+/// may register a task on the machine that runs it.
 pub trait Schtasks {
-    /// Run the scheduler with these arguments and bring back everything it
-    /// printed, together with whether it ended well.
+    /// What the program printed, and whether it succeeded.
     fn run(&mut self, args: &[&str]) -> (String, io::Result<()>);
 }
 
-/// The failure of a step that was asked of Windows: what was being done, what
-/// Windows said, and, when it was refused, who has to do it instead.
-///
-/// A program that ends badly rarely explains itself, and when it does, it does
-/// it in several lines that read badly inside a message. So what it printed is
-/// squeezed onto one line and, if it printed nothing, the reason it ended is
-/// used instead.
+/// The error for a step Windows did not do: the step, and what Windows said.
 pub fn failed_to(doing: &str, said: &str, error: &io::Error) -> io::Error {
-    let mut message = one_line(said);
+    let mut message = said.split_whitespace().collect::<Vec<_>>().join(" ");
     if message.is_empty() {
         message = error.to_string();
     }
-    let text = if refused(&message) {
-        // Being refused is not the end of what the person can do. A task that
-        // starts someone's own program when they sign in does not normally need
-        // administrator rights, but when it does, saying only "Access is denied"
-        // leaves them with nowhere to go.
-        format!(
-            "could not {doing}: {message}; run this once as an administrator, though the agent \
-             itself runs with normal rights"
-        )
+    let hint = if refused(&message) {
+        "; run this once from an administrator prompt that belongs to the same Windows account, \
+         because the task follows the account that installs it"
     } else {
-        format!("could not {doing}: {message}")
+        ""
     };
-    io::Error::other(text)
+    io::Error::other(format!("could not {doing}: {message}{hint}"))
 }
 
-/// Windows' way of saying there is no task by that name.
-pub fn not_installed(said: &str) -> bool {
-    said.to_lowercase().contains("cannot find the file")
-}
-
-/// Windows' way of saying whoever asked does not have the rights.
+/// Whether Windows refused for lack of rights. This reads its English text, so
+/// other languages get the message without the hint.
 pub fn refused(said: &str) -> bool {
     said.to_lowercase().contains("access is denied")
 }
 
-/// The real scheduler: `schtasks.exe`, the program Windows ships for it, which is
-/// the only program this agent ever starts. It is not behind a platform gate
-/// because nothing here is platform-specific — the program simply is not there on
-/// any other system, and the call says so in its own words.
 pub struct RunSchtasks;
 
 impl Schtasks for RunSchtasks {
     fn run(&mut self, args: &[&str]) -> (String, io::Result<()>) {
-        match Command::new("schtasks.exe").args(args).output() {
+        let output = schtasks_path(std::env::var_os("SystemRoot"))
+            .and_then(|program| Command::new(program).args(args).output());
+        match output {
             Ok(output) => {
-                // Everything it printed, from both channels, because an error
-                // comes out of the one nobody reads, and both are read here for
-                // the few words that decide what happens next.
                 let mut said = String::from_utf8_lossy(&output.stdout).to_string();
                 said.push_str(&String::from_utf8_lossy(&output.stderr));
-                let result = if output.status.success() {
-                    Ok(())
-                } else {
-                    Err(io::Error::other("schtasks.exe ended badly"))
+                let result = match output.status.success() {
+                    true => Ok(()),
+                    false => Err(io::Error::other("schtasks.exe failed")),
                 };
                 (said, result)
             }
@@ -81,7 +54,32 @@ impl Schtasks for RunSchtasks {
     }
 }
 
-/// Newlines and runs of spaces are not wanted in the middle of a message.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The full path, so a `schtasks.exe` lying beside the agent is never started.
+fn schtasks_path(system_root: Option<OsString>) -> io::Result<PathBuf> {
+    match system_root {
+        Some(root) if !root.is_empty() => {
+            Ok(Path::new(&root).join("System32").join("schtasks.exe"))
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "SystemRoot is not set, so schtasks.exe cannot be found",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::schtasks_path;
+    use std::path::Path;
+
+    #[test]
+    fn the_windows_copy_is_named_in_full() {
+        let path = schtasks_path(Some("root".into())).unwrap();
+        assert_eq!(
+            path,
+            Path::new("root").join("System32").join("schtasks.exe")
+        );
+        assert!(schtasks_path(None).is_err());
+        assert!(schtasks_path(Some("".into())).is_err());
+    }
 }

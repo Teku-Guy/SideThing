@@ -1,9 +1,4 @@
-//! `sidething-agent.exe` — the program a person types commands at. See SPEC.md.
-//!
-//! All the work is in the library. This says only two things: that a line
-//! printed here has somewhere to be read, and what Windows is told about how the
-//! command went. The windowless program beside it says the same with the first
-//! of those taken away.
+//! `sidething-agent.exe`: the program to type commands at.
 
 use sidething_agent::command::dispatch;
 use std::process::ExitCode;

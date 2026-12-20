@@ -7,21 +7,20 @@ row here after every ticket that adds a feature.
 
 ## How to measure
 
-Build with `cargo build --release`, start `target\release\sidething-agentw.exe`
-directly (or let the task start it once it is installed), and run this in
-PowerShell on that PC. It takes one minute. Always use this command, so the
-numbers can be compared. Stop only the process you started when it finishes.
+Build with `cargo build --release -p sidething-agent`, then run this in PowerShell from the repo root. It starts the windowless agent, reads its memory every second for a minute, and stops only that process. Always measure this way, so the rows can be compared.
 
 ```powershell
-$p = Get-Process sidething-agent, sidething-agentw -ErrorAction SilentlyContinue | Select-Object -First 1; $c = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 60; $p.Refresh(); '{0:N1} MB, {1:N2}% of one core' -f ($p.WorkingSet64 / 1MB), (($p.TotalProcessorTime.TotalSeconds - $c) / 60 * 100)
+$p = Start-Process .\target\release\sidething-agentw.exe -PassThru
+Start-Sleep 2
+$cpu = $p.TotalProcessorTime.TotalSeconds
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$memory = 1..60 | ForEach-Object { Start-Sleep 1; $p.Refresh(); $p.WorkingSet64 / 1MB }
+$share = ($p.TotalProcessorTime.TotalSeconds - $cpu) / $clock.Elapsed.TotalSeconds * 100
+'{0:N1} MB, {1:N2}% of one core' -f ($memory | Measure-Object -Average).Average, $share
+Stop-Process -Id $p.Id
 ```
 
-"Memory" here is the working set: the physical memory Windows has given the
-agent. "One core" is a percentage of a single core, not of the machine.
-
-Nothing answers the agent over the network yet — the WebSocket server is #34 — so
-for now there is nothing to poll it with. Rows measured that way say so, and
-should be re-measured once there is.
+"Memory" is the working set: the physical memory Windows has given the agent. Nothing polls the agent until the server in #34 exists, so measure again then, while it is polled.
 
 ## If a change goes over
 

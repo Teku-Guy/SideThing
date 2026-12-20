@@ -1,9 +1,4 @@
-//! `sidething-agentw.exe` — the agent Task Scheduler starts at sign-in. See SPEC.md.
-//!
-//! No window, so nothing printed has anywhere to be read: the same library is
-//! asked not to report to a console. Everything it writes goes to the log file
-//! instead, which is why it has one. This is the program the task points at, and
-//! it has to sit in the folder `install` was typed in.
+//! `sidething-agentw.exe`: the program Task Scheduler starts, without a window.
 
 #![windows_subsystem = "windows"]
 
