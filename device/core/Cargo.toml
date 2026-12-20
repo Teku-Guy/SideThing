@@ -1,0 +1,8 @@
+[package]
+name = "sidething-device-core"
+version = "0.1.0"
+edition = "2021"
+description = "Side Thing device core: the hub on the Car Thing (see SPEC.md)"
+license = "MIT"
+
+[dependencies]
