@@ -434,6 +434,114 @@ impl Payload {
             MessageType::Unknown(_) => Self::Unknown(value),
         })
     }
+
+    /// The `type` this payload is the shape for, `None` for [`Payload::Unknown`],
+    /// which belongs to whichever name it arrived under.
+    pub(crate) fn message_type(&self) -> Option<MessageType> {
+        Some(match self {
+            Self::Hello(_) => MessageType::Hello,
+            Self::InputEvent(_) => MessageType::InputEvent,
+            Self::MediaState(_) => MessageType::MediaState,
+            Self::MediaCommand(_) => MessageType::MediaCommand,
+            Self::StatsSnapshot(_) => MessageType::StatsSnapshot,
+            Self::EngineStatus(_) => MessageType::EngineStatus,
+            Self::DeckLayout(_) => MessageType::DeckLayout,
+            Self::ActionRun(_) => MessageType::ActionRun,
+            Self::ActionResult(_) => MessageType::ActionResult,
+            Self::PomodoroState(_) => MessageType::PomodoroState,
+            Self::PomodoroCommand(_) => MessageType::PomodoroCommand,
+            Self::PowerCommand(_) => MessageType::PowerCommand,
+            Self::Error(_) => MessageType::Error,
+            Self::Unknown(_) => return None,
+        })
+    }
+
+    /// Refuse a `kind` and payload that were not built as a pair, so `encode`
+    /// cannot write a `hello` frame holding an `action.run` payload. Two
+    /// `Unknown`s match when the name really is one this build does not speak
+    /// and the payload is an object, because that is the only unknown frame
+    /// `decode` takes in.
+    pub(crate) fn check_type(&self, kind: &MessageType) -> Result<(), ProtocolError> {
+        if kind.is_known() && self.message_type().as_ref() == Some(kind) {
+            return Ok(());
+        }
+        if let (MessageType::Unknown(name), Self::Unknown(value)) = (kind, self) {
+            if !MessageType::from_name(name).is_known() {
+                return if value.is_object() {
+                    Ok(())
+                } else {
+                    Err(ProtocolError::Encode(format!(
+                        "payload of unknown type `{name}` must be a JSON object, like every payload"
+                    )))
+                };
+            }
+            return Err(ProtocolError::Encode(format!(
+                "`{name}` is a type this build knows, so it must not go out as `Unknown` with an unvalidated payload"
+            )));
+        }
+        let found = match self.message_type() {
+            Some(found) => format!("`{}`", found.as_str()),
+            None => "an unchecked `Unknown` payload".to_string(),
+        };
+        Err(ProtocolError::Encode(format!(
+            "`{}` cannot go out carrying the payload of {found}",
+            kind.as_str()
+        )))
+    }
+
+    /// Refuse a payload holding a number that is not finite. `serde_json` writes
+    /// a NaN or an infinity as `null`, PROTOCOL.md has no null in any of these
+    /// fields, and the frame would come back from `decode` a `FieldType`
+    /// rejection. Every `f64` field of a known payload is named here by the path
+    /// the receiver reads it under, so the message says which one to go fix.
+    pub(crate) fn check_finite(&self) -> Result<(), ProtocolError> {
+        let number = |field: &str, value: f64| {
+            if value.is_finite() {
+                Ok(())
+            } else {
+                Err(ProtocolError::Encode(format!(
+                    "`{field}` is {value}, which JSON has no room for"
+                )))
+            }
+        };
+        let optional = |field: &str, value: Option<f64>| match value {
+            Some(value) => number(field, value),
+            None => Ok(()),
+        };
+        match self {
+            Self::MediaCommand(payload) => optional("media.command value", payload.value),
+            Self::StatsSnapshot(payload) => {
+                number("stats.snapshot cpu.usage_pct", payload.cpu.usage_pct)?;
+                optional("stats.snapshot cpu.power_w", payload.cpu.power_w)?;
+                optional("stats.snapshot cpu.temp_c", payload.cpu.temp_c)?;
+                for (index, gpu) in payload.gpus.iter().enumerate() {
+                    let path = |field: &str| format!("stats.snapshot gpus[{index}].{field}");
+                    number(&path("usage_pct"), gpu.usage_pct)?;
+                    number(&path("power_w"), gpu.power_w)?;
+                    number(&path("temp_c"), gpu.temp_c)?;
+                }
+                Ok(())
+            }
+            Self::EngineStatus(payload) => {
+                optional("engine.status tokens_per_s", payload.tokens_per_s)
+            }
+            // No `f64` in these. There is deliberately no catch-all: a new
+            // payload with a number in it has to be added above.
+            Self::Hello(_)
+            | Self::InputEvent(_)
+            | Self::MediaState(_)
+            | Self::DeckLayout(_)
+            | Self::ActionRun(_)
+            | Self::ActionResult(_)
+            | Self::PomodoroState(_)
+            | Self::PomodoroCommand(_)
+            | Self::PowerCommand(_)
+            | Self::Error(_) => Ok(()),
+            // `Unknown` keeps a `serde_json::Value`, which cannot hold a
+            // non-finite number: serde_json turns one into `null` on the way in.
+            Self::Unknown(_) => Ok(()),
+        }
+    }
 }
 
 /// Turn a payload deserialisation failure into one that names the message type.

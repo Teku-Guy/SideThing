@@ -116,10 +116,16 @@ impl Envelope {
     }
 
     /// Write this frame as one line of JSON.
+    ///
+    /// Refuses a frame no receiver would take: a `v` this build does not speak,
+    /// a `payload` that does not belong to `kind`, and a payload holding a
+    /// number that is not finite, which JSON would carry as `null`.
     pub fn encode(&self) -> Result<String, ProtocolError> {
         if self.v != PROTOCOL_VERSION {
             return Err(ProtocolError::UnsupportedVersion(i64::from(self.v)));
         }
+        self.payload.check_type(&self.kind)?;
+        self.payload.check_finite()?;
         serde_json::to_string(self).map_err(|error| ProtocolError::Encode(error.to_string()))
     }
 

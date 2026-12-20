@@ -55,6 +55,13 @@ validation library is not affordable here. Ticket #14 set that limit.
   back as a `ProtocolError`, as do absurd numbers and deeply nested junk.
 - `encode` leaves an absent `re` out of the JSON rather than writing `null`, and
   refuses to write a frame whose `v` is not what this build speaks.
+- `encode` refuses a `type` and a `payload` that were not built as a pair — an
+  `Unknown` naming a type this build knows, an `Unknown` payload that is not an
+  object, a typed payload under the wrong type — so every frame `encode` writes
+  is one `decode` takes back.
+- `encode` refuses a payload holding a NaN or an infinity in any `f64` field,
+  because `serde_json` writes those as `null` and the receiver would reject the
+  frame it got.
 - `ts` is a non-negative integer in Unix milliseconds; a float, a negative or a
   string is a `FieldType` error.
 - `Source` re-implements the schema's `from` pattern by hand, because `regex` is
@@ -79,5 +86,4 @@ device core, the agent and the UI tests can use the same frames:
 - `src/envelope.rs` unit-tests the `from` pattern at its edges.
 
 `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
-must stay clean. Linux is not tested on the owner's Windows PC yet, so nothing
-here claims it passes there.
+must stay clean. Linux is not tested yet; the CI in #30 covers it.

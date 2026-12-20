@@ -25,8 +25,10 @@ pub enum ErrorKind {
     InvalidFrom,
     /// A known `type` whose payload does not match PROTOCOL.md.
     InvalidPayload,
-    /// A frame this crate was asked to write could not be written, for example
-    /// a hand-built payload holding a number too big for JSON.
+    /// A frame this crate was asked to write is one no receiver would take:
+    /// a `payload` that does not belong to its `type`, a number that is not
+    /// finite, which `serde_json` would silently write as `null`, or text the
+    /// writer itself refused.
     Encode,
 }
 

@@ -34,7 +34,7 @@ const V1_TYPES: [&str; 13] = [
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 11] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 14] = [
     ("hello", "/rig"),
     ("input.event", "/delta"),
     ("media.state", "/art_url"),
@@ -43,9 +43,12 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 11] = [
     ("stats.snapshot", "/cpu/temp_c"),
     ("engine.status", "/model"),
     ("engine.status", "/tokens_per_s"),
+    ("engine.status", "/prompt_tokens_total"),
+    ("engine.status", "/predicted_tokens_total"),
     ("deck.layout", "/pages/0/tiles/0/icon"),
     ("deck.layout", "/pages/0/tiles/0/live"),
     ("action.result", "/message"),
+    ("error", "/re"),
 ];
 
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
