@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::Serializer;
 use serde_json::Value;
 
-use crate::error::ProtocolError;
+use crate::error::{DecodeError, ProtocolError};
 use crate::messages::{MessageType, Payload};
 use crate::PROTOCOL_VERSION;
 
@@ -16,19 +16,13 @@ use crate::PROTOCOL_VERSION;
 /// refused, per `additionalProperties: false` in messages.schema.json.
 pub const ENVELOPE_FIELDS: [&str; 7] = ["v", "type", "id", "re", "ts", "from", "payload"];
 
-/// One message on any Side Thing link.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// One message on any Side Thing link. Its type and protocol version are not
+/// fields: the payload decides the type, so the two cannot disagree.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Envelope {
-    /// Protocol version, always [`PROTOCOL_VERSION`].
-    pub v: u8,
-    /// The `type` field: what the payload holds.
-    #[serde(rename = "type")]
-    pub kind: MessageType,
     /// Unique per message.
     pub id: String,
-    /// On a reply, the `id` of the frame it answers. Left out of the JSON when
-    /// absent, never written as null.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// On a reply, the `id` of the frame it answers.
     pub re: Option<String>,
     /// Unix milliseconds.
     pub ts: u64,
@@ -37,110 +31,127 @@ pub struct Envelope {
     pub payload: Payload,
 }
 
+/// The frame as it goes on the wire.
+#[derive(Serialize)]
+struct Wire<'a> {
+    v: u8,
+    #[serde(rename = "type")]
+    kind: &'a str,
+    id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    re: Option<&'a str>,
+    ts: u64,
+    from: &'a Source,
+    payload: &'a Payload,
+}
+
 impl Envelope {
-    /// Read one frame of text. Never panics on any input: every problem comes
-    /// back as a [`ProtocolError`] the caller can act on.
-    pub fn decode(frame: &str) -> Result<Self, ProtocolError> {
-        let value: Value = serde_json::from_str(frame)
-            .map_err(|error| ProtocolError::InvalidJson(error.to_string()))?;
-        Self::from_value(&value)
+    /// A message that answers nothing. Set `re` on it to make it a reply.
+    pub fn new(id: impl Into<String>, ts: u64, from: Source, payload: Payload) -> Self {
+        Self {
+            id: id.into(),
+            re: None,
+            ts,
+            from,
+            payload,
+        }
+    }
+
+    /// Read one frame of text. Never panics: every problem comes back as a
+    /// [`DecodeError`], with the frame's `id` when it could be read.
+    pub fn decode(frame: &str) -> Result<Self, DecodeError> {
+        let value: Value = serde_json::from_str(frame).map_err(|error| DecodeError {
+            id: None,
+            error: ProtocolError::InvalidJson(error.to_string()),
+        })?;
+        Self::from_value(&value).map_err(|error| DecodeError {
+            id: value.get("id").and_then(Value::as_str).map(str::to_string),
+            error,
+        })
     }
 
     fn from_value(value: &Value) -> Result<Self, ProtocolError> {
         let Some(fields) = value.as_object() else {
             return Err(ProtocolError::NotAnObject);
         };
-
-        // Checked before anything else, so a mistyped key such as `Type` is
-        // reported as the extra field it is rather than as a missing `type`.
-        for key in fields.keys() {
-            if !ENVELOPE_FIELDS.contains(&key.as_str()) {
-                return Err(ProtocolError::UnknownField(key.clone()));
-            }
-        }
-
-        let wrong_type = |field: &'static str, expected: &'static str| ProtocolError::FieldType {
-            field,
-            expected,
-        };
         let required = |name: &'static str| -> Result<&Value, ProtocolError> {
             fields.get(name).ok_or(ProtocolError::MissingField(name))
         };
+        let wrong_type = |field, expected| ProtocolError::FieldType { field, expected };
+        let text = |name: &'static str| -> Result<&str, ProtocolError> {
+            required(name)?
+                .as_str()
+                .ok_or_else(|| wrong_type(name, "a string"))
+        };
 
+        // First, because a newer version may have other fields.
         let version = required("v")?
             .as_i64()
             .ok_or_else(|| wrong_type("v", "an integer"))?;
         if version != i64::from(PROTOCOL_VERSION) {
             return Err(ProtocolError::UnsupportedVersion(version));
         }
-        let type_name = required("type")?
-            .as_str()
-            .ok_or_else(|| wrong_type("type", "a string"))?;
-        let id = required("id")?
-            .as_str()
-            .ok_or_else(|| wrong_type("id", "a string"))?
-            .to_string();
+        // Before the missing fields, so `Type` is reported as the typo it is.
+        for key in fields.keys() {
+            if !ENVELOPE_FIELDS.contains(&key.as_str()) {
+                return Err(ProtocolError::UnknownField(key.clone()));
+            }
+        }
+
+        let kind = MessageType::from_name(text("type")?);
+        let id = text("id")?.to_string();
         let ts = required("ts")?
             .as_u64()
-            .ok_or_else(|| wrong_type("ts", "an integer"))?;
-        let from = Source::parse(
-            required("from")?
-                .as_str()
-                .ok_or_else(|| wrong_type("from", "a string"))?,
-        )?;
+            .ok_or_else(|| wrong_type("ts", "a whole number, zero or more"))?;
+        let from = Source::parse(text("from")?)?;
         let payload = required("payload")?;
         if !payload.is_object() {
             return Err(wrong_type("payload", "an object"));
         }
-        let re = match fields.get("re") {
-            Some(value) => Some(
-                value
-                    .as_str()
-                    .ok_or_else(|| wrong_type("re", "a string"))?
-                    .to_string(),
-            ),
-            None => None,
+        let re = match fields.contains_key("re") {
+            true => Some(text("re")?.to_string()),
+            false => None,
         };
-
-        let kind = MessageType::from_name(type_name);
-        let payload = Payload::from_json(&kind, payload.clone())?;
         Ok(Self {
-            v: PROTOCOL_VERSION,
-            kind,
             id,
             re,
             ts,
             from,
-            payload,
+            payload: Payload::from_json(kind, payload.clone())?,
         })
     }
 
-    /// Write this frame as one line of JSON.
-    ///
-    /// Refuses a frame no receiver would take: a `v` this build does not speak,
-    /// an `Agent` rig name `Source::parse` would refuse — `Source::Agent("My
-    /// PC")` would otherwise write `"from":"agent:My PC"`, which no `decode`
-    /// takes back — a `payload` that does not belong to `kind`, and a payload
-    /// holding a number that is not finite, which JSON would carry as `null`.
+    /// Write this message as one line of JSON. Refuses anything `decode` would
+    /// not take back: a bad agent name, a number that is not finite, or a
+    /// [`Payload::Unknown`] that names a known type or is not an object.
     pub fn encode(&self) -> Result<String, ProtocolError> {
-        if self.v != PROTOCOL_VERSION {
-            return Err(ProtocolError::UnsupportedVersion(i64::from(self.v)));
-        }
         if let Source::Agent(rig) = &self.from {
             if !is_rig(rig) {
                 return Err(ProtocolError::InvalidFrom(self.from.as_str().into_owned()));
             }
         }
-        self.payload.check_type(&self.kind)?;
-        self.payload.check_finite()?;
-        serde_json::to_string(self).map_err(|error| ProtocolError::Encode(error.to_string()))
+        self.payload.check_writable()?;
+        let wire = Wire {
+            v: PROTOCOL_VERSION,
+            kind: self.payload.type_name(),
+            id: &self.id,
+            re: self.re.as_deref(),
+            ts: self.ts,
+            from: &self.from,
+            payload: &self.payload,
+        };
+        serde_json::to_string(&wire).map_err(|error| ProtocolError::Encode(error.to_string()))
     }
 
-    /// The `type` name when this build does not know it, so a caller can log
-    /// what it ignored. `None` for every type v1 defines.
+    /// The message type, taken from the payload.
+    pub fn kind(&self) -> MessageType {
+        self.payload.message_type()
+    }
+
+    /// The `type` name when this build does not know it, for the log.
     pub fn unknown_type(&self) -> Option<&str> {
-        match &self.kind {
-            MessageType::Unknown(name) => Some(name),
+        match &self.payload {
+            Payload::Unknown { name, .. } => Some(name),
             _ => None,
         }
     }

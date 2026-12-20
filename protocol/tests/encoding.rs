@@ -1,8 +1,4 @@
-//! `encode` is the only way a frame leaves this crate, so what it writes has to
-//! be a frame some receiver accepts: a `type` and a `payload` that belong
-//! together, a `from` that names a sender, and numbers JSON can actually hold.
-//! These tests build envelopes by hand, which is exactly how a caller gets a
-//! bad value onto the link.
+//! Everything `encode` writes must be a frame `decode` takes back.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,26 +10,23 @@ use sidething_protocol::{
     InputEventPayload, MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload,
     MessageType, Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase,
     PomodoroStatePayload, PowerCommandKind, PowerCommandPayload, RamStats, Source,
-    StatsSnapshotPayload, PROTOCOL_VERSION,
+    StatsSnapshotPayload,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
 
-/// A hand-built frame, so a test can pair any `type` with any `payload`.
-fn frame(kind: MessageType, payload: Payload) -> Envelope {
-    Envelope {
-        v: PROTOCOL_VERSION,
-        kind,
-        id: "t1".to_string(),
-        re: None,
-        ts: 1_766_140_000_199,
-        from: Source::Device,
-        payload,
+fn frame(payload: Payload) -> Envelope {
+    Envelope::new("t1", 1_766_140_000_199, Source::Device, payload)
+}
+
+fn unknown(name: &str, value: Value) -> Payload {
+    Payload::Unknown {
+        name: name.to_string(),
+        value,
     }
 }
 
-/// One valid payload for each v1 type, so a test can tell "these two belong
-/// together" apart from "these two do not" as the only variable.
+/// One valid payload for each type.
 fn sample(kind: &MessageType) -> Payload {
     match kind {
         MessageType::Hello => Payload::Hello(HelloPayload {
@@ -111,7 +104,7 @@ fn sample(kind: &MessageType) -> Payload {
             message: "Example frame rejected".to_string(),
             re: None,
         }),
-        MessageType::Unknown(name) => Payload::Unknown(json!({"example": name})),
+        MessageType::Unknown(name) => unknown(name, json!({"example": name})),
     }
 }
 
@@ -160,77 +153,12 @@ fn written(envelope: &Envelope, what: &Path) -> String {
 }
 
 #[test]
-fn encode_refuses_a_payload_that_does_not_belong_to_its_type() {
-    // The pair from the ticket: a `hello` frame carrying an `action.run`
-    // payload. Writing it would put a frame on the link that the receiver is
-    // right to reject.
-    let action_run = frame(
-        MessageType::Hello,
-        Payload::ActionRun(ActionRunPayload {
-            action_id: "wake-desktop".to_string(),
-        }),
-    );
-    let error = action_run
-        .encode()
-        .expect_err("a hello type must not go out with an action.run payload");
-    assert_eq!(error.kind(), ErrorKind::Encode);
-    let message = error.to_string();
-    assert!(
-        message.contains("hello") && message.contains("action.run"),
-        "the error has to name both halves of the bad pair: {message}"
-    );
-
-    // Every known type refuses every other known type's payload.
-    let types = MessageType::known();
-    for kind in &types {
-        for other in &types {
-            let envelope = frame(kind.clone(), sample(other));
-            if kind == other {
-                written(&envelope, Path::new(kind.as_str()));
-                continue;
-            }
-            let error = envelope.encode().expect_err(&format!(
-                "`{}` must not go out with a `{}` payload",
-                kind.as_str(),
-                other.as_str()
-            ));
-            assert_eq!(
-                error.kind(),
-                ErrorKind::Encode,
-                "`{}` with a `{}` payload",
-                kind.as_str(),
-                other.as_str()
-            );
-        }
-    }
-}
-
-#[test]
-fn encode_refuses_a_known_type_carrying_a_raw_unknown_payload() {
-    // `Payload::Unknown` is for types this build does not speak; under a known
-    // `type` it is just an unchecked object.
-    for kind in MessageType::known() {
-        let envelope = frame(
-            kind.clone(),
-            Payload::Unknown(json!({"role": "core", "version": "0.1.0"})),
-        );
-        let error = envelope
-            .encode()
-            .expect_err(&format!("`{}` needs its typed payload", kind.as_str()));
-        assert_eq!(error.kind(), ErrorKind::Encode, "for `{}`", kind.as_str());
-    }
-}
-
-#[test]
 fn encode_refuses_an_unknown_type_that_names_a_type_this_build_knows() {
     // decode puts an unrecognised name in `Unknown`, so this shape is reachable
     // without anyone typing it by hand. Writing it back out would send a known
     // type with an unvalidated payload.
     for kind in MessageType::known() {
-        let envelope = frame(
-            MessageType::Unknown(kind.as_str().to_string()),
-            Payload::Unknown(json!({"anything": true})),
-        );
+        let envelope = frame(unknown(kind.as_str(), json!({"anything": true})));
         let error = envelope.encode().expect_err(&format!(
             "`{}` is known, so it must not be sent as Unknown",
             kind.as_str()
@@ -252,10 +180,7 @@ fn encode_refuses_an_unknown_payload_that_is_not_an_object() {
         json!(true),
         json!([{"role": "core"}]),
     ] {
-        let envelope = frame(
-            MessageType::Unknown("notify".to_string()),
-            Payload::Unknown(value.clone()),
-        );
+        let envelope = frame(unknown("notify", value.clone()));
         let error = envelope
             .encode()
             .expect_err(&format!("a payload of {value} is not a frame"));
@@ -264,26 +189,11 @@ fn encode_refuses_an_unknown_payload_that_is_not_an_object() {
 }
 
 #[test]
-fn encode_refuses_a_typed_payload_under_an_unknown_type() {
-    let envelope = frame(
-        MessageType::Unknown("notify".to_string()),
-        sample(&MessageType::Hello),
-    );
-    let error = envelope
-        .encode()
-        .expect_err("a hello payload does not belong to `notify`");
-    assert_eq!(error.kind(), ErrorKind::Encode);
-}
-
-#[test]
-fn two_unknowns_holding_a_future_type_still_encode() {
+fn a_future_type_still_encodes() {
     // The whole point of `Unknown` is that a newer sender is relayed and logged,
     // so a real future type must not be caught by these rules.
     for name in ["notify", "companion.mood", "a.type.nobody.has.shipped"] {
-        let envelope = frame(
-            MessageType::Unknown(name.to_string()),
-            Payload::Unknown(json!({"app": "example", "body": "hello"})),
-        );
+        let envelope = frame(unknown(name, json!({"app": "example", "body": "hello"})));
         let text = written(&envelope, Path::new(name));
         let back =
             Envelope::decode(&text).unwrap_or_else(|e| panic!("`{name}` came back bad: {e}"));
@@ -296,7 +206,8 @@ fn two_unknowns_holding_a_future_type_still_encode() {
 fn everything_encode_writes_is_accepted_by_decode() {
     let mut checked = 0;
     for kind in MessageType::known() {
-        let envelope = frame(kind.clone(), sample(&kind));
+        let envelope = frame(sample(&kind));
+        assert_eq!(envelope.kind(), kind);
         let text = written(&envelope, Path::new(kind.as_str()));
         let back = Envelope::decode(&text).unwrap_or_else(|e| {
             panic!(
@@ -313,12 +224,9 @@ fn everything_encode_writes_is_accepted_by_decode() {
         checked += 1;
     }
 
-    let unknown = frame(
-        MessageType::Unknown("notify".to_string()),
-        Payload::Unknown(json!({"app": "example"})),
-    );
-    let text = written(&unknown, Path::new("notify"));
-    assert_eq!(Envelope::decode(&text).unwrap(), unknown);
+    let future = frame(unknown("notify", json!({"app": "example"})));
+    let text = written(&future, Path::new("notify"));
+    assert_eq!(Envelope::decode(&text).unwrap(), future);
     checked += 1;
 
     // And the shared fixtures, which are the frames the real links carry.
@@ -390,7 +298,7 @@ fn encode_refuses_a_non_finite_number_in_a_required_field() {
             ),
         ];
         for (field, payload) in cases {
-            let envelope = frame(MessageType::StatsSnapshot, payload);
+            let envelope = frame(payload);
             let error = envelope
                 .encode()
                 .expect_err(&format!("{bad} in `{field}` must not be written"));
@@ -406,10 +314,9 @@ fn encode_refuses_a_non_finite_number_in_a_required_field() {
 #[test]
 fn encode_refuses_a_non_finite_number_in_an_optional_field() {
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let cases: Vec<(&str, MessageType, Payload)> = vec![
+        let cases: Vec<(&str, Payload)> = vec![
             (
                 "cpu.power_w",
-                MessageType::StatsSnapshot,
                 Payload::StatsSnapshot(StatsSnapshotPayload {
                     cpu: CpuStats {
                         power_w: Some(bad),
@@ -420,7 +327,6 @@ fn encode_refuses_a_non_finite_number_in_an_optional_field() {
             ),
             (
                 "cpu.temp_c",
-                MessageType::StatsSnapshot,
                 Payload::StatsSnapshot(StatsSnapshotPayload {
                     cpu: CpuStats {
                         temp_c: Some(bad),
@@ -431,7 +337,6 @@ fn encode_refuses_a_non_finite_number_in_an_optional_field() {
             ),
             (
                 "media.command value",
-                MessageType::MediaCommand,
                 Payload::MediaCommand(MediaCommandPayload {
                     value: Some(bad),
                     ..match sample(&MessageType::MediaCommand) {
@@ -442,7 +347,6 @@ fn encode_refuses_a_non_finite_number_in_an_optional_field() {
             ),
             (
                 "engine.status tokens_per_s",
-                MessageType::EngineStatus,
                 Payload::EngineStatus(EngineStatusPayload {
                     tokens_per_s: Some(bad),
                     ..match sample(&MessageType::EngineStatus) {
@@ -452,8 +356,8 @@ fn encode_refuses_a_non_finite_number_in_an_optional_field() {
                 }),
             ),
         ];
-        for (field, kind, payload) in cases {
-            let envelope = frame(kind, payload);
+        for (field, payload) in cases {
+            let envelope = frame(payload);
             let error = envelope.encode().expect_err(&format!(
                 "{bad} in the optional `{field}` must not be written"
             ));
@@ -479,17 +383,14 @@ fn every_finite_number_still_encodes() {
         1e-320,
         0.1,
     ] {
-        let envelope = frame(
-            MessageType::StatsSnapshot,
-            Payload::StatsSnapshot(StatsSnapshotPayload {
-                cpu: CpuStats {
-                    usage_pct: value,
-                    power_w: Some(value),
-                    ..stats().cpu
-                },
-                ..stats()
-            }),
-        );
+        let envelope = frame(Payload::StatsSnapshot(StatsSnapshotPayload {
+            cpu: CpuStats {
+                usage_pct: value,
+                power_w: Some(value),
+                ..stats().cpu
+            },
+            ..stats()
+        }));
         let text = written(&envelope, Path::new("stats.snapshot"));
         let back =
             Envelope::decode(&text).unwrap_or_else(|e| panic!("{value} was written badly: {e}"));
@@ -507,7 +408,7 @@ fn encode_refuses_an_agent_name_that_decode_would_refuse() {
     for rig in ["My PC", "my rig", "Desktop", ""] {
         let envelope = Envelope {
             from: Source::Agent(rig.to_string()),
-            ..frame(MessageType::Hello, sample(&MessageType::Hello))
+            ..frame(sample(&MessageType::Hello))
         };
         let wire = format!("agent:{rig}");
         let error = envelope
@@ -527,7 +428,7 @@ fn a_rig_name_decode_accepts_still_encodes() {
     for rig in ["desktop", "laptop-rig", "a", "rig-2", "x1-2"] {
         let envelope = Envelope {
             from: Source::Agent(rig.to_string()),
-            ..frame(MessageType::Hello, sample(&MessageType::Hello))
+            ..frame(sample(&MessageType::Hello))
         };
         let text = written(&envelope, Path::new("agent"));
         let back = Envelope::decode(&text)
