@@ -94,7 +94,7 @@ and in its fastboot path when `save` is set
 ([F: lib/src/fastboot/flash.rs#L207-L231](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/fastboot/flash.rs#L207-L231)).
 A `saveenv` is an env write, so any path that runs it writes env too.
 
-A route we have already used is not exempt. `superbird_tool.py --restore_device`, the command
+A route we plan to use is not exempt. `superbird_tool.py --restore_device`, the command
 [docs/setup-device.md#L8](../setup-device.md#L8) tells us to flash the Debian kiosk with, writes
 env itself and then tries the `bootloader` partition last. That route stays on the stock layout, so
 its env is the stock env area at LBA 237568, not the new partition Nocturne's image carries. See
