@@ -161,7 +161,8 @@ None of the three writes to storage.
 
 ## 6. Recommendation for #25
 
-Docs only; name `superbird-tool` and `flashthing-cli`, run nothing. Every route we
+A person runs every flash; our docs only describe it. `docs/setup-device.md` uses
+`superbird-tool`, for Debian. `flashthing-cli` is for Nocturne-style images. Every route we
 plan to document writes the bootloader or env, so rules 1 and 2 in AGENTS.md decide
 it. This PR does not touch AGENTS.md; proposed wording, for the owner:
 
