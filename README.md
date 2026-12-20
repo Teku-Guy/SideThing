@@ -30,22 +30,22 @@ You need [Git](https://git-scm.com/downloads/win), Rust through [rustup](https:/
    ```
 2. Copy both to a folder that stays put. The task runs them from there:
    ```powershell
-   $folder = "$env:LOCALAPPDATA\sidething-agent"
+   $folder = "$env:LOCALAPPDATA\side-agent"
    mkdir -Force $folder
-   copy target\release\sidething-agent.exe, target\release\sidething-agentw.exe $folder
+   copy target\release\side-agent.exe, target\release\side-agent-setup.exe $folder
    cd $folder
    ```
 3. Install. The agent starts now and each time you sign in:
    ```powershell
-   .\sidething-agent.exe install
+   .\side-agent-setup.exe install
    ```
 4. Check that it runs. This shows one process, and the log has a line saying it started:
    ```powershell
-   Get-Process sidething-agentw
+   Get-Process side-agent
    Get-Content .\agent.log
    ```
 
-To update, run `.\sidething-agent.exe uninstall` in that folder, copy the new files over, and install again. To remove the agent, uninstall and delete the folder.
+To update, run `.\side-agent-setup.exe uninstall` in that folder, copy the new files over, and install again. To remove the agent, uninstall and delete the folder.
 
 If Windows answers "Access is denied", run the command once from an administrator prompt of the same Windows account.
 
