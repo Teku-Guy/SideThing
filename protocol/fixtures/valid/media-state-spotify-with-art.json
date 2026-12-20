@@ -1,0 +1,18 @@
+{
+  "v": 0,
+  "type": "media.state",
+  "id": "c2",
+  "ts": 1766140000128,
+  "from": "device",
+  "payload": {
+    "source": "spotify",
+    "app": "Example App",
+    "title": "Example Song",
+    "artist": "Example Artist",
+    "position_ms": 0,
+    "duration_ms": 0,
+    "playing": false,
+    "can_seek": false,
+    "art_url": "https://example.invalid/art.png"
+  }
+}

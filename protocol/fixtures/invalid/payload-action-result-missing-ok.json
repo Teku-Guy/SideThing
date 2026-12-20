@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "action.result",
+  "id": "h3",
+  "ts": 1766140000139,
+  "from": "agent:desktop",
+  "payload": {
+    "action_id": "a1",
+    "message": "Example action failed"
+  }
+}

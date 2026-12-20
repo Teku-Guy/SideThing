@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "engine.status",
+  "id": "f1",
+  "ts": 1766140000133,
+  "from": "agent:laptop",
+  "payload": {
+    "rig": "laptop",
+    "engine": "basalt",
+    "up": false
+  }
+}

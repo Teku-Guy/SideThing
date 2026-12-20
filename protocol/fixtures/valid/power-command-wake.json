@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "power.command",
+  "id": "j1",
+  "ts": 1766140000142,
+  "from": "device",
+  "payload": {
+    "target_rig": "laptop",
+    "command": "wake"
+  }
+}

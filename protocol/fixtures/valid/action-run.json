@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "action.run",
+  "id": "h1",
+  "ts": 1766140000137,
+  "from": "ui",
+  "payload": {
+    "action_id": "a1"
+  }
+}

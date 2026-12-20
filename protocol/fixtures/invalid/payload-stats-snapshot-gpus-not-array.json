@@ -1,0 +1,20 @@
+{
+  "v": 0,
+  "type": "stats.snapshot",
+  "id": "e2",
+  "ts": 1766140000132,
+  "from": "agent:laptop",
+  "payload": {
+    "rig": "laptop",
+    "cpu": {
+      "usage_pct": 41.5,
+      "power_w": 62.5,
+      "temp_c": 71.0
+    },
+    "ram": {
+      "used_mb": 24576,
+      "total_mb": 65536
+    },
+    "gpus": {}
+  }
+}

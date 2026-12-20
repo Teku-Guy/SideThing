@@ -1,0 +1,13 @@
+{
+  "v": 0,
+  "type": "notify",
+  "id": "l1",
+  "ts": 1766140000146,
+  "from": "device",
+  "payload": {
+    "app": "Example App",
+    "title": "Example title",
+    "body": "Example body",
+    "ts": 1766140000123
+  }
+}
