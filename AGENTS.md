@@ -15,7 +15,14 @@ This repo is built to be worked on one module at a time, often by local models w
 - A PR is ready when CI is green and Claude has reviewed it. PRs that touch auth, pairing, power or flashing always get a Claude review before merge.
 - Agents never push to `main`, never force-push, never change repo settings or visibility.
 
+## Library docs: use Context7
+Training data goes stale. Before writing code against a library, crate, CLI or Yocto layer (and always when an attempt fails on one), pull its current docs through the Context7 MCP server: resolve the library ID, then query only the topic you need (for example "windows crate GlobalSystemMediaTransportControlsSessionManager", "tokio-tungstenite accept with headers", "kas-container build"). Put the version from `Cargo.toml` or the layer branch in the query. Quote the doc snippet you relied on in the PR description.
+
 ## When a local model gets stuck
+Escalate in this order:
+1. **First failure:** stop guessing. Pull the docs for every library involved from Context7 (above), re-read the ticket and the module SPEC, then try again.
+2. **Second failure:** hand off to Claude as below.
+
 After two failed attempts at a ticket (tests still red, build still broken, or a Yocto build that will not complete), hand it to Claude Code with limited tools and turns, then continue from its result:
 
 ```
