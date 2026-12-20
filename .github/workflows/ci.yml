@@ -77,3 +77,44 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+  python:
+    # The Python device core until #28 replaces it. 3.9 is what the Car Thing's
+    # Debian 11 ships; the rest are the versions on the owner's PC.
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.10', '3.11', '3.12', '3.13']
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Test the device core, with warnings as errors
+        working-directory: device/core
+        run: python -W error -m unittest discover -s tests
+
+  ui:
+    # The UI is plain JavaScript run by Chromium, so this only checks the syntax.
+    name: UI syntax (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Check the syntax of every UI script
+        run: for file in device/ui/*.js; do node --check "$file"; done
