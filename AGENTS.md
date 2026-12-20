@@ -10,6 +10,17 @@ This repo is built to be worked on one module at a time, often by local models w
 - Anything marked `(guess)` in docs has not been checked on real hardware. Verify it, then remove the marker.
 - This repo is public. Never commit, or write into issues or PRs, real hostnames, IPs, ports of the owner's services, MAC addresses, VPN names, emails or hardware details. Use placeholders like `<host>` and `<basalt-port>`; real values live only in the git-ignored `config/local.toml` and `AGENTS.local.md`.
 
+## Brick safety (hard rules)
+The Car Thing's USB recovery mode lives in its read-only boot ROM, so a full backup can always restore it. Only these rules keep that true:
+1. Take a full dump before the first flash, and keep it out of the repo.
+2. Never write the bootloader or env partitions. Flash only boot, system and data, only with superbird-tool or flashthing.
+3. Never run any `fastboot` command (`fastboot flashing unlock` has bricked every device it was tried on).
+4. Every image change keeps a known-good image to fall back to.
+5. Flashing is done by a human, never by a coding agent.
+
+## v1 decisions
+The v1 spec is issue #13. Highlights: the Car Thing is the hub; one Rust workspace (`protocol`, `device-core`, `agent`) replaces the Python core; plain JS UI with no build step; the agent listens only on the USB link and requires a token; our own Yocto image on Nocturne's board support layer.
+
 ## Skills (Claude Code)
 This repo enables two skill packs in `.claude/settings.json`. Trust the folder when Claude Code asks, then install each once:
 - **gstack** ([garrytan/gstack](https://github.com/garrytan/gstack)): run `/plugin install gstack@gstack`, then `/gstack:gstack-setup` (needs Bun; on Windows also Node.js). Its setup adds hooks to your user `~/.claude/settings.json`.
