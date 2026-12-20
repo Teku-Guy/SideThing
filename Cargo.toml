@@ -1,0 +1,13 @@
+# One Cargo workspace for all Rust code: protocol, device core and agent.
+# Cargo only reads [profile.*] from the workspace root, so the agent's release
+# profile lives here and applies to every member.
+[workspace]
+resolver = "2"
+members = ["protocol", "device/core", "agent"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

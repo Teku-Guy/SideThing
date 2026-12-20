@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "pomodoro.command",
+  "id": "i2",
+  "ts": 1766140000141,
+  "from": "ui",
+  "payload": {
+    "command": "abort"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "media.command",
+  "id": "d1",
+  "ts": 1766140000129,
+  "from": "ui",
+  "payload": {
+    "source": "pc",
+    "command": "play_pause"
+  }
+}

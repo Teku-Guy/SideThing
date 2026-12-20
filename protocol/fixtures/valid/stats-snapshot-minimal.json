@@ -1,0 +1,18 @@
+{
+  "v": 0,
+  "type": "stats.snapshot",
+  "id": "e1",
+  "ts": 1766140000131,
+  "from": "agent:desktop",
+  "payload": {
+    "rig": "desktop",
+    "cpu": {
+      "usage_pct": 12.0
+    },
+    "ram": {
+      "used_mb": 12000,
+      "total_mb": 32768
+    },
+    "gpus": []
+  }
+}

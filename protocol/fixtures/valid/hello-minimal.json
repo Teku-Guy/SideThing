@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "hello",
+  "id": "a1",
+  "ts": 1766140000123,
+  "from": "device",
+  "payload": {
+    "role": "core",
+    "version": "0.1.0"
+  }
+}

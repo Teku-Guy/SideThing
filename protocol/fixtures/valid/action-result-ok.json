@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "action.result",
+  "id": "h2",
+  "ts": 1766140000138,
+  "from": "agent:desktop",
+  "payload": {
+    "action_id": "a1",
+    "ok": true
+  }
+}

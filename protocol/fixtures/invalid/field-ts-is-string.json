@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "hello",
+  "id": "a2",
+  "ts": "1766140000123",
+  "from": "agent:desktop",
+  "payload": {
+    "role": "agent",
+    "rig": "desktop",
+    "version": "0.1.0"
+  }
+}
