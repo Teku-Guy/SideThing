@@ -1,5 +1,5 @@
 # Lower build parallelism so the desktop keeps RAM for other work
-# (the PC also runs local models). Used by default in image/README.md;
+# (useful when the build PC runs other heavy work). Used by default in image/README.md;
 # leave it out on a machine with RAM to spare.
 header:
   version: 18

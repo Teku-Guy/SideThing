@@ -3,7 +3,8 @@
 # The board support (kernel, U-Boot, partition layout, USB gadget, flashthing
 # zip) comes from yocto-superbird's meta-superbird layer, pinned to the same
 # commit Nocturne pins. It is referenced, never copied: see
-# docs/research/flash-licences.md.
+# docs/research/flash-licences.md. The includes/repos layout follows Nocturne's
+# image/kas/nocturne.yml. Run kas from image/: paths resolve against it.
 header:
   version: 18
   includes:
@@ -22,6 +23,7 @@ local_conf_header:
     SUPERBIRD_MDNS_SERVICE_NAME = "Side Thing"
     SUPERBIRD_USB_GADGET_NAME = "Side Thing"
     SUPERBIRD_USB_GADGET_PRODUCT = "Side Thing"
+    SUPERBIRD_USB_GADGET_MANUFACTURER = "Side Thing"
 
 repos:
   yocto-superbird:

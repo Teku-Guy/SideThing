@@ -7,17 +7,21 @@ rest of the repo is MIT.
   from [yocto-superbird](https://github.com/JoeyEamigh/yocto-superbird), pinned to the same
   commit Nocturne pins, and adds our layer.
 - `kas/lowmem.yml` lowers build parallelism to 4 so the PC keeps RAM for other work.
+- `kas/from-source.yml` turns off the upstream binary caches (see below).
 - `meta-sidething/` is our layer. It is empty for the first boot (#25); `device-core`, the
   UI and the kiosk come in #26.
 
-Nothing here is copied from Nocturne or yocto-superbird: they are referenced by URL and
-commit. Why, and the license of each upstream part: [flash-licences.md](../docs/research/flash-licences.md).
+yocto-superbird is referenced by URL and commit, never copied. The `includes` and `repos`
+blocks of `kas/sidething.yml` follow Nocturne's
+[`image/kas/nocturne.yml`](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/kas/nocturne.yml)
+(GPL-3.0, like this folder). The license of each upstream part:
+[flash-licences.md](../docs/research/flash-licences.md).
 
 ## What the first image is
 
 `superbird-bsp-image` from the board layer, with our hostname: mainline kernel, busybox,
-OpenSSH and a USB network gadget (CDC-NCM, which Windows 10 and 11 drive without an extra
-driver). No screen app yet.
+OpenSSH and a USB network gadget (CDC-NCM, which Windows 10 and 11 should drive without an extra
+driver (guess)). No screen app yet.
 
 It is a development image: `root` has **no password**, and SSH accepts it. The only
 network is the USB link to the PC, but don't put this image on a device you lend out.
@@ -46,7 +50,8 @@ kas container, so no other Yocto host packages are needed.
    cd SideThing/image
    ```
 
-3. Build:
+3. Build, from the `image/` folder (the kas files resolve `sources/` and our layer
+   against the folder you run kas in):
 
    ```bash
    KAS_CONTAINER_ENGINE=podman ~/.local/bin/kas-container build kas/sidething.yml:kas/lowmem.yml
@@ -80,7 +85,10 @@ The board layer's config downloads prebuilt shared state from the yocto-superbir
 project's public mirror and the Yocto Project's mirror, and uses its hash-equivalence
 server, which saves hours on a first build. That means trusting binaries built by that
 project, the same trust as flashing Nocturne. To build everything from source instead,
-add a kas file that sets `SSTATE_MIRRORS = ""` and `BB_HASHSERVE = "auto"`.
+add `:kas/from-source.yml` to the build command. It replaces the board layer's
+`cache-bridgething` and `hashequiv` blocks by name. A block with another name would leave
+the upstream settings in the config next to ours, and the upstream ones could win. A full build from
+source has not been run yet (guess).
 
 ### Output
 
@@ -106,11 +114,18 @@ behind the stock first stages), then `superbird.wic` to the user area from block
 and sources: [nocturne-flash.md](../docs/research/nocturne-flash.md). So before the first
 flash of this image:
 
-1. Two good full dumps exist (done for the owner's device).
+1. Two good full dumps exist, made and compared as AGENTS.md rule 1 says.
 2. Raw copies of `reserved`, `boot0` and `boot1` are saved and checked. No tool here does
    that yet, and the normal dump skips them.
 3. The way back from this image to the backup is written down. After this image, name-based
    restore commands cannot find partitions, so going back means raw writes.
+
+**This conflicts with #25 as written.** Its acceptance criteria say "bootloader and env
+untouched", and no image built on this board layer can meet that: the mainline U-Boot goes
+into `boot0` and `boot1`, and the new layout replaces the stock env. AGENTS.md rule 2 allows
+these writes only when the owner approves that flash and everything it overwrites can be put
+back from checked copies. Today steps 2 and 3 above are not done, so this image must not be
+flashed yet, and the owner has to decide whether #25's criterion changes.
 
 Not verified on hardware yet: that this image boots, that SSH answers over USB, and the way
 back. (guess)
