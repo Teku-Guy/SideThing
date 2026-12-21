@@ -67,8 +67,14 @@ Everything stays under `image/`, all of it git-ignored:
 | `build/tmp/` | work dirs; safe to delete between builds |
 | `build/tmp/deploy/images/superbird/` | the output |
 
-Disk space: plan for 60 GB free in the WSL disk (guess, to be replaced with the measured
-size after the first build). The WSL disk lives on `C:` by default.
+Measured on the first build (2026-12-21, 4 threads): 11 minutes, because 3,771 of the
+4,137 tasks came from the shared-state mirror below. It used about 7 GB: `build/` 6.6 GB,
+`sources/` 450 MB. A build without the mirror takes hours and far more space; plan for
+60 GB free (guess). The WSL disk lives on `C:` by default and does not shrink by itself
+when files are deleted.
+
+BitBake prints one expected warning while `meta-sidething` has no recipes: `No bb files in
+default matched BBFILE_PATTERN_sidething`.
 
 The board layer's config downloads prebuilt shared state from the yocto-superbird
 project's public mirror and the Yocto Project's mirror, and uses its hash-equivalence
@@ -80,16 +86,22 @@ add a kas file that sets `SSTATE_MIRRORS = ""` and `BB_HASHSERVE = "auto"`.
 
 In `build/tmp/deploy/images/superbird/`:
 
-- `superbird-bsp-image-superbird-flashthing.zip`: the full image for `flashthing-cli`
-- `superbird-bsp-image-superbird.wic`: the raw disk image inside it
+- `superbird-bsp-image-superbird-flashthing.zip` (about 125 MB): the full image for
+  `flashthing-cli`. It holds `superbird-boot.bin` (2 MiB), `superbird.wic` (1.43 GB) and
+  `meta.json`, the list of flash steps.
+- `superbird-bsp-image-superbird-flashthing-env-only.zip`: rewrites only the new `env`
+  partition, for a device that already runs this image.
+
+The file names without a timestamp are links to the newest build.
 
 ## Flashing
 
 **Only a person flashes, never a coding agent.** Read the brick-safety rules in
 [AGENTS.md](../AGENTS.md) and [docs/setup-device.md](../docs/setup-device.md) first.
 
-This image is not like the Debian kiosk. Its flashthing zip writes `boot0` and `boot1`
-(mainline U-Boot), then the user area from block 0: a new partition table that replaces
+This image is not like the Debian kiosk. Its `meta.json` has four steps: `amlmmc key`
+(reads only), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
+behind the stock first stages), then `superbird.wic` to the user area from block 0: a new partition table that replaces
 `reserved`, the stock env area, both bootloader copies and every stock partition. Details
 and sources: [nocturne-flash.md](../docs/research/nocturne-flash.md). So before the first
 flash of this image:
