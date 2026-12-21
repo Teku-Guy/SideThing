@@ -18,7 +18,7 @@ The commands are for Windows PowerShell. On Linux or macOS, use `python3`, `supe
 and the tool's own [setup notes](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/Readme.md#L69-L101).
 The tool's authors warn that Windows is hard to get working reliably
 ([Readme](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/Readme.md#L103-L125)). On Windows the
-tool alone kept failing while it loaded its helper program, so steps 2 and 3 run it through
+tool alone kept failing while it loaded its helper program, so steps 2 and 3, and the small read at the start of steps 5 to 7, run it through
 [`windows_fix.py`](../tools/superbird/windows_fix.py), which adds the waits Terbium's flashing engine uses and sends the
 same requests and bytes. It only runs commands that read; every step that writes uses `superbird_tool.py` itself, which
 has not been tried on Windows here (guess). Each writing step starts with a small read that loads the helper program.
@@ -104,7 +104,8 @@ The tool then skips loading it again, so the write itself goes through `superbir
    - Both have to say **GOOD**. If one says BAD or you see an error, stop.
 
 4. **Keep copies.** (guess)
-   - Keep the backup folder on the PC, and leave a note in it that says what it is and not to delete it.
+   - Keep the backup folder on the PC, and leave a note such as `README.txt` in `C:\carthing-backup` itself, not in
+     `backup-1` or `backup-2` (the check expects exactly 17 files there), saying what it is and not to delete it.
    - Copy `backup-1` and `hashes.txt` to a drive that is not in this PC as well, so a dead disk cannot take the only copy. Then check that copy in the same PowerShell window,
      for example with `Test-Backup E:\backup-1`. It has to say GOOD too.
    - Never put a backup in a Git repo.
@@ -165,7 +166,10 @@ The tool then skips loading it again, so the write itself goes through `superbir
    - The image's own instructions use an older tool, and they do not leave the bootloader out. This combination is untested.
 
 8. **If something breaks.** (guess)
-   - Unplug, hold buttons 1 and 4, plug in, and check step 2 again. Then run the restore from step 6, small read first.
+   - Unplug, hold buttons 1 and 4, plug in, and check step 2 again.
+   - If `C:\carthing-backup\restore` does not exist yet, make it with the two copy commands from step 6. If it exists,
+     leave it: running the copy again would nest a second copy inside it.
+   - Then do step 6's small read and restore.
    - If it still does not start, ask before doing more. The next thing to try is the stock `boot0` and `boot1` from step 4.
    - What this cannot fix: a hardware fault, or a Car Thing that never shows up in step 2 again.
 
