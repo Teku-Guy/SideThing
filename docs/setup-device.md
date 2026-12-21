@@ -18,9 +18,12 @@ The commands are for Windows PowerShell. On Linux or macOS, use `python3`, `supe
 and the tool's own [setup notes](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/Readme.md#L69-L101).
 The tool's authors warn that Windows is hard to get working reliably
 ([Readme](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/Readme.md#L103-L125)). On Windows the
-tool alone kept failing while it loaded its helper program, so this guide runs it through
-[`windows_fix.py`](../tools/superbird/windows_fix.py), which uses the waits and retries of Terbium's flashing engine. It
-changes how the data is sent, not what is sent.
+tool alone kept failing while it loaded its helper program, so steps 2 and 3 run it through
+[`windows_fix.py`](../tools/superbird/windows_fix.py), which adds the waits Terbium's flashing engine uses and sends the
+same requests and bytes. It only runs commands that read; every step that writes uses `superbird_tool.py` itself, which
+has not been tried on Windows here (guess). Before a writing step, load the helper program with a small read, such as
+`python windows_fix.py --dump_partition misc C:\carthing-backup\misc-check.dump`. The tool skips loading it again when the
+Car Thing is already in that mode, so the write itself goes through `superbird_tool.py` unchanged (guess).
 
 1. **Set up the tool.**
    - Install [Git](https://git-scm.com/downloads/win) and [Python](https://www.python.org/downloads/windows/). The authors tested
@@ -32,7 +35,7 @@ changes how the data is sent, not what is sent.
      git checkout da05fb49f7ebb2d0aebff128d3e197fd087d1709
      python -m venv .venv
      .venv\Scripts\activate
-     python -m pip install pyusb libusb git+https://github.com/superna9999/pyamlboot
+     python -m pip install pyusb libusb==1.0.30.post2 git+https://github.com/superna9999/pyamlboot@d2857f4371bcdb7a90d885f24987e03b6d647a8a
      $dll = python -c "import libusb, os; print(os.path.dirname(libusb.__file__))"
      Copy-Item "$dll\_platform\windows\x86_64\libusb-1.0.dll" .venv\Scripts\
      ```
@@ -42,13 +45,14 @@ changes how the data is sent, not what is sent.
    - If Windows refuses to run `activate`, run `Set-ExecutionPolicy -Scope Process RemoteSigned` first. It lasts until you
      close the window.
    - In a new PowerShell window later, go back to this folder and run `.venv\Scripts\activate` again.
-   - Unplug the Car Thing. Hold buttons 1 and 4 while you plug it in, and let go about 3 seconds later. The screen stays black.
+   - Unplug the Car Thing. Hold buttons 1 and 4 while you plug it in, and let go a few seconds later (3 seconds worked). The
+     screen stays black.
    - **The USB port matters more than anything else here.** On the device this was tested with, every port on the PC's
      motherboard, rear ones included, dropped the connection partway, and a powered USB hub worked every time. If a port
      fails, try others before anything else, and a powered hub among them.
    - Open [Zadig](https://zadig.akeo.ie/), choose the `GX-CHIP` device and install the `WinUSB` driver for it (`libusbK`
-     also worked). Make sure `GX-CHIP` is the one selected, because Zadig replaces the driver of whatever is. Windows
-     remembers the driver per port, so after moving to a new port, check Zadig again.
+     also worked). Make sure `GX-CHIP` is the one selected, because Zadig replaces the driver of whatever is. After moving
+     to a new port, check in Zadig that `GX-CHIP` still has it (guess).
 
 2. **Check USB recovery mode.** (guess)
    - Plug in again while holding buttons 1 and 4, then run:
@@ -56,7 +60,8 @@ changes how the data is sent, not what is sent.
      python windows_fix.py --find_device
      ```
    - It should say "Found device booted in USB Mode".
-   - "Found a potential device that is not ready" points to the driver: repeat the Zadig step, or try `WinUSB` there.
+   - "Found a potential device that is not ready" points to the driver, or to a Car Thing stuck after an earlier error:
+     unplug it for 10 seconds and plug in again holding buttons 1 and 4. Then repeat the Zadig step, or try `libusbK` there.
    - Nothing found: try other cables and ports. The Car Thing is picky about both ([Readme](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/Readme.md#L284-L285)).
    - Still nothing: stop here.
 
@@ -110,7 +115,7 @@ changes how the data is sent, not what is sent.
 5. **Test one harmless write.** (guess)
    - In USB Mode (step 2), write the logo back with the bytes it already has. Run this in the `superbird-tool` folder:
      ```powershell
-     python windows_fix.py --restore_partition logo C:\carthing-backup\backup-1\logo.dump
+     python superbird_tool.py --restore_partition logo C:\carthing-backup\backup-1\logo.dump
      ```
    - Unplug, then plug in without holding a button. It should start with its logo, as before. If not, go to step 8.
 
@@ -119,7 +124,7 @@ changes how the data is sent, not what is sent.
      ```powershell
      Copy-Item C:\carthing-backup\backup-1 C:\carthing-backup\restore -Recurse
      Remove-Item C:\carthing-backup\restore\bootloader.dump
-     python windows_fix.py --restore_device C:\carthing-backup\restore
+     python superbird_tool.py --restore_device C:\carthing-backup\restore
      ```
    - This writes env, then every partition in the backup except the bootloader
      ([code](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L360-L407)). If `data` or `settings` were missing, it would reset the device
@@ -133,7 +138,7 @@ changes how the data is sent, not what is sent.
    - If its folder has a `bootloader.dump`, remove that file. Keep everything else: its env is what starts Debian.
    - In USB Mode:
      ```powershell
-     python windows_fix.py --restore_device <image folder>
+     python superbird_tool.py --restore_device <image folder>
      ```
    - The image's own instructions use an older tool, and they do not leave the bootloader out. This combination is untested.
 
