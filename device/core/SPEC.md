@@ -2,7 +2,7 @@
 
 # device/core spec
 
-The hub on the Car Thing. Python 3.9+ (Debian 11 ships 3.9), one process, asyncio.
+The hub on the Car Thing. Python 3.9+ (Debian 11 ships 3.9), one process, asyncio. CI tests it on 3.9 to 3.13.
 
 ## Owns
 - Reading the dial, buttons and touch from `/dev/input` (evdev) and turning them into `input.event` messages.
