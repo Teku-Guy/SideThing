@@ -446,6 +446,15 @@ pub struct PomodoroStatePayload {
     pub block_index: u64,
     pub blocks_total: u64,
     pub remaining_s: u64,
+    /// Present and `true` while a block that ended by itself is still waiting
+    /// for input, so the UI can hold a full-screen notice. PROTOCOL.md: the
+    /// device has no speaker, so the screen is the only way to say it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub block_done: Option<bool>,
 }
 
 /// `pomodoro.command` payload: press a timer button.
