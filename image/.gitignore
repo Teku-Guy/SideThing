@@ -1,0 +1,8 @@
+# kas and bitbake output. Build inside WSL2's own filesystem, never under /mnt/c.
+build/
+sources/
+ccache/
+.kas_*
+*.zip
+*.wic
+*.wic.*

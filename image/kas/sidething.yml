@@ -1,0 +1,37 @@
+# Side Thing image, first boot (#25).
+#
+# The board support (kernel, U-Boot, partition layout, USB gadget, flashthing
+# zip) comes from yocto-superbird's meta-superbird layer, pinned to the same
+# commit Nocturne pins. It is referenced, never copied: see
+# docs/research/flash-licences.md.
+header:
+  version: 18
+  includes:
+    - repo: yocto-superbird
+      file: kas/superbird.yml
+
+distro: superbird
+machine: superbird
+
+target:
+  - superbird-bsp-image
+
+local_conf_header:
+  sidething-identity: |
+    SUPERBIRD_HOSTNAME = "sidething"
+    SUPERBIRD_MDNS_SERVICE_NAME = "Side Thing"
+    SUPERBIRD_USB_GADGET_NAME = "Side Thing"
+    SUPERBIRD_USB_GADGET_PRODUCT = "Side Thing"
+
+repos:
+  yocto-superbird:
+    url: https://github.com/JoeyEamigh/yocto-superbird.git
+    commit: bcba74441aa9e35b3a07cc8f087277e8281a5a46
+    path: sources/yocto-superbird
+    layers:
+      meta-superbird:
+
+  meta-sidething:
+    path: .
+    layers:
+      meta-sidething:
