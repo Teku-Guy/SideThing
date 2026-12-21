@@ -15,8 +15,29 @@ Steps and context: docs/setup-device.md. Tested on Windows 11 with superbird-too
 pyamlboot at d2857f43.
 
 The waits follow flashthing (https://github.com/JoeyEamigh/flashthing); no code was copied from it.
-bl2_boot adapts superbird-tool's own (which its authors release with no restrictions), and the other
-functions adapt pyamlboot's (Apache-2.0 or MIT).
+bl2_boot adapts superbird-tool's own (its authors release it with no restrictions). The other functions
+adapt pyamlboot's (https://github.com/superna9999/pyamlboot), Copyright 2018 BayLibre SAS, used here
+under the MIT option of its "Apache-2.0 OR MIT" license, whose notice follows:
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+It patches pyamlboot and superbird-tool as soon as it is imported: it is meant to be run, not imported.
 
 There are no retries: after any USB error the device stops answering until it loses power, so the
 only recovery is to unplug it and start again (see the guide).

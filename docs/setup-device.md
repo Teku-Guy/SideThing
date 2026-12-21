@@ -21,9 +21,8 @@ The tool's authors warn that Windows is hard to get working reliably
 tool alone kept failing while it loaded its helper program, so steps 2 and 3 run it through
 [`windows_fix.py`](../tools/superbird/windows_fix.py), which adds the waits Terbium's flashing engine uses and sends the
 same requests and bytes. It only runs commands that read; every step that writes uses `superbird_tool.py` itself, which
-has not been tried on Windows here (guess). Before a writing step, load the helper program with a small read, such as
-`python windows_fix.py --dump_partition misc C:\carthing-backup\misc-check.dump`. The tool skips loading it again when the
-Car Thing is already in that mode, so the write itself goes through `superbird_tool.py` unchanged (guess).
+has not been tried on Windows here (guess). Each writing step starts with a small read that loads the helper program.
+The tool then skips loading it again, so the write itself goes through `superbird_tool.py` unchanged (guess).
 
 1. **Set up the tool.**
    - Install [Git](https://git-scm.com/downloads/win) and [Python](https://www.python.org/downloads/windows/). The authors tested
@@ -47,8 +46,8 @@ Car Thing is already in that mode, so the write itself goes through `superbird_t
    - In a new PowerShell window later, go back to this folder and run `.venv\Scripts\activate` again.
    - Unplug the Car Thing. Hold buttons 1 and 4 while you plug it in, and let go a few seconds later (3 seconds worked). The
      screen stays black.
-   - **The USB port matters more than anything else here.** On the device this was tested with, every port on the PC's
-     motherboard, rear ones included, dropped the connection partway, and a powered USB hub worked every time. If a port
+   - **The USB port matters more than anything else here.** In testing, the PC's onboard ports dropped the connection
+     partway, and a powered USB hub worked. If a port
      fails, try others before anything else, and a powered hub among them.
    - Open [Zadig](https://zadig.akeo.ie/), choose the `GX-CHIP` device and install the `WinUSB` driver for it (`libusbK`
      also worked). Make sure `GX-CHIP` is the one selected, because Zadig replaces the driver of whatever is. After moving
@@ -59,7 +58,8 @@ Car Thing is already in that mode, so the write itself goes through `superbird_t
      ```powershell
      python windows_fix.py --find_device
      ```
-   - It should say "Found device booted in USB Mode".
+   - It should say "Found device booted in USB Mode". The backup in step 3 found the device the same way, but this exact
+     command has not been run here.
    - "Found a potential device that is not ready" points to the driver, or to a Car Thing stuck after an earlier error:
      unplug it for 10 seconds and plug in again holding buttons 1 and 4. Then repeat the Zadig step, or try `libusbK` there.
    - Nothing found: try other cables and ports. The Car Thing is picky about both ([Readme](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/Readme.md#L284-L285)).
@@ -84,7 +84,8 @@ Car Thing is already in that mode, so the write itself goes through `superbird_t
      python windows_fix.py --dump_partition data C:\carthing-backup\backup-2\data.ext4
      python windows_fix.py --dump_partition settings C:\carthing-backup\backup-2\settings.ext4
      ```
-     The file names have to match the other backup's. The check below still compares every file.
+     The file names have to match the other backup's. This is fine because holding buttons 1 and 4 keeps the Car Thing
+     from starting, so nothing on it changes between the two runs. The check below still compares every file.
    - Check both. The tool can hide errors, so this matters more than its messages:
      ```powershell
      cd C:\carthing-backup
@@ -113,7 +114,13 @@ Car Thing is already in that mode, so the write itself goes through `superbird_t
      ([how](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md)).
 
 5. **Test one harmless write.** (guess)
-   - In USB Mode (step 2), write the logo back with the bytes it already has. Run this in the `superbird-tool` folder:
+   - First load the helper program with a small read, because on Windows `superbird_tool.py` fails at that part on its
+     own. Plug in holding buttons 1 and 4, then:
+     ```powershell
+     python windows_fix.py --dump_partition misc $env:TEMP\misc-check.dump
+     ```
+     The write below then finds the Car Thing ready and skips that part (guess).
+   - Write the logo back with the bytes it already has:
      ```powershell
      python superbird_tool.py --restore_partition logo C:\carthing-backup\backup-1\logo.dump
      ```
@@ -124,6 +131,15 @@ Car Thing is already in that mode, so the write itself goes through `superbird_t
      ```powershell
      Copy-Item C:\carthing-backup\backup-1 C:\carthing-backup\restore -Recurse
      Remove-Item C:\carthing-backup\restore\bootloader.dump
+     ```
+   - First load the helper program with a small read, because on Windows `superbird_tool.py` fails at that part on its
+     own. Plug in holding buttons 1 and 4, then:
+     ```powershell
+     python windows_fix.py --dump_partition misc $env:TEMP\misc-check.dump
+     ```
+     The write below then finds the Car Thing ready and skips that part (guess).
+   - Then restore:
+     ```powershell
      python superbird_tool.py --restore_device C:\carthing-backup\restore
      ```
    - This writes env, then every partition in the backup except the bootloader
@@ -136,14 +152,20 @@ Car Thing is already in that mode, so the write itself goes through `superbird_t
 7. **Only after step 6 works, flash Debian.** (guess)
    - Download the landscape release of <https://github.com/bishopdynamics/superbird-debian-kiosk> and unpack it.
    - If its folder has a `bootloader.dump`, remove that file. Keep everything else: its env is what starts Debian.
-   - In USB Mode:
+   - First load the helper program with a small read, because on Windows `superbird_tool.py` fails at that part on its
+     own. Plug in holding buttons 1 and 4, then:
+     ```powershell
+     python windows_fix.py --dump_partition misc $env:TEMP\misc-check.dump
+     ```
+     The write below then finds the Car Thing ready and skips that part (guess).
+   - Then flash:
      ```powershell
      python superbird_tool.py --restore_device <image folder>
      ```
    - The image's own instructions use an older tool, and they do not leave the bootloader out. This combination is untested.
 
 8. **If something breaks.** (guess)
-   - Unplug, hold buttons 1 and 4, plug in, and check step 2 again. Then run the restore from step 6.
+   - Unplug, hold buttons 1 and 4, plug in, and check step 2 again. Then run the restore from step 6, small read first.
    - If it still does not start, ask before doing more. The next thing to try is the stock `boot0` and `boot1` from step 4.
    - What this cannot fix: a hardware fault, or a Car Thing that never shows up in step 2 again.
 
