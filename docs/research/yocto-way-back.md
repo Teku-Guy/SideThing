@@ -20,6 +20,10 @@ exist: raw copies of the start of the user area, `reserved`, `boot0`, `boot1` an
 between partitions have not been taken yet. Do not flash before they are taken by two
 methods that agree. That way back has never been run as a whole.**
 
+**One more thing waits for those copies:** that our boot file carries the first stage this
+unit's ROM really starts. So far it is matched only against the backup's `bootloader.dump`,
+which may be a copy of the user area instead of `boot1` (section 1). `boot1.raw` settles it.
+
 **The main way back returns to the backup, not to a clean factory device.** The backup is
 stock firmware 8.9.2 plus whatever had been changed on the device before it was taken; it
 is not proven to be clean factory. Only the optional route, Terbium's archive, aims at clean
@@ -54,8 +58,10 @@ step 6 is still marked `(guess)`.
   bootloader or our Linux does by itself, that writes outside the eMMC. With our
   firmware chain, an eFuse write is not possible from Linux or from the mainline
   bootloader: the secure firmware under them has no eFuse-write call (section 4).
-- Our boot file carries the same first stage this unit already runs (check B), so the
-  flash does not change the one piece the ROM verifies.
+- Our boot file carries the same first stage as the owner's `bootloader.dump` (check B). If
+  that is also what `boot1` holds, the flash does not change the one piece the ROM verifies.
+  That is **not confirmed yet**: it needs the 64 KiB comparison with `boot1.raw` (section 1,
+  verification step 5).
 - A power cut or USB drop in any of our four steps leaves a device that either still
   starts the old system, or shows a black screen or restarts in a loop. In all of those
   states the expected fix, inferred from source (section 4), is the same: buttons 1 and
@@ -76,7 +82,8 @@ step 6 is still marked `(guess)`.
 2. **Terbium's factory archive would change this unit's first stage.** This concerns only
    the optional factory route; the owner's way back writes the owner's own bytes. The
    first 64 KiB of the owner's `bootloader.dump` differ from the archive's first stage
-   (check B). Check O answered most of the worry: `superbird-tool` starts burn mode by
+   (check B); that `boot1` holds the owner's is to be confirmed against `boot1.raw`.
+   Check O answered most of the worry: `superbird-tool` starts burn mode by
    sending exactly the archive's first stage over USB, and this unit accepted and ran it
    in every backup session, memory start-up included. The chip should apply the same
    signature check when it starts from the eMMC `(guess)`. Not shown: that it starts
@@ -115,8 +122,9 @@ step 6 is still marked `(guess)`.
 1. Done, PC only: the owner's two `bootloader.dump` copies match each other; our
    `superbird-boot.bin` is 2,097,152 bytes and its first stage is byte-identical to
    the first 64 KiB of the owner's `bootloader.dump` (checks A and B). Repeat this
-   comparison after every rebuild. Any route that builds a boot image must take its
-   first stage from the owner's own `bootloader.dump`, never from a third-party file.
+   comparison after every rebuild. Whether that is also the first stage the ROM starts is
+   settled only in step 5. Any route that builds a boot image must take its first stage
+   from the owner's own copies, never from a third-party file.
 2. Done, PC only: the first stage `superbird-tool` sends over USB is the one in Terbium's
    archive (check O), and the owner's backup holds stock firmware 8.9.2 while the archive
    is 8.2.5, which likely explains the two first stages (check P). Use the owner's copies
@@ -131,9 +139,11 @@ step 6 is still marked `(guess)`.
 5. **Second capture, method A**, in burn mode, into a different new folder; it must never
    overwrite the first. No tool exists yet: it needs a new read-only script and a change to
    the allowed-command list in `tools/superbird/windows_fix.py`, reviewed in a PR, and a
-   person runs it. Then compare the two captures as in section 1. **If they do not agree
-   on the key area, or either method cannot read it, stop here and do not flash.** Keep
-   both captures with the backup, off the PC too.
+   person runs it. Then do every check in section 1, "How to verify the copies". **Stop here
+   and do not flash if** the two captures disagree on the key area, or either method cannot
+   read it; if any other file differs in a way section 1 does not explain; or if the first
+   stage in `boot1.raw` is not the one in `bootloader.dump` and in our `superbird-boot.bin`.
+   Keep both captures with the backup, off the PC too.
 6. Optional, owner decision: get Terbium's factory reset archive (298 MB of Spotify
    firmware from a third-party host), check its SHA-256 against Terbium's manifest, test
    the zip, and read its `meta.json`: only `log`, `writeUserArea` and
@@ -217,8 +227,8 @@ user, one unit), and Nocturne issue
   ([FT: python/flash_boot_partition.py#L48-L57](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/python/flash_boot_partition.py#L48-L57)).
 - **The start of the user area**, sectors 0 to 73727 (36 MiB): sector 0, a copy of the
   bootloader from sector 1, then a stretch that belongs to no partition. The backup has a
-  file called `bootloader.dump`, but it is probably not a copy of these sectors (next
-  heading).
+  file called `bootloader.dump`, but depending on the eMMC part it may be a copy of `boot1`
+  instead, and it never holds sector 0 (next heading).
 - `reserved` is 64 MiB of the user area starting at sector 73728 (36 MiB)
   ([F: lib/src/partitions.rs#L27-L31](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L27-L31),
   [UB: include/emmc_partitions.h#L43-L61](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/include/emmc_partitions.h#L43-L61)).
@@ -249,30 +259,42 @@ user, one unit), and Nocturne issue
 Read from source, so `(guess: that the device runs this source)`:
 
 - `superbird-tool` saves `bootloader` by sending `upload store bootloader normal 0x200000`
-  ([S: superbird_device.py#L540-L553](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L540-L553)). The vendor
-  program answers in pieces of 64 KiB, and for this one name it reads each piece with
-  `store_boot_read`, which runs its `rom_read` command
-  ([UB: optimus_buffer_manager.c#L200-L211](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_common/optimus_buffer_manager.c#L200-L211),
-  [UB: optimus_download.c#L516-L520](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c#L516-L520),
+  ([S: superbird_device.py#L540-L553](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_device.py#L540-L553)). The data
+  crosses USB in pieces of 64 KiB, but for this one name the vendor program first reads the
+  whole 2 MiB into RAM in a single go
+  ([UB: optimus_buffer_manager.c#L101-L115, #L200-L211](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_common/optimus_buffer_manager.c#L101-L115)),
+  with `store_boot_read`, which runs its `rom_read` command
+  ([UB: optimus_download.c#L516-L520](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c#L516-L520),
   [UB: common/cmd_burnup.c#L257-L282](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_burnup.c#L257-L282)).
-- `rom_read` moves the start 512 bytes on, reads the piece from the user area, then switches
+- `rom_read` moves the start 512 bytes on, reads sectors 1 to 4096 of the user area, then switches
   to `boot0` and reads the same sectors **into the same memory**, then does it again for
   `boot1`. The last successful read wins. If a read fails, it stops there and still reports
   success
   ([UB: common/store_interface.c#L1588-L1647](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/store_interface.c#L1588-L1647)).
-- So on a part with 4 MiB boot partitions the whole file is **`boot1`, sectors 1 to 4096**.
-  On a part with 2 MiB boot partitions, the last piece runs one sector past their end and is
-  refused
-  ([UB: drivers/mmc/mmc.c#L319-L325](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/mmc/mmc.c#L319-L325)): the first 1,984 KiB
-  are `boot1` from sector 1, and the last 64 KiB are the **user area**, sectors 3969 to 4096.
+- So what the file holds depends on the size of the boot partitions, which is not recorded
+  yet for this unit (checklist step 3):
+  - **4 MiB: the whole file is `boot1`, sectors 1 to 4096.**
+  - **2 MiB: the whole file is the user area, sectors 1 to 4096.** Reading sectors 1 to 4096
+    of a boot partition would run one sector past its end, so that read is refused whole,
+    before any data moves
+    ([UB: drivers/mmc/mmc.c#L319-L325](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/mmc/mmc.c#L319-L325)), and the user area's
+    bytes stay in RAM.
 - It never contains sector 0 of anything.
 
 What follows from that:
 
-- The dump is good evidence of what the ROM starts from, and stays the right input for
-  building a boot image. It is **not** a checked copy of the user area's own bootloader. If
-  all three copies are the same, as the vendor writes them, the difference does not show;
-  the raw copies will tell (verification step 5).
+- On a 4 MiB part the dump is good evidence of what the ROM starts from, and is no copy of
+  the user area. On a 2 MiB part it is the other way round, and only `boot1.raw` shows what
+  the ROM starts from. **Until the size is known, do not treat the dump as a checked copy of
+  either area.** If all copies are the same, as the vendor writes them, the difference does
+  not show; the raw copies will tell (verification step 5).
+- **This limits check B.** Wherever this document says "this unit's first stage", "the owner's
+  first stage" or "the first stage this unit already runs", it means the first 64 KiB of the
+  owner's `bootloader.dump`. That it is what the ROM starts is `(guess)` until confirmed
+  against `boot1.raw`.
+- **It also limits every use of `--stock-bootloader <owner's dump>` below.** Use the dump that
+  way only after that comparison has passed. If it fails, the first 2 MiB of `boot1.raw` are
+  the right boot image, info sector included.
 - Writing the 2 MiB dump at sector 1 ends on sector 4096, one sector past the 2 MiB
   `bootloader` partition (sectors 0 to 4095). In the stock layout that does no harm: sector
   4096 is in the empty stretch before `reserved` at 73728, and the vendor's own writer puts
@@ -379,21 +401,39 @@ must never overwrite the first, and neither folder is ever reused for a later re
 `user-start.raw` ends exactly where `reserved.raw` begins. One more gap may sit at the very
 end of the device. Stock `data` ends at sector 7733248, or 7634944 on devices with the
 smaller one: take 3256496 plus the size in bytes of the backup's `data` file divided by 512.
-If the user area is larger than that, save the rest as `gap-tail.raw` with both methods.
+Call that `<end>`, and call the user-area sectors from `/sys/block/mmcblk0/size` `<size>`. If
+they are equal there is no tail. If `<size>` is larger, save the rest as `gap-tail.raw` with
+both methods (the command for method B is below).
 
 ### Method B (use first): copy from the running Debian system `(guess)`
 
 The device runs the Debian kiosk now, with SSH. Linux can read the same sectors with
 `dd`, and the output can go straight down the SSH connection into a file on the PC, so
-nothing is saved on the eMMC.
+none of the copies is saved on the eMMC.
 
 Run these from **Git Bash or WSL, not PowerShell**, even though `docs/setup-device.md`
 uses PowerShell for everything else: older PowerShell versions treat a program's output
-as text and re-encode it, which corrupts a binary file without any error. Replace the
-placeholders, then confirm the device names and record the sizes (checklist step 3):
+as text and re-encode it, which corrupts a binary file without any error.
+
+**First set up a login that asks for no password.** `docs/setup-device.md` step 10 uses a
+password, and each copy below logs in twice: a password prompt would swallow the next pasted
+lines, and `ssh -n` does not prevent the prompt. Replace the placeholders and run these one
+at a time (if you have no SSH key yet, run `ssh-keygen -t ed25519` before them):
 
 ```
 port=<port>; dev=<user>@<device>
+ssh-copy-id -p "$port" "$dev"        # once; asks for the password
+ssh -n -p "$port" "$dev" true        # must return without asking anything
+```
+
+If the last line asks for anything, stop. `ssh-copy-id` is one small write to the running
+system: it adds one line to a file in that user's home folder, in the kiosk's own file
+system. That is acceptable because it is outside every area copied here, and the kiosk can be
+installed again. Nothing else in this method writes to the device.
+
+Then, in the same window, confirm the device names and record the sizes (checklist step 3):
+
+```
 export MSYS_NO_PATHCONV=1         # keeps Git Bash from rewriting /dev paths; harmless in WSL
 ssh -n -p "$port" "$dev" "ls -l /dev/mmcblk*"
 ssh -n -p "$port" "$dev" "cat /sys/block/mmcblk0boot0/size"     # 4096 = 2 MiB, 8192 = 4 MiB
@@ -435,18 +475,34 @@ grab gap-before-settings.raw mmcblk0 2699440 16384
 grab gap-before-data.raw mmcblk0 3240112 16384
 grab boot0.raw mmcblk0boot0 0 4096     # use 8192 here if that is the size recorded above
 grab boot1.raw mmcblk0boot1 0 4096     # the same
+```
+
+If there is a tail, with `<end>` and `<size>` as worked out above:
+
+```
+grab gap-tail.raw mmcblk0 <end> $((<size> - <end>))
+```
+
+Last, once every file is there:
+
+```
 sha256sum *.raw > SHA256SUMS
 ```
 
 Every `grab` must print `OK`. It means the size is right and a second read, hashed on the
-device, gave the same bytes. `BAD`, or no answer, means the copy is not usable.
+device, gave the same bytes. `BAD`, or no answer, means the copy is not usable. To retry,
+delete only that file, and `SHA256SUMS` if it exists already (a failed transfer leaves a
+partial file, and the overwrite guard then blocks the retry). Then run that file's `grab` line
+and the `sha256sum` line again. If it says `BAD` twice, stop.
 
 Before pressing Enter, check that every `dd` says `if=` and none says `of=`: `of=` would
 open the eMMC for writing. `-n` keeps `ssh` from reading the keyboard, so even then there
 should be nothing to write; never drop it. `<port>` is the SSH port from
 `docs/setup-device.md`. Never add `-t`: a terminal in the path
 changes the bytes. `dd`'s own summary goes to the screen, not into the file. If
-`sudo -n` says a password is required, stop and ask rather than working around it.
+`sudo -n` should work: the upstream kiosk image lets its user run `sudo` without a password
+([superbird-debian-kiosk: build_images.py#L394-L395](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/build_images.py#L394-L395)).
+If it says a password is required, stop and ask rather than working around it.
 
 Not checked: whether the kiosk's vendor kernel shows the boot devices and these files,
 and whether it guards the key area the way the vendor U-Boot does. If a read fails, or the
@@ -523,7 +579,8 @@ amlmmc key                       RAM flag; without it the read across the key ar
 mmc read 0x13000000 <lba> <n>    in chunks of at most 0x1000 sectors (2 MiB):
                                    0x0     to 0x11FFF   -> user-start.raw (36 MiB)
                                    0x12000 to 0x31FFF   -> reserved.raw (64 MiB)
-                                   each gap in the table -> its own file (128 MiB in all)
+                                   each gap in the table -> its own file (128 MiB in all),
+                                   and gap-tail.raw if there is a tail
 mmc dev 1 1                      select boot0
 mmc read 0x13000000 0 0x1000     -> boot0.raw (2 MiB); then 0x1000 more from 0x1000 if the part is 4 MiB
 mmc dev 1 2                      select boot1
@@ -596,21 +653,24 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    ([FT: docs/emmc-layout.md#L35-L37](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L35-L37)). `(guess)` for this
    device, whose history we do not fully know. Write down whether they are: it decides how
    they may be restored alone (section 6).
-5. The backup's `bootloader.dump` should equal `boot1.raw` from byte 512 on (same image,
-   shifted by one sector). On a 2 MiB part `boot1.raw` ends 512 bytes before the dump does.
-   In particular the 64 KiB from byte 512 of `boot1.raw` must be byte-identical to the first
-   64 KiB of the owner's `bootloader.dump`; if not, stop, because check B then says nothing
-   about what the ROM starts. Then compare the same way with `user-start.raw` from byte
-   512: that shows whether the user area holds the same bootloader. If it does not, that is
-   no fault in the copies, but it proves `bootloader.dump` was never a copy of the user area.
-   **Compare against the owner's file, not against Terbium's pinned hash**: that hash
+5. **Find out what the ROM starts, and what `bootloader.dump` is.** The 64 KiB from byte 512
+   of `boot1.raw` must be byte-identical to the first 64 KiB of the owner's
+   `bootloader.dump`, and to the 64 KiB from byte 512 of our `superbird-boot.bin`. **If
+   either differs, stop and do not flash:** check B then compared with the wrong thing, and
+   our flash would change the first stage the ROM starts.
+   **Compare against the owner's files, not against Terbium's pinned hash**: that hash
    is of a different first stage (section 2).
 
    ```
-   cmp -i 512:0 -n 65536 raw-method-b/boot1.raw <backup>/bootloader.dump && echo "first stage same"
-   cmp -i 512:0 -n 2096640 raw-method-b/boot1.raw <backup>/bootloader.dump && echo "boot1 same"
-   cmp -i 512:0 -n 2097152 raw-method-b/user-start.raw <backup>/bootloader.dump && echo "user area same"
+   cmp -i 512:0 -n 65536 raw-method-b/boot1.raw <backup>/bootloader.dump && echo "first stage same as dump"
+   cmp -i 512:512 -n 65536 raw-method-b/boot1.raw <our folder>/superbird-boot.bin && echo "first stage same as our boot file"
+   cmp -i 512:0 -n 2096640 raw-method-b/boot1.raw <backup>/bootloader.dump && echo "dump matches boot1"
+   cmp -i 512:0 -n 2097152 raw-method-b/user-start.raw <backup>/bootloader.dump && echo "dump matches user area"
    ```
+
+   The last two say which area the dump came from; both may match. By the vendor source, a
+   4 MiB part must match `boot1` and a 2 MiB part must match the user area. The other one not
+   matching is no fault in the copies. If neither matches, stop.
 6. The files must differ from each other in the expected way: a `reserved.raw` or
    `user-start.raw` that hashes the same as a boot file means a stale read. Gap files that
    are all zeros may well be identical to each other.
@@ -675,7 +735,12 @@ Details:
   [FT: python/flash_boot_partition.py#L139-L146, #L214-L229](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/python/flash_boot_partition.py#L139-L146)).
   It stops with an error if the device answers "fail"
   ([FT: python/flash_boot_partition.py#L183-L189](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/python/flash_boot_partition.py#L183-L189)).
-  For this unit, always pass the owner's `bootloader.dump`.
+  For this unit, always pass the owner's `bootloader.dump`, and only once its first stage has
+  been matched against `boot1.raw` (section 1).
+  **The script does not start burn mode itself**: the device must already be in it
+  ([FT: docs/flash-howto.md#L163-L172](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md#L163-L172)). On Windows that
+  means the small `windows_fix.py` read from `docs/setup-device.md` step 6 first, in the same
+  session `(guess: not tried with this script)`. This goes for every use of it in this document.
 - **Other stock images.** yocto-superbird keeps a stock `bootloader.dump` and two FIP
   dumps in its tree with pinned hashes
   ([B: superbird-stock-firmware.bb#L14-L16](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-stock-firmware/superbird-stock-firmware.bb#L14-L16)).
@@ -700,10 +765,11 @@ input did not.
 
 What is known:
 
-- The first stage on this unit is the one fip-tools ships: our build takes its first
-  stage from fip-tools' `stock.bootloader.bin`
+- The first stage in the owner's `bootloader.dump` is the one fip-tools ships: our build
+  takes its first stage from fip-tools' `stock.bootloader.bin`
   ([B: superbird-uboot_git.bb#L28-L31](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-uboot/superbird-uboot_git.bb#L28-L31)),
-  and that came out byte-identical to the owner's dump.
+  and that came out byte-identical to the owner's dump. That `boot1` holds it too is to be
+  confirmed (section 1).
 - Terbium's 8.2.5 capture has a different first 64 KiB, unless our hash run was wrong.
   The likeliest reason is the firmware version: the owner's backup is 8.9.2 (check P),
   and an update may have shipped a new first stage `(guess)`.
@@ -758,7 +824,8 @@ How to explain it, PC only (checklist step 2):
    and its git object is `0c5d489f...`. What each outcome would mean:
    - If the USB file equals Terbium's value, this unit's ROM has already accepted
      Terbium's first stage over USB; the eMMC path checks the same key `(guess)`. The
-     owner's dump then holds a different, also accepted, first stage.
+     owner's dump then holds a different first stage, which this unit also starts from the
+     eMMC if `boot1.raw` confirms it (section 1).
    - If the USB file equals the owner's dump and not Terbium's, Terbium's first stage is
      one this unit has never been shown to accept.
    - If it equals neither, there are at least three variants; treat every first stage
@@ -847,7 +914,8 @@ Two more things to settle before relying on it over burn mode:
 
 The whole table is inferred from the step order and the first stage's search order
 (section 4). None of it is reported by anyone. It assumes the device starts with our
-layout: `boot0` and `boot1` hold our boot image, which has this unit's own first stage.
+layout: `boot0` and `boot1` hold our boot image, which has this unit's own first stage
+(to be confirmed against `boot1.raw`, section 1).
 
 | Cut during | State of the device | What it does at next power-on | Recovery |
 | --- | --- | --- | --- |
@@ -858,7 +926,7 @@ layout: `boot0` and `boot1` hold our boot image, which has this unit's own first
 | 18 (user-area bootloader) | user-area bootloader copy partly or fully the archive's. The ROM takes the first stage from `boot1`, not from here, so the first stage that runs is still this unit's own | may start stock 8.2.5 through the old first stage | same |
 | 19 (`boot0`) | `boot0` partly or fully the archive's; `boot1` still ours | ROM uses `boot1`: this unit's own first stage still runs | same |
 | 20 (`boot1`) | **the only step that changes the first stage the ROM runs.** Partly written: no valid first stage in `boot1` | ROM goes to USB mode by itself or needs buttons 1+4 | buttons 1+4; write `boot0`/`boot1` from the owner's dump, or run our archive |
-| after 20, complete | both boot partitions hold the archive's first stage | if this unit accepts it and it suits the board: stock 8.2.5. If the ROM refuses it: USB mode. If the ROM accepts it but it does not start the board: black screen | buttons 1+4; write `boot0`/`boot1` from the owner's dump (`flash_boot_partition.py stock --stock-bootloader <owner's dump>`), or run our archive, which writes this unit's first stage back |
+| after 20, complete | both boot partitions hold the archive's first stage | if this unit accepts it and it suits the board: stock 8.2.5. If the ROM refuses it: USB mode. If the ROM accepts it but it does not start the board: black screen | buttons 1+4; write `boot0`/`boot1` from the owner's dump (`flash_boot_partition.py stock --stock-bootloader <owner's dump>`, with burn mode already running, section 2), or run our archive, which writes this unit's first stage back |
 
 flashthing does not roll anything back and does not retry a boot-partition write or an
 erase (section 4), so each of these states is where the device stays until someone
@@ -910,7 +978,8 @@ flashes again.
   serve. `(guess)`
 
 So: the partition table can be rebuilt from a generic copy, the boot partitions can be
-rebuilt from the owner's `bootloader.dump`, and the key area is the only part where a
+rebuilt from the owner's `bootloader.dump` (once its first stage is matched against
+`boot1.raw`, section 1), and the key area is the only part where a
 raw copy protects something we cannot otherwise get back. That is why it needs two methods
 that agree. The raw `boot0` and `boot1`
 copies are the only exact record of what the ROM runs today, which matters more now that
@@ -952,7 +1021,7 @@ Background facts used below:
 | Before step 1 (loading the RAM program) | no write command sent (the vendor program may write by itself, section 1) | starts Debian as now | unplug 10 s, start again |
 | 1: `amlmmc key` | RAM flag only | starts Debian | start again |
 | 2: write `boot0` (one 2 MiB write) | `boot0` partly new; `boot1` and user area untouched | starts Debian: ROM uses `boot1`, first stage finds the old table and `fip_a` `(guess)` | start again |
-| 3: write `boot1` | `boot0` new; `boot1` partly written | if the first 64 KiB of `boot1` landed: starts Debian as above. If not: no valid first stage, so the ROM goes to USB mode by itself or needs buttons 1+4 ([FT: docs/boot-chain.md#L131-L134](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/boot-chain.md#L131-L134)) | buttons 1+4, start again; or `flash_boot_partition.py stock --stock-bootloader <owner's dump>` to keep Debian |
+| 3: write `boot1` | `boot0` new; `boot1` partly written | if the first 64 KiB of `boot1` landed: starts Debian as above. If not: no valid first stage, so the ROM goes to USB mode by itself or needs buttons 1+4 ([FT: docs/boot-chain.md#L131-L134](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/boot-chain.md#L131-L134)) | buttons 1+4, start again; or `flash_boot_partition.py stock --stock-bootloader <owner's dump>` to keep Debian (burn mode must be running first, section 2) |
 | Between 3 and 4 | both boot partitions new, user area old | starts Debian: the old table and `fip_a` still win `(guess)` | start again, or `flash_boot_partition.py` as above |
 | 4 with `sparse` on, after its erase, before data | most of the first 1.43 GB of the user area erased, including the start of `reserved`. The device may also have stopped answering (the erase timeout below) | first stage falls through to `boot0`, mainline U-Boot starts, finds no partitions, restarts in a loop ([SBU: spotify-carthing.c#L981-L992](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L981-L992)) `(guess)` | buttons 1+4, run our archive again with `sparse` off |
 | 4, partway through the image | new table present, partitions partly filled | boot attempts fail; U-Boot counts down tries and swaps between slots a and b forever, which upstream calls "an acceptable soft-brick" ([SBU: spotify-carthing.c#L916-L921](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L916-L921)) | same |
@@ -977,7 +1046,9 @@ Points that matter:
 - **The bundle cannot block the ROM.** The ROM only checks the first stage, which we do
   not change: our boot image keeps the stock 64 KiB and replaces what comes after
   ([FT: python/flash_boot_partition.py#L119-L136](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/python/flash_boot_partition.py#L119-L136)).
-  Check B confirmed that for the file we built. A bundle that hangs is cured by a power
+  Check B confirmed that the file we built has the first stage of the owner's
+  `bootloader.dump`; that this is also what `boot1` holds is to be confirmed against
+  `boot1.raw` (section 1). A bundle that hangs is cured by a power
   cycle with the buttons held.
 - **The buttons still work with the mainline bootloader in place.** The ROM latches
   "buttons 1+4 held" before U-Boot runs, and U-Boot even shows a help screen if the ROM
@@ -1017,7 +1088,7 @@ Points that matter:
   ([F: lib/src/flash.rs#L72-L114](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/flash.rs#L72-L114)).
   A device answer without "success" is an error
   ([F: lib/src/aml.rs#L857-L887](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L857-L887)).
-  Only user-area `mmc write` is retried, three times, five seconds apart
+  Only user-area `mmc write` is retried: three attempts in total, five seconds apart
   ([F: lib/src/aml.rs#L1124-L1153](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1124-L1153)).
   Boot-partition writes and the erase are not retried. Nothing is rolled back.
 - **Exit status.** The CLI logs "failed to flash device" and then returns normally, so
@@ -1321,8 +1392,9 @@ The files are the ones in `raw-method-b`, once method A has agreed with them (se
 Copy them into the folder; do not move them. All four are plain copies from the first
 sector of the range they go back to, so nothing is shifted.
 
-**`bootloader.dump` is not in this folder, on purpose.** By the vendor source it is mostly or
-wholly a copy of `boot1`, not of the user area (section 1), and it lacks sector 0.
+**`bootloader.dump` is not in this folder, on purpose.** By the vendor source it
+is a copy of `boot1` on a part with 4 MiB boot partitions and of the user area on one with
+2 MiB (section 1), and it lacks sector 0 either way.
 `user-start.raw` holds the user area's real bytes, sector 0 included. If `bootloader.dump`
 is ever written to the user area by hand, it goes to sector 1, never 0: it has no info
 sector in front
@@ -1344,7 +1416,9 @@ Why the rest should work, from flashthing's source:
   2 for `boot1`) and `data` for a boot-partition write
   ([F: lib/src/flash.rs#L99-L102](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/flash.rs#L99-L102),
   [F: lib/src/config.rs#L322-L338](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/config.rs#L322-L338)).
-  Leaving `sparse` out means no erase and a plain write of every chunk.
+  Leaving `sparse` out means no erase and a plain write of every chunk. File names are looked
+  up inside the folder given on the command line
+  ([F: lib/src/native.rs#L273-L278, #L302-L307](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/native.rs#L273-L278)).
 - flashthing sends `amlmmc key` itself before each of these writes, so the key-area
   guard is off for them without a `bulkcmd` step
   ([F: lib/src/aml.rs#L1036-L1051](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1036-L1051),
@@ -1357,8 +1431,9 @@ Why the rest should work, from flashthing's source:
   [F: lib/src/lib.rs#L248](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/lib.rs#L248)).
 - These are the same device commands our own flash sends, so (e1) adds no new kind of
   write, only the owner's bytes in place of ours.
-- The first stage the ROM runs never changes on this route: our boot file carries the
-  owner's first stage (check B), and `boot1.raw` is the owner's own.
+- The first stage the ROM runs should not change on this route: our boot file carries the
+  first stage of the owner's `bootloader.dump` (check B), to be confirmed against `boot1.raw`
+  before the flash (section 1), and `boot1.raw` is the owner's own.
 
 Before running it: each file's size is what the table above says, and
 each hash matches the one recorded when the copy was taken. Read the `meta.json` once
@@ -1412,7 +1487,8 @@ Notes:
   different firmware state, which is why (c') is a separate leg, and why it starts with (e1).
 - `flash_boot_partition.py raw` writes **one** image, by default to both boot partitions
   ([FT: python/flash_boot_partition.py#L158-L203, #L248-L257](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/python/flash_boot_partition.py#L158-L203)).
-  Run it that way only if `boot0.raw` and `boot1.raw` are identical. If they differ, use the
+  Burn mode must already be running (section 2). Run it that way only if `boot0.raw` and
+  `boot1.raw` are identical. If they differ, use the
   two flashthing steps, which take one file each. (The script also has `--boot0-only` and
   `--boot1-only`, one run per file; nothing we read reports a test of them.)
   It accepts only an image of exactly 2,097,152 bytes
@@ -1432,8 +1508,8 @@ Linux reads and PC-only checks first.
 
 | # | Unknown | Smallest check | Touches the device? |
 | --- | --- | --- | --- |
-| A | Is the owner's `bootloader.dump` the common stock image? | done in part (see the end). Still to do: compare it with the first 2 MiB of fip-tools' `stock.bootloader.bin`. Either way, keep the owner's copy as the one to restore | no |
-| B | Is our `superbird-boot.bin` well formed? | done (see the end): size, first stage identical to the owner's, partition list. Repeat after every rebuild, comparing with the owner's first stage | no |
+| A | Is the owner's `bootloader.dump` the common stock image? | done in part (see the end). Still to do: compare it with the first 2 MiB of fip-tools' `stock.bootloader.bin`. Either way, use only the owner's copies on this unit | no |
+| B | Is our `superbird-boot.bin` well formed? | done against `bootloader.dump` (see the end): size, first stage, partition list. Still to do: compare its first stage with `boot1.raw` (section 1), which is what the ROM starts. Repeat after every rebuild | no (uses F) |
 | M | Why does Terbium's stock first stage differ from this unit's, and would this unit start it from the eMMC? Matters only for the optional factory route | acceptance over USB is settled by O. Why they differ: most likely the firmware version (P); a byte comparison after check C would confirm it. Starting from the eMMC has no PC-only answer | no |
 | O | Is the first stage `superbird-tool` sends over USB Terbium's, the owner's, or neither? | done: Terbium's, byte for byte (see the end) | no |
 | P | Which stock firmware version is the owner's backup? | done: 8.9.2 in both slots, newer than Terbium's 8.2.5 (see the end) | no |
@@ -1514,9 +1590,7 @@ Closed by source reading (section 4):
 - That the USB transfers of a flashthing run are ever short in practice. The source shows it
   would not notice (section 4).
 - The restore folder for leg (e1) and the whole owner's way back, (e1) then (e2). Built
-  from flashthing's source and our own flash's steps; never run. That flashthing reads
-  a folder's file paths relative to the folder is assumed from how our own archive is
-  laid out.
+  from flashthing's source and our own flash's steps; never run.
 - That the gaps between stock partitions hold nothing anyone needs (section 1).
 - The `flashthing-cli` Windows build or release file, and the effect of USB selective
   suspend on a long write.
@@ -1529,12 +1603,14 @@ Closed by source reading (section 4):
 - **A, on the owner's backup.** The two dumps' `bootloader.dump` files have the same hash
   as each other and are 2,097,152 bytes. That hash is not the value pinned upstream, and
   it could not be: upstream's file is 4 MiB. So the whole-file comparison says nothing, and
-  the owner's copy stays the one to build boot images from. The comparison against the first
+  the owner's copy stays the one to build boot images from, once matched against `boot1.raw`.
+  The comparison against the first
   2 MiB of upstream's file has not been run. Two equal dumps do not show which partition they
   were read from (section 1).
 - **B, on our build.** `superbird-boot.bin` is 2,097,152 bytes. Its 64 KiB from byte 512
   are identical to the first 64 KiB of the owner's `bootloader.dump`: our boot file
-  carries the same first stage this device already runs. **Neither hashes to the value
+  carries the first stage of that dump. Whether it is the one this device's ROM starts is to
+  be confirmed against `boot1.raw` (section 1). **Neither hashes to the value
   Terbium pins (`d6aad144...3049`). This is a failed check, not a footnote:** Terbium's
   script computes that value over the same byte range of its own 8.2.5 dump (section 2),
   so its stock first stage is not the one on this unit's eMMC. Check O explains why that
@@ -1546,7 +1622,8 @@ Closed by source reading (section 4):
   stage, and that first stage has started this unit's memory and loaded the vendor
   program, in every backup and restore session. It is not the owner's: 65,267 of the
   65,536 bytes differ from the first 64 KiB of the owner's `bootloader.dump`. So this unit
-  runs at least two different first stages.
+  runs at least two different first stages, if `boot1.raw` confirms that the dump's is the one
+  the ROM starts (section 1).
 - **P, on the owner's backup.** `/etc/superbird/version` inside `system_a` and `system_b`
   says `v8.9.2-release` in both. Terbium's archive is 8.2.5, an older release, so a first
   stage that changed between the two is the likeliest cause of the difference `(guess)`.
