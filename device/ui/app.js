@@ -24,6 +24,7 @@ const BUTTON_MAP = {
 // None of the codes is recorded in docs/input-map.md yet, so all of this is a guess.
 const KEYS = { 1: "b1", 2: "b2", 3: "b3", 4: "b4", Escape: "settings", m: "settings", Enter: "dial_press" };
 const HOLD_MS = 600; // a key held this long is a hold, not a press
+const TURN_GAP_MS = 300; // the dial has to rest this long before it acts again after clearing a cover
 const SCREENS = ["now-playing", "pomodoro", "stats", "deck"];
 const MAX_BACK = 8; // screens remembered for "back"
 const MAX_RIGS = 4; // rigs and engines kept, so a noisy sender cannot grow the page
@@ -33,9 +34,11 @@ const MAX_TILES = 8; // one 4x2 page
 // ---- Link to the core ----
 let ws;
 
+const linkUp = () => Boolean(ws) && ws.readyState === WebSocket.OPEN;
+
 // Returns whether the frame went out, so nothing on screen claims what did not happen.
 function send(type, payload) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  if (!linkUp()) return false;
   ws.send(JSON.stringify({ v: 0, type, id: Math.random().toString(16).slice(2, 10), ts: Date.now(), from: "ui", payload }));
   return true;
 }
@@ -70,7 +73,10 @@ function connect() {
 }
 
 function receive(type, p) {
-  if (type === "pomodoro.state") showPomodoro(p);
+  if (type === "pomodoro.state") {
+    if (!isPomodoro(p)) throw new Error("not a pomodoro payload");
+    showPomodoro(p);
+  }
   else if (type === "input.event") {
     $("event").textContent = `${p.control} ${p.action}`;
     handleInput(p.control, p.action, p.delta);
@@ -80,7 +86,11 @@ function receive(type, p) {
     keep(rigs, p.rig, p, MAX_RIGS);
     showStats();
   }
-  else if (type === "engine.status") { keep(engines, `${p.rig}:${p.engine}`, p, MAX_ENGINES); showStats(); }
+  else if (type === "engine.status") {
+    if (typeof p.rig !== "string" || typeof p.engine !== "string") throw new Error("not an engine payload");
+    keep(engines, `${p.rig}:${p.engine}`, p, MAX_ENGINES);
+    showStats();
+  }
   else if (type === "deck.layout") showDeck(p);
   else if (type === "error") console.warn("core refused a frame:", p.code, p.message);
 }
@@ -117,7 +127,7 @@ const ACTIONS = {
   "screen:pomodoro": () => show("pomodoro"),
   "screen:stats": () => show("stats"),
   "screen:deck": () => show("deck"),
-  "screen:off": () => { $("screen-off").hidden = false; },
+  "screen:off": () => { $("screen-off").hidden = false; endGestures(); },
   "nav:back": () => { if (backStack.length) show(backStack.pop(), false); },
   "pomodoro:start-stop": () => {
     const running = pomodoroRunning();
@@ -155,11 +165,29 @@ function flushVolume() {
 const covered = () => !$("screen-off").hidden || !$("done").hidden;
 const wake = () => { $("screen-off").hidden = true; };
 
+// A cover has just come up: what was already held down began before it, so it must
+// neither clear the cover nor act under it.
+function endGestures() {
+  for (const [id, key] of keysDown) {
+    clearTimeout(key.timer);
+    keysDown.set(id, { state: "consumed" });
+  }
+  swallowClick = true; // for a finger that is down; the next tap resets it
+}
+
+let ignoreTurnsUntil = 0;
+
 // Every input ends up here, from the core (input.event) or from the browser (below).
 // `press` is a short press and `hold` a long one. A `hold` with no action does nothing.
 function handleInput(control, action, delta) {
   // Letting go is not an input: the release after a settings hold must not undo "screen off".
   if (action === "release") return;
+  // One flick of the dial is many turns. If the first one cleared a cover, the rest of
+  // that flick is used up too, until the dial has rested.
+  if (action === "turn" && (covered() || Date.now() < ignoreTurnsUntil)) {
+    ignoreTurnsUntil = Date.now() + TURN_GAP_MS;
+    return wake();
+  }
   if (covered()) return wake();
   if (control === "dial_press") control = "dial"; // the map lists it under the dial, as the config does
   const entry = Object.hasOwn(BUTTON_MAP, control) ? BUTTON_MAP[control] : null;
@@ -184,6 +212,10 @@ function pomodoroCommand(name) {
   return true;
 }
 
+const isCount = (n) => Number.isInteger(n) && n >= 0;
+const isPomodoro = (p) =>
+  ["work", "break", "idle"].includes(p.phase) && isCount(p.block_index) && isCount(p.blocks_total) && isCount(p.remaining_s);
+
 function showPomodoro(p) {
   const last = pomo.last;
   const now = Date.now();
@@ -204,12 +236,14 @@ function showPomodoro(p) {
   const over = p.block_index >= p.blocks_total;
   $("done-next").textContent = over ? "session finished" : `now: ${p.phase} ${clock(p.remaining_s)}`;
   const done = p.block_done === true;
-  if (done && $("done").hidden) wake(); // a new notice must be seen, so it ends "screen off"
+  if (done && $("done").hidden) { wake(); endGestures(); } // a new notice must be seen, so it ends "screen off"
   $("done").hidden = !done;
 }
 
 // ---- Placeholders for the screens that later tickets build. Text only. ----
-let mediaSource = "pc";
+const DEFAULT_SOURCE = "pc"; // until a media.state names one
+let mediaSource = DEFAULT_SOURCE;
+const text = (value) => (typeof value === "string" ? value : ""); // never "null" or "undefined"
 const rigs = new Map(); // rig -> last stats.snapshot payload
 const engines = new Map(); // "rig:engine" -> last engine.status payload
 let rig = null; // the rig the Stats screen shows
@@ -229,11 +263,11 @@ const isStats = (p) =>
 
 function showMedia(p) {
   if (typeof p.source === "string") mediaSource = p.source;
-  $("media-app").textContent = `${p.app} - ${p.playing ? "playing" : "paused"}`;
-  $("media-title").textContent = p.title;
-  $("media-artist").textContent = p.artist;
-  const known = p.duration_ms > 0;
-  $("media-bar").style.width = known ? `${Math.min(100, Math.max(0, (p.position_ms / p.duration_ms) * 100))}%` : "0";
+  $("media-app").textContent = [text(p.app), p.playing ? "playing" : "paused"].filter(Boolean).join(" - ");
+  $("media-title").textContent = text(p.title);
+  $("media-artist").textContent = text(p.artist);
+  const known = p.duration_ms > 0 && p.position_ms >= 0;
+  $("media-bar").style.width = known ? `${Math.min(100, (p.position_ms / p.duration_ms) * 100)}%` : "0";
   $("media-time").textContent = known ? `${clock(Math.floor(p.position_ms / 1000))} / ${clock(Math.floor(p.duration_ms / 1000))}` : "";
 }
 
@@ -253,10 +287,10 @@ function showStats() {
 
 function showDeck(p) {
   const page = Array.isArray(p.pages) && p.pages.length ? p.pages[0] : null;
-  $("deck-page").textContent = page ? `Deck - ${page.name}` : "Deck";
+  $("deck-page").textContent = page && text(page.name) ? `Deck - ${page.name}` : "Deck";
   const tiles = page && Array.isArray(page.tiles) ? page.tiles : [];
   document.querySelectorAll("#deck-grid .tile").forEach((el, i) => {
-    el.textContent = i < MAX_TILES && tiles[i] ? String(tiles[i].label) : "";
+    el.textContent = i < MAX_TILES ? text(tiles[i]?.label) : "";
   });
 }
 
@@ -265,6 +299,7 @@ function clearData() {
   rigs.clear();
   engines.clear();
   rig = null;
+  mediaSource = DEFAULT_SOURCE;
   showStats();
   showDeck({});
   $("media-app").textContent = "Now playing";
@@ -285,7 +320,8 @@ function clearData() {
 // dial, through the same handleInput as the core's events. Second, tell the core there
 // was input, by the interim rule in device/core/SPEC.md (it clears "block done").
 // `?keys=off` turns the first job off, for when the core reads /dev/input and sends
-// input.event itself, so that a press is not handled twice.
+// input.event itself, so that a press is not handled twice. With no link nothing else
+// can wake the screen, so then a key or a turn still clears "screen off".
 const devKeys = new URLSearchParams(location.search).get("keys") !== "off";
 const report = (control, action, delta) =>
   send("input.event", delta === undefined ? { control, action } : { control, action, delta });
@@ -296,43 +332,47 @@ addEventListener("wheel", (e) => {
   $("event").textContent = `dial ${delta > 0 ? "right" : "left"}`;
   report("dial", "turn", delta);
   if (devKeys) handleInput("dial", "turn", delta);
+  else if (!linkUp()) wake();
 });
 
 // Keys that are down, each with what its release will do:
-//   { state: "down", timer }  not yet a hold: the release is a press
-//   { state: "held" }         the hold has run: the release does nothing
-//   { state: "consumed" }     it cleared a cover: neither hold nor release does anything
+//   { state: "down", control, timer }  not yet a hold: the release is a press
+//   { state: "held" }                  the hold has run: the release does nothing
+//   { state: "consumed" }              a cover was or came up: neither hold nor release does anything
+// Listed by e.code, the physical key: e.key changes when Shift goes down in between.
 const keysDown = new Map();
+const keyId = (e) => e.code || e.key; // code is empty for some virtual keyboards
 
 addEventListener("keydown", (e) => {
+  const id = keyId(e);
   const control = Object.hasOwn(KEYS, e.key) ? KEYS[e.key] : null;
   const wasCovered = covered();
   // Before every return below: the browser must not click a focused button with a key
   // that is a control, or with one that only cleared a cover.
-  if (control || wasCovered || keysDown.get(e.key)?.state === "consumed") e.preventDefault();
+  if (control || wasCovered || keysDown.has(id)) e.preventDefault();
   if (e.repeat) return;
   $("event").textContent = `key ${e.key}`;
   report(control || "dial_press", "press");
-  if (!devKeys) return;
-  clearTimeout(keysDown.get(e.key)?.timer); // a keyup this page never saw
-  if (wasCovered) {
+  clearTimeout(keysDown.get(id)?.timer); // a keyup this page never saw
+  keysDown.delete(id);
+  if (wasCovered && (devKeys || !linkUp())) {
     wake();
-    keysDown.set(e.key, { state: "consumed" });
-  } else if (control) {
+    keysDown.set(id, { state: "consumed" });
+  } else if (devKeys && control) {
     const timer = setTimeout(() => {
-      keysDown.set(e.key, { state: "held" });
+      keysDown.set(id, { state: "held" });
       $("event").textContent = `${control} hold`;
       handleInput(control, "hold");
     }, HOLD_MS);
-    keysDown.set(e.key, { state: "down", timer });
+    keysDown.set(id, { state: "down", control, timer });
   }
 });
 addEventListener("keyup", (e) => {
-  const key = keysDown.get(e.key);
-  keysDown.delete(e.key);
+  const key = keysDown.get(keyId(e));
+  keysDown.delete(keyId(e));
   if (key?.state !== "down") return;
   clearTimeout(key.timer);
-  handleInput(KEYS[e.key], "press");
+  handleInput(key.control, "press");
 });
 // A window that loses focus never sees the keyup: drop the pending holds.
 addEventListener("blur", () => {

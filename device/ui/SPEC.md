@@ -7,7 +7,7 @@ framework and no dependency. It talks only to the device core, over `ws://<same 
 ## Owns
 - Drawing the four screens: Now playing, Pomodoro, Stats, Deck. Only Pomodoro is built. The other three are
   placeholders that show the last frame of their kind as text, until their own tickets build them.
-- The tabs along the top, one under each preset button.
+- The tabs along the top, one under each preset button (guess: the alignment is not checked on the device).
 - For now, the button map and the current screen (see "Not decided yet").
 - Two covers over everything: "Block done" (`pomodoro.state` with `block_done`) and a black "screen off" (see
   "Covers").
@@ -41,10 +41,13 @@ map in the v1 spec. The table has the shape and the action names of `[buttons]` 
 
 ## Covers
 - The input that finds a cover up only clears it: any key (mapped or not), a tap or a dial turn. The whole gesture is
-  used up, so the hold, the release and the click of that key or tap do nothing.
+  used up, so the hold, the release and the click of that key or tap do nothing. A dial turn uses up the turns after
+  it too, until the dial has rested for 300 ms (`TURN_GAP_MS`).
+- A key or tap that began before a cover came up does nothing either: it neither clears the cover nor acts under it.
 - "Screen off" is cleared by the UI. "Block done" is cleared by the core, when it hears of the input.
-- A new "Block done" ends "screen off", so the notice is seen. The two are never up together, and one press cannot
-  dismiss a notice nobody saw.
+- A new "Block done" ends "screen off", so the notice is seen. The two are never up together, so one press
+  does not dismiss both. An input already on its way to the core when a block ends can still clear the notice unseen.
+  The fix is in the core (ignore input for a moment after it sets `block_done`) and belongs to issue #53.
 
 ## Dev mode
 The same page works in a desktop browser, and on the device until the core reads `/dev/input`:
@@ -59,7 +62,7 @@ The same page works in a desktop browser, and on the device until the core reads
 A key held for 600 ms (`HOLD_MS`) is a hold; let go sooner and it is a press. None of these codes is recorded in
 [`docs/input-map.md`](../../docs/input-map.md) yet. The table is `KEYS` in `app.js`. Load the page with `?keys=off`
 to stop the keys and the wheel from acting, for when the core sends `input.event` itself. They then do not clear
-"screen off" either: the core's `input.event` does, and doing both would let one press wake the screen and act.
+"screen off" either: the core's `input.event` does, and doing both would let one press wake the screen and act. With no link to the core, any key, turn or tap clears it.
 
 Every key, wheel turn and touch is also reported to the core as an `input.event`, by the interim input rule in
 [`device/core/SPEC.md`](../core/SPEC.md), so the core knows there was input.
@@ -78,13 +81,21 @@ Every key, wheel turn and touch is also reported to the core as an `input.event`
   The real fix is a `running` field in `pomodoro.state`: protocol first, then the core.
 - Volume: `value` is sent as relative steps, up or down, added up over 100 ms. `PROTOCOL.md` does not define what
   `value` means for `volume` yet.
+- Known limit: the core logs and ignores `media.command` until it has an agent link, but the UI still shows
+  "Volume +3". The message means the command was sent, not that the volume changed.
 - Screen off is only a black cover here. Turning the backlight off is the core's job.
 
 ## How to test
 ```
 node --check device/ui/app.js
+node --test tools/ui-test/input.test.js
 node tools/fake-core/server.js
 ```
+The second line tests the input handling (covers, holds, dial, two keys, lost focus) in a real browser against the
+fake core. It uses only Node 22 and a Chrome, Chromium or Edge already on the machine, which it starts headless with an
+empty profile. Set `CHROMIUM` to the program's path to choose one. With no browser it reports "skipped" and passes. CI
+does not run it. By hand:
+
 Open `http://localhost:8765/?state=normal` at 800x480 and go through every screen by tab, by key and by
 `/_fake/send?fixture=input-event-b1-press` (and the other `input-event-*` fixtures), in each fake-core state. For
 the covers, send `input-event-settings-hold` and `pomodoro-state-block-done`, then clear them by key and by touch. The
