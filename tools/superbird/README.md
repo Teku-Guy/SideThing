@@ -12,7 +12,8 @@ Helpers for running [superbird-tool](https://github.com/ThingLabsOSS/superbird-t
   methods, so a different version of either needs a new test.
 - **Test:** with the Car Thing in USB Mode, read `env`, `logo` and `boot_a` with `--dump_partition` and compare their
   hashes with a backup made earlier. There is no automated test, because it needs the device.
-- **Also imported** by `raw_capture.py`, for the same waits (below).
+- **Also imported** by `raw_capture.py` and `first_stage_proof.py`, for the same waits (below). The file itself is
+  unchanged by either.
 
 ## raw_capture.py
 
@@ -180,6 +181,100 @@ The fake device models the three hardware partitions, the RAM buffer (a failed r
 key-area guard and its reset by `mmc dev`, replies, USB errors and short reads, from the vendor source. Whether the real
 device behaves like that source is what the first real run shows.
 
+## first_stage_proof.py
+
+**Never run on a device (guess).** Written from superbird-tool's source and tested against a fake device only
+(`tests/fake_device.py`, `FakeUsbModeCarThing`). A person runs it; a coding agent never does.
+
+- **Owns:** one question. Do the 64 KiB our flash would put in `boot0`, `boot1` and the user area start this unit? It
+  answers it from RAM, over USB, without sending a write.
+- **Must not:** send any command to the vendor program. No eMMC command at all, not `mmc dev`, not the `amlmmc part 1`
+  that superbird-tool's own `enter_burn_mode` sends, no memory read. `HandshakeLink` is the only code that talks to the
+  device and has three methods: load the verified 64 KiB and run them, read the first stage's next request, answer it
+  with that piece of the vendor program.
+
+### What it does
+
+superbird-tool enters burn mode by sending a first stage (`images/superbird.bl2.encrypted.bin`, 64 KiB) to the chip's
+RAM at `0xfffa0000`, running it, and handing it the vendor program (`images/superbird.bootloader.img`) piece by piece as
+it asks (`superbird_device.py` at `da05fb49`, `bl2_boot` and `enter_burn_mode`). This script does the same with the
+first stage **from a file you name**, then looks whether the device shows up in burn mode, as `--find_device` does,
+and ends.
+
+Before USB is touched it refuses, with exit status 2:
+
+- a first stage that is not exactly 65536 bytes (`--first-stage`), or an image that is not 2 MiB or 4 MiB
+  (`--from-image`, which takes the 65536 bytes from byte 512);
+- 64 KiB whose SHA-256 is not the one given with `--sha256` (all 64 hex digits; there is no default);
+- a vendor program that is not superbird-tool's own file at `da05fb49` (by SHA-256, fixed in the script);
+- a device that is not in USB Mode. From burn mode the test cannot be made: the usual first stage has already run.
+
+### What a pass shows, and what it does not
+
+`BURN MODE REACHED` (exit status 0) shows, for this unit `(guess, until it has run once)`:
+
+- the ROM took these exact 64 KiB over USB and ran them. If this unit's ROM checks a first stage's signature, it
+  accepted this one `(guess: whether it checks, and whether the check is the same from USB and from eMMC)`;
+- the first stage started on this unit's hardware: it set up memory, talked over USB and asked for the vendor program
+  `(guess: that those requests come from the first stage and not from the ROM; in superbird-tool's flow they follow
+  "run")`;
+- it accepted superbird-tool's vendor program and started it.
+
+It does **not** show:
+
+- **that the ROM finds a first stage on the eMMC, or in which copy.** Over USB the ROM is handed the bytes. From the
+  eMMC it has to read them itself, from sector 1 of the user area, then `boot0`, then `boot1` by mainline U-Boot's
+  documentation `(guess)`. Nothing here exercises that. The other half of the evidence is the capture: these same
+  bytes are in the user area and in `boot0` of a unit that starts every day;
+- **that the first stage loads the rest from the eMMC.** Started over USB it takes the next program over USB. Started
+  from the eMMC it reads the partition table and a bundle from storage: other code in the same 64 KiB;
+- **that it accepts our bundle.** It was given the vendor program, not the bundle inside `superbird-boot.bin`;
+- anything about `boot1`'s own first stage, or about a flash.
+
+`NOT PROVEN` (exit status 1) is not "disproven". The script says how far it got: nothing answered after "run" (the
+first stage did not start, or the ROM did not take it), or the first stage asked for the vendor program and burn mode
+never came (it may refuse that program, which says nothing about ours). Either way: do not flash on that run.
+
+**Can a failed try leave anything behind?** Not in storage, as far as the requests go: write RAM, run, and the first
+stage's own requests for data are all it sends, and none names the eMMC. The ROM is mask ROM and keeps its state in RAM
+`(guess: its source is not public)`. What the first stage does by itself when it starts is not known; the argument
+that it is harmless is that the same 64 KiB already start this unit at every power-on, if the documented ROM order
+holds `(guess)`. Unplugging for ten seconds clears RAM.
+
+**What it cannot guarantee** is the same as for every burn-mode session: once the vendor program runs it can, by
+itself, repair the partition table and the test patterns in `reserved` and save its environment (see "What it cannot
+guarantee" under `raw_capture.py`). So take method B first, and run this only while the device has the stock layout.
+
+### Running it
+
+Windows PowerShell, in the `superbird-tool` folder set up as in [docs/setup-device.md](../../docs/setup-device.md)
+step 1, venv active. Copy **both** `windows_fix.py` and `first_stage_proof.py` there.
+
+1. On the PC only, get the hash of the first stage that is on the device today, from the method B capture, and check
+   that the build's boot file carries the same one. Neither line touches USB:
+   ```powershell
+   python first_stage_proof.py --show-hash --from-image C:\carthing-backup\raw-method-b\boot0.raw
+   python first_stage_proof.py --from-image <build>\superbird-boot.bin --sha256 <the 64 hex digits just printed> --dry-run
+   ```
+   `--from-image` is for `superbird-boot.bin` and for copies of a boot partition. It is wrong for the backup's
+   `bootloader.dump`, whose first stage starts at byte 0.
+2. Put the Car Thing in USB Mode (unplug it, hold buttons 1 and 4, plug it in) and run the same line without
+   `--dry-run`:
+   ```powershell
+   python first_stage_proof.py --from-image <build>\superbird-boot.bin --sha256 <the same 64 hex digits>
+   ```
+3. Write down the last lines it prints. **Then unplug the Car Thing for ten seconds**, whether it passed or not, before
+   doing anything else with it.
+
+### Test
+
+`python -m unittest discover -s tools/superbird/tests` (`test_first_stage_proof.py`). The fake has the four pyamlboot
+methods the handshake uses and keeps every other call, a bulk command above all, as forbidden. Tested: a wrong size,
+a wrong or shortened hash, another vendor program, a device not in USB Mode, a first stage that does not start, one
+that starts and never reaches burn mode, one that never stops asking or asks outside the vendor program, a USB error
+at each step, and that nothing but the handshake's own requests is ever sent. How a real ROM and first stage answer is
+what the first real run shows.
+
 ## compare_captures.py and make_restore_folder.py
 
 PC-only helpers for the way back from our own image. The steps they belong to are in
@@ -283,12 +378,28 @@ What they do not prove:
   in `SHA256SUMS`. It says in its output which of the two comparisons it ran;
 - `make_restore_folder.py` does not run the first-stage check. That is a separate run of `compare_captures.py`.
 
-- **Test:** `python -m unittest discover -s tools/superbird/tests` from the repo root (about a minute; one test
-  writes two captures at their real size, about 500 MB of temporary files).
+- **Test:** `python -m unittest discover -s tools/superbird/tests` from the repo root (about a minute and a half; some
+  tests write captures at their real size, more than 1 GB of temporary files at a time, removed afterwards). The main good
+  case is a synthetic unit shaped like the one device read so far (`fixtures.World`, shape `read`, and
+  `device_like_emmc` in `test_tools_agree.py`): `boot1` different, key area zeros, no tail gap. It goes from a fake
+  capture through compare, restore folder, check and read-back.
+- **Opt-in, on a real capture:** `tests/test_real_capture.py` is skipped unless three environment variables name a
+  capture on this PC. It reads those folders, works in a temporary folder outside the repo and removes it. Nothing
+  real is ever put in the repo:
+  ```powershell
+  $env:SUPERBIRD_REAL_CAPTURE = "C:\carthing-backup\raw-method-b"
+  $env:SUPERBIRD_REAL_BACKUP = "C:\carthing-backup\backup-1"
+  $env:SUPERBIRD_REAL_SIZES = "<boot>,<size>,<end>"
+  python -m unittest discover -s tools/superbird/tests -p test_real_capture.py -v
+  ```
+  Run on 2026-12-22 against the first method B capture: the folder verifies, the table is the stock one byte for
+  byte, compare does not stop (it records `boot1` and asks about the empty key area), and a restore folder builds and
+  passes its check. The second capture there is a copy of the first, so it says nothing about two methods agreeing.
 
 ## Dependencies
 
-- `raw_capture.py` adds none: it uses the Python standard library, and pyamlboot through superbird-tool.
+- `raw_capture.py` and `first_stage_proof.py` add none: they use the Python standard library, and pyamlboot through
+  superbird-tool.
 
 - `libusb` (PyPI, pinned in the guide): ships `libusb-1.0.dll`. pyusb needs that DLL for its libusb-1.0 backend, the one
   that worked with WinUSB; Windows does not include it.

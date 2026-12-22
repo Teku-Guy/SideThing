@@ -180,6 +180,10 @@ research, `docs/research/yocto-way-back.md`), because a burn-mode session may it
 script, and rely on the copies only if both sets agree. The script has only been tested against a fake device, never run
 on a Car Thing (guess): read [its notes](../tools/superbird/README.md) first.
 
+`boot0` and `boot1` do not have to hold the same bootloader: on the one device read so far they differ. Writing one
+stock image to both, as the fip-tools route in steps 4 and 8 does, replaces whatever `boot1` held, so take those raw
+copies before trying it.
+
 ## Part 2: set up hello world
 
 Only after the way back is proven (step 6) and the device runs the Debian image (step 7).
