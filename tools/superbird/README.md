@@ -207,11 +207,23 @@ Before USB is touched it refuses, with exit status 2:
   (`--from-image`, which takes the 65536 bytes from byte 512);
 - 64 KiB whose SHA-256 is not the one given with `--sha256` (all 64 hex digits; there is no default);
 - a vendor program that is not superbird-tool's own file at `da05fb49` (by SHA-256, fixed in the script);
-- a device that is not in USB Mode. From burn mode the test cannot be made: the usual first stage has already run.
+- with `--boot-bin`, 64 KiB that are not bytes 512 to 66047 of that 2 MiB boot file;
+- an image whose first sector is not mostly zeros. That is how the backup's `bootloader.dump` is caught: it is 2 MiB
+  too, but its first stage starts at byte 0;
+- a device that is not in the chip's ROM USB Mode, by `--find_device`'s rule and by its USB product string
+  (`GX-CHIP`). A device already in burn mode is refused: superbird-tool treats that as success, and here it would be a
+  false pass, because the usual first stage has already run.
+
+What goes over USB is exactly what superbird-tool's handshake sends, with another first stage: the 64 KiB, "run", and
+for each request of the first stage pyamlboot's `OKAY` acknowledgement, the piece asked for, and an `AMLS` block with
+its checksum. A request for bytes the vendor program does not have gets its `OKAY` (pyamlboot sends that as soon as it
+reads the request) and no data.
 
 ### What a pass shows, and what it does not
 
-`BURN MODE REACHED` (exit status 0) shows, for this unit `(guess, until it has run once)`:
+`BURN MODE REACHED` (exit status 0) is printed only if `--find_device`'s rule says burn mode **and** the USB product
+string reads `M8-CHIP`; the string is printed. superbird-tool also counts a string it cannot read as burn mode; this
+script calls that `NOT PROVEN`. A pass shows, for this unit `(guess, until it has run once)`:
 
 - the ROM took these exact 64 KiB over USB and ran them. If this unit's ROM checks a first stage's signature, it
   accepted this one `(guess: whether it checks, and whether the check is the same from USB and from eMMC)`;
@@ -235,6 +247,11 @@ It does **not** show:
 first stage did not start, or the ROM did not take it), or the first stage asked for the vendor program and burn mode
 never came (it may refuse that program, which says nothing about ours). Either way: do not flash on that run.
 
+**The device may start normally by itself.** If a first stage does not start, or the device does not show up on USB
+again within 10 to 20 seconds, the chip can give up on USB and start from the eMMC as at any power-on `(guess)`. A
+normal start can save its environment to `env`, like any other start of the stock system. That is one more reason to
+take method B and the backup first, and to unplug the device as soon as the script has ended.
+
 **Can a failed try leave anything behind?** Not in storage, as far as the requests go: write RAM, run, and the first
 stage's own requests for data are all it sends, and none names the eMMC. The ROM is mask ROM and keeps its state in RAM
 `(guess: its source is not public)`. What the first stage does by itself when it starts is not known; the argument
@@ -254,14 +271,16 @@ step 1, venv active. Copy **both** `windows_fix.py` and `first_stage_proof.py` t
    that the build's boot file carries the same one. Neither line touches USB:
    ```powershell
    python first_stage_proof.py --show-hash --from-image C:\carthing-backup\raw-method-b\boot0.raw
-   python first_stage_proof.py --from-image <build>\superbird-boot.bin --sha256 <the 64 hex digits just printed> --dry-run
+   python first_stage_proof.py --from-image C:\carthing-backup\raw-method-b\boot0.raw --boot-bin <build>\superbird-boot.bin --sha256 <the 64 hex digits just printed> --dry-run
    ```
-   `--from-image` is for `superbird-boot.bin` and for copies of a boot partition. It is wrong for the backup's
-   `bootloader.dump`, whose first stage starts at byte 0.
+   The bytes sent are `boot0.raw`'s; `--boot-bin` makes the script refuse unless the build's boot file holds the same
+   64 KiB at byte 512, and `--sha256` unless they have that hash. `--from-image` is for copies of a boot partition
+   and for a boot image that starts with a sector of mostly zeros `(guess: whether our superbird-boot.bin does)`. It
+   refuses the backup's `bootloader.dump`, whose first stage starts at byte 0.
 2. Put the Car Thing in USB Mode (unplug it, hold buttons 1 and 4, plug it in) and run the same line without
    `--dry-run`:
    ```powershell
-   python first_stage_proof.py --from-image <build>\superbird-boot.bin --sha256 <the same 64 hex digits>
+   python first_stage_proof.py --from-image C:\carthing-backup\raw-method-b\boot0.raw --boot-bin <build>\superbird-boot.bin --sha256 <the same 64 hex digits>
    ```
 3. Write down the last lines it prints. **Then unplug the Car Thing for ten seconds**, whether it passed or not, before
    doing anything else with it.
@@ -270,7 +289,8 @@ step 1, venv active. Copy **both** `windows_fix.py` and `first_stage_proof.py` t
 
 `python -m unittest discover -s tools/superbird/tests` (`test_first_stage_proof.py`). The fake has the four pyamlboot
 methods the handshake uses and keeps every other call, a bulk command above all, as forbidden. Tested: a wrong size,
-a wrong or shortened hash, another vendor program, a device not in USB Mode, a first stage that does not start, one
+a wrong or shortened hash, a boot file that differs, `bootloader.dump` given as an image, another vendor program, a
+device not in ROM USB Mode or already in burn mode, burn mode without the `M8-CHIP` string, a first stage that does not start, one
 that starts and never reaches burn mode, one that never stops asking or asks outside the vendor program, a USB error
 at each step, and that nothing but the handshake's own requests is ever sent. How a real ROM and first stage answer is
 what the first real run shows.

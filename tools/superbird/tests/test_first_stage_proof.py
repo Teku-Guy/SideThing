@@ -24,7 +24,8 @@ PROGRAM = RNG.randbytes(1306624)             # the length of superbird-tool's ve
 STAGE_SHA = hashlib.sha256(STAGE).hexdigest()
 PROGRAM_SHA = hashlib.sha256(PROGRAM).hexdigest()
 
-HANDSHAKE_CALLS = ('writeLargeMemory', 'run', 'getBootAMLC', 'writeAMLCData', 'find')
+HANDSHAKE_CALLS = ('writeLargeMemory', 'run', 'getBootAMLC', 'writeAMLCData', 'find', 'product')
+LOOKS = ('find', 'product')         # what --find_device does: no request of pyamlboot's, only USB descriptors
 
 
 class Base(unittest.TestCase):
@@ -60,7 +61,7 @@ class Base(unittest.TestCase):
     def assert_nothing_sent(self, fake, code):
         self.assertEqual(code, 2, self.text())
         self.assertIn('STOPPED before anything was sent', self.text())
-        self.assertEqual([c for c in fake.log if c[0] != 'find'], [])
+        self.assertEqual([c for c in fake.log if c[0] not in LOOKS], [])
         self.assertEqual(fake.forbidden, [])
         self.assertNotIn('BURN MODE REACHED', self.text())
         self.assertNotIn('unplug', self.text())       # nothing was sent, so nothing has to be cleared
@@ -95,15 +96,17 @@ class GoodRun(Base):
     def test_burn_mode_is_reached_with_exactly_the_handshake(self):
         fake = self.fake()
         self.assertEqual(self.run_default(fake), 0, self.text())
-        want = [('find',), ('writeLargeMemory', ADDR_BL2, STAGE_SHA, 65536, 4096, True), ('run', ADDR_BL2, True)]
+        want = [('find',), ('product',), ('writeLargeMemory', ADDR_BL2, STAGE_SHA, 65536, 4096, True), ('run', ADDR_BL2, True)]
         for seq, (length, offset) in enumerate(PROGRAM_PIECES):
             want.append(('getBootAMLC',))
             want.append(('writeAMLCData', seq, offset, length, hashlib.sha256(PROGRAM[offset:offset + length]).hexdigest()))
-        want += [('getBootAMLC',)] + [('find',)] * 3
+        want += [('getBootAMLC',)] + [('find',)] * 3 + [('product',)]
         self.assertEqual(fake.log, want)
         self.assertEqual(fake.forbidden, [])
         self.assertEqual(fake.opened, 1)
         self.assertIn('BURN MODE REACHED', self.text())
+        self.assertIn("USB product string: 'M8-CHIP' (it was 'GX-CHIP' before).", self.text())
+        self.assertIn('They were NOT compared with a boot file (no --boot-bin).', self.text())
         self.assertIn('The first stage asked 7 times and was answered 6 times.', self.text())
         self.assertIn('This run does not show that the ROM finds these bytes on the eMMC', self.text())
         self.assertIn('unplug the Car Thing for ten seconds', self.lines[-1])
@@ -113,7 +116,7 @@ class GoodRun(Base):
 
     def test_the_first_stage_is_taken_from_byte_512_of_a_boot_image(self):
         for size in (2097152, 4194304):
-            image = self.write('superbird-boot.bin', b'\x07' * 512 + STAGE + b'\x09' * (size - 512 - 65536))
+            image = self.write('superbird-boot.bin', b'\x07' * 8 + bytes(504) + STAGE + b'\x09' * (size - 512 - 65536))
             fake = self.fake()
             code = self.run_main(fake, '--from-image', image, '--sha256', STAGE_SHA)
             self.assertEqual(code, 0, self.text())
@@ -227,8 +230,54 @@ class RefusedBeforeAnythingIsSent(Base):
         for mode in ('usb-burn', 'normal', 'not-found'):
             fake = self.fake(mode=mode)
             self.assert_nothing_sent(fake, self.run_default(fake))
-            self.assertIn(f'the device is not in USB Mode (found: {mode})', self.text())
+            self.assertIn(f"the device is not in the chip's ROM USB Mode (found: {mode}", self.text())
+            self.assertIn('a pass would be false', self.text())
             self.assertEqual((fake.log, fake.opened), ([('find',)], 0))
+
+    def test_a_device_whose_product_string_is_not_the_roms(self):
+        # superbird-tool's find_device reports 'usb' only for GX-CHIP; this script checks the string itself too
+        for product in ('M8-CHIP', None, 'gx-chip', ''):
+            fake = self.fake(products={'usb': product})
+            self.assert_nothing_sent(fake, self.run_default(fake))
+            self.assertIn(f'USB product string {product!r}, needed \'GX-CHIP\'', self.text())
+            self.assertEqual((fake.log, fake.opened), ([('find',), ('product',)], 0))
+
+    def test_the_backups_bootloader_dump_is_refused_as_an_image(self):
+        # bootloader.dump is 2 MiB too, and its first stage starts at byte 0, not at byte 512
+        dump = self.write('bootloader.dump', STAGE + bytes(2097152 - 65536))
+        wrong = hashlib.sha256((STAGE + bytes(512))[512:]).hexdigest()       # the hash --show-hash would have printed
+        for args in (('--sha256', wrong), ('--sha256', STAGE_SHA), ('--show-hash',)):
+            fake = self.fake(starts=[STAGE_SHA, wrong])
+            self.lines = []
+            code = self.run_main(fake, '--from-image', dump, *args)
+            self.assertEqual(code, 2, self.text())
+            self.assertIn("does not start like a boot image", self.text())
+            self.assertIn("bootloader.dump, whose first stage starts at byte 0", self.text())
+            self.assertEqual((fake.log, fake.opened), ([], 0))
+        # the limit: a first sector with 256 zeros passes, one with 255 does not
+        for zeros, code in ((256, 0), (255, 2)):
+            image = self.write('edge.bin', b'\x01' * (512 - zeros) + bytes(zeros) + STAGE + bytes(2097152 - 512 - 65536))
+            self.assertEqual(self.run_main(self.fake(), '--show-hash', '--from-image', image), code, zeros)
+
+    def test_boot_bin_must_hold_the_same_bytes_at_512(self):
+        good = self.write('superbird-boot.bin', bytes(512) + STAGE + b'\x02' * (2097152 - 512 - 65536))
+        fake = self.fake()
+        self.assertEqual(self.run_main(fake, '--first-stage', self.stage_file, '--sha256', STAGE_SHA, '--boot-bin', good), 0, self.text())
+        self.assertIn(f'They are bytes 512 to 66047 of {good}.', self.text())
+        for name, data in (('first byte', bytes(512) + b'\xff' + STAGE[1:] + bytes(2097152 - 512 - 65536)),
+                           ('last byte', bytes(512) + STAGE[:-1] + b'\xff' + bytes(2097152 - 512 - 65536)),
+                           ('at byte 0', STAGE + bytes(2097152 - 65536)),
+                           ('too long', bytes(512) + STAGE + bytes(2097152 - 65536)),
+                           ('too short', bytes(512) + STAGE)):
+            fake = self.fake()
+            path = self.write('other-boot.bin', data)
+            code = self.run_main(fake, '--first-stage', self.stage_file, '--sha256', STAGE_SHA, '--boot-bin', path)
+            self.assert_nothing_sent(fake, code)
+            self.assertEqual(fake.log, [], name)
+        fake = self.fake()
+        missing = os.path.join(self._tmp.name, 'none.bin')
+        self.assert_nothing_sent(fake, self.run_main(fake, '--first-stage', self.stage_file, '--sha256', STAGE_SHA, '--boot-bin', missing))
+        self.assertEqual(self.run_main(fake, '--show-hash', '--first-stage', self.stage_file, '--boot-bin', good), 2)
 
     def test_superbird_tool_stopping_or_failing_while_it_looks(self):
         for error in (SystemExit(1), OSError('access denied'), ImportError('no module')):
@@ -260,7 +309,7 @@ class NotProven(Base):
         fake = self.fake(starts=[])                        # the ROM takes the bytes and nothing runs
         self.assert_not_proven(fake, self.run_default(fake), 'was sent and never asked for the vendor program',
                                'no proof that it cannot start from the eMMC')
-        self.assertEqual([c[0] for c in fake.log], ['find', 'writeLargeMemory', 'run', 'getBootAMLC'])
+        self.assertEqual([c[0] for c in fake.log], ['find', 'product', 'writeLargeMemory', 'run', 'getBootAMLC'])
 
     def test_a_first_stage_that_runs_and_never_reaches_burn_mode(self):
         fake = self.fake(boots_program=[])
@@ -279,26 +328,34 @@ class NotProven(Base):
         fake.find_mode = find_mode
         self.assert_not_proven(fake, self.run_default(fake), 'last seen: not-found')
 
+    def test_burn_mode_without_the_vendor_programs_product_string_is_not_a_pass(self):
+        for product in (None, 'GX-CHIP', ''):
+            fake = self.fake(products={'usb-burn': product})
+            self.assert_not_proven(fake, self.run_default(fake), 'superbird-tool would call this burn mode',
+                                   f"the USB product string reads {product!r}, not 'M8-CHIP'")
+
     def test_a_first_stage_that_never_stops_asking(self):
         fake = self.fake(endless=True)
         self.assert_not_proven(fake, self.run_default(fake), 'kept asking for pieces; stopped after 50')
         self.assertEqual(len([c for c in fake.log if c[0] == 'getBootAMLC']), 50)
         self.assertEqual(fake.log.count(('find',)), 1)     # no look for burn mode after that
+        self.assertEqual(fake.log.count(('product',)), 1)
 
     def test_a_request_outside_the_vendor_program_is_not_answered(self):
         for piece in ((16384, len(PROGRAM) - 16383), (0, 0), (len(PROGRAM) + 1, 0), (512, len(PROGRAM))):
             fake = self.fake(pieces=[(16384, 65536), piece])
-            self.assert_not_proven(fake, self.run_default(fake), 'Nothing was sent for that request.')
+            self.assert_not_proven(fake, self.run_default(fake), 'No piece of the vendor program was sent for that request',
+                                   'its OKAY acknowledgement had already gone out')
             self.assertEqual(len([c for c in fake.log if c[0] == 'writeAMLCData']), 1)
 
     def test_a_usb_error_at_each_step(self):
-        expected = {'writeLargeMemory': ['find', 'writeLargeMemory'], 'run': ['find', 'writeLargeMemory', 'run'],
-                    'getBootAMLC': ['find', 'writeLargeMemory', 'run', 'getBootAMLC'],
-                    'writeAMLCData': ['find', 'writeLargeMemory', 'run', 'getBootAMLC', 'writeAMLCData']}
+        expected = {'writeLargeMemory': ['writeLargeMemory'], 'run': ['writeLargeMemory', 'run'],
+                    'getBootAMLC': ['writeLargeMemory', 'run', 'getBootAMLC'],
+                    'writeAMLCData': ['writeLargeMemory', 'run', 'getBootAMLC', 'writeAMLCData']}
         for step, calls in expected.items():
             fake = self.fake(fail_at=step)
             self.assert_not_proven(fake, self.run_default(fake), 'STOPPED: OSError: timeout')
-            self.assertEqual([c[0] for c in fake.log], calls)
+            self.assertEqual([c[0] for c in fake.log], ['find', 'product'] + calls)
 
     def test_ctrl_c_still_ends_with_the_unplug_line(self):
         fake = self.fake()
@@ -365,6 +422,107 @@ class TheLink(Base):
         self.assertEqual(called, ['getBootAMLC', 'run', 'writeAMLCData', 'writeLargeMemory'])
         self.assertEqual(code.count('_soc.'), 4)
         self.assertEqual((fsp.ADDR_BL2, fsp.LOAD_BLOCK, fsp.STAGE_BYTES, fsp.STAGE_OFFSET), (0xfffa0000, 4096, 65536, 512))
+
+
+STUB_SUPERBIRD_DEVICE = """
+ADDR = %s
+PATCHED = False
+CALLS = []
+
+
+def find_device(silent=False):
+    CALLS.append(('find_device', silent))
+    return 'usb'
+
+
+class SuperbirdDevice:
+    ADDR_BL2 = ADDR
+
+    def __init__(self):
+        assert PATCHED, 'windows_fix was not imported before the device was opened'
+        self.device = 'the-soc'
+"""
+STUB_WINDOWS_FIX = "import superbird_device\nsuperbird_device.PATCHED = True\n"
+STUB_USB_CORE = """
+class Found:
+    product = 'GX-CHIP'
+
+
+def find(idVendor=None, idProduct=None):
+    return Found() if (idVendor, idProduct) == (0x1b8e, 0xc003) else None
+"""
+
+
+class OpenCarThing(unittest.TestCase):
+    """open_car_thing() against stub modules: no pyusb, pyamlboot or superbird-tool is imported."""
+
+    NAMES = ('windows_fix', 'superbird_device', 'usb', 'usb.core')
+
+    def stubs(self, address='0xfffa0000', leave_out=()):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        files = {'superbird_device.py': STUB_SUPERBIRD_DEVICE % address, 'windows_fix.py': STUB_WINDOWS_FIX,
+                 os.path.join('usb', '__init__.py'): '', os.path.join('usb', 'core.py'): STUB_USB_CORE}
+        os.mkdir(os.path.join(tmp.name, 'usb'))
+        for name, text in files.items():
+            if name not in leave_out:
+                with open(os.path.join(tmp.name, name), 'w') as handle:
+                    handle.write(text)
+        saved = {name: sys.modules.pop(name, None) for name in self.NAMES}
+        sys.path.insert(0, tmp.name)
+
+        def restore():
+            sys.path.remove(tmp.name)
+            for name in self.NAMES:
+                sys.modules.pop(name, None)
+                if saved[name] is not None:
+                    sys.modules[name] = saved[name]
+        self.addCleanup(restore)
+
+    def test_it_imports_windows_fix_and_hands_out_the_three_things(self):
+        self.stubs()
+        device = fsp.open_car_thing()
+        self.assertIn('windows_fix', sys.modules)
+        self.assertTrue(sys.modules['superbird_device'].PATCHED)
+        self.assertEqual(device.find_mode(), 'usb')
+        self.assertEqual(sys.modules['superbird_device'].CALLS, [('find_device', True)])
+        self.assertEqual(device.product(), 'GX-CHIP')
+        self.assertEqual(device.open_soc(), 'the-soc')
+        self.assertEqual(fsp.USB_ID, (0x1b8e, 0xc003))
+
+    def test_no_device_on_usb_has_no_product_string(self):
+        self.stubs()
+        device = fsp.open_car_thing()
+        sys.modules['usb.core'].find = lambda **_ids: None
+        self.assertIsNone(device.product())
+
+    def test_another_superbird_tool_is_refused(self):
+        self.stubs(address='0xfffa1000')
+        with self.assertRaises(fsp.UsageError) as stop:
+            fsp.open_car_thing()
+        self.assertIn('another address', str(stop.exception))
+
+    def test_a_missing_module_is_refused(self):
+        for missing in ('windows_fix.py', 'superbird_device.py'):
+            self.stubs(leave_out=(missing,))
+            with self.assertRaises(fsp.UsageError) as stop:
+                fsp.open_car_thing()
+            self.assertIn('run this from the superbird-tool folder', str(stop.exception))
+            self.doCleanups()
+
+    def test_main_refuses_through_it_before_anything_is_sent(self):
+        self.stubs(address='0xfffa1000')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        stage, program = os.path.join(tmp.name, 's'), os.path.join(tmp.name, 'p')
+        for path, data in ((stage, STAGE), (program, PROGRAM)):
+            with open(path, 'wb') as handle:
+                handle.write(data)
+        lines = []
+        code = fsp.main(['--first-stage', stage, '--sha256', STAGE_SHA], say=lines.append, sleep=lambda _s: None,
+                        program_path=program, program_sha256=PROGRAM_SHA)
+        self.assertEqual(code, 2, lines)
+        self.assertIn('STOPPED before anything was sent: this superbird-tool loads the first stage at another address', lines[-1])
 
 
 class TheFake(unittest.TestCase):

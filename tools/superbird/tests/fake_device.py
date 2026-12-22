@@ -196,11 +196,13 @@ class FakeUsbModeCarThing:
     """
 
     def __init__(self, program, starts=(), boots_program=None, mode='usb', pieces=PROGRAM_PIECES,
-                 burn_after_polls=3, fail_at=None, endless=False):
+                 burn_after_polls=3, fail_at=None, endless=False, products=None):
         self.program = program
         self.starts = set(starts)
         self.boots_program = set(starts if boots_program is None else boots_program)
         self.mode = mode                 # what --find_device would report
+        self.products = {'usb': 'GX-CHIP', 'usb-burn': 'M8-CHIP'}     # the USB product string in each mode
+        self.products.update(products or {})
         self.pieces = list(pieces)
         self.burn_after_polls = burn_after_polls
         self.fail_at = fail_at           # name of the call that raises a USB error
@@ -222,6 +224,10 @@ class FakeUsbModeCarThing:
             if self.burn_pending <= 0:
                 self.mode, self.burn_pending = 'usb-burn', None
         return self.mode
+
+    def product(self):
+        self.log.append(('product',))
+        return self.products.get(self.mode)
 
     def open_soc(self):
         self.opened += 1

@@ -7,14 +7,19 @@ does the same handshake with ONE difference: the first stage is not superbird-to
 looks, the way `--find_device` does, whether the device shows up in burn mode, says so, and ends.
 
 WHAT IT SENDS: the 64 KiB to RAM address 0xfffa0000, "run from that address", and the pieces of
-superbird-tool's vendor program that the first stage asks for. Nothing else. It sends no command to
-the vendor program at all: no eMMC command (not even the select or the listing that superbird-tool
+superbird-tool's vendor program that the first stage asks for. Those pieces go out in pyamlboot's
+own framing, as in superbird-tool: each request of the first stage is acknowledged with an OKAY
+block as soon as it is read, and each piece is followed by an AMLS block that carries its checksum.
+Nothing else. It sends no command to the vendor program at all: no eMMC command (not even the select or the listing that superbird-tool
 sends), no read, no write. The class HandshakeLink below is the only code that talks to the device
 and has no method that could.
 
 WHAT IT CHECKS FIRST, before USB is touched: the first stage is exactly 65536 bytes and has the
 SHA-256 you give with --sha256; the vendor program is superbird-tool's own file, by its SHA-256;
-the device is in USB Mode (not already in burn mode, not started normally).
+the device is in the chip's ROM USB Mode, by its USB product string (GX-CHIP). A device that is
+already in burn mode is refused: superbird-tool would call that success, and here it would be a
+false pass, because the usual first stage has already run. With --boot-bin, the 64 KiB are also
+compared with bytes 512 to 66047 of that boot file.
 
 WHAT A PASS SHOWS, AND WHAT IT DOES NOT, is in tools/superbird/README.md. In short: these exact
 bytes start on this unit when they come over USB. It does not show that the ROM finds them on the
@@ -30,8 +35,8 @@ agent never does.
 Copy this file and windows_fix.py into the superbird-tool folder and run it from there:
 
     python first_stage_proof.py --show-hash --from-image <capture>\\boot0.raw
-    python first_stage_proof.py --from-image <build>\\superbird-boot.bin --sha256 <that hash> --dry-run
-    python first_stage_proof.py --from-image <build>\\superbird-boot.bin --sha256 <that hash>
+    python first_stage_proof.py --from-image <capture>\\boot0.raw --boot-bin <build>\\superbird-boot.bin --sha256 <that hash> --dry-run
+    python first_stage_proof.py --from-image <capture>\\boot0.raw --boot-bin <build>\\superbird-boot.bin --sha256 <that hash>
 
 Afterwards unplug the Car Thing for ten seconds, whatever was printed.
 
@@ -63,6 +68,10 @@ AFTER_RUN_S = 2                  # superbird-tool waits this long after "run"
 REQUEST_PAUSE_S = 0.1            # and windows_fix.py this long between requests
 SETTLE_S = 5                     # and this long while the device restarts into burn mode
 BURN_MODE_POLLS = 10             # superbird-tool looks once a second for ten seconds
+USB_ID = (0x1b8e, 0xc003)        # the chip in ROM USB Mode and in burn mode alike (superbird-tool)
+ROM_PRODUCT = 'GX-CHIP'          # its USB product string in ROM USB Mode
+BURN_PRODUCT = 'M8-CHIP'         # and once the vendor program runs
+MIN_ZEROS_IN_SECTOR_0 = 256      # a boot image starts with a sector that is mostly zeros; a first stage does not
 
 EXIT_BURN_MODE, EXIT_NOT_PROVEN, EXIT_REFUSED = 0, 1, 2
 EXIT_NOTHING_SENT_OK = 0         # --show-hash and --dry-run
@@ -93,8 +102,13 @@ def read_first_stage(path, from_image):
                 raise UsageError(f'{path} is {size} bytes. A boot image or boot partition copy is 2097152 or '
                                  f'4194304 bytes.')
             with open(path, 'rb') as handle:
-                handle.seek(STAGE_OFFSET)
+                sector_0 = handle.read(STAGE_OFFSET)
                 data = handle.read(STAGE_BYTES)
+            if sector_0.count(0) < MIN_ZEROS_IN_SECTOR_0:
+                raise UsageError(f'{path} does not start like a boot image: its first sector is not mostly zeros. '
+                                 f'This looks like the backup\'s bootloader.dump, whose first stage starts at byte '
+                                 f'0. Use a copy of a boot partition (boot0.raw), and name the boot file with '
+                                 f'--boot-bin.')
         else:
             if size != STAGE_BYTES:
                 raise UsageError(f'{path} is {size} bytes. A first stage is exactly {STAGE_BYTES}. For a boot '
@@ -108,6 +122,21 @@ def read_first_stage(path, from_image):
     if data.count(data[0]) == len(data):
         raise UsageError(f'the 64 KiB from {path} are one repeated byte: that is not a first stage')
     return data
+
+
+def check_against_boot_file(stage, path):
+    """The 64 KiB must be bytes 512 to 66047 of the named 2 MiB boot file."""
+    try:
+        if os.path.getsize(path) != IMAGE_SIZES[0]:
+            raise UsageError(f'--boot-bin {path} is {os.path.getsize(path)} bytes, a boot file is {IMAGE_SIZES[0]}')
+        with open(path, 'rb') as handle:
+            handle.seek(STAGE_OFFSET)
+            theirs = handle.read(STAGE_BYTES)
+    except OSError as ex:
+        raise UsageError(f'cannot read {path}: {ex}') from ex
+    if theirs != stage:
+        raise UsageError(f'the 65536 bytes are not bytes {STAGE_OFFSET} to {STAGE_OFFSET + STAGE_BYTES - 1} of '
+                         f'{path} (those have SHA-256 {sha256_hex(theirs)})')
 
 
 def check_hash_text(text):
@@ -169,7 +198,8 @@ class HandshakeLink:
             raise Refused('the first stage has not asked for anything')
         if length < 1 or offset < 0 or offset + length > len(self._program):
             raise DeviceError(f'the first stage asked for {length} bytes at {offset}; the vendor program has '
-                              f'{len(self._program)}. Nothing was sent for that request.')
+                              f'{len(self._program)}. No piece of the vendor program was sent for that request '
+                              f'(its OKAY acknowledgement had already gone out).')
         self._soc.writeAMLCData(seq, offset, self._program[offset:offset + length])
         self.answered += 1
 
@@ -205,10 +235,12 @@ def wait_for_burn_mode(find_mode, sleep):
 
 
 class CarThing:
-    """What main() needs of the real device: the mode `--find_device` reports, and pyamlboot's object."""
+    """What main() needs of the real device: the mode `--find_device` reports, the USB product string,
+    and pyamlboot's object."""
 
-    def __init__(self, find_mode, open_soc):
+    def __init__(self, find_mode, product, open_soc):
         self.find_mode = find_mode
+        self.product = product
         self.open_soc = open_soc
 
 
@@ -216,13 +248,19 @@ def open_car_thing():
     try:
         import windows_fix  # noqa: F401  (importing it patches the waits into pyamlboot)
         import superbird_device
+        import usb.core
     except ImportError as ex:
         raise UsageError(f'run this from the superbird-tool folder, with windows_fix.py copied in, and the '
                          f'venv active ({ex})') from ex
     if superbird_device.SuperbirdDevice.ADDR_BL2 != ADDR_BL2:
         raise UsageError('this superbird-tool loads the first stage at another address: not the version this '
                          'script was written for')
-    return CarThing(lambda: superbird_device.find_device(silent=True),
+
+    def product():
+        """The product string, read the way superbird-tool's find_device reads it. None if there is none."""
+        found = usb.core.find(idVendor=USB_ID[0], idProduct=USB_ID[1])
+        return None if found is None else found.product
+    return CarThing(lambda: superbird_device.find_device(silent=True), product,
                     lambda: superbird_device.SuperbirdDevice().device)
 
 
@@ -246,6 +284,8 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
     source.add_argument('--from-image', metavar='FILE', help='a 2 MiB or 4 MiB boot image or boot partition copy '
                         '(superbird-boot.bin, boot0.raw): its 65536 bytes from byte 512 are used. Not for the backup\'s '
                         'bootloader.dump, whose first stage starts at byte 0')
+    parser.add_argument('--boot-bin', metavar='FILE', help='the build\'s 2 MiB superbird-boot.bin: the 65536 bytes '
+                        'must also equal its bytes 512 to 66047')
     parser.add_argument('--sha256', help='the SHA-256 those 65536 bytes must have: 64 hex digits')
     parser.add_argument('--show-hash', action='store_true', help='print the SHA-256 of the 65536 bytes and stop; '
                         'does not touch USB')
@@ -256,7 +296,7 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
     try:
         stage = read_first_stage(args.from_image or args.first_stage, bool(args.from_image))
         if args.show_hash:
-            if args.sha256 or args.dry_run:
+            if args.sha256 or args.dry_run or args.boot_bin:
                 raise UsageError('--show-hash goes alone with --first-stage or --from-image')
             say(f'{sha256_hex(stage)}  first stage (65536 bytes) of {args.from_image or args.first_stage}')
             if args.from_image:
@@ -266,10 +306,14 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
         wanted = check_hash_text(args.sha256)
         if sha256_hex(stage) != wanted:
             raise UsageError(f'the 65536 bytes have SHA-256 {sha256_hex(stage)}, not the one given with --sha256')
+        if args.boot_bin:
+            check_against_boot_file(stage, args.boot_bin)
         if program_path is None:
             program_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), VENDOR_PROGRAM)
         program = read_vendor_program(program_path, program_sha256)
         say(f'First stage: 65536 bytes, SHA-256 {wanted}: as given.')
+        say(f'They are bytes 512 to 66047 of {args.boot_bin}.' if args.boot_bin else
+            'They were NOT compared with a boot file (no --boot-bin).')
         say(f'Vendor program: {len(program)} bytes, SHA-256 {program_sha256}: superbird-tool\'s own.')
         if args.dry_run:
             say(f'Dry run: nothing is sent. A real run sends the first stage to RAM at {hex(ADDR_BL2)}, runs it, '
@@ -278,10 +322,12 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
             return EXIT_NOTHING_SENT_OK
         device = open_device()
         mode = device.find_mode()
-        if mode != 'usb':
-            raise UsageError(f'the device is not in USB Mode (found: {mode}). Unplug it, hold buttons 1 and 4, '
-                             f'plug it in, and start again. From burn mode this test cannot be made: the usual '
-                             f'first stage has already run.')
+        product = device.product() if mode == 'usb' else None
+        if mode != 'usb' or product != ROM_PRODUCT:
+            raise UsageError(f'the device is not in the chip\'s ROM USB Mode (found: {mode}, USB product string '
+                             f'{product!r}, needed {ROM_PRODUCT!r}). Unplug it, hold buttons 1 and 4, plug it in, and '
+                             f'start again. From burn mode this test cannot be made: the usual first stage has '
+                             f'already run, and a pass would be false.')
         link = HandshakeLink(device.open_soc(), wanted, program)
     except (UsageError, Refused) as ex:
         say(f'STOPPED before anything was sent: {ex}')
@@ -294,22 +340,29 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
         say(f'STOPPED before anything was sent: {ex.__class__.__name__}: {ex}')
         return EXIT_REFUSED
 
-    mode = None
+    mode = product = None
     try:
         handshake(link, stage, say, sleep)
         say(f'The first stage asked {link.requests} times and was answered {link.answered} times. Looking for '
             f'burn mode.')
         mode = wait_for_burn_mode(device.find_mode, sleep)
+        if mode == 'usb-burn':
+            product = device.product()
     except BaseException as ex:  # noqa: B902  (Ctrl+C must reach the unplug line too)
         say(f'STOPPED: {ex.__class__.__name__}: {ex}')
-    if mode == 'usb-burn':
+    if mode == 'usb-burn' and product == BURN_PRODUCT:
+        say(f'USB product string: {product!r} (it was {ROM_PRODUCT!r} before).')
         say('BURN MODE REACHED: this first stage was taken by the ROM over USB, ran from RAM on this unit, and '
             'started the vendor program. (guess: that "burn mode" as --find_device reports it means the vendor '
             'program runs; no command was sent to it to make sure.)')
         say(NOT_SHOWN)
         say(AFTER)
         return EXIT_BURN_MODE
-    if not link.loaded:
+    if mode == 'usb-burn':
+        say(f'NOT PROVEN: superbird-tool would call this burn mode, but the USB product string reads {product!r}, '
+            f'not {BURN_PRODUCT!r}. Its find_device counts a string that cannot be read as burn mode; this script '
+            f'does not.')
+    elif not link.loaded:
         say('NOT PROVEN: nothing was sent.')
     elif link.requests == 0:
         say('NOT PROVEN: the first stage was sent and never asked for the vendor program. It did not start, or '
