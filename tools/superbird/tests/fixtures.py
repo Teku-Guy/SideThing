@@ -100,12 +100,17 @@ class World:
         self.env = rng.randbytes(layout.partition("env").size * sector)
         other = rng.randbytes(layout.BOOT_IMAGE_SECTORS * sector)
         self.boot_bin = other[:sector] + stage + other[sector + len(stage) :]
-        self.folder = os.path.join(_root(), "t-%d-%d-%d-%d" % (boot, tail, end, sector))
-        os.mkdir(self.folder)
-        for name, data in self.files.items():
-            with open(os.path.join(self.folder, name), "wb") as handle:
-                handle.write(data)
-        rehash(self.folder)
+        # Two separate copies on disk: the tools refuse two captures that share a file.
+        self.folders = []
+        for twin in "ab":
+            folder = os.path.join(_root(), "t-%d-%d-%d-%d-%s" % (boot, tail, end, sector, twin))
+            os.mkdir(folder)
+            for name, data in self.files.items():
+                with open(os.path.join(folder, name), "wb") as handle:
+                    handle.write(data)
+            rehash(folder)
+            self.folders.append(folder)
+        self.folder = self.folders[0]
 
     def size_args(self):
         return [
@@ -151,18 +156,19 @@ class ToolTestCase(unittest.TestCase):
     def capture(self, name, source=None, binary=False):
         """A capture folder: hard links to the template's files, and its own SHA256SUMS."""
         source = source or world()
+        template = source.folders[1 if name.endswith("-b") else 0]
         folder = self.path(name)
         shutil.rmtree(folder, ignore_errors=True)  # a test may build the same pair again
         os.mkdir(folder)
         for file_name in source.files:
             try:
-                os.link(os.path.join(source.folder, file_name), os.path.join(folder, file_name))
+                os.link(os.path.join(template, file_name), os.path.join(folder, file_name))
             except OSError:
-                shutil.copyfile(os.path.join(source.folder, file_name), os.path.join(folder, file_name))
+                shutil.copyfile(os.path.join(template, file_name), os.path.join(folder, file_name))
         if binary:
             rehash(folder, binary=True)
         else:
-            shutil.copyfile(os.path.join(source.folder, layout.MANIFEST_NAME), os.path.join(folder, layout.MANIFEST_NAME))
+            shutil.copyfile(os.path.join(template, layout.MANIFEST_NAME), os.path.join(folder, layout.MANIFEST_NAME))
         return folder
 
     def pair(self, source=None):

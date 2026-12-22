@@ -45,6 +45,17 @@ STOCK_PARTITIONS = (
     Partition("data", 3256496, 4476752, 4378448),  # some devices have a smaller data partition
 )
 
+# What the device's own table stores for `bootloader` is NOT flashthing's 4096. The raw
+# `amlmmc part 1` output and the kernel log quoted in bishopdynamics/superbird-tool,
+# superbird_partitions.py at 6f62d6c, show 8192 sectors (size 0x400000), and the vendor
+# source agrees: MMC_BOOT_DEVICE_SIZE is 4 MiB (UB: include/emmc_partitions.h#L41), and
+# 4 MiB plus the 32 MiB MMC_BOOT_PARTITION_RESERVED puts `reserved` at 36 MiB. The 4096
+# above is the 2 MiB a tool reads or writes there, and stays in use for that arithmetic.
+# Every other entry of that output equals the table above. `data` has the two sizes above;
+# nothing else in the stored table is known to differ between units (the flags are not
+# in either output, so they are compared between captures only).
+STORED_BOOTLOADER_SECTORS = 8192
+
 BOOT_SECTOR_CHOICES = (4096, 8192)  # 2 MiB or 4 MiB boot partitions
 BOOT_IMAGE_SECTORS = 4096  # bootloader.dump and superbird-boot.bin are 2 MiB
 FIRST_STAGE_FIRST_SECTOR = 1  # the first stage starts at byte 512 of a boot partition
@@ -198,6 +209,12 @@ def user_start_regions():
     named = (
         Region("sector 0", 0, 1, KIND_OTHER),
         Region("bootloader copy (sectors 1 to %d)" % boot, 1, boot, KIND_OTHER),
+        Region(
+            "rest of the bootloader partition (to sector %d)" % (STORED_BOOTLOADER_SECTORS - 1),
+            1 + boot,
+            STORED_BOOTLOADER_SECTORS - 1 - boot,
+            KIND_OTHER,
+        ),
     )
     return _fill(named, user_start_spec().sectors, "stretch outside every partition")
 
@@ -303,7 +320,11 @@ def stock_mpt_entries(end_sectors):
     """The stock table as MPT entries, for a unit whose data ends at end_sectors."""
     entries = []
     for part in STOCK_PARTITIONS:
-        size = part.size if part.name != "data" else end_sectors - part.offset
+        size = part.size
+        if part.name == "data":
+            size = end_sectors - part.offset
+        elif part.name == "bootloader":
+            size = STORED_BOOTLOADER_SECTORS
         entries.append(MptEntry(part.name, size * SECTOR_BYTES, part.offset * SECTOR_BYTES, 0))
     return entries
 
@@ -490,6 +511,32 @@ def is_all_zero(path, offset, length):
                 return False
             done += len(block)
     return True
+
+
+def repeated_byte(path, offset, length):
+    """The byte value if the range holds one value repeated, else None."""
+    value = None
+    with open(path, "rb") as handle:
+        handle.seek(offset)
+        done = 0
+        while done < length:
+            block = handle.read(min(_CHUNK, length - done))
+            if not block:
+                raise ValueError("a file ends inside the range being read")
+            if value is None:
+                value = block[0]
+            if block.count(value) != len(block):
+                return None
+            done += len(block)
+    return value
+
+
+def same_file(path_a, path_b):
+    """True if the two paths reach one file or folder, however they are spelled or linked."""
+    try:
+        return os.path.samefile(path_a, path_b)
+    except OSError:  # one of them does not exist
+        return os.path.realpath(path_a) == os.path.realpath(path_b)
 
 
 def mib(sectors):

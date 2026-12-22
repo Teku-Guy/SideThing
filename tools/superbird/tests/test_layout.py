@@ -51,6 +51,41 @@ SPEC_PATH = os.path.join(
 )
 
 
+# Copied from the raw output of `bulkcmd 'amlmmc part 1'` quoted in
+# bishopdynamics/superbird-tool, superbird_partitions.py at commit 6f62d6c
+# ("Part Start Sectors x Size Type name"): name, start sector, sectors. This is what a
+# device stores, written down without going through the code's own table. That file
+# adds: "on some devices, partition 17 is 4476752 sectors".
+UPSTREAM_AMLMMC_PART = [
+    ("bootloader", 0, 8192),
+    ("reserved", 73728, 131072),
+    ("cache", 221184, 0),
+    ("env", 237568, 16384),
+    ("fip_a", 270336, 8192),
+    ("fip_b", 294912, 8192),
+    ("logo", 319488, 16384),
+    ("dtbo_a", 352256, 8192),
+    ("dtbo_b", 376832, 8192),
+    ("vbmeta_a", 401408, 2048),
+    ("vbmeta_b", 419840, 2048),
+    ("boot_a", 438272, 32768),
+    ("boot_b", 487424, 32768),
+    ("system_a", 536576, 1056856),
+    ("system_b", 1609816, 1056856),
+    ("misc", 2683056, 16384),
+    ("settings", 2715824, 524288),
+    ("data", 3256496, 4378448),
+]
+# Same file, "From the Kernel boot log": byte offset and size of the first and last rows.
+UPSTREAM_KERNEL_LOG = {"bootloader": (0x0, 0x400000), "reserved": (0x2400000, 0x4000000), "data": (0x63616000, 0x859EA000)}
+
+
+def upstream_entries(data_sectors=None, sector_bytes=512):
+    """MPT entries built from the upstream rows alone."""
+    rows = [(n, f, data_sectors if n == "data" and data_sectors else s) for n, f, s in UPSTREAM_AMLMMC_PART]
+    return [layout.MptEntry(n, s * sector_bytes, f * sector_bytes, 0) for n, f, s in rows]
+
+
 def names_firsts_sectors(specs):
     return [(s.name, s.first, s.sectors) for s in specs]
 
@@ -131,7 +166,7 @@ class StockLayoutTest(unittest.TestCase):
         env = [(r.first * 512, r.sectors * 512) for r in layout.env_regions()]
         self.assertEqual(env, [(0, 65536), (65536, 8388608 - 65536)])
         user = [(r.first, r.sectors) for r in layout.user_start_regions()]
-        self.assertEqual(user, [(0, 1), (1, 4096), (4097, 73728 - 4097)])
+        self.assertEqual(user, [(0, 1), (1, 4096), (4097, 4095), (8192, 73728 - 8192)])
 
     def test_hwpart_numbers(self):
         self.assertEqual(layout.BOOT_HWPART, {"boot0.raw": 1, "boot1.raw": 2})
@@ -161,6 +196,33 @@ class MptTest(ToolTestCase):
         self.assertEqual(table.entries[3], layout.MptEntry("env", 8 << 20, 237568 * 512, 0))
         self.assertEqual(table.entries[-1].size_bytes, 4378448 * 512)
         self.assertEqual(layout.mpt_against_stock(table, fixtures.SMALL_END), [])
+
+    def test_the_table_a_device_stores_is_accepted_as_stock(self):
+        self.assertEqual(len(UPSTREAM_AMLMMC_PART), 18)
+        for data_sectors, end in ((None, fixtures.SMALL_END), (4476752, fixtures.STOCK_END)):
+            entries = upstream_entries(data_sectors)
+            table = layout.parse_mpt(layout.build_mpt(entries))
+            self.assertEqual(layout.mpt_against_stock(table, end), [], end)
+            self.assertEqual(layout.stock_mpt_entries(end), entries)
+        by_name = {e.name: (e.offset_bytes, e.size_bytes) for e in upstream_entries()}
+        for name, want in UPSTREAM_KERNEL_LOG.items():
+            self.assertEqual(by_name[name], want, name)
+
+    def test_only_the_stored_bootloader_entry_departs_from_the_tool_table(self):
+        tool = [(p.name, p.offset, p.size_alt or p.size) for p in layout.STOCK_PARTITIONS]
+        differing = [(a, b) for a, b in zip(tool, UPSTREAM_AMLMMC_PART) if a != b]
+        self.assertEqual(differing, [(("bootloader", 0, 4096), ("bootloader", 0, 8192))])
+        self.assertEqual(layout.STORED_BOOTLOADER_SECTORS, 8192)
+        # the 2 MiB that tools read and write there stays 4096 sectors
+        self.assertEqual(layout.partition("bootloader").size, 4096)
+        self.assertEqual(layout.BOOT_IMAGE_SECTORS, 4096)
+
+    def test_a_table_with_the_tool_value_for_bootloader_is_not_the_stored_one(self):
+        entries = upstream_entries()
+        entries[0] = entries[0]._replace(size_bytes=4096 * 512)
+        problems = layout.mpt_against_stock(layout.parse_mpt(layout.build_mpt(entries)), fixtures.SMALL_END)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("entry bootloader is 2097152 bytes long, stock is 4194304 (8192 sectors)", problems[0])
 
     def test_version_1_checksum_counts_only_the_first_entry(self):
         entries = [layout.MptEntry("bootloader", 4 << 20, 0, 0), layout.MptEntry("reserved", 64 << 20, 36 << 20, 7)]
@@ -258,6 +320,42 @@ class FileHelperTest(ToolTestCase):
         self.assertTrue(layout.is_all_zero(path, 101, 100))
         with self.assertRaises(ValueError):
             layout.is_all_zero(path, 101, 101)
+
+    def test_repeated_byte(self):
+        path = self.write("r", b"\xff" * 300 + b"\0" * 300 + b"\1")
+        self.assertEqual(layout.repeated_byte(path, 0, 300), 0xFF)
+        self.assertEqual(layout.repeated_byte(path, 300, 300), 0)
+        self.assertIsNone(layout.repeated_byte(path, 299, 2))
+        self.assertIsNone(layout.repeated_byte(path, 300, 301))
+        self.assertEqual(layout.repeated_byte(path, 600, 1), 1)
+        with self.assertRaises(ValueError):
+            layout.repeated_byte(path, 600, 2)
+
+    def test_same_file(self):
+        path = self.write("one", b"x")
+        other = self.write("two", b"x")
+        self.assertTrue(layout.same_file(path, os.path.join(self.tmp, ".", "one")))
+        self.assertFalse(layout.same_file(path, other))
+        self.assertFalse(layout.same_file(path, self.path("none")))
+        self.assertTrue(layout.same_file(self.path("none"), self.path("x", "..", "none")))
+        try:
+            os.link(path, self.path("link"))
+        except OSError:
+            self.skipTest("this file system has no hard links")
+        self.assertTrue(layout.same_file(path, self.path("link")))
+        if os.name == "nt":
+            self.assertTrue(layout.same_file(self.tmp, "\\\\?\\" + os.path.abspath(self.tmp)))
+
+    def test_verify_folder_refuses_a_symbolic_link(self):
+        folder = self.path("s")
+        os.mkdir(folder)
+        target = self.write("target", b"abc")
+        try:
+            os.symlink(target, os.path.join(folder, "a.raw"))
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links cannot be made here")
+        fixtures.rehash(folder)
+        self.assertEqual(layout.verify_folder(folder, {"a.raw": 3})[0], ["%s: a.raw is not a plain file" % folder])
 
     def test_manifest_lines(self):
         folder = self.path("m")
