@@ -6,7 +6,7 @@ Our own image may number the `event` nodes differently, so find a device by its 
 
 | Control | /dev/input device | Event type | Code | Notes |
 | --- | --- | --- | --- | --- |
-| Dial turn | `event1`, name `rotary@0` | `EV_REL` (2) | `REL_HWHEEL` (6) | value `1` to the right (clockwise), `-1` to the left. One event per step; a quick turn sends several. |
+| Dial turn | `event1`, name `rotary@0` | `EV_REL` (2) | `REL_HWHEEL` (6) | value `1` to the right (clockwise), `-1` to the left. A turn sends a run of events; how many one click sends was not pinned down (guess: one). |
 | Dial press | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_ENTER` (28) | value `1` down, `0` up |
 | Button 1 | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_1` (2) | top edge, far left |
 | Button 2 | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_2` (3) | |
