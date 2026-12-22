@@ -705,7 +705,7 @@ class FirstStageTest(CompareCase):
 
     def test_boot1_that_differs_needs_a_decision_when_byte_179_enables_it_or_is_not_given(self):
         for offset in (B(1), B(129) - 1):
-            for value, enabled in (("0x00", False), ("0x08", False), ("0x38", False), ("0x18", False), ("0x07", False),
+            for value, enabled in (("0x00", False), ("0x08", False), ("0x38", False), ("0x18", False), ("0x07", False), ("0x30", False), ("0x28", False),
                                    ("0x10", True), ("0x11", True), ("0x12", True), ("0x50", True)):
                 with self.subTest(value=value, offset=offset):
                     result = self.run_with(change=[("boot1.raw", offset)], extra=["--ext-csd-179", value])

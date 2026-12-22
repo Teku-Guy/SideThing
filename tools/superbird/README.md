@@ -429,6 +429,7 @@ What they do not prove:
   $env:SUPERBIRD_REAL_CAPTURE = "C:\carthing-backup\raw-method-b"
   $env:SUPERBIRD_REAL_BACKUP = "C:\carthing-backup\<a full, checked backup>"
   $env:SUPERBIRD_REAL_SIZES = "<boot>,<size>,<end>"
+  $env:SUPERBIRD_REAL_EXT_CSD_179 = "<byte 179 in hex>"   # optional; without it a boot1 that differs needs a decision
   python -m unittest discover -s tools/superbird/tests -p test_real_capture.py -v
   ```
   Run on 2026-12-22 against the first method B capture: the folder verifies, the table is the stock one byte for

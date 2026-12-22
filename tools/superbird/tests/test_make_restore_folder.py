@@ -206,6 +206,13 @@ class DeviceShapedTest(MakeCase):
         self.assertRefused(self.build(**self.accept), "not accepted (--accept boot1-suspect was not given)", "one repeated byte")
         self.assertBuilt(self.build(**{"--accept": ["blank-key-area", "boot1-suspect"]}))
 
+    def test_a_boot1_with_another_info_sector_needs_the_owners_word(self):
+        for folder in (self.a, self.b):
+            fixtures.poke(os.path.join(folder, "boot1.raw"), 3)
+            fixtures.rehash(folder)
+        self.assertRefused(self.build(**self.accept), "not accepted (--accept boot1-suspect was not given)", "the info sector) differs")
+        self.assertBuilt(self.build(**{"--accept": ["blank-key-area", "boot1-suspect"]}))
+
     def test_boot_files_swapped_in_the_restore_folder(self):
         self.assertBuilt(self.build(**self.accept))
         self.swap(self.out)
