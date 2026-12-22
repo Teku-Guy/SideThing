@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "auth.proof",
+  "id": "c2",
+  "ts": 1766140000127,
+  "from": "device",
+  "re": "c1",
+  "payload": {
+    "proof": "e3ed5e01e64d4f49a5de5a877c9333edf990202b62a8ecf30238cecad6ac9e96"
+  }
+}

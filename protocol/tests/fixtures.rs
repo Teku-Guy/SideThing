@@ -12,8 +12,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sidething_protocol::{
-    Control, DecodeError, EngineKind, Envelope, ErrorKind, InputAction, MediaCommandKind,
-    MediaSource, MessageType, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind, Token,
+    proof, Control, DecodeError, EngineKind, Envelope, ErrorKind, InputAction, MediaCommandKind,
+    MediaSource, MessageType, Nonce, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind,
+    Proof, Prover, Token,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
@@ -21,7 +22,7 @@ const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid
 
 /// The message types v1 uses, in the order of the table in protocol/PROTOCOL.md.
 /// `notify` and `companion.mood` are v2, so they belong in `Unknown`, not here.
-const V1_TYPES: [&str; 15] = [
+const V1_TYPES: [&str; 17] = [
     "hello",
     "input.event",
     "media.state",
@@ -34,6 +35,8 @@ const V1_TYPES: [&str; 15] = [
     "pomodoro.state",
     "pomodoro.command",
     "power.command",
+    "auth.challenge",
+    "auth.proof",
     "pair.offer",
     "pair.answer",
     "error",
@@ -44,7 +47,7 @@ const V1_TYPES: [&str; 15] = [
 /// into the payload object.
 const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 17] = [
     ("hello", "/rig"),
-    ("hello", "/token"),
+    ("hello", "/nonce"),
     ("hello", "/time_ms"),
     ("hello", "/utc_offset_min"),
     ("input.event", "/delta"),
@@ -65,7 +68,7 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 17] = [
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 59] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 62] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -156,7 +159,22 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 59] = [
         Some("invalid type"),
     ),
     (
-        "payload-hello-token-is-number",
+        "payload-hello-nonce-is-short",
+        ErrorKind::InvalidPayload,
+        Some("64 lowercase hex"),
+    ),
+    (
+        "payload-pair-offer-token-not-hex",
+        ErrorKind::InvalidPayload,
+        Some("64 lowercase hex"),
+    ),
+    (
+        "payload-auth-challenge-missing-proof",
+        ErrorKind::InvalidPayload,
+        Some("`proof`"),
+    ),
+    (
+        "payload-auth-proof-is-number",
         ErrorKind::InvalidPayload,
         Some("invalid type"),
     ),
@@ -730,27 +748,86 @@ fn an_optional_field_is_left_out_and_never_null() {
     }
 }
 
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 #[test]
 fn a_token_is_never_shown_and_only_equals_the_same_secret() {
-    let token = Token::new("0123456789abcdef");
+    let token = Token::new(TOKEN).unwrap();
     assert_eq!(format!("{token:?}"), "Token(..)");
 
-    let frame = json!({"role": "core", "version": "0.1.0", "token": token.expose()});
-    let hello = with_payload("hello", frame).unwrap();
-    let shown = format!("{hello:?}");
-    assert!(!shown.contains(token.expose()), "the token is in {shown}");
+    let offer = with_payload("pair.offer", json!({"rig": "desktop", "token": TOKEN})).unwrap();
+    let shown = format!("{offer:?}");
+    assert!(!shown.contains(TOKEN), "the token is in {shown}");
     // It still goes out on the wire, where the other side needs it.
-    assert!(hello.encode().unwrap().contains(token.expose()));
+    assert!(offer.encode().unwrap().contains(TOKEN));
 
-    assert_eq!(token, Token::new("0123456789abcdef"));
-    for other in [
-        "",
-        "0123456789abcde",
-        "0123456789abcdef0",
-        "1123456789abcdef",
-    ] {
-        assert_ne!(token, Token::new(other), "{other:?}");
+    assert_eq!(token, Token::new(TOKEN).unwrap());
+    let last_differs = format!("{}e", &TOKEN[..63]);
+    let first_differs = format!("1{}", &TOKEN[1..]);
+    for other in [last_differs, first_differs] {
+        assert_ne!(token, Token::new(other.clone()).unwrap(), "{other:?}");
     }
-    assert_ne!(token, Token::new("0123456789abcdeF"));
-    assert_eq!(Token::new(""), Token::new(""));
+}
+
+#[test]
+fn tokens_nonces_and_proofs_are_64_lowercase_hex_characters_or_nothing() {
+    let long = format!("{TOKEN}0");
+    let upper = TOKEN.to_uppercase();
+    let not_hex = format!("{}g", &TOKEN[..63]);
+    for bad in ["", "0123456789abcdef", &TOKEN[1..], &long, &upper, &not_hex] {
+        assert!(Token::new(bad).is_none(), "{bad:?}");
+        assert!(Nonce::new(bad).is_none(), "{bad:?}");
+        assert!(Proof::new(bad).is_none(), "{bad:?}");
+
+        let offer = with_payload("pair.offer", json!({"rig": "desktop", "token": bad}));
+        let error = offer.expect_err(bad);
+        assert_eq!(error.kind(), ErrorKind::InvalidPayload);
+        // The refusal does not repeat what may be most of a real token.
+        assert!(
+            bad.is_empty() || !error.to_string().contains(bad),
+            "{error}"
+        );
+    }
+    assert_eq!(Token::from_bytes(&[0xab; 32]).expose(), "ab".repeat(32));
+    assert_eq!(Nonce::new(TOKEN).unwrap().as_str(), TOKEN);
+}
+
+/// The same numbers as the worked example in PROTOCOL.md, checked there with
+/// another HMAC-SHA256 than this crate's.
+#[test]
+fn a_proof_is_the_hmac_in_protocol_md_and_differs_for_each_side_and_link() {
+    let token = Token::new(TOKEN).unwrap();
+    let core_nonce = Nonce::new("c0".repeat(32)).unwrap();
+    let agent_nonce = Nonce::new("a9".repeat(32)).unwrap();
+    let agent = proof(&token, Prover::Agent, &core_nonce, &agent_nonce);
+    let core = proof(&token, Prover::Core, &core_nonce, &agent_nonce);
+    let expect = |text: &str| Proof::new(text).unwrap();
+    assert_eq!(
+        agent,
+        expect("270163f28be4d1ef0553e3cf12ded0b486748461da9751a845be19b0ea53592b")
+    );
+    assert_eq!(
+        core,
+        expect("e3ed5e01e64d4f49a5de5a877c9333edf990202b62a8ecf30238cecad6ac9e96")
+    );
+    assert_ne!(agent, core, "one side's proof is not the other's");
+    assert_eq!(format!("{agent:?}"), "Proof(..)");
+
+    // Another link, another token, or the nonces swapped: another proof.
+    let other_token = Token::new("f".repeat(64)).unwrap();
+    for other in [
+        proof(&token, Prover::Core, &agent_nonce, &core_nonce),
+        proof(&token, Prover::Core, &core_nonce, &core_nonce),
+        proof(&other_token, Prover::Core, &core_nonce, &agent_nonce),
+    ] {
+        assert_ne!(other, core);
+    }
+
+    // The fixtures carry the same example.
+    let challenge = decode_valid(&Path::new(VALID_DIR).join("auth-challenge.json"));
+    let Payload::AuthChallenge(challenge) = challenge.payload else {
+        panic!("auth-challenge.json is not an auth.challenge");
+    };
+    assert_eq!(challenge.nonce, agent_nonce);
+    assert_eq!(challenge.proof, agent);
 }

@@ -21,7 +21,7 @@ All links are WebSocket, text frames, one JSON object per frame.
 ## Messages
 | Type | Direction | Payload |
 | --- | --- | --- |
-| `hello` | client -> server, first frame; the server answers with its own | `{role, rig?, version, token?, time_ms?, utc_offset_min?}` |
+| `hello` | client -> server, first frame. On the core <-> agent link the agent answers with its own once the link is trusted; the core does not answer the UI's | `{role, rig?, version, nonce?, time_ms?, utc_offset_min?}` |
 | `input.event` | core -> ui | `{control: "dial"\|"b1".."b4"\|"settings"\|"dial_press", action: "turn"\|"press"\|"hold"\|"release", delta?}` |
 | `media.state` | core/agent -> ui | `{source: "spotify"\|"pc"\|"phone", app, title, artist, position_ms, duration_ms, playing, can_seek, art_url?}` |
 | `media.command` | ui -> core -> agent | `{source, command: "play_pause"\|"next"\|"prev"\|"seek"\|"skip_seconds"\|"volume", value?}` |
@@ -34,6 +34,8 @@ All links are WebSocket, text frames, one JSON object per frame.
 | `pomodoro.command` | ui -> core | `{command: "start"\|"pause"\|"skip"\|"reset"}` |
 | `notify` | core -> ui | `{app, title, body, ts}` |
 | `power.command` | core -> agent | `{target_rig, command: "sleep"\|"shutdown"\|"wake"}` |
+| `auth.challenge` | agent -> core | `{nonce, proof}` |
+| `auth.proof` | core -> agent | `{proof}` |
 | `pair.offer` | agent -> core | `{rig, token}` |
 | `pair.answer` | core -> agent | `{accepted}` |
 | `companion.mood` | core -> ui | `{state: "idle"\|"working"\|"hot"\|"sleeping"\|"cheer"\|"alert"}` |
@@ -43,30 +45,49 @@ Unknown `type` values are ignored and logged, so newer senders don't break older
 
 ## Auth and pairing (core <-> agent)
 
-The agent serves only `/ws`, only on the one address in its config, and never on a wildcard address (`0.0.0.0` or `::`). It refuses a handshake that carries an `Origin` header, because a browser sends one and the device core does not. Until a link is authenticated, the agent reads nothing but the frames below.
+The agent serves only `/ws`, only on the one address in its config, and never on a wildcard address (`0.0.0.0` or `::`). It refuses a handshake that carries an `Origin` header, because a browser sends one and the device core does not. Until a link is trusted, the agent reads nothing but the frames below.
 
-The token is a secret the two sides share: 64 lowercase hex characters (32 random bytes), made by the agent. Each side keeps it in its git-ignored local config. It is never logged and nobody copies it by hand.
+**Token, nonce, proof.** All three are 32 bytes written as 64 lowercase hex characters; anything else is a bad frame.
+- The token is the secret the two sides share. The agent makes it when a device pairs (not when the agent first runs). Each side keeps it in its git-ignored local config. It is never logged, nobody copies it by hand, and it crosses the link once, in `pair.offer`. After that neither side sends it again.
+- A nonce is 32 random bytes one side makes up for one link.
+- A proof is `HMAC-SHA256(key, message)` in lowercase hex, where `key` is the token's 64 characters as ASCII and `message` is the ASCII text `sidething-v0 <side> <core nonce> <agent nonce>` with single spaces and `<side>` either `agent` or `core`.
+- Worked example: token `0123456789abcdef` four times over, core nonce `c0` 32 times, agent nonce `a9` 32 times. The agent's proof is `270163f28be4d1ef0553e3cf12ded0b486748461da9751a845be19b0ea53592b` and the core's is `e3ed5e01e64d4f49a5de5a877c9333edf990202b62a8ecf30238cecad6ac9e96`. The fixtures `hello-with-nonce`, `auth-challenge` and `auth-proof` carry the same numbers.
 
-**Paired** (the agent has a token):
-1. The core's first frame is `hello` with `role: "core"`, its `version` and the `token`.
-2. If the token matches, the agent answers `hello` with `re` set to the core's `id`: `role: "agent"`, its `rig`, its `version`, `time_ms` (the PC's clock, Unix milliseconds) and `utc_offset_min` (minutes the PC's local time is ahead of UTC, negative west of it). The core sets its clock from these.
-3. If the token is missing or wrong, the agent sends `error` with code `unauthorized` and closes the link. It does not offer to pair: to pair again, remove the token from the agent's config first.
+**Paired** (the agent's config holds a token; it is read again for every new link):
+1. The core's first frame is `hello` with `role: "core"`, its `version` and a new `nonce`, sent with `from: "device"`. The agent checks all of that: another `role` or `from`, or no `nonce`, is `unauthorized`.
+2. The agent answers `auth.challenge` with `re` set to the `hello`'s `id`: its own new `nonce` and the agent's proof.
+3. The core checks the agent's proof. If it is wrong, this is not the PC it paired with: the core closes the link and sends nothing more. If it is right, the core sends `auth.proof` with `re` set to the challenge's `id` and the core's proof.
+4. The agent checks the core's proof. If it is wrong: `error` with code `unauthorized`, and the link is closed. If it is right, the link is trusted and the agent answers the `hello` (`re` is the `hello`'s `id`): `role: "agent"`, its `rig`, its `version`, `time_ms` (the PC's clock, Unix milliseconds) and `utc_offset_min` (minutes the PC's local time is ahead of UTC right now, negative west of it). The core sets its clock from these. The offset is the one in force when the `hello` was sent: after a daylight-saving change it is stale until the next link.
 
-**Unpaired** (the agent has no token):
-1. The core sends `hello` as above. Any `token` in it is ignored.
-2. The agent sends `pair.offer` with `re` set to the `hello`'s `id`, its `rig` and a new random `token`. Every link gets its own.
-3. The core asks the person at the device. Only a button press on the device accepts. The core answers `pair.answer` with `re` set to the offer's `id`.
-4. `accepted: true`: the agent stores the token in its config and then answers the `hello` as in step 2 of the paired case. The core stores the token when that `hello` arrives, not before.
-5. `accepted: false`, no answer within 2 minutes, or a closed link: the agent stores nothing and closes the link. Declining gets `error` with code `pairing_declined`.
-6. If another link was paired in the meantime, the offer is void: `error` with code `unauthorized`, and the link is closed.
+**Unpaired** (no token in the agent's config):
+1. The core sends `hello` as above.
+2. Pairing is closed unless the person at the PC opened it in the last 2 minutes (`side-agent-setup pair`). While it is closed the agent answers `error` with code `not_paired`, offers nothing and closes the link.
+3. While it is open the agent sends `pair.offer` with `re` set to the `hello`'s `id`, its `rig` and a new random `token`. One offer is out at a time: another link that asks meanwhile gets `error` with code `pairing_busy`.
+4. The core asks the person at the device. Only a button press on the device accepts. The core answers `pair.answer` with `re` set to the offer's `id`. On `accepted: true` the core stores the token before it sends the answer.
+5. `accepted: false`: `error` with code `pairing_declined`, the link is closed and pairing is closed again. No answer within 2 minutes, or a closed link: the offer is void.
+6. `accepted: true`: the agent goes on with step 2 of the paired case on the same link, using the offered token (`re` is the answer's `id`). It writes the token to its config only when the core's proof has arrived and is right, and then answers the `hello`.
+7. If the link drops between the answer and the proof, the agent still holds the accepted token for 2 minutes from the offer, in memory only. A new link from the core in that time runs the paired case with it, and a right proof stores it. After that time the agent is unpaired again and has stored nothing.
+
+**What the device core must do** (ticket #16):
+- Keep the token only after a press on the device, and store it before sending `pair.answer`.
+- A `pair.offer` is the only thing that replaces a stored token, and only after a press. Being offered one while holding a token means the PC was unpaired: ask the person again.
+- On `not_paired`, keep the token, show "not paired with this PC" and retry with backoff. Nothing a peer says makes the core delete a token or send it.
+- Never send `auth.proof` to an agent whose proof was wrong.
+
+**What this does not protect against.** The link is not encrypted. Pairing is trust on first use: while the person has pairing open, the first thing to connect to the agent's address gets the offer, and a program already running on the PC as the same user could be that thing (it could also read the config file). The device can be shown an offer by anything that answers on the agent's address, which is why only a press accepts and why the person should start pairing on the PC first. Something that sits between the two can relay frames; it cannot learn the token after pairing, and it cannot pass either proof without it.
 
 **Error codes on this link**
 
 | Code | Meaning | Link afterwards |
 | --- | --- | --- |
-| `unauthorized` | No token, a wrong token, or a first frame that is not `hello` | closed |
+| `unauthorized` | A first frame that is not a core's `hello`, a wrong proof, or a frame out of turn | closed |
+| `not_paired` | The agent has no token and pairing is not open on the PC | closed |
+| `pairing_busy` | Another link has an offer out | closed |
 | `pairing_declined` | The device answered `accepted: false` | closed |
-| `pairing_failed` | The agent could not store the token; nothing is paired | closed |
-| `bad_frame` | The frame is not valid protocol v0 (bad JSON, missing field, bad payload). `re` is the frame's `id` when it had one | open once authenticated, closed before |
+| `pairing_failed` | The agent could not make or store the token; nothing is paired | closed |
+| `unavailable` | The agent could not read its config | closed |
+| `bad_frame` | The frame is not valid protocol v0 (bad JSON, missing field, bad payload). `re` is the frame's `id` when it had one | open once trusted, closed before |
 
-The first frame must arrive within 10 seconds. A frame larger than 64 KiB closes the link.
+Before a link is trusted the `message` of an `error` is a fixed text: the details go to the agent's log, not to the peer.
+
+**Limits.** Before trust, each frame the agent waits for must arrive within 3 seconds, except the answer to an offer (2 minutes). At most 3 links may be untrusted at once: one more closes the oldest of them. The one link that is waiting for a press on an offer is not counted and not closed for room. At most 2 may be trusted: one more replaces the oldest. Untrusted links never take a trusted link's place. On a trusted link the agent sends a WebSocket ping after 15 seconds of silence and closes the link when 15 more pass with nothing heard. A frame larger than 64 KiB closes the link.

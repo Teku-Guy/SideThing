@@ -30,6 +30,8 @@
         "pomodoro.command",
         "notify",
         "power.command",
+        "auth.challenge",
+        "auth.proof",
         "pair.offer",
         "pair.answer",
         "companion.mood",

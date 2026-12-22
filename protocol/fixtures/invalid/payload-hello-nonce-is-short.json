@@ -7,6 +7,6 @@
   "payload": {
     "role": "core",
     "version": "0.1.0",
-    "token": 12345
+    "nonce": "c0c0"
   }
 }
