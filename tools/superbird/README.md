@@ -28,7 +28,7 @@ PC-only helpers for the way back from our own image. The steps they belong to ar
 ```
 python compare_captures.py raw-method-a raw-method-b --boot-sectors <4096 or 8192> --user-sectors <size> --end-sectors <end> --bootloader-dump <backup>/bootloader.dump --boot-bin <build>/superbird-boot.bin --boot-selection <boot1 or unread>
 python make_restore_folder.py raw-method-b <new folder> --cross-check raw-method-a --env-dump <backup>/env.dump --env-dump-sha256 <hash> --boot-sectors <4096 or 8192> --user-sectors <size> --end-sectors <end> [--gaps-out <new folder>]
-python make_restore_folder.py --check <restore folder> --boot-sectors <4096 or 8192> --capture raw-method-b
+python make_restore_folder.py --check <restore folder> --boot-sectors <4096 or 8192> --capture raw-method-b --env-dump-sha256 <hash>
 python make_restore_folder.py --check-gaps <gaps folder> --user-sectors <size> --end-sectors <end>
 python compare_captures.py --readback <restore folder> <read-back folder> --boot-sectors <4096 or 8192>
 ```
@@ -40,7 +40,7 @@ read-back folder included, needs a `SHA256SUMS` made with `sha256sum *.raw > SHA
 Exit status of `compare_captures.py`: `0` only if every check ran and everything matched (the last line then starts
 with `OK:`); `1` for a hard stop (a key-area or partition-table difference, any difference the document does not
 explain, a folder that does not verify); `3` if the only findings are ones the document explains, such as a rewritten
-test pattern, or if the first-stage check was left out. `3` is not a pass: a person decides. `2` is a mistake on the
+test pattern or a key area that is one repeated byte, or if the first-stage check was left out. `3` is not a pass: a person decides. `2` is a mistake on the
 command line. `make_restore_folder.py` exits `0` only if it built the folders, or checked one and found it right.
 
 `make_restore_folder.py` refuses a capture that is incomplete, has a wrong size or does not match its own hashes; a
@@ -53,13 +53,20 @@ What they prove:
 
 - each folder is complete, has the right sizes and matches the hashes written when it was made;
 - the two captures are the same bytes, or exactly where they are not (which area of `reserved`, which bytes);
-- both partition tables parse, have a right checksum, match each other entry by entry and match the stock table;
+- both partition tables parse, have a right checksum, match each other entry by entry and match the stock table as a
+  device stores it (its `bootloader` entry is 8192 sectors, not the 4096 that tools write there; `data` has two sizes);
 - the first stage in `boot1.raw` (and `boot0.raw`) is the one in the dump and in the boot file given;
 - `meta.json` has the document's steps, order and sectors and nothing else, and the files are the ones hashed.
 
 What they do not prove:
 
-- that a capture holds what is on the device: two methods that agree are the evidence, the tool only compares them;
+- that a capture holds what is on the device: two methods that agree are the evidence, the tool only compares them.
+  **Two captures that are wrong in the same way pass.** Comparison cannot find an error both share;
+- that the two folders came from two methods. **A plain copy of capture A passes as capture B.** The tool refuses the
+  same folder given twice, under any spelling, and files that are hard links of each other, but it cannot tell two
+  honest captures from one folder copied;
+- that the whole device was captured. `--user-sectors` is what the person read from the device: **a number that is
+  too small hides a tail that was never captured**, and the tool then expects no `gap-tail.raw`;
 - that the right files were given. Which folder is method B's, which `env.dump` is the backup's and which boot
   partition the ROM uses are things the person tells the tool;
 - that the device's partition table is stored the way the vendor source says `(guess)`: the table format comes from
@@ -67,7 +74,9 @@ What they do not prove:
   ask; do not work around it;
 - that flashthing reads the folder as intended, that a restore works, or that the device starts afterwards. Leg (e1)
   is untested;
-- without `--capture`, `--check` cannot tell a file that was replaced together with its line in `SHA256SUMS`.
+- without `--capture` and `--env-dump-sha256`, `--check` cannot tell a file that was replaced together with its line
+  in `SHA256SUMS`. It says in its output which of the two comparisons it ran;
+- `make_restore_folder.py` does not run the first-stage check. That is a separate run of `compare_captures.py`.
 
 - **Test:** `python -m unittest discover -s tools/superbird/tests` from the repo root (about half a minute; one test
   writes two captures at their real size, about 500 MB of temporary files).
