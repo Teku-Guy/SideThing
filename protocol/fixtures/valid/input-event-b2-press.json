@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "input.event",
+  "id": "b4",
+  "ts": 1766140000142,
+  "from": "device",
+  "payload": {
+    "control": "b2",
+    "action": "press"
+  }
+}

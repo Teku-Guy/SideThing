@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "input.event",
+  "id": "b10",
+  "ts": 1766140000148,
+  "from": "device",
+  "payload": {
+    "control": "settings",
+    "action": "release"
+  }
+}

@@ -191,6 +191,86 @@ test("?state= on the page sets a cookie; the control URLs switch and send; paths
   assert.equal((await fetch(`http://${host}/%2e%2e/%2e%2e/AGENTS.md`)).status, 404);
 });
 
+test("every control of the default button map can be played as an input.event", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  await link.until((f) => f.type === "deck.layout");
+  const inputs = {
+    "b1-press": { control: "b1", action: "press" },
+    "b2-press": { control: "b2", action: "press" },
+    "b2-hold": { control: "b2", action: "hold" },
+    "b3-press": { control: "b3", action: "press" },
+    "b3-hold": { control: "b3", action: "hold" },
+    "b4-press": { control: "b4", action: "press" },
+    "settings-press": { control: "settings", action: "press" },
+    "settings-hold": { control: "settings", action: "hold" },
+    "settings-release": { control: "settings", action: "release" },
+    "dial-turn": { control: "dial", action: "turn", delta: -2 },
+    "dial-turn-right": { control: "dial", action: "turn", delta: 1 },
+    "dial-press": { control: "dial_press", action: "press" },
+  };
+  for (const name of Object.keys(inputs)) {
+    assert.equal((await fetch(`http://${host}/_fake/send?fixture=input-event-${name}`)).status, 200, name);
+  }
+  const played = () => link.frames.filter((f) => f.type === "input.event");
+  await link.until(() => played().length === Object.keys(inputs).length);
+  assert.deepEqual(played().map((f) => f.payload), Object.values(inputs));
+  assert.ok(played().every((f) => f.from === "device"));
+});
+
+// ---- The block done notice ----
+
+const pomodoros = (link) => link.frames.filter((f) => f.type === "pomodoro.state");
+
+test("block-done: the notice stays up until the UI reports input, then the timer goes on", async (t) => {
+  const { host } = await start(t, "block-done");
+  const link = await ui(host);
+  await link.until(() => pomodoros(link).length >= 2); // hello, then a tick
+  assert.ok(pomodoros(link).every((f) => f.payload.block_done === true));
+
+  const before = pomodoros(link).length;
+  link.send("input.event", { control: "dial_press", action: "press" });
+  await link.until(() => pomodoros(link).length > before + 1); // the answer, then a tick
+  for (const { payload } of pomodoros(link).slice(before)) {
+    assert.ok(!("block_done" in payload), "left out, not false");
+    assert.deepEqual([payload.phase, payload.block_index], ["break", 1]);
+  }
+});
+
+test("input with no notice up gets no answer", async (t) => {
+  const { host } = await start(t, "empty"); // an idle timer, so no ticks either
+  const link = await ui(host);
+  await link.until((f) => f.type === "engine.status");
+  link.send("input.event", { control: "b1", action: "press" });
+  link.send("action.run", { action_id: "a1" }, "after");
+  await link.until((f) => f.re === "after");
+  assert.equal(pomodoros(link).length, 1);
+  assert.deepEqual(link.frames.filter((f) => f.type === "error"), []);
+});
+
+test("a pomodoro.command clears the notice, and reset goes back to block 0", async (t) => {
+  for (const [command, index] of [["pause", 1], ["skip", 2], ["reset", 0]]) {
+    const { host } = await start(t, "block-done");
+    const link = await ui(host);
+    await link.until((f) => f.type === "pomodoro.state");
+    link.send("pomodoro.command", { command });
+    const { payload } = await link.until((f) => f.type === "pomodoro.state" && !f.payload.block_done);
+    assert.ok(!("block_done" in payload), command);
+    assert.equal(payload.block_index, index, command);
+  }
+});
+
+test("a sent block-done fixture ends a block in a running state and is not taken back", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  await link.until((f) => f.type === "pomodoro.state");
+  assert.equal(pomodoros(link)[0].payload.block_index, 0);
+  await fetch(`http://${host}/_fake/send?fixture=pomodoro-state-block-done`);
+  const done = () => pomodoros(link).filter((f) => f.payload.block_done === true);
+  await link.until(() => done().length >= 2);
+  assert.equal(pomodoros(link).at(-1).payload.block_done, true);
+});
+
 // ---- Review follow-ups, numbered as in the review ----
 
 test("1: a prototype key is not a state", async (t) => {

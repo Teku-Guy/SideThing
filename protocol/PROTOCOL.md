@@ -41,6 +41,7 @@ All links are WebSocket, text frames, one JSON object per frame.
 Unknown `type` values are ignored and logged, so newer senders don't break older receivers.
 
 Optional fields (the ones with `?`) are left out, never sent as null.
+`pomodoro.state`'s `block_index` is 0-based: `0` is the first block, and `blocks_total` means the last block has ended.
 `pomodoro.state`'s `block_done` is present and `true` from the moment a block
 ends by itself until the device takes any input. It is never sent as `false`:
 when it is not `true` it is left out, and a frame with `false` is refused. The

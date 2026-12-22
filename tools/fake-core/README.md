@@ -21,7 +21,8 @@ other sites. A request with neither header is let through, so it is not a defenc
 
 | State | What the UI gets |
 | --- | --- |
-| `normal` | Agent connected and everything has data: full deck, running Pomodoro, playing media, two GPUs, one engine up and one down. |
+| `normal` | Agent connected and everything has data: full deck, running Pomodoro, playing media, two rigs (one with two GPUs), one engine up and one down. |
+| `block-done` | As `normal` with one rig, but a block has just ended: `block_done` is set until the UI sends an `input.event` or a `pomodoro.command`. No terminal key; use the URL or the query parameter. |
 | `empty` | Agent connected, as little data as the fixtures allow: one tile, idle Pomodoro, a paused track with no length, no GPUs, engine down. |
 | `offline` | Agent offline: only the deck and the Pomodoro, which the core owns. No frame from an agent is sent, and `action.run` and `media.command` get no reply. |
 | `core-offline` | The WebSocket is refused, so the UI shows its own retry state. |
@@ -32,6 +33,7 @@ Pick one in any of these ways. One rule covers them all: **the most recent switc
   open page at once, and every page that connects afterwards. `d` sends a dial turn, `s` a settings press, `q` quits.
 - **URL**, for scripts: `/_fake/state?set=offline` switches exactly like a key. `/_fake/send?fixture=<name>` sends any
   file from `protocol/fixtures/valid` (name without `.json`) to every open page, for example `input-event-dial-turn`.
+  A `pomodoro-state-*` fixture also becomes the timer's state, so `pomodoro-state-block-done` ends a block at any moment.
 - **Query parameter:** `/?state=empty` picks a state for that one browser, through a cookie. It holds until the next
   key or `/_fake/state` switch, which replaces it for every browser, or until that browser loads the page without the
   parameter. Loading the page with the parameter again picks it again. Use this for screenshots: each Playwright
@@ -44,6 +46,8 @@ Pick one in any of these ways. One rule covers them all: **the most recent switc
 - `hello`: sends the state's frames. Stats, engine, media and Pomodoro frames then repeat as a live core's would, with
   the timer and the media position moving.
 - `pomodoro.command`: a small stand-in timer answers with `pomodoro.state`. It is not the real timer's rules.
+- `input.event`: clears `block_done` and sends the new `pomodoro.state`, by the interim input rule in
+  [`device/core/SPEC.md`](../../device/core/SPEC.md). With no notice up it does nothing, and it never says which control it was.
 - `media.command`: `play_pause` flips `playing`; every command is answered with `media.state`.
 - `action.run`: `action.result` with the same `action_id`, and `re` set to the request's `id`. Without a text
   `action_id` it gets the `error-payload-re` fixture instead.

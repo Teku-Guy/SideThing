@@ -7,19 +7,60 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- One tab per preset button, in the order of the buttons above the screen. -->
+  <nav id="tabs">
+    <button class="tab" data-screen="now-playing"><span class="tab-key">1</span>Now playing</button>
+    <button class="tab" data-screen="pomodoro"><span class="tab-key">2</span>Pomodoro</button>
+    <button class="tab" data-screen="stats"><span class="tab-key">3</span>Stats</button>
+    <button class="tab" data-screen="deck"><span class="tab-key">4</span>Deck</button>
+  </nav>
   <main>
-    <h1>Side Thing</h1>
-    <p id="status">connecting...</p>
-    <p id="event">turn the dial, press a button, or tap</p>
-    <section id="pomodoro">
-      <span id="pomo-phase">idle</span>
-      <span id="pomo-time">--:--</span>
-      <button data-cmd="start">Start</button>
-      <button data-cmd="pause">Pause</button>
-      <button data-cmd="skip">Skip</button>
-      <button data-cmd="reset">Reset</button>
+    <!-- Placeholder until the media ticket: shows the last media.state, no controls. -->
+    <section class="screen" id="screen-now-playing" hidden>
+      <p class="label" id="media-app">Now playing</p>
+      <p class="big" id="media-title">Nothing from the PC yet</p>
+      <p class="sub" id="media-artist"></p>
+      <div class="bar"><div id="media-bar"></div></div>
+      <p class="label" id="media-time"></p>
+      <p class="hint">dial: volume, dial press: play or pause</p>
+    </section>
+    <section class="screen" id="screen-pomodoro" hidden>
+      <p class="label" id="pomo-block"></p>
+      <div id="pomodoro">
+        <span id="pomo-phase">idle</span>
+        <span id="pomo-time">--:--</span>
+      </div>
+      <div id="pomo-buttons">
+        <button data-cmd="start">Start</button>
+        <button data-cmd="pause">Pause</button>
+        <button data-cmd="skip">Skip</button>
+        <button data-cmd="reset">Reset</button>
+      </div>
+      <p class="hint">hold button 2: start or stop</p>
+    </section>
+    <!-- Placeholder until the stats ticket: the last stats.snapshot and engine.status as text. -->
+    <section class="screen" id="screen-stats" hidden>
+      <p class="label" id="stats-rig">Stats</p>
+      <p class="row" id="stats-cpu">Nothing from the PC yet</p>
+      <p class="row" id="stats-ram"></p>
+      <p class="row" id="stats-gpus"></p>
+      <p class="row" id="stats-engines"></p>
+      <p class="hint">hold button 3: next rig</p>
+    </section>
+    <!-- Placeholder until the deck ticket: the first page's labels, tiles do nothing. -->
+    <section class="screen" id="screen-deck" hidden>
+      <p class="label" id="deck-page">Deck</p>
+      <div id="deck-grid">
+        <div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div>
+        <div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div>
+      </div>
     </section>
   </main>
+  <footer>
+    <span id="status">connecting...</span>
+    <span id="event">turn the dial, press a button, or tap</span>
+  </footer>
+  <p id="toast" hidden></p>
   <!-- Full-screen notice for a block that ended: the device has no speaker.
        Core shows it (pomodoro.state block_done) and clears it on any input. -->
   <div id="done" hidden>
@@ -27,6 +68,8 @@
     <p id="done-next"></p>
     <p id="done-hint">turn the dial, press a button, or tap to continue</p>
   </div>
+  <!-- Settings hold: a black cover until the next input. The backlight itself is the core's job. -->
+  <div id="screen-off" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>
