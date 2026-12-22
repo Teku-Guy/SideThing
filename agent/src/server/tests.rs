@@ -3,7 +3,7 @@
 
 use super::{
     is_near, is_own, is_own_address, is_wildcard, parse_listen, AcceptErrors, Accepted, KeepError,
-    Log, Server, Settings, Store, Waits, MAX_ACCEPT_ERRORS, MAX_FRAME_BYTES, MAX_TRUSTED,
+    Log, Opening, Server, Settings, Store, Waits, MAX_ACCEPT_ERRORS, MAX_FRAME_BYTES, MAX_TRUSTED,
     MAX_UNTRUSTED, REFUSALS_LOGGED_PER_MINUTE,
 };
 use crate::clock::Clock;
@@ -65,10 +65,15 @@ struct Memory {
     read_fails: AtomicBool,
     /// This many reads of the token fail, and then they work again.
     reads_to_fail: AtomicU32,
-    /// Makes the next look at the pairing window wait, having looked, until
-    /// `waiting` is cleared again. `waiting` says a look is being held.
-    hold_next_look: AtomicBool,
-    waiting: AtomicBool,
+    /// How many times the store was read.
+    reads: AtomicU32,
+    /// Reads wait here while this is set, as on a slow disk.
+    reads_wait: AtomicBool,
+    /// From this read on, counted from 1, a token is stored: another link
+    /// finished pairing in between.
+    paired_from_read: AtomicU32,
+    /// From this read on, counted from 1, pairing is closed.
+    closed_from_read: AtomicU32,
 }
 
 impl Memory {
@@ -83,6 +88,10 @@ impl Memory {
         self.window.lock().unwrap().is_some()
     }
 
+    fn window_exists(&self, window: &str) -> bool {
+        self.window.lock().unwrap().as_deref() == Some(window)
+    }
+
     /// What `unpair` does to a pairing: whichever is open is closed.
     fn shut(&self) {
         *self.window.lock().unwrap() = None;
@@ -91,6 +100,17 @@ impl Memory {
 
 impl Store for Memory {
     fn token(&self) -> io::Result<Option<Token>> {
+        let read = self.reads.fetch_add(1, Ordering::SeqCst) + 1;
+        while self.reads_wait.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let from = |at: &AtomicU32| at.load(Ordering::SeqCst);
+        if from(&self.paired_from_read) != 0 && read >= from(&self.paired_from_read) {
+            *self.token.lock().unwrap() = Some(WRONG.to_string());
+        }
+        if from(&self.closed_from_read) != 0 && read >= from(&self.closed_from_read) {
+            self.shut();
+        }
         let left = self.reads_to_fail.load(Ordering::SeqCst);
         if left > 0 {
             self.reads_to_fail.store(left - 1, Ordering::SeqCst);
@@ -107,12 +127,14 @@ impl Store for Memory {
             return Err(KeepError::Failed(io::Error::other("the disk is full")));
         }
         let mut open = self.window.lock().unwrap();
+        let mut stored = self.token.lock().unwrap();
+        match stored.as_deref() {
+            Some(same) if same == token.expose() => return Ok(()),
+            Some(_) => return Err(KeepError::AlreadyPaired),
+            None => {}
+        }
         if open.as_deref() != Some(window) {
             return Err(KeepError::WindowClosed);
-        }
-        let mut stored = self.token.lock().unwrap();
-        if stored.is_some() {
-            return Err(KeepError::AlreadyPaired);
         }
         let text = token.expose().to_string();
         self.kept.lock().unwrap().push(text.clone());
@@ -121,26 +143,21 @@ impl Store for Memory {
         Ok(())
     }
 
-    fn pairing_window(&self, _now_ms: u64) -> Option<String> {
-        let seen = self.window.lock().unwrap().clone();
-        if self.hold_next_look.swap(false, Ordering::SeqCst) {
-            self.waiting.store(true, Ordering::SeqCst);
-            while self.waiting.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
-        seen
+    /// Always just opened: how old a pairing may be is tested on the files.
+    fn opening(&self) -> Option<Opening> {
+        let id = self.window.lock().unwrap().clone()?;
+        Some(Opening {
+            opened_ms: NOW_MS,
+            id,
+        })
     }
 
-    fn window_exists(&self, window: &str) -> bool {
-        self.window.lock().unwrap().as_deref() == Some(window)
-    }
-
-    fn close_pairing(&self, window: &str) {
+    fn close_pairing(&self, window: &str) -> io::Result<()> {
         let mut open = self.window.lock().unwrap();
         if open.as_deref() == Some(window) {
             *open = None;
         }
+        Ok(())
     }
 }
 
@@ -373,6 +390,12 @@ impl Client {
     async fn prove(&mut self, token: &str, re: &str) {
         let challenge = self.expect("auth.challenge").await;
         assert_eq!(challenge["re"], re, "{challenge}");
+        self.answer_challenge(&challenge, token).await;
+    }
+
+    /// The second half of [`Client::prove`], for a test that does something
+    /// between the challenge and the proof.
+    async fn answer_challenge(&mut self, challenge: &Value, token: &str) {
         let token = Token::new(token).unwrap();
         let core_nonce = Nonce::new(CORE_NONCE).unwrap();
         let agent_nonce = challenge["payload"]["nonce"].as_str().unwrap();
@@ -466,7 +489,7 @@ async fn the_utc_offset_is_left_out_when_the_pc_cannot_tell() {
     assert_eq!(hello["payload"].get("utc_offset_min"), None, "{hello}");
 }
 
-/// Item 3: the token is proved, never sent, once a device is paired.
+/// The token is proved, never sent, once a device is paired.
 #[tokio::test]
 async fn a_paired_link_never_carries_the_token() {
     let agent = Agent::paired().await;
@@ -487,7 +510,7 @@ async fn a_paired_link_never_carries_the_token() {
     assert_ne!(first["payload"]["proof"], second["payload"]["proof"]);
 }
 
-/// Item 3: without the token there is no proof.
+/// Without the token there is no proof.
 #[tokio::test]
 async fn a_wrong_or_missing_proof_is_refused() {
     let agent = Agent::paired().await;
@@ -545,7 +568,7 @@ async fn a_wrong_or_missing_proof_is_refused() {
     assert!(agent.kept().is_empty());
 }
 
-/// Item 10: `role` and `from` of the hello are checked.
+/// `role` and `from` of the hello are checked.
 #[tokio::test]
 async fn the_first_frame_must_be_a_core_hello_from_the_device() {
     for agent in [Agent::paired().await, Agent::pairing().await] {
@@ -621,7 +644,7 @@ async fn unknown_types_are_ignored_and_logged_on_a_trusted_link() {
     assert!(agent.log().contains("unknown type \"notify\""));
 }
 
-// Item 1: pairing only while the person at the PC has opened it.
+// Pairing only while the person at the PC has opened it.
 
 #[tokio::test]
 async fn an_unpaired_agent_offers_nothing_until_pairing_is_opened_on_the_pc() {
@@ -736,7 +759,7 @@ async fn one_pairing_offer_is_out_at_a_time() {
     assert_eq!(agent.kept(), [token.as_str()]);
 }
 
-/// Item 10: a device that lost power and came back is not kept waiting for
+/// A device that lost power and came back is not kept waiting for
 /// its own dead link.
 #[tokio::test]
 async fn the_same_address_asking_again_takes_its_own_offer_over() {
@@ -752,6 +775,10 @@ async fn the_same_address_asking_again_takes_its_own_offer_over() {
                       "re": dead_offer, "payload": {"accepted": true}});
     let _ = dead.socket.send(Message::text(late.to_string())).await;
     dead.expect_closed().await;
+    // The log says why it was closed, and that was not for want of room.
+    let log = agent.log();
+    assert!(log.contains("its pairing offer was taken over"), "{log}");
+    assert!(!log.contains("make room"), "{log}");
 
     back.answer(&offer_id, true).await;
     back.prove(&token, "p1").await;
@@ -782,7 +809,7 @@ async fn only_an_answer_to_the_offer_itself_pairs() {
     assert!(agent.kept().is_empty());
 }
 
-// Item 5: a link lost in the middle of pairing.
+// A link lost in the middle of pairing.
 
 #[tokio::test]
 async fn a_link_lost_after_the_press_is_made_good_on_the_next_one() {
@@ -801,7 +828,7 @@ async fn a_link_lost_after_the_press_is_made_good_on_the_next_one() {
     assert!(agent.log().contains("paired:"));
 }
 
-/// Item 4: the two minutes run from the offer, however late the press came.
+/// The two minutes run from the offer, however late the press came.
 #[tokio::test]
 async fn an_accepted_token_ends_two_minutes_after_the_offer_not_the_answer() {
     assert_eq!(Waits::default().pairing, Duration::from_secs(120));
@@ -831,7 +858,7 @@ async fn an_accepted_token_ends_two_minutes_after_the_offer_not_the_answer() {
     assert!(!agent.log().contains(&token));
 }
 
-// Item 2: `unpair` takes back a pairing that is under way.
+// `unpair` takes back a pairing that is under way.
 
 #[tokio::test]
 async fn unpair_cancels_an_offer_that_is_out() {
@@ -890,57 +917,258 @@ async fn unpair_cancels_a_token_that_was_accepted_but_not_proved() {
     assert!(!agent.log().contains(&old));
 }
 
-/// Item 3: a link that was reading the pairing file while another one paired
-/// does not get to pair as well.
+/// What was read at the hello may be old when the offer is about to go
+/// out. If another link has finished pairing since, or pairing was closed,
+/// no token is offered.
 #[tokio::test]
-async fn a_second_offer_cannot_overtake_or_overwrite_a_pairing() {
-    async fn until_held(agent: &Agent) {
-        while !agent.memory.waiting.load(Ordering::SeqCst) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
-
-    // The first device has accepted and not proved yet.
+async fn no_offer_goes_out_when_things_changed_since_the_hello() {
+    // Read 1 is the one at the hello, read 2 the look before the offer.
     let agent = Agent::pairing().await;
-    agent.memory.hold_next_look.store(true, Ordering::SeqCst);
-    let mut slow = agent.connect_from("127.0.0.2").await;
-    slow.hello().await;
-    until_held(&agent).await;
-    let mut first = agent.connect().await;
-    let (offer_id, token) = first.offered().await;
-    first.answer(&offer_id, true).await;
-    first.expect("auth.challenge").await;
-    agent.memory.waiting.store(false, Ordering::SeqCst);
-    slow.expect_refusal("pairing_busy", Some("h1")).await;
-    assert!(!slow.seen.contains("\"token\""));
-    drop(first);
-    let mut first = agent.connect().await;
-    first.login(&token).await.unwrap();
-    assert_eq!(agent.kept(), [token.as_str()]);
+    agent.memory.paired_from_read.store(2, Ordering::SeqCst);
+    let mut late = agent.connect().await;
+    late.hello().await;
+    late.expect_refusal("pairing_busy", Some("h1")).await;
+    assert!(!late.seen.contains("pair.offer"), "{}", late.seen);
+    assert!(!late.seen.contains("\"token\""));
 
-    // The first device has finished pairing altogether.
     let agent = Agent::pairing().await;
-    agent.memory.hold_next_look.store(true, Ordering::SeqCst);
-    let mut slow = agent.connect_from("127.0.0.2").await;
-    slow.hello().await;
-    until_held(&agent).await;
-    let mut first = agent.connect().await;
-    let token = first.pair().await;
-    agent.memory.waiting.store(false, Ordering::SeqCst);
-    // It saw pairing open, so it may still be offered a token, but nothing
-    // comes of saying yes to it.
-    let offer = slow.expect("pair.offer").await;
-    let offer_id = offer["id"].as_str().unwrap().to_string();
-    slow.answer(&offer_id, true).await;
-    slow.expect_refusal("not_paired", Some("p1")).await;
-    assert_eq!(agent.kept(), [token.as_str()]);
+    agent.memory.closed_from_read.store(2, Ordering::SeqCst);
+    let mut late = agent.connect().await;
+    late.hello().await;
+    late.expect_refusal("not_paired", Some("h1")).await;
+    assert!(!late.seen.contains("pair.offer"), "{}", late.seen);
 
     // And a store asked to keep a second token refuses, whoever asks.
+    let agent = Agent::pairing().await;
+    let mut device = agent.connect().await;
+    let token = device.pair().await;
     let window = agent.memory.open();
     let other = Token::new(WRONG).unwrap();
     let kept = agent.memory.keep(&other, &window);
     assert!(matches!(kept, Err(KeepError::AlreadyPaired)));
     assert_eq!(agent.memory.token.lock().unwrap().as_deref(), Some(&*token));
+}
+
+/// The device proves an accepted token on two links. The second is as
+/// good as the first: the agent is paired with exactly that token.
+#[tokio::test]
+async fn the_same_accepted_token_proved_on_two_links_is_trusted_on_both() {
+    let agent = Agent::pairing().await;
+    let mut first = agent.connect().await;
+    let (offer_id, token) = first.offered().await;
+    first.answer(&offer_id, true).await;
+    let first_challenge = first.expect("auth.challenge").await;
+
+    // A second link is challenged with the accepted token before the first
+    // one has proved it.
+    let mut second = agent.connect().await;
+    second.hello().await;
+    let second_challenge = second.expect("auth.challenge").await;
+
+    let prove = |challenge: &Value| {
+        let agent_nonce = Nonce::new(challenge["payload"]["nonce"].as_str().unwrap()).unwrap();
+        let core_nonce = Nonce::new(CORE_NONCE).unwrap();
+        let ours = proof(
+            &Token::new(&*token).unwrap(),
+            Prover::Core,
+            &core_nonce,
+            &agent_nonce,
+        );
+        let id = challenge["id"].as_str().unwrap().to_string();
+        (id, json!({"proof": serde_json::to_value(&ours).unwrap()}))
+    };
+    let (id, payload) = prove(&first_challenge);
+    first.send("auth.proof", "x1", Some(&id), payload).await;
+    first.expect("hello").await;
+    let (id, payload) = prove(&second_challenge);
+    second.send("auth.proof", "x1", Some(&id), payload).await;
+    assert_is_agent_hello(&second.expect("hello").await);
+    assert_eq!(agent.kept(), [token.as_str()], "stored once");
+}
+
+/// The two minutes are over for the proof as well as for the press.
+#[tokio::test]
+async fn a_proof_that_comes_after_the_offers_time_is_up_stores_nothing() {
+    let waits = Waits {
+        pairing: Duration::from_millis(300),
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    agent.memory.open();
+    let mut device = agent.connect().await;
+    let (offer_id, token) = device.offered().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    device.answer(&offer_id, true).await;
+    let challenge = device.expect("auth.challenge").await;
+
+    // The press was in time. The proof, 150 ms later, is not.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let agent_nonce = Nonce::new(challenge["payload"]["nonce"].as_str().unwrap()).unwrap();
+    let core_nonce = Nonce::new(CORE_NONCE).unwrap();
+    let ours = proof(
+        &Token::new(&*token).unwrap(),
+        Prover::Core,
+        &core_nonce,
+        &agent_nonce,
+    );
+    let id = challenge["id"].as_str().unwrap().to_string();
+    let payload = json!({"proof": serde_json::to_value(&ours).unwrap()});
+    device.send("auth.proof", "x1", Some(&id), payload).await;
+    device.expect_refusal("not_paired", Some("x1")).await;
+    assert!(agent.kept().is_empty());
+    assert!(agent.memory.token.lock().unwrap().is_none());
+}
+
+/// `unpair` during a login. The proof is right, and the token it proves
+/// is not the stored one any more.
+#[tokio::test]
+async fn a_token_removed_during_the_login_is_not_trusted() {
+    let agent = Agent::paired().await;
+    let mut device = agent.connect().await;
+    device.hello().await;
+    let challenge = device.expect("auth.challenge").await;
+    *agent.memory.token.lock().unwrap() = None;
+    device.answer_challenge(&challenge, TOKEN).await;
+    device.expect_refusal("unauthorized", Some("x1")).await;
+    assert!(!agent.log().contains("trusted:"));
+
+    // The same when it was replaced by another.
+    *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
+    let mut device = agent.connect().await;
+    device.hello().await;
+    let challenge = device.expect("auth.challenge").await;
+    *agent.memory.token.lock().unwrap() = Some(WRONG.to_string());
+    device.answer_challenge(&challenge, TOKEN).await;
+    device.expect_refusal("unauthorized", Some("x1")).await;
+}
+
+/// Reads of the store do not queue up behind links that have gone. While
+/// one read is running, any number of links are served by one more.
+#[tokio::test]
+async fn links_that_come_and_go_do_not_queue_up_reads_of_the_store() {
+    let patient = Waits {
+        hello: TOO_LONG * 6,
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, patient).await;
+    *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
+    agent.memory.reads_wait.store(true, Ordering::SeqCst);
+
+    // Far more links than there are places: most are closed again while the
+    // disk is still busy with the first read.
+    let mut links = Vec::new();
+    for _ in 0..40 {
+        let mut link = agent.connect_from("127.0.0.2").await;
+        link.hello().await;
+        links.push(link);
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        agent.memory.reads.load(Ordering::SeqCst),
+        1,
+        "one read runs"
+    );
+
+    agent.memory.reads_wait.store(false, Ordering::SeqCst);
+    // The last links are the ones still open, and they get their challenge.
+    links.last_mut().unwrap().expect("auth.challenge").await;
+    let reads = agent.memory.reads.load(Ordering::SeqCst);
+    assert!(reads <= 3, "{reads} reads for 40 links: they queued up");
+    agent.trusted().await;
+}
+
+/// A listener that is given up takes its links with it.
+#[tokio::test]
+async fn a_listener_that_is_given_up_closes_the_links_it_started() {
+    let memory = Arc::new(Memory::default());
+    *memory.token.lock().unwrap() = Some(TOKEN.to_string());
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let keep = Arc::clone(&lines);
+    let settings = Settings {
+        rig: "desktop".to_string(),
+        version: "9.9.9".to_string(),
+        store: Arc::clone(&memory) as Arc<dyn Store>,
+        clock: Box::new(HandClock(Arc::new(AtomicU64::new(NOW_MS)), Arc::default())),
+        log: Arc::new(move |line: &str| keep.lock().unwrap().push(line.to_string())),
+        waits: Waits {
+            hello: TOO_LONG * 6,
+            recheck: Duration::from_millis(10),
+            ..Waits::default()
+        },
+        serve_own_addresses: None,
+    };
+    let server = Server::bind("127.0.0.1:0".parse().unwrap(), settings)
+        .await
+        .unwrap();
+    let address = server.local_addr().unwrap();
+    let broken = Arc::new(AtomicBool::new(false));
+    let accept = async |listener: &tokio::net::TcpListener| match broken.load(Ordering::SeqCst) {
+        true => Err(io::Error::other("the address is gone")),
+        false => listener.accept().await,
+    };
+    let agent = Agent {
+        address,
+        lines,
+        memory: Arc::clone(&memory),
+        no_zone: Arc::default(),
+        running: tokio::spawn(async {}),
+    };
+
+    let device = async {
+        let mut trusted = agent.trusted().await;
+        let mut untrusted = agent.connect().await;
+        assert!(trusted.is_served().await);
+
+        // From here every accept fails. One more link wakes the accept that
+        // was already waiting; the ones after it are the failures.
+        broken.store(true, Ordering::SeqCst);
+        let _last = TcpStream::connect(address).await.unwrap();
+        trusted.expect_closed().await;
+        untrusted.expect_closed().await;
+    };
+    let (error, ()) = timeout(TOO_LONG, async {
+        tokio::join!(server.run_with(accept), device)
+    })
+    .await
+    .expect("run() never gave up, or left its links open");
+    assert_eq!(error.to_string(), "the address is gone");
+    let log = agent.log();
+    assert!(log.contains("closed with its listener"), "{log}");
+    assert!(!log.contains("make room"), "{log}");
+}
+
+/// A core that keeps sending still hears a ping every interval, so it
+/// can tell a link that answers nothing from one that is dead.
+#[tokio::test]
+async fn a_ping_goes_out_every_interval_even_to_a_link_that_keeps_talking() {
+    let every = Duration::from_millis(100);
+    let waits = Waits {
+        ping: every,
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
+    let mut chatty = agent.trusted().await;
+
+    // A frame every 10 ms that the agent has nothing to answer to.
+    let until = tokio::time::Instant::now() + every * 5;
+    let mut pings = 0;
+    let mut number = 0;
+    while tokio::time::Instant::now() < until {
+        number += 1;
+        let id = format!("r{number}");
+        let payload = json!({"action_id": "open-something"});
+        chatty.send("action.run", &id, None, payload).await;
+        let wait = tokio::time::Instant::now() + Duration::from_millis(10);
+        while let Ok(message) = tokio::time::timeout_at(wait, chatty.socket.next()).await {
+            match message {
+                Some(Ok(Message::Ping(_))) => pings += 1,
+                other => panic!("expected only pings, got {other:?}"),
+            }
+        }
+    }
+    assert!(pings >= 3, "{pings} pings in five intervals of talking");
+    assert!(chatty.is_served().await);
 }
 
 #[tokio::test]
@@ -962,7 +1190,7 @@ async fn no_press_in_time_voids_the_offer() {
     assert!(!agent.log().contains(&token));
 }
 
-// Item 9: what went wrong on the PC stays on the PC.
+// What went wrong on the PC stays on the PC.
 
 #[tokio::test]
 async fn a_peer_is_not_told_what_went_wrong_on_the_pc() {
@@ -1002,7 +1230,7 @@ async fn a_peer_is_not_told_what_went_wrong_on_the_pc() {
     );
 }
 
-// Items 6 and 8: the config file.
+// The config file.
 
 #[tokio::test]
 async fn pairing_writes_the_token_to_the_local_config_and_only_when_proved() {
@@ -1027,7 +1255,7 @@ async fn pairing_writes_the_token_to_the_local_config_and_only_when_proved() {
     config::open_pairing(&path, NOW_MS - 1_000).unwrap();
     let mut client = agent.connect().await;
     let (offer_id, _) = client.offered().await;
-    assert!(!config::remove_token(&path).unwrap());
+    assert!(!config::remove_token(&path).unwrap().had_token);
     client.answer(&offer_id, true).await;
     client.expect_refusal("not_paired", Some("p1")).await;
     assert_eq!(fs::read_to_string(&path).unwrap(), before);
@@ -1050,8 +1278,8 @@ async fn pairing_writes_the_token_to_the_local_config_and_only_when_proved() {
     );
     assert_eq!(
         fs::read_dir(dir.path()).unwrap().count(),
-        1,
-        "only the config"
+        2,
+        "the config and its lock"
     );
 }
 
@@ -1063,7 +1291,7 @@ async fn taking_the_token_out_of_the_config_unpairs_without_a_restart() {
     let agent = Agent::start(Some(path.clone()), Waits::default()).await;
     agent.trusted().await;
 
-    assert!(config::remove_token(&path).unwrap());
+    assert!(config::remove_token(&path).unwrap().had_token);
     let mut client = agent.connect().await;
     client.hello().await;
     client.expect_refusal("not_paired", Some("h1")).await;
@@ -1080,7 +1308,7 @@ async fn taking_the_token_out_of_the_config_unpairs_without_a_restart() {
     client.expect_refusal("unavailable", Some("h1")).await;
 }
 
-// Item 2: links that prove nothing cannot keep the device out.
+// Links that prove nothing cannot keep the device out.
 
 #[tokio::test]
 async fn a_link_that_says_nothing_is_closed_after_a_short_wait() {
@@ -1133,7 +1361,7 @@ async fn links_that_prove_nothing_cannot_keep_the_device_out() {
     assert!(agent.log().contains("closed to make room"));
 }
 
-// Item 4: dead links do not hold a place.
+// Dead links do not hold a place.
 
 #[tokio::test]
 async fn a_trusted_link_that_goes_quiet_is_pinged_and_then_dropped() {
@@ -1212,7 +1440,7 @@ async fn a_frame_over_the_size_limit_closes_the_link() {
     client.expect_closed().await;
 }
 
-/// Item 3: nobody else can bind the agent's address next to it, even when
+/// Nobody else can bind the agent's address next to it, even when
 /// asking to share. On the Windows this was written on that is refused with
 /// or without SO_EXCLUSIVEADDRUSE, so this test holds the result, not the
 /// option. Windows still lets another program bind `0.0.0.0` on the same
@@ -1340,7 +1568,7 @@ async fn the_server_itself_refuses_a_wildcard_and_binds_only_what_it_is_given() 
     assert_eq!(refused.err().unwrap().kind(), io::ErrorKind::InvalidInput);
 }
 
-// Item 1: who gets the places for links that have proved nothing.
+// Who gets the places for links that have proved nothing.
 
 #[tokio::test]
 async fn an_address_that_keeps_connecting_pushes_out_only_its_own_links() {
@@ -1387,7 +1615,7 @@ async fn an_address_that_keeps_connecting_pushes_out_only_its_own_links() {
 #[tokio::test]
 async fn a_link_from_this_pc_itself_is_refused_unless_the_agent_is_on_loopback() {
     assert!(is_own_address("127.0.0.1:5".parse().unwrap()));
-    // L3: only "not an address of this machine" lets a link in. A check that
+    // Only "not an address of this machine" lets a link in. A check that
     // fails for any other reason is no proof that the peer is somebody else.
     assert!(is_own(Ok(())));
     assert!(!is_own(Err(io::ErrorKind::AddrNotAvailable.into())));
@@ -1452,7 +1680,7 @@ async fn a_recorded_proof_replayed_on_a_new_link_is_refused() {
     replay.expect_refusal("unauthorized", Some("x1")).await;
 }
 
-// Item 9: unpairing closes a link that is open.
+// Unpairing closes a link that is open.
 
 #[tokio::test]
 async fn unpair_closes_a_trusted_link_and_pairing_can_start_over() {
@@ -1494,7 +1722,7 @@ async fn unpair_closes_a_trusted_link_and_pairing_can_start_over() {
     assert!(device.is_served().await);
 }
 
-/// Item 11: a flood of refused links does not fill the log.
+/// A flood of refused links does not fill the log.
 #[tokio::test]
 async fn refusals_are_logged_only_so_many_times_a_minute() {
     let agent = Agent::unpaired().await;
@@ -1514,7 +1742,7 @@ async fn refusals_are_logged_only_so_many_times_a_minute() {
     assert!(agent.log().contains("trusted:"));
 }
 
-/// Item 12: a trusted peer that stops reading does not hold its place.
+/// A trusted peer that stops reading does not hold its place.
 #[tokio::test]
 async fn a_trusted_peer_that_stops_reading_is_closed() {
     let waits = Waits {
@@ -1549,7 +1777,7 @@ async fn a_trusted_peer_that_stops_reading_is_closed() {
     );
 }
 
-/// Item 5: a listener that fails again and again is given up, to be bound anew.
+/// A listener that fails again and again is given up, to be bound anew.
 #[test]
 fn accept_errors_in_a_row_end_the_listener_and_a_success_starts_the_count_over() {
     let mut errors = AcceptErrors::default();
@@ -1592,7 +1820,7 @@ fn impatient(recheck: Duration) -> Waits {
     }
 }
 
-/// M1: `unpair` ends an offer that is out, even when its peer says nothing.
+/// `unpair` ends an offer that is out, even when its peer says nothing.
 #[tokio::test]
 async fn unpair_closes_a_link_that_is_waiting_for_a_press() {
     assert_eq!(Waits::default().recheck, Duration::from_secs(1));
@@ -1617,7 +1845,7 @@ async fn unpair_closes_a_link_that_is_waiting_for_a_press() {
     device.pair().await;
 }
 
-/// M1: an offer made in a pairing that was closed does not make a new one busy.
+/// An offer made in a pairing that was closed does not make a new one busy.
 #[tokio::test]
 async fn an_offer_from_an_earlier_pairing_gives_way_to_the_new_one() {
     // The agent never looks by itself in this test: only the takeover acts.
@@ -1639,7 +1867,7 @@ async fn an_offer_from_an_earlier_pairing_gives_way_to_the_new_one() {
     assert_eq!(agent.kept(), [token.as_str()]);
 }
 
-/// L1: "no" to an old offer does not close a pairing opened after it.
+/// "no" to an old offer does not close a pairing opened after it.
 #[tokio::test]
 async fn declining_an_old_offer_leaves_a_newer_pairing_open() {
     let agent = Agent::start(None, impatient(TOO_LONG * 6)).await;
@@ -1658,7 +1886,7 @@ async fn declining_an_old_offer_leaves_a_newer_pairing_open() {
     device.pair().await;
 }
 
-/// L7: the places for untrusted links are not the offer's. Links that say
+/// The places for untrusted links are not the offer's. Links that say
 /// nothing, from the offer's own address, do not push the offer out.
 #[tokio::test]
 async fn a_link_waiting_for_a_press_is_not_closed_to_make_room() {
@@ -1679,7 +1907,7 @@ async fn a_link_waiting_for_a_press_is_not_closed_to_make_room() {
     assert_eq!(agent.kept(), [token.as_str()]);
 }
 
-/// L7: who may have the offer, and what a "yes" on an offer that was taken
+/// Who may have the offer, and what a "yes" on an offer that was taken
 /// over is worth. Asked of the state itself, because over sockets the order
 /// of a late answer and a takeover cannot be set.
 #[tokio::test]
@@ -1700,7 +1928,7 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
     let shared = &server.shared;
     let (here, there): (IpAddr, IpAddr) =
         ("127.0.0.1".parse().unwrap(), "127.0.0.2".parse().unwrap());
-    let bell = || Arc::new(tokio::sync::Notify::new());
+    let bell = || Arc::new(super::Bell::default());
     let held = |window: &str| Accepted {
         token: Token::new(TOKEN).unwrap(),
         until: tokio::time::Instant::now() + Duration::from_secs(60),
@@ -1715,7 +1943,7 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
     );
     // The same address again takes the offer over, and the old link is rung out.
     assert!(shared.offer(3, here, "w1", &bell()));
-    timeout(TOO_LONG, first.notified())
+    timeout(TOO_LONG, first.rung())
         .await
         .expect("the old link was not closed");
 
@@ -1739,7 +1967,7 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
     assert!(shared.offer(6, here, "w3", &bell()));
 }
 
-/// L4: the token is read again every 15 seconds on the clock, and a frame
+/// The token is read again every 15 seconds on the clock, and a frame
 /// that arrives in between does not put that off.
 #[tokio::test]
 async fn frames_do_not_put_off_the_look_at_the_token() {
@@ -1765,7 +1993,7 @@ async fn frames_do_not_put_off_the_look_at_the_token() {
     assert!(agent.log().contains("no longer the stored one"));
 }
 
-/// L5: one read of the config that fails does not cost a trusted link.
+/// One read of the config that fails does not cost a trusted link.
 #[tokio::test]
 async fn one_failed_read_of_the_token_is_tried_again_before_the_link_is_closed() {
     let waits = Waits {
@@ -1796,7 +2024,7 @@ async fn one_failed_read_of_the_token_is_tried_again_before_the_link_is_closed()
     assert!(!log.contains("no longer the stored one"), "{log}");
 }
 
-/// L8: a trusted peer cannot fill the log with types the agent does not know.
+/// A trusted peer cannot fill the log with types the agent does not know.
 #[tokio::test]
 async fn unknown_types_are_logged_only_so_many_times_a_minute() {
     let agent = Agent::paired().await;
@@ -1811,4 +2039,40 @@ async fn unknown_types_are_logged_only_so_many_times_a_minute() {
         (1..=REFUSALS_LOGGED_PER_MINUTE as usize).contains(&logged),
         "{logged}"
     );
+}
+
+/// An `id` is the sender's to choose. A long one is not sent back twice in
+/// every answer: past 64 characters `re` is left out, before trust and after.
+#[tokio::test]
+async fn a_long_id_is_not_echoed_back() {
+    let agent = Agent::paired().await;
+    let long = "x".repeat(60_000);
+    let fits = "y".repeat(super::MAX_ID_ECHO);
+
+    let mut early = agent.connect().await;
+    let payload = json!({"action_id": "open-something"});
+    early.send("action.run", &long, None, payload).await;
+    let error = early.expect("error").await;
+    assert_eq!(error["payload"]["code"], "hello_required");
+    assert_eq!(error.get("re"), None);
+    assert_eq!(error["payload"].get("re"), None);
+    assert!(
+        error.to_string().len() < 600,
+        "{} bytes",
+        error.to_string().len()
+    );
+
+    let mut link = agent.trusted().await;
+    link.send("media.command", &long, None, json!({})).await;
+    let error = link.expect("error").await;
+    assert_eq!(error["payload"]["code"], "bad_payload");
+    assert_eq!(error.get("re"), None);
+    assert_eq!(error["payload"].get("re"), None);
+    assert!(error.to_string().len() < 600);
+
+    // An id of exactly the limit still comes back, in both places.
+    link.send("media.command", &fits, None, json!({})).await;
+    let error = link.expect("error").await;
+    assert_eq!(error["re"], fits.as_str());
+    assert_eq!(error["payload"]["re"], fits.as_str());
 }

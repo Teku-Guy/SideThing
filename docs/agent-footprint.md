@@ -40,3 +40,4 @@ merged until these are written down under the table:
 | 2026-12-21 | WebSocket server with token check and pairing (#34), listening on loopback, one new unpaired link opened every second | desktop | 7.9 MB | 0.07% | No |
 | 2026-12-21 | Pairing only while opened on the PC, HMAC-SHA256 proofs both ways, link caps and keepalive (#34), same measurement as the row above | desktop | 8.0 MB | 0.07% | No |
 | 2026-12-21 | Same build line after the security and spec reviews (#34): paired, one trusted link held open, plus one full login (hello, challenge, proof, hello) on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.33% | No |
+| 2026-12-22 | After the pre-merge reviews (#34): OS file lock, shared store reads, a ping every 15 s. Paired, one trusted link held open, plus one full login on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.34% | No |

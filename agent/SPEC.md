@@ -31,7 +31,11 @@ limit is not measured yet (guess). The programs are not code-signed.
   an address, nothing is served. A handshake that carries an `Origin` header is
   refused, so a web page open on the PC cannot reach the agent. Frames up to
   64 KiB. On Windows the socket is bound with `SO_EXCLUSIVEADDRUSE`. After 5
-  accept errors in a row the listener is given up and bound again.
+  accept errors in a row the listener is given up, every link it started is
+  closed, and it is bound again; a pairing that was under way ends with it, and
+  the device is offered a token again while pairing is still open. That
+  accepting fails at all when the USB link is unplugged is a guess: nobody has
+  seen yet what Windows does then (guess).
 - Auth, as in the "Auth and pairing" part of
   [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md): the core's `hello` (its
   `role`, `from`, `version` and `nonce` are checked) is answered with a
@@ -39,15 +43,23 @@ limit is not measured yet (guess). The programs are not code-signed.
   and nothing else is read until the core's proof is right. A paired link never
   carries the token. Errors follow the rule of the "Errors" part: `re` in the
   envelope and the payload, `bad_frame` for a bad envelope and `bad_payload` for
-  a payload that does not fit.
+  a payload that does not fit. An `id` longer than 64 bytes is not repeated as `re`.
 - Pairing: an agent with no token offers one only while the person at the PC
   has opened pairing with `side-agent-setup.exe pair`, which is good for 2
-  minutes. That command writes the time and a random id into a `pairing-open`
-  file next to the config; the agent looks for it when a core says hello. One
+  minutes. That command writes the time and a random id into a file next to the
+  config, named after it (`local.toml.pairing-open`), so two configs in one
+  folder do not open each other's pairing; the agent looks for it when a core
+  says hello. One
   offer is out at a time; the same address asking again takes its own offer
-  over. The token is written to the config only after the device has accepted
-  and proved it, only if the pairing it was offered in is still the open one,
-  and never over another token. Until then it is held in memory, until 2
+  over. Before an offer goes out the agent looks once more that the pairing is
+  still open and that no token was stored meanwhile. The token is written to
+  the config only after the device has accepted and proved it, only within 2
+  minutes of the offer, only if the pairing it was offered in is still the open
+  one, and never over another token; the same token proved on a second link
+  counts as stored. A link is trusted only if the token it proved is still the
+  stored one after the proof, so nothing becomes trusted once `unpair` has
+  returned. A pairing file that cannot be removed is an error, for `unpair` too
+  ("pairing may still be open"), and then no token is stored. Until then it is held in memory, until 2
   minutes after the offer was sent, so a link lost in between is made good by
   the device's next link. `side-agent-setup.exe unpair` removes the token and
   ends a pairing that is under way; so does running `pair` again. A link with
@@ -60,11 +72,13 @@ limit is not measured yet (guess). The programs are not code-signed.
   At most 3 untrusted links, counted from the TCP accept; one more closes the
   oldest link of the source address that holds the most. At most 2 trusted
   links, and one more replaces the oldest. Untrusted links never push a trusted
-  one out. A trusted link that is silent for 15 seconds is pinged and closed
-  after 15 more; it is closed when a frame cannot be sent within 5 seconds, and
-  at most 15 seconds after the stored token stops being the one it proved: the
-  token is read every 15 seconds whatever arrives in between, and a read that
-  fails is tried once more a second later before the link is closed. Lines
+  one out. A trusted link gets a ping every 15 seconds, whatever else is sent or
+  heard, and is closed when one is due and nothing was heard since the one
+  before; it is closed when a frame cannot be sent within 5 seconds, and
+  about 15 seconds at most after the stored token stops being the one it proved:
+  the token is read every 15 seconds whatever arrives in between (16 seconds
+  when that read fails and is tried once more a second later, plus the time the
+  read itself takes). Lines
   about refused links, bad frames and unknown types are logged at most 10 times
   a minute between them.
 - Links from this PC: unless `listen` is a loopback address, a link whose
@@ -82,16 +96,20 @@ limit is not measured yet (guess). The programs are not code-signed.
   every 15 seconds on an open one, so `unpair`, or removing the `token` line,
   unpairs without a restart. `rig` and `listen` are read when the agent starts
   listening, so changing those does need one. The rig name is `rig` under
-  `[agent]`, or else `SIDETHING_RIG`, or else `desktop`. Writers take turns
-  through a `local.toml.lock` file (one older than 30 seconds, or dated in the
-  future, is taken for a crash's and replaced; `.new.` files older than a minute
-  are removed); the token is written to a
+  `[agent]`, or else `SIDETHING_RIG`, or else `desktop`. Writers (`pair`, `unpair` and the agent) take turns through the
+  operating system's lock on a `local.toml.lock` file (`File::try_lock`, which
+  needs Rust 1.89 or newer): it goes with its holder, so a crash leaves nothing
+  to clean up, and nobody takes a lock that is held. A writer waits up to 2
+  seconds for it. The file stays, empty. `.new.` files older than a minute are
+  removed. Reads of the store for links are shared: one runs at a time and at
+  most one more waits, however many links ask; the token is written to a
   `local.toml.new.<pid>.<n>` file, flushed to disk and moved over the old
   config, on a thread of its own. Nothing sets or checks who may write these
   files: under `%LOCALAPPDATA%` Windows lets only this person's programs, and a
   config named by `SIDETHING_CONFIG` is only as closed as its folder. If the
   config is inside a git work tree the agent and `pair` say so; the repo's
-  `.gitignore` covers `config/local.toml*` and `config/pairing-open`.
+  `.gitignore` covers `config/local.toml*`, which takes in the lock, the pairing
+  file and the half-written files.
   While the file or the address is not there yet, the agent says so once and
   tries again every 5 seconds. Whether the address comes back by itself after
   the Car Thing is unplugged and plugged back in is not checked on hardware
@@ -161,7 +179,8 @@ In use:
   gives. `tokio` already brings this version.
 - `hmac` and `sha2` come in through `sidething-protocol`, which computes the proofs;
   the reason is in its SPEC.
-- Tests only: `serde_json` to build and read frames, `tokio`'s `macros` for `#[tokio::test]`.
+- Tests only: `serde_json` to build and read frames, and two more `tokio` features:
+  `macros` for `#[tokio::test]` and `io-util` to read a raw TCP stream to its end.
 
 Still to come:
 - `windows` (Microsoft's crate) for GSMTC, Core Audio, power.

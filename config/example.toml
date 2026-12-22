@@ -20,7 +20,8 @@ listen = "<desktop-usb-ip>:7420"
 #                 # one in. To pair: run `side-agent-setup.exe pair`, then accept on
 #                 # the Car Thing within 2 minutes. To unpair: `side-agent-setup.exe
 #                 # unpair`, or delete the line. Pairing and unpairing need no
-#                 # restart: an open link is closed at most 15 seconds later.
+#                 # restart: no new link is trusted, and an open one is closed about 15
+#                 # seconds later at most.
 
 [[rigs]]
 name = "desktop"

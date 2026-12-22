@@ -18,10 +18,11 @@ use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
@@ -58,6 +59,28 @@ pub const MAX_TRUSTED: usize = 2;
 const ROLE: &str = "agent";
 const CORE_ROLE: &str = "core";
 
+/// How long pairing stays open after the person at the PC opens it.
+pub const PAIRING_OPEN_MS: u64 = 120_000;
+
+/// A pairing as the person at the PC opened it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opening {
+    /// Unix milliseconds.
+    pub opened_ms: u64,
+    /// New for every opening, so an offer knows which pairing it was made in.
+    pub id: String,
+}
+
+impl Opening {
+    /// Its id, while it was opened no more than [`PAIRING_OPEN_MS`] ago. A
+    /// time in the future is not believed, so a bad file cannot hold pairing
+    /// open.
+    pub fn fresh_at(&self, now_ms: u64) -> Option<String> {
+        let fresh = self.opened_ms <= now_ms && now_ms - self.opened_ms <= PAIRING_OPEN_MS;
+        fresh.then(|| self.id.clone())
+    }
+}
+
 /// Why a token was not kept.
 #[derive(Debug)]
 pub enum KeepError {
@@ -78,14 +101,13 @@ pub trait Store: Send + Sync + 'static {
     /// Keep the token of a device that has just paired, if `window` is still
     /// the open pairing and there is no token yet, and close the pairing.
     fn keep(&self, token: &Token, window: &str) -> Result<(), KeepError>;
-    /// The pairing the person at the PC opened, by its id, while it is fresh.
-    fn pairing_window(&self, now_ms: u64) -> Option<String>;
-    /// Whether that pairing has not been closed since. Its age is judged
-    /// when the offer is made, not here, so a slow press still counts.
-    fn window_exists(&self, window: &str) -> bool;
+    /// The pairing the person at the PC opened, as it is on disk: when it was
+    /// opened and its id. The server judges its age.
+    fn opening(&self) -> Option<Opening>;
     /// The device declined: close that pairing, if it is still the open one.
-    /// A pairing opened since is somebody else's and stays open.
-    fn close_pairing(&self, window: &str);
+    /// A pairing opened since is somebody else's and stays open. An error
+    /// means pairing may still be open.
+    fn close_pairing(&self, window: &str) -> io::Result<()>;
 }
 
 /// One line for the agent's log.
@@ -237,11 +259,31 @@ fn exclusive(socket: &TcpSocket) -> io::Result<()> {
     }
 }
 
+/// What closes a link from outside, with the reason for the log.
+#[derive(Default)]
+struct Bell {
+    notify: Notify,
+    why: OnceLock<&'static str>,
+}
+
+impl Bell {
+    /// Close the link this bell belongs to. The first reason given is kept.
+    fn ring(&self, why: &'static str) {
+        let _ = self.why.set(why);
+        self.notify.notify_one();
+    }
+
+    async fn rung(&self) -> &'static str {
+        self.notify.notified().await;
+        self.why.get().copied().unwrap_or("closed")
+    }
+}
+
 /// The links that are open, oldest first, each with the bell that closes it.
 #[derive(Default)]
 struct Links {
-    untrusted: VecDeque<(u64, IpAddr, Arc<Notify>)>,
-    trusted: VecDeque<(u64, Arc<Notify>)>,
+    untrusted: VecDeque<(u64, IpAddr, Arc<Bell>)>,
+    trusted: VecDeque<(u64, Arc<Bell>)>,
 }
 
 /// The link that has an offer out and is waiting for a press.
@@ -250,10 +292,11 @@ struct Offering {
     from: IpAddr,
     /// The pairing the offer was made in.
     window: String,
-    bell: Arc<Notify>,
+    bell: Arc<Bell>,
 }
 
 /// A token the device accepted but has not proved yet.
+#[derive(Clone)]
 struct Accepted {
     token: Token,
     /// Two minutes after the offer was sent, whenever the answer came.
@@ -288,6 +331,93 @@ struct Shared {
     links: Mutex<Links>,
     pairing: Mutex<Pairing>,
     refusals: Mutex<Refusals>,
+    reads: Mutex<Reads>,
+    seen: watch::Sender<(u64, Seen)>,
+}
+
+/// What the store holds, as one read found it.
+#[derive(Clone)]
+struct Seen {
+    /// The error as text, so that every link that waited can have it.
+    token: Result<Option<Token>, String>,
+    opening: Option<Opening>,
+}
+
+/// Reads of the store. One runs at a time, and at most one more is asked for
+/// behind it, however many links are waiting: a link that is closed while it
+/// waits leaves nothing queued.
+#[derive(Default)]
+struct Reads {
+    /// The number of the read that is running, or of the last one that ran.
+    started: u64,
+    running: bool,
+    /// Somebody asked while a read was running, and needs one that starts
+    /// after that.
+    again: bool,
+}
+
+/// What the store holds now: the result of a read that started after this
+/// was called, shared with every other link that asked in the meantime.
+async fn see(shared: &Arc<Shared>) -> Seen {
+    let mut done = shared.seen.subscribe();
+    let wanted = {
+        let mut reads = locked(&shared.reads);
+        if reads.running {
+            reads.again = true;
+            reads.started + 1
+        } else {
+            reads.running = true;
+            reads.started += 1;
+            tokio::spawn(read_store(Arc::clone(shared)));
+            reads.started
+        }
+    };
+    loop {
+        {
+            let (number, seen) = &*done.borrow_and_update();
+            if *number >= wanted {
+                return seen.clone();
+            }
+        }
+        if done.changed().await.is_err() {
+            let token = Err("the agent is stopping".to_string());
+            return Seen {
+                token,
+                opening: None,
+            };
+        }
+    }
+}
+
+/// Runs by itself, not inside a link, so that closing a link never leaves a
+/// read half done or queued.
+async fn read_store(shared: Arc<Shared>) {
+    loop {
+        let store = Arc::clone(&shared.store);
+        let read = off_thread(move || Seen {
+            token: store.token().map_err(|error| error.to_string()),
+            opening: store.opening(),
+        });
+        let seen = read.await.unwrap_or_else(|| Seen {
+            token: Err("the read did not run".to_string()),
+            opening: None,
+        });
+        let (number, more) = {
+            let mut reads = locked(&shared.reads);
+            let number = reads.started;
+            let more = reads.again;
+            reads.again = false;
+            match more {
+                true => reads.started += 1,
+                false => reads.running = false,
+            }
+            (number, more)
+        };
+        shared.seen.send_replace((number, seen));
+        if !more {
+            return;
+        }
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -336,8 +466,8 @@ impl Shared {
     /// A place for a new link. When they are all taken, the source address
     /// that holds the most gives up its oldest, so an address that floods
     /// pushes out its own links before anyone else's.
-    fn admit(&self, link: u64, from: IpAddr) -> Arc<Notify> {
-        let bell = Arc::new(Notify::new());
+    fn admit(&self, link: u64, from: IpAddr) -> Arc<Bell> {
+        let bell = Arc::new(Bell::default());
         let mut links = locked(&self.links);
         if links.untrusted.len() >= MAX_UNTRUSTED {
             let held = |ip: &IpAddr| links.untrusted.iter().filter(|(_, at, _)| at == ip).count();
@@ -348,7 +478,7 @@ impl Shared {
                 .iter()
                 .position(|(_, ip, _)| Some(held(ip)) == most);
             if let Some((_, _, rung)) = oldest.and_then(|at| links.untrusted.remove(at)) {
-                rung.notify_one();
+                rung.ring("closed to make room for a newer link that has proved nothing yet");
             }
         }
         links.untrusted.push_back((link, from, Arc::clone(&bell)));
@@ -363,13 +493,13 @@ impl Shared {
 
     /// The link proved the token. It may take the place of the oldest link
     /// that did so before it, never the other way round.
-    fn trust(&self, link: u64, bell: Arc<Notify>) {
+    fn trust(&self, link: u64, bell: Arc<Bell>) {
         let mut links = locked(&self.links);
         links.untrusted.retain(|(id, ..)| *id != link);
         links.trusted.push_back((link, bell));
         if links.trusted.len() > MAX_TRUSTED {
             if let Some((_, oldest)) = links.trusted.pop_front() {
-                oldest.notify_one();
+                oldest.ring("replaced by a newer trusted link");
             }
         }
     }
@@ -390,9 +520,26 @@ impl Shared {
         }
     }
 
+    /// Ring every bell: the listener is given up, and its links go with it.
+    /// A new listener starts with its own count of links and its own pairing.
+    fn close_all(&self) {
+        let links = locked(&self.links);
+        let bells = links.untrusted.iter().map(|(_, _, bell)| bell);
+        for bell in bells.chain(links.trusted.iter().map(|(_, bell)| bell)) {
+            bell.ring("closed with its listener, which was given up");
+        }
+        drop(links);
+        let mut pairing = locked(&self.pairing);
+        if let Some(out) = pairing.offering.take() {
+            out.bell
+                .ring("closed with its listener, which was given up");
+        }
+        pairing.accepted = None;
+    }
+
     /// The token a device accepted and has yet to prove, while it is fresh,
-    /// with the pairing it was offered in.
-    fn accepted(&self) -> Option<(Token, String)> {
+    /// with the pairing it was offered in and when it runs out.
+    fn accepted(&self) -> Option<Accepted> {
         let mut pairing = locked(&self.pairing);
         if pairing
             .accepted
@@ -401,8 +548,7 @@ impl Shared {
         {
             pairing.accepted = None;
         }
-        let held = pairing.accepted.as_ref()?;
-        Some((held.token.clone(), held.window.clone()))
+        pairing.accepted.clone()
     }
 
     /// Take the place of the link with an offer out, when this link may: there
@@ -411,7 +557,7 @@ impl Shared {
     /// `window`, the open one. A link that is replaced is closed. False when
     /// another address has an offer out in this pairing, or a token accepted
     /// in it waits for its proof.
-    fn offer(&self, link: u64, from: IpAddr, window: &str, bell: &Arc<Notify>) -> bool {
+    fn offer(&self, link: u64, from: IpAddr, window: &str, bell: &Arc<Bell>) -> bool {
         let mut pairing = locked(&self.pairing);
         let waiting = pairing
             .accepted
@@ -426,7 +572,8 @@ impl Shared {
             if out.from != from && out.window == window {
                 return false;
             }
-            out.bell.notify_one();
+            out.bell
+                .ring("its pairing offer was taken over by a newer link");
         }
         // Cleared when this link ends, whatever way it ends.
         pairing.offering = Some(Offering {
@@ -464,7 +611,8 @@ impl Shared {
 }
 
 /// Counts accept errors that follow each other. A listener whose address has
-/// gone away, as when the USB link is unplugged, fails every time: after
+/// gone away, as when the USB link is unplugged, may fail every time (guess:
+/// nobody has seen yet what Windows does to `accept` then): after
 /// [`MAX_ACCEPT_ERRORS`] it is given up, so the caller can bind again.
 #[derive(Default)]
 struct AcceptErrors(u32);
@@ -519,6 +667,14 @@ impl Server {
                 said: 0,
                 unsaid: 0,
             }),
+            reads: Mutex::default(),
+            seen: watch::Sender::new((
+                0,
+                Seen {
+                    token: Err("not read yet".to_string()),
+                    opening: None,
+                },
+            )),
         };
         Ok(Server {
             listener,
@@ -533,11 +689,32 @@ impl Server {
 
     /// Serve links for as long as the listener works. Returns the error when
     /// accepting has failed [`MAX_ACCEPT_ERRORS`] times in a row: the address
-    /// is probably gone, and the caller binds again when it is back.
+    /// is probably gone, and the caller binds again when it is back. Every
+    /// link this listener started is closed before it returns, so that none
+    /// lives on next to the new listener's.
     pub async fn run(self) -> io::Error {
+        self.run_with(async |listener| listener.accept().await)
+            .await
+    }
+
+    /// [`Server::run`], with the accepting left to the caller, so a test can
+    /// make it fail.
+    async fn run_with(
+        self,
+        accept: impl AsyncFn(&TcpListener) -> io::Result<(TcpStream, SocketAddr)>,
+    ) -> io::Error {
+        let error = self.accept_links(accept).await;
+        self.shared.close_all();
+        error
+    }
+
+    async fn accept_links(
+        &self,
+        accept: impl AsyncFn(&TcpListener) -> io::Result<(TcpStream, SocketAddr)>,
+    ) -> io::Error {
         let mut errors = AcceptErrors::default();
         loop {
-            let accepted = self.listener.accept().await;
+            let accepted = accept(&self.listener).await;
             let give_up = errors.note(accepted.is_err());
             let (stream, peer) = match accepted {
                 Ok(link) => link,
@@ -545,7 +722,7 @@ impl Server {
                 Err(error) => {
                     self.shared
                         .say(&format!("could not accept a link: {error}"));
-                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    tokio::time::sleep(self.shared.waits.recheck).await;
                     continue;
                 }
             };
@@ -560,9 +737,9 @@ impl Server {
             let bell = shared.admit(id, peer.ip().to_canonical());
             tokio::spawn(async move {
                 let link = pin!(serve(stream, peer, id, Arc::clone(&bell), &shared));
-                let rung = pin!(bell.notified());
-                if let Either::Right(_) = select(link, rung).await {
-                    shared.say_refusal(&format!("link {peer}: closed to make room"));
+                let rung = pin!(bell.rung());
+                if let Either::Right((why, _)) = select(link, rung).await {
+                    shared.say_refusal(&format!("link {peer}: {why}"));
                 }
                 shared.forget(id);
             });
@@ -593,7 +770,7 @@ async fn serve(
     stream: TcpStream,
     peer: SocketAddr,
     id: u64,
-    bell: Arc<Notify>,
+    bell: Arc<Bell>,
     shared: &Arc<Shared>,
 ) {
     // Small buffers: the frames are small and the agent's memory is counted.
@@ -632,7 +809,7 @@ async fn serve(
 /// Why a link is closed before it is trusted.
 struct Refusal {
     /// The `code` of the `error` that says so. None closes without a word.
-    code: Option<&'static str>,
+    code: Option<Code>,
     /// For the log. Never holds a token, nor text the other side chose.
     line: String,
     /// The `id` of the frame being answered.
@@ -640,7 +817,7 @@ struct Refusal {
 }
 
 impl Refusal {
-    fn new(code: &'static str, line: impl Into<String>, re: Option<String>) -> Refusal {
+    fn new(code: Code, line: impl Into<String>, re: Option<String>) -> Refusal {
         Refusal {
             code: Some(code),
             line: line.into(),
@@ -650,7 +827,7 @@ impl Refusal {
 
     fn bad_frame(error: DecodeError) -> Refusal {
         let line = format!("bad frame ({:?})", error.kind());
-        Refusal::new(code_for(&error), line, error.id)
+        Refusal::new(Code::of(&error), line, error.id)
     }
 
     fn silent(line: &str) -> Refusal {
@@ -662,31 +839,73 @@ impl Refusal {
     }
 }
 
-/// `bad_payload` when the envelope was fine and the payload did not fit its
-/// type, `bad_frame` for anything wrong with the envelope itself: the same
-/// split the device core makes on the UI link.
-fn code_for(error: &DecodeError) -> &'static str {
-    match error.kind() {
-        ErrorKind::InvalidPayload => "bad_payload",
-        _ => "bad_frame",
+/// The `code` of an `error` the agent sends. PROTOCOL.md lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Code {
+    BadFrame,
+    BadPayload,
+    HelloRequired,
+    BadHello,
+    Unauthorized,
+    NotPaired,
+    PairingBusy,
+    PairingDeclined,
+    PairingFailed,
+    Unavailable,
+}
+
+impl Code {
+    /// `bad_payload` when the envelope was fine and the payload did not fit
+    /// its type, `bad_frame` for anything wrong with the envelope itself: the
+    /// same split the device core makes on the UI link.
+    fn of(error: &DecodeError) -> Code {
+        match error.kind() {
+            ErrorKind::InvalidPayload => Code::BadPayload,
+            _ => Code::BadFrame,
+        }
+    }
+
+    /// As it goes on the wire.
+    fn name(self) -> &'static str {
+        match self {
+            Code::BadFrame => "bad_frame",
+            Code::BadPayload => "bad_payload",
+            Code::HelloRequired => "hello_required",
+            Code::BadHello => "bad_hello",
+            Code::Unauthorized => "unauthorized",
+            Code::NotPaired => "not_paired",
+            Code::PairingBusy => "pairing_busy",
+            Code::PairingDeclined => "pairing_declined",
+            Code::PairingFailed => "pairing_failed",
+            Code::Unavailable => "unavailable",
+        }
+    }
+
+    /// All a peer that is not trusted is told. What went wrong on this PC,
+    /// such as the text of a disk error, stays in the log.
+    fn told(self) -> &'static str {
+        match self {
+            Code::BadFrame => "the frame is not a valid protocol v0 envelope",
+            Code::BadPayload => "the payload does not fit the frame's type",
+            Code::HelloRequired => "the first frame must be hello",
+            Code::BadHello => "the hello must come from a device core, with a version and a nonce",
+            Code::Unauthorized => "not authorized",
+            Code::NotPaired => "this agent is not paired, and pairing is not open on the PC",
+            Code::PairingBusy => "another link is pairing",
+            Code::PairingDeclined => "the device declined to pair",
+            Code::PairingFailed => "the agent could not finish pairing; its log says why",
+            Code::Unavailable => "the agent cannot read its config; its log says why",
+        }
     }
 }
 
-/// All a peer that is not trusted is told. What went wrong on this PC, such
-/// as the text of a disk error, stays in the log.
-fn told(code: &str) -> &'static str {
-    match code {
-        "bad_frame" => "the frame is not a valid protocol v0 envelope",
-        "bad_payload" => "the payload does not fit the frame's type",
-        "hello_required" => "the first frame must be hello",
-        "bad_hello" => "the hello must come from a device core, with a version and a nonce",
-        "not_paired" => "this agent is not paired, and pairing is not open on the PC",
-        "pairing_busy" => "another link is being offered pairing",
-        "pairing_declined" => "the device declined to pair",
-        "pairing_failed" => "the agent could not finish pairing; its log says why",
-        "unavailable" => "the agent cannot read its config; its log says why",
-        _ => "not authorized",
-    }
+/// The longest `id` the agent repeats as `re`. A frame's `id` is the sender's
+/// to choose, and it would otherwise come back twice in every answer, however
+/// long. A longer one is not repeated at all: half an id answers nothing.
+pub const MAX_ID_ECHO: usize = 64;
+
+fn echo(id: Option<String>) -> Option<String> {
+    id.filter(|id| id.len() <= MAX_ID_ECHO)
 }
 
 /// What came in on a link.
@@ -700,7 +919,7 @@ struct Link {
     socket: WebSocketStream<TcpStream>,
     peer: SocketAddr,
     id: u64,
-    bell: Arc<Notify>,
+    bell: Arc<Bell>,
     shared: Arc<Shared>,
 }
 
@@ -713,43 +932,45 @@ impl Link {
         let hello_id = Some(envelope.id);
         let Payload::Hello(hello) = envelope.payload else {
             let line = "the first frame was not hello";
-            return Err(Refusal::new("hello_required", line, hello_id));
+            return Err(Refusal::new(Code::HelloRequired, line, hello_id));
         };
         let is_core = hello.role == CORE_ROLE && envelope.from == Source::Device;
         let core_nonce = match hello.nonce.clone() {
             Some(nonce) if is_core && !hello.version.is_empty() => nonce,
             _ => {
                 let line = "a hello that is not a device core's, or has no version or nonce";
-                return Err(Refusal::new("bad_hello", line, hello_id));
+                return Err(Refusal::new(Code::BadHello, line, hello_id));
             }
         };
 
-        let stored = self.stored_token().await.map_err(|error| {
+        let seen = see(&self.shared).await;
+        let stored = seen.token.clone().map_err(|error| {
             let line = format!("could not read the token: {error}");
-            Refusal::new("unavailable", line, hello_id.clone())
+            Refusal::new(Code::Unavailable, line, hello_id.clone())
         })?;
-        // `window` is the pairing a token that is not stored yet came from,
-        // and `asked` the frame the challenge answers.
-        let (token, window, asked) = match (stored, self.shared.accepted()) {
+        // `offered` is set for a token that is not stored yet: the pairing it
+        // came from and when it runs out. `asked` is the frame the challenge
+        // answers.
+        let (token, offered, asked) = match (stored, self.shared.accepted()) {
             (Some(token), _) => (token, None, hello_id.clone()),
-            (None, Some((token, window))) => (token, Some(window), hello_id.clone()),
+            (None, Some(held)) => (held.token.clone(), Some(held), hello_id.clone()),
             (None, None) => {
-                let (token, window, answer_id) = self.pair(&hello_id).await?;
-                (token, Some(window), Some(answer_id))
+                let (held, answer_id) = self.pair(&seen, &hello_id).await?;
+                (held.token.clone(), Some(held), Some(answer_id))
             }
         };
-        if let Some(window) = &window {
+        if let Some(held) = &offered {
             // `unpair`, or pairing opened anew, takes back what was offered.
-            if !self.window_is_open(window).await {
+            if !self.window_is_open(&held.window).await {
                 self.shared.drop_accepted(&token);
                 let line = "the pairing this token was offered in is closed";
-                return Err(Refusal::new("not_paired", line, asked));
+                return Err(Refusal::new(Code::NotPaired, line, asked));
             }
         }
 
         let agent_nonce = Nonce::from_bytes(&random().map_err(|error| {
             let line = format!("could not make a nonce: {error}");
-            Refusal::new("unavailable", line, hello_id.clone())
+            Refusal::new(Code::Unavailable, line, hello_id.clone())
         })?);
         let challenge = Payload::AuthChallenge(AuthChallengePayload {
             proof: proof(&token, Prover::Agent, &core_nonce, &agent_nonce),
@@ -770,12 +991,18 @@ impl Link {
                     && theirs.proof == expected => {}
             _ => {
                 let line = "the proof of the token is missing or wrong";
-                return Err(Refusal::new("unauthorized", line, asked));
+                return Err(Refusal::new(Code::Unauthorized, line, asked));
             }
         }
 
-        if let Some(window) = window {
-            self.keep(&token, window, &asked).await?;
+        if let Some(held) = offered {
+            self.keep(held, &asked).await?;
+        }
+        // The token was read at the hello, and `unpair` may have run since.
+        // What is trusted is the token that is stored now.
+        if !matches!(see(&self.shared).await.token, Ok(Some(stored)) if stored == token) {
+            let line = "the token it proved is no longer the stored one";
+            return Err(Refusal::new(Code::Unauthorized, line, asked));
         }
         let answer = Payload::Hello(HelloPayload {
             role: ROLE.to_string(),
@@ -793,22 +1020,22 @@ impl Link {
         Ok(token)
     }
 
-    /// Whether the pairing with this id is still the open one.
+    /// Whether the pairing with this id is still the open one, whatever its age.
     async fn window_is_open(&self, window: &str) -> bool {
-        let (store, id) = (Arc::clone(&self.shared.store), window.to_string());
-        off_thread(move || store.window_exists(&id)).await == Some(true)
+        let seen = see(&self.shared).await;
+        seen.opening.is_some_and(|open| open.id == window)
     }
 
     /// Whether the stored token is still `token`. One read that fails is tried
     /// again a moment later, so a file that was being replaced costs nothing.
     async fn still_paired(&self, token: &Token) -> bool {
-        let mut read = self.stored_token().await;
+        let mut read = see(&self.shared).await.token;
         if let Err(error) = &read {
             self.say(&format!(
                 "could not read the config, trying once more: {error}"
             ));
             tokio::time::sleep(self.shared.waits.recheck).await;
-            read = self.stored_token().await;
+            read = see(&self.shared).await.token;
         }
         match read {
             Ok(stored) if stored.as_ref() == Some(token) => true,
@@ -823,43 +1050,53 @@ impl Link {
         }
     }
 
-    async fn stored_token(&self) -> io::Result<Option<Token>> {
-        let store = Arc::clone(&self.shared.store);
-        off_thread(move || store.token())
-            .await
-            .unwrap_or_else(|| Err(io::Error::other("the read did not run")))
-    }
-
     /// Offer a new token, if the person at the PC opened pairing, and return
-    /// it with its pairing and the `id` of the answer when the device says
-    /// yes. Nothing is stored here: that waits for the device's proof.
+    /// it, as accepted, with the `id` of the answer when the device says yes.
+    /// Nothing is stored here: that waits for the device's proof.
     async fn pair(
         &mut self,
+        seen: &Seen,
         hello_id: &Option<String>,
-    ) -> Result<(Token, String, String), Refusal> {
-        let (store, now) = (Arc::clone(&self.shared.store), self.shared.clock.now_ms());
-        let Some(window) = off_thread(move || store.pairing_window(now))
-            .await
-            .flatten()
-        else {
+    ) -> Result<(Accepted, String), Refusal> {
+        let now = self.shared.clock.now_ms();
+        let Some(window) = seen.opening.as_ref().and_then(|open| open.fresh_at(now)) else {
             let line = "not paired, and pairing is not open";
-            return Err(Refusal::new("not_paired", line, hello_id.clone()));
+            return Err(Refusal::new(Code::NotPaired, line, hello_id.clone()));
         };
         // Everything after this has to fit in the time from here on, however
         // late the answer comes: the offer, the press and the proof.
         let until = Instant::now() + self.shared.waits.pairing;
         let from = self.peer.ip().to_canonical();
         // Decided under the lock: another link may have been offered or have
-        // accepted while the pairing file was read.
+        // accepted meanwhile.
         if !self.shared.offer(self.id, from, &window, &self.bell) {
             let line = "another link is pairing";
-            return Err(Refusal::new("pairing_busy", line, hello_id.clone()));
+            return Err(Refusal::new(Code::PairingBusy, line, hello_id.clone()));
         }
         self.shared.set_aside(self.id);
+        // What was read at the hello may be old by now: another link may have
+        // finished pairing since, or the person may have closed pairing. An
+        // offer sent then would put a token on the device that pairs nothing.
+        let now_seen = see(&self.shared).await;
+        match now_seen.token {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                let line = "another link finished pairing first";
+                return Err(Refusal::new(Code::PairingBusy, line, hello_id.clone()));
+            }
+            Err(error) => {
+                let line = format!("could not read the token: {error}");
+                return Err(Refusal::new(Code::Unavailable, line, hello_id.clone()));
+            }
+        }
+        if !now_seen.opening.is_some_and(|open| open.id == window) {
+            let line = "pairing was closed on the PC before the offer went out";
+            return Err(Refusal::new(Code::NotPaired, line, hello_id.clone()));
+        }
 
         let token = Token::from_bytes(&random().map_err(|error| {
             let line = format!("could not make a token: {error}");
-            Refusal::new("pairing_failed", line, hello_id.clone())
+            Refusal::new(Code::PairingFailed, line, hello_id.clone())
         })?);
         let offer = Payload::PairOffer(PairOfferPayload {
             rig: self.shared.rig.clone(),
@@ -883,7 +1120,7 @@ impl Link {
             }
             if !self.window_is_open(&window).await {
                 let line = "pairing was closed on the PC while the offer was out";
-                return Err(Refusal::new("not_paired", line, hello_id.clone()));
+                return Err(Refusal::new(Code::NotPaired, line, hello_id.clone()));
             }
         };
         let answer = answer.ok_or_else(|| Refusal::silent("closed without pairing"))?;
@@ -895,41 +1132,50 @@ impl Link {
             }
             _ => {
                 let line = "expected pair.answer to the offer";
-                return Err(Refusal::new("unauthorized", line, asked));
+                return Err(Refusal::new(Code::Unauthorized, line, asked));
             }
         };
         if !accepted {
             let (store, declined) = (Arc::clone(&self.shared.store), window.clone());
-            off_thread(move || store.close_pairing(&declined)).await;
+            let closed = off_thread(move || store.close_pairing(&declined)).await;
+            if let Some(Err(error)) = closed {
+                self.say(&format!("pairing may still be open: {error}"));
+            }
             let line = "the device declined to pair";
-            return Err(Refusal::new("pairing_declined", line, asked));
+            return Err(Refusal::new(Code::PairingDeclined, line, asked));
         }
 
         let held = Accepted {
-            token: token.clone(),
+            token,
             until,
-            window: window.clone(),
+            window,
         };
-        if !self.shared.accept(self.id, held) {
+        if !self.shared.accept(self.id, held.clone()) {
             let line = "the offer was taken over by a newer link";
-            return Err(Refusal::new("unauthorized", line, asked));
+            return Err(Refusal::new(Code::Unauthorized, line, asked));
         }
         self.say("the device accepted; waiting for it to prove the token");
-        Ok((token, window, envelope.id))
+        Ok((held, envelope.id))
     }
 
     /// The device has the token: write it down, which also closes pairing.
-    async fn keep(
-        &mut self,
-        token: &Token,
-        window: String,
-        asked: &Option<String>,
-    ) -> Result<(), Refusal> {
-        let (store, kept) = (Arc::clone(&self.shared.store), token.clone());
-        let outcome = off_thread(move || store.keep(&kept, &window)).await;
+    async fn keep(&mut self, held: Accepted, asked: &Option<String>) -> Result<(), Refusal> {
+        // The two minutes ran from the offer. They are over for the proof as
+        // well, not only for the press.
+        if Instant::now() >= held.until {
+            self.shared.drop_accepted(&held.token);
+            let line = "the proof came after the offer's time was up";
+            return Err(Refusal::new(Code::NotPaired, line, asked.clone()));
+        }
+        let (store, token, window) = (
+            Arc::clone(&self.shared.store),
+            held.token.clone(),
+            held.window,
+        );
+        let outcome = off_thread(move || store.keep(&token, &window)).await;
         let refusal = match outcome {
             Some(Ok(())) => {
-                self.shared.drop_accepted(token);
+                self.shared.drop_accepted(&held.token);
                 self.say("paired: the device proved the token and it is stored");
                 return Ok(());
             }
@@ -937,36 +1183,38 @@ impl Link {
             // may find the disk working again.
             Some(Err(KeepError::Failed(error))) => {
                 let line = format!("could not store the token: {error}");
-                return Err(Refusal::new("pairing_failed", line, asked.clone()));
+                return Err(Refusal::new(Code::PairingFailed, line, asked.clone()));
             }
             None => {
                 let line = "could not store the token: the write did not run";
-                return Err(Refusal::new("pairing_failed", line, asked.clone()));
+                return Err(Refusal::new(Code::PairingFailed, line, asked.clone()));
             }
             Some(Err(KeepError::WindowClosed)) => {
                 let line = "the pairing this token was offered in is closed";
-                Refusal::new("not_paired", line, asked.clone())
+                Refusal::new(Code::NotPaired, line, asked.clone())
             }
             Some(Err(KeepError::AlreadyPaired)) => {
-                let line = "a token is stored already, and it is not written over";
-                Refusal::new("unauthorized", line, asked.clone())
+                let line = "another token is stored already, and it is not written over";
+                Refusal::new(Code::Unauthorized, line, asked.clone())
             }
         };
-        self.shared.drop_accepted(token);
+        self.shared.drop_accepted(&held.token);
         Err(refusal)
     }
 
     /// A trusted link. The handlers for its messages come with their own
-    /// tickets; until then a good frame is read and dropped. A link that has
-    /// gone quiet is pinged, and closed when that brings nothing back. The
-    /// token is read again as often, so that unpairing closes the link.
+    /// tickets; until then a good frame is read and dropped. A ping goes out
+    /// every interval, whatever else is sent or heard, so the other side
+    /// always hears something; when one is due and nothing was heard since
+    /// the one before, the link is dead and is closed. The token is read
+    /// again as often, so that unpairing closes the link.
     async fn listen(&mut self, token: Token) {
         let every = self.shared.waits.ping;
-        let mut pinged = false;
-        // When the token is read again, and when silence has lasted too long.
-        // Frames move the second and never the first.
+        // When the token is read again, and when the next ping goes out.
+        // Frames move neither.
         let mut check_at = Instant::now() + every;
-        let mut quiet_at = check_at;
+        let mut ping_at = check_at;
+        let mut unanswered = false;
         loop {
             if Instant::now() >= check_at {
                 check_at = Instant::now() + every;
@@ -974,27 +1222,25 @@ impl Link {
                     return;
                 }
             }
-            let wake = check_at.min(quiet_at);
-            let heard = match timeout_at(wake, self.next_message()).await {
-                Ok(Some(heard)) => heard,
-                Ok(None) => break,
-                Err(_) if Instant::now() < quiet_at => continue,
-                Err(_) if pinged => {
+            if Instant::now() >= ping_at {
+                if unanswered {
                     self.say("no answer to a ping");
                     break;
                 }
-                Err(_) => {
-                    pinged = true;
-                    quiet_at = Instant::now() + every;
-                    let ping = self.socket.send(Message::Ping(Vec::new().into()));
-                    if !matches!(timeout(self.shared.waits.send, ping).await, Ok(Ok(()))) {
-                        break;
-                    }
-                    continue;
+                unanswered = true;
+                ping_at = Instant::now() + every;
+                let ping = self.socket.send(Message::Ping(Vec::new().into()));
+                if !matches!(timeout(self.shared.waits.send, ping).await, Ok(Ok(()))) {
+                    break;
                 }
+            }
+            let wake = check_at.min(ping_at);
+            let heard = match timeout_at(wake, self.next_message()).await {
+                Ok(Some(heard)) => heard,
+                Ok(None) => break,
+                Err(_) => continue,
             };
-            quiet_at = Instant::now() + every;
-            pinged = false;
+            unanswered = false;
             let Heard::Frame(frame) = heard else {
                 continue;
             };
@@ -1015,12 +1261,13 @@ impl Link {
                     ));
                     // The frame's own words are not sent back: what it said
                     // was wrong is enough, and an answer stays small.
+                    let re = echo(error.id.clone());
                     let payload = Payload::Error(ErrorPayload {
-                        code: code_for(&error).to_string(),
+                        code: Code::of(&error).name().to_string(),
                         message: format!("{:?}", error.kind()),
-                        re: error.id.clone(),
+                        re: re.clone(),
                     });
-                    if self.send(payload, error.id).await.is_none() {
+                    if self.send(payload, re).await.is_none() {
                         break;
                     }
                 }
@@ -1034,12 +1281,13 @@ impl Link {
         self.shared
             .say_refusal(&format!("link {}: refused: {}", self.peer, refusal.line));
         if let Some(code) = refusal.code {
+            let re = echo(refusal.re);
             let payload = Payload::Error(ErrorPayload {
-                code: code.to_string(),
-                message: told(code).to_string(),
-                re: refusal.re.clone(),
+                code: code.name().to_string(),
+                message: code.told().to_string(),
+                re: re.clone(),
             });
-            if self.send(payload, refusal.re).await.is_none() {
+            if self.send(payload, re).await.is_none() {
                 return;
             }
         }
@@ -1056,7 +1304,7 @@ impl Link {
         let id = format!("a{}", self.shared.number());
         let from = Source::Agent(self.shared.rig.clone());
         let mut envelope = Envelope::new(id.clone(), self.shared.clock.now_ms(), from, payload);
-        envelope.re = re;
+        envelope.re = echo(re);
         let text = match envelope.encode() {
             Ok(text) => text,
             Err(error) => {

@@ -174,13 +174,18 @@ pub fn pair(config: &Path, now_ms: u64) -> Result<String, String> {
 /// running agent reads the config for every new link and every 15 seconds on
 /// an open one, so this needs no restart.
 pub fn unpair(config: &Path) -> Result<String, String> {
-    let had = config::remove_token(config)
-        .map_err(|error| format!("could not change {}: {error}", config.display()))?;
-    Ok(match had {
-        true => "unpaired: no new link is trusted until a device pairs again, and a link that \
-                 is open right now is closed at most 15 seconds from now"
+    let did = config::remove_token(config)
+        .map_err(|error| format!("could not unpair {}: {error}", config.display()))?;
+    Ok(match (did.had_token, did.closed_pairing) {
+        (true, _) => "unpaired: no new link is trusted from now on, until a device pairs again. \
+                      A link that is open right now is closed about 15 seconds from now at most"
             .to_string(),
-        false => "not paired: there was no token to remove".to_string(),
+        (false, true) => "pairing is closed again: nothing was paired, and an offer that was \
+                          out is taken back"
+            .to_string(),
+        (false, false) => {
+            "not paired: there was no token to remove and pairing was not open".to_string()
+        }
     })
 }
 
@@ -229,7 +234,8 @@ async fn listen(config: &Path, rig: &str, say: &Log) -> Infallible {
     loop {
         match open(config, rig, say).await {
             Ok(server) => {
-                // The address went away, as when the USB link is unplugged.
+                // The address went away, perhaps: as when the USB link is
+                // unplugged (guess: not seen on hardware yet).
                 let error = server.run().await;
                 say(&format!("stopped listening, and will try again: {error}"));
                 said.clear();
@@ -435,7 +441,7 @@ mod tests {
         );
 
         // A paired agent is not opened again by accident.
-        config::close_pairing(&path);
+        fs::remove_file(config::pairing_file(&path)).unwrap();
         fs::write(&path, format!("[agent]\ntoken = \"{TOKEN}\"\n")).unwrap();
         let refused = pair(&path, now).unwrap_err();
         assert!(refused.contains("already paired"), "{refused}");
@@ -466,5 +472,19 @@ mod tests {
         assert!(!config::pairing_is_open(&path, 5));
         // Now pairing can be opened again.
         assert!(pair(&path, 5).is_ok());
+
+        // Closing a pairing that was open is said, not "there was no token".
+        let said = unpair(&path).unwrap();
+        assert!(said.starts_with("pairing is closed again"), "{said}");
+        assert!(!config::pairing_is_open(&path, 5));
+        let said = unpair(&path).unwrap();
+        assert!(said.contains("pairing was not open"), "{said}");
+
+        // A pairing that could not be closed is not reported as closed.
+        let stuck = config::pairing_file(&path);
+        fs::create_dir(&stuck).unwrap();
+        fs::write(stuck.join("held"), "").unwrap();
+        let failed = unpair(&path).unwrap_err();
+        assert!(failed.contains("pairing may still be open"), "{failed}");
     }
 }
