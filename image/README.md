@@ -11,6 +11,7 @@ rest of the repo is MIT.
 - `kas/from-source.yml` turns off the upstream binary caches (see below).
 - `meta-sidething/` is our layer: the `sidething` distro, the images, the USB link without ADB,
   the placeholder page and the state directory. Its own [README](meta-sidething/README.md) lists every file.
+- `tests/` checks all of this without a device (see Tests).
 
 yocto-superbird is referenced by URL and commit, never copied: we inherit the board layer's
 classes and install its packages. The `includes` and `repos` blocks of `kas/sidething.yml`
@@ -75,7 +76,7 @@ Android system property that does not exist here).
   ([B: superbird-usb-role.service](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-usb-role/files/superbird-usb-role.service)).
   In host role there is no gadget, so this image would have no USB link. Its unit is masked
   here, so the release image always boots in device role. (guess: not run on a device)
-- A check at the end of the root filesystem build stops the build if an account has an
+- A check at the end of the root filesystem build (`sidething-check-locked-down.sh`) stops the build if an account has an
   empty password or a password hash (in `/etc/shadow` or `/etc/passwd`), an SSH server or
   `adbd` is present, the role unit or SWUpdate is not masked, or any `getty` line in either
   unit tree (`/usr/lib/systemd/system`, `/etc/systemd/system`, drop-ins included) has an
@@ -421,6 +422,39 @@ In `build/tmp/deploy/images/superbird/`, for each image (`sidething-image`,
   It also resets the slot choice to `a`. `env` is also an area AGENTS.md rule 2 protects.
 
 The file names without a timestamp are links to the newest build.
+
+## Tests
+
+From the repo root, on Linux or in WSL (a few seconds, no build needed):
+
+```bash
+python3 -m unittest discover -s image/tests
+```
+
+- `test_locked_down.py` runs the release image's lock-down check on fake root filesystems:
+  one that passes, and one for each open door it must stop.
+- `test_usb_ncm.py` runs `sidething-usb-ncm` against a fake USB gadget.
+- `test_static.py` reads the kas files, recipes, units, scripts and READMEs: pinned commits,
+  missing files, unfilled placeholders, `systemd-analyze verify`, `shellcheck`, dead links,
+  private details.
+
+They need Python 3, git and a shell. A test that needs `shellcheck`, `systemd-analyze` or a
+YAML reader (PyYAML or `yq`) is skipped where that is missing. CI has them all and fails
+instead of skipping (`.github/workflows/image-tests.yml`). To add a case, copy the test next
+to it.
+
+CI does not build the images. After every build, check what came out (reads the deploy
+folder only, needs `debugfs`):
+
+```bash
+python3 image/tests/check_built_images.py
+```
+
+It checks the Logins table above in both `.ext4` files, and that each full zip holds the
+three expected files and the four expected flash steps. If it fails, do not flash.
+
+None of this shows that an image boots or that its USB link comes up: the fakes only show
+that our scripts do what we meant.
 
 ## Flashing
 
