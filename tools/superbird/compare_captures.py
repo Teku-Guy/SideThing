@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Compare two raw captures of the Car Thing's eMMC, or a restore folder and a read-back.
+
+PC only. This program never talks to a device or to USB: it reads files and prints.
+
+  compare_captures.py raw-method-a raw-method-b --boot-sectors 4096 --user-sectors N
+      --end-sectors N --bootloader-dump <backup>/bootloader.dump
+      --boot-bin <build>/superbird-boot.bin --boot-selection boot1
+
+  compare_captures.py --readback <restore folder> <read-back folder> --boot-sectors 4096
+
+Exit status: 0 only if every check ran and everything matched; 1 for a hard stop;
+3 if the only findings are ones the specification explains (or a check was left out),
+which a person still has to decide on; 2 for a mistake on the command line.
+"""
+
+import argparse
+import os
+import sys
+
+import superbird_layout as layout
+
+EXIT_MATCH = 0
+EXIT_STOP = 1
+EXIT_USAGE = 2
+EXIT_DECISION = 3
+
+DECISION_PATTERN = "test-pattern"
+DECISION_ENV = "env-first-64k"
+DECISION_ZERO_KEY = "zero-key-area"
+DECISION_EQUAL_FILES = "equal-files"
+DECISION_DUMP_ORIGIN = "dump-origin"
+DECISION_NOT_CHECKED = "not-checked"
+DECISION_BOOT_COPIES = "boot-copies-differ"
+
+
+class Report:
+    """Collects findings. A stop always wins over a decision, and both over a match."""
+
+    def __init__(self, out):
+        self.out = out
+        self.stops = []
+        self.decisions = []
+        self.decision_kinds = []
+
+    def say(self, text):
+        print(text, file=self.out)
+
+    def stop(self, text):
+        self.stops.append(text)
+        self.say("STOP: " + text)
+
+    def decide(self, text, kind):
+        self.decisions.append(text)
+        self.decision_kinds.append(kind)
+        self.say("DECISION NEEDED: " + text)
+
+    def status(self):
+        if self.stops:
+            return EXIT_STOP
+        if self.decisions:
+            return EXIT_DECISION
+        return EXIT_MATCH
+
+
+def _sizes(specs):
+    return {spec.name: spec.sectors * layout.SECTOR_BYTES for spec in specs}
+
+
+def _where(diff):
+    start = diff.region.first * layout.SECTOR_BYTES
+    end = start + diff.region.sectors * layout.SECTOR_BYTES - 1
+    return "%d byte(s) differ, first at byte %d, last at byte %d (this area is bytes %d to %d of the file)" % (
+        diff.count,
+        diff.first,
+        diff.last,
+        start,
+        end,
+    )
+
+
+def report_file_differences(name, diffs, report, env_first_explained=False):
+    """Turn the differing regions of one file into stops and decisions."""
+    for diff in diffs:
+        kind, label = diff.region.kind, diff.region.label
+        text = "%s: %s: %s" % (name, label, _where(diff))
+        if name == "reserved.raw" and kind == layout.KIND_KEY:
+            report.stop(text + ". The key area may hold device keys and this would be their only copy.")
+        elif name == "reserved.raw" and kind == layout.KIND_TABLE:
+            report.stop(
+                text + ". The vendor program may rewrite the table by itself, but a changed table is a stop:"
+                " writes by name go where the table says."
+            )
+        elif name == "reserved.raw" and kind == layout.KIND_PATTERN:
+            report.decide(
+                text + ". The vendor program rewrites a test pattern at start-up if its checksum is wrong."
+                " Keep both sets and write this down.",
+                DECISION_PATTERN,
+            )
+        elif env_first_explained and diff.region.first == 0 and diff.region.sectors == layout.ENV_SAVE_SECTORS:
+            report.decide(
+                text + ". The vendor program can save its environment by itself at start-up; (e2) writes it again.",
+                DECISION_ENV,
+            )
+        else:
+            report.stop(text + ". Nothing in the specification explains a difference here.")
+
+
+def read_table(folder, report):
+    """Parse the partition table of a folder's reserved.raw. Returns it, or None after a stop."""
+    path = os.path.join(folder, "reserved.raw")
+    with open(path, "rb") as handle:
+        data = handle.read(layout.MPT_BYTES)
+    try:
+        table = layout.parse_mpt(data)
+    except layout.MptError as error:
+        report.stop("%s: the partition table cannot be read: %s" % (path, error))
+        return None
+    if table.checksum != table.computed:
+        report.stop(
+            "%s: partition table checksum is 0x%08x, the entries add up to 0x%08x"
+            % (path, table.checksum, table.computed)
+        )
+        return None
+    return table
+
+
+def compare_tables(name_a, table_a, name_b, table_b, report):
+    """Entry by entry: name, offset, size, flags, then count, version and checksum."""
+    same = True
+    for index in range(max(table_a.count, table_b.count)):
+        entry_a = table_a.entries[index] if index < table_a.count else None
+        entry_b = table_b.entries[index] if index < table_b.count else None
+        if entry_a != entry_b:
+            same = False
+            report.stop(
+                "partition table entry %d differs: %s has %s, %s has %s"
+                % (index, name_a, _entry_text(entry_a), name_b, _entry_text(entry_b))
+            )
+    if (table_a.version, table_a.checksum) != (table_b.version, table_b.checksum):
+        same = False
+        report.stop(
+            "partition table header differs: version %d checksum 0x%08x against version %d checksum 0x%08x"
+            % (table_a.version, table_a.checksum, table_b.version, table_b.checksum)
+        )
+    return same
+
+
+def _entry_text(entry):
+    if entry is None:
+        return "no entry"
+    return "%s at byte %d, %d bytes, flags 0x%x" % (entry.name, entry.offset_bytes, entry.size_bytes, entry.mask_flags)
+
+
+def print_table(table, report):
+    report.say("partition table: version %d, %d entries, checksum 0x%08x" % (table.version, table.count, table.checksum))
+    for index, entry in enumerate(table.entries):
+        report.say(
+            "  %2d %-10s first sector %8d, %8d sectors, flags 0x%x"
+            % (
+                index,
+                entry.name,
+                entry.offset_bytes // layout.SECTOR_BYTES,
+                entry.size_bytes // layout.SECTOR_BYTES,
+                entry.mask_flags,
+            )
+        )
+
+
+def _same_folder(folder_a, folder_b):
+    return os.path.realpath(folder_a) == os.path.realpath(folder_b)
+
+
+def compare_capture_folders(folder_a, folder_b, spec, report):
+    """Verify both captures and compare them. Findings go to the report."""
+    if _same_folder(folder_a, folder_b):
+        report.stop("both arguments name the same folder; two captures by two methods are needed")
+        return
+    specs = spec.expected_files()
+    sizes = _sizes(specs)
+    hashes = {}
+    for folder in (folder_a, folder_b):
+        problems, hashes[folder] = layout.verify_folder(folder, sizes)
+        for problem in problems:
+            report.stop(problem)
+        if not problems:
+            report.say("%s: %d files, sizes right, all match their %s" % (folder, len(sizes), layout.MANIFEST_NAME))
+    if report.stops:
+        return
+
+    for file_spec in specs:
+        name = file_spec.name
+        path_a, path_b = os.path.join(folder_a, name), os.path.join(folder_b, name)
+        diffs = layout.compare_regions(path_a, path_b, layout.regions_for(file_spec))
+        if not diffs:
+            if hashes[folder_a][name] != hashes[folder_b][name]:  # cannot happen; never report "same" on it
+                report.stop("%s: hashes differ but no differing byte was found" % name)
+            else:
+                report.say("%s: same (%d sectors)" % (name, file_spec.sectors))
+        report_file_differences(name, diffs, report)
+
+    tables = {folder: read_table(folder, report) for folder in (folder_a, folder_b)}
+    if all(tables.values()):
+        if compare_tables(folder_a, tables[folder_a], folder_b, tables[folder_b], report):
+            print_table(tables[folder_a], report)
+        for folder in (folder_a, folder_b):
+            for problem in layout.mpt_against_stock(tables[folder], spec.end_sectors):
+                report.stop("%s: partition table is not the stock one: %s" % (folder, problem))
+
+    key = next(r for r in layout.reserved_regions() if r.kind == layout.KIND_KEY)
+    zero = [
+        layout.is_all_zero(
+            os.path.join(folder, "reserved.raw"), key.first * layout.SECTOR_BYTES, key.sectors * layout.SECTOR_BYTES
+        )
+        for folder in (folder_a, folder_b)
+    ]
+    if any(zero):
+        report.decide(
+            "the key area is all zeros in %s. It may be empty, or the read was refused. Write this down."
+            % (" and ".join(f for f, z in zip((folder_a, folder_b), zero) if z)),
+            DECISION_ZERO_KEY,
+        )
+
+    for folder in (folder_a, folder_b):
+        _boot_copies(folder, report)
+        _stale_reads(folder, specs, hashes[folder], report)
+
+
+def _boot_copies(folder, report):
+    """Item 4 of the specification's list: are the first 2 MiB of boot0 and boot1 the same?"""
+    length = layout.BOOT_IMAGE_SECTORS * layout.SECTOR_BYTES
+    diff = layout.compare_span(os.path.join(folder, "boot0.raw"), 0, os.path.join(folder, "boot1.raw"), 0, length)
+    if diff is None:
+        report.say("%s: boot0 and boot1 are identical in their first 2 MiB" % folder)
+    else:
+        report.decide(
+            "%s: boot0 and boot1 DIFFER in their first 2 MiB (%d bytes, first at byte %d)."
+            " Write this down: they may then be restored only one file each." % (folder, diff.count, diff.first),
+            DECISION_BOOT_COPIES,
+        )
+
+
+def _stale_reads(folder, specs, hashes, report):
+    """Item 6: equal files that are not all zeros may be a stale read."""
+    by_hash = {}
+    for file_spec in specs:
+        by_hash.setdefault(hashes[file_spec.name], []).append(file_spec)
+    for group in by_hash.values():
+        names = [s.name for s in group]
+        if len(group) < 2 or set(names) == {"boot0.raw", "boot1.raw"}:
+            continue
+        first = group[0]
+        if layout.is_all_zero(os.path.join(folder, first.name), 0, first.sectors * layout.SECTOR_BYTES):
+            report.say("%s: %s are all zeros" % (folder, ", ".join(names)))
+        else:
+            report.decide(
+                "%s: %s hold the same bytes and are not all zeros. That can be a stale read." % (folder, ", ".join(names)),
+                DECISION_EQUAL_FILES,
+            )
+
+
+def _span_text(diff):
+    return "%d byte(s) differ, first at byte %d of the 64 KiB, last at byte %d" % (diff.count, diff.first, diff.last)
+
+
+def check_first_stage(folder, spec, dump, boot_bin, selection, report):
+    """Item 5: what the ROM starts, and what bootloader.dump is a copy of."""
+    sector = layout.SECTOR_BYTES
+    image_bytes = layout.BOOT_IMAGE_SECTORS * sector
+    for label, path in (("bootloader.dump", dump), ("the boot file", boot_bin)):
+        if not os.path.isfile(path):
+            report.stop("%s: %s is not a file" % (label, path))
+        elif os.path.getsize(path) != image_bytes:
+            report.stop("%s is %d bytes, not %d" % (label, os.path.getsize(path), image_bytes))
+    if report.stops:
+        return
+    stage_at = layout.FIRST_STAGE_FIRST_SECTOR * sector
+    stage_bytes = layout.FIRST_STAGE_SECTORS * sector
+    boot0, boot1 = os.path.join(folder, "boot0.raw"), os.path.join(folder, "boot1.raw")
+    user = os.path.join(folder, "user-start.raw")
+
+    must_pass = [("boot1", boot1)]
+    if selection != "boot1":
+        must_pass.append(("boot0", boot0))
+        report.say("boot selection not read on this unit: boot0 has to pass the same test as boot1")
+    for label, path in must_pass:
+        diff = layout.compare_span(path, stage_at, dump, 0, stage_bytes)
+        if diff is not None:
+            report.stop("first stage in %s is not the start of bootloader.dump: %s" % (label, _span_text(diff)))
+        diff = layout.compare_span(path, stage_at, boot_bin, stage_at, stage_bytes)
+        if diff is not None:
+            report.stop("first stage in %s is not the one in the boot file: %s" % (label, _span_text(diff)))
+        if not report.stops:
+            report.say("first stage in %s: same as bootloader.dump and the boot file" % label)
+    if selection == "boot1":
+        diff = layout.compare_span(boot0, stage_at, boot1, stage_at, stage_bytes)
+        if diff is None:
+            report.say("first stage in boot0: the same")
+        else:
+            report.say(
+                "first stage in boot0: DIFFERENT (%s). Go on only because the boot selection was read as boot1."
+                % _span_text(diff)
+            )
+
+    # On a 2 MiB part boot1.raw ends one sector before the dump does.
+    boot_span = image_bytes if spec.boot_sectors > layout.BOOT_IMAGE_SECTORS else image_bytes - sector
+    from_boot1 = layout.compare_span(boot1, sector, dump, 0, boot_span) is None
+    from_user = layout.compare_span(user, sector, dump, 0, image_bytes) is None
+    if from_boot1:
+        report.say("bootloader.dump matches boot1")
+    if from_user:
+        report.say("bootloader.dump matches the user area")
+    if not from_boot1 and not from_user:
+        report.stop("bootloader.dump matches neither boot1 nor the user area from sector 1")
+    elif spec.boot_sectors > layout.BOOT_IMAGE_SECTORS and not from_boot1:
+        report.decide("by the vendor source a 4 MiB part's bootloader.dump is a copy of boot1; here it is not", DECISION_DUMP_ORIGIN)
+    elif spec.boot_sectors == layout.BOOT_IMAGE_SECTORS and not from_user:
+        report.decide("by the vendor source a 2 MiB part's bootloader.dump is a copy of the user area; here it is not", DECISION_DUMP_ORIGIN)
+
+
+READBACK_ENV_NAME = "env.raw"
+
+
+def compare_readback(restore_folder, readback_folder, boot_sectors, report):
+    """The read-back after (e1): the restore folder against what was read from the device."""
+    import make_restore_folder  # here, because that module imports this one
+
+    if _same_folder(restore_folder, readback_folder):
+        report.stop("both arguments name the same folder")
+        return
+    problems = make_restore_folder.check_restore_folder(restore_folder, boot_sectors)[0]
+    for problem in problems:
+        report.stop("restore folder: " + problem)
+    pairs = [
+        (layout.user_start_spec(), "user-start.raw"),
+        (layout.reserved_spec(), "reserved.raw"),
+        (layout.env_spec(), READBACK_ENV_NAME),
+    ] + [(s, s.name) for s in layout.boot_specs(boot_sectors)]
+    sizes = {theirs: spec.sectors * layout.SECTOR_BYTES for spec, theirs in pairs}
+    problems = layout.verify_folder(readback_folder, sizes)[0]
+    for problem in problems:
+        report.stop(problem)
+    if report.stops:
+        return
+    report.say("%s: %d files, sizes right, all match their %s" % (readback_folder, len(sizes), layout.MANIFEST_NAME))
+
+    # The partition table first: if it changed, nothing else matters before (e2).
+    ours = os.path.join(restore_folder, "reserved.raw")
+    theirs = os.path.join(readback_folder, "reserved.raw")
+    table_region = [r for r in layout.reserved_regions() if r.kind == layout.KIND_TABLE]
+    if layout.compare_regions(ours, theirs, table_region):
+        report.say("The partition table read back is NOT the one in the restore folder. Do not run (e2).")
+    else:
+        report.say("partition table: read back identical to the restore folder's")
+    tables = {folder: read_table(folder, report) for folder in (restore_folder, readback_folder)}
+    if all(tables.values()):
+        if compare_tables(restore_folder, tables[restore_folder], readback_folder, tables[readback_folder], report):
+            print_table(tables[restore_folder], report)
+
+    for spec, their_name in pairs:
+        diffs = layout.compare_regions(
+            os.path.join(restore_folder, spec.name), os.path.join(readback_folder, their_name), layout.regions_for(spec)
+        )
+        if not diffs:
+            report.say("%s: read back the same (%d sectors)" % (spec.name, spec.sectors))
+        report_file_differences(spec.name, diffs, report, env_first_explained=(spec.name == "env.dump"))
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("folder_a", help="first capture folder (or, with --readback, the restore folder)")
+    parser.add_argument("folder_b", help="second capture folder (or, with --readback, the read-back folder)")
+    parser.add_argument("--readback", action="store_true", help="compare a restore folder with a read-back after (e1)")
+    parser.add_argument("--boot-sectors", type=int, required=True, help="boot partition size: 4096 or 8192")
+    parser.add_argument("--user-sectors", type=int, help="user-area sectors, from /sys/block/mmcblk0/size")
+    parser.add_argument("--end-sectors", type=int, help="where stock data ends: 3256496 + bytes of the backup's data file / 512")
+    parser.add_argument("--bootloader-dump", help="the backup's bootloader.dump")
+    parser.add_argument("--boot-bin", help="the build's superbird-boot.bin")
+    parser.add_argument(
+        "--boot-selection",
+        choices=("boot1", "unread"),
+        help="what EXT_CSD byte 179 said. If it said anything but boot1: stop, do not flash, do not run this",
+    )
+    parser.add_argument("--no-first-stage", action="store_true", help="leave the first-stage check out (never exits 0)")
+    return parser
+
+
+def main(argv=None, out=None):
+    out = out or sys.stdout
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    report = Report(out)
+
+    if args.readback:
+        if args.boot_sectors not in layout.BOOT_SECTOR_CHOICES:
+            parser.error("--boot-sectors must be 4096 or 8192")
+        compare_readback(args.folder_a, args.folder_b, args.boot_sectors, report)
+        if report.stops:
+            report.say("STOP: do not run (e2). %d hard stop(s) above." % len(report.stops))
+        elif report.decisions:
+            report.say("NOT A PASS: %d explained difference(s) above. Write them down; a person decides." % len(report.decisions))
+        else:
+            report.say("OK: THE READ-BACK MATCHES THE RESTORE FOLDER")
+        return report.status()
+
+    if args.user_sectors is None or args.end_sectors is None:
+        parser.error("--user-sectors and --end-sectors are required")
+    first_stage = (args.bootloader_dump, args.boot_bin, args.boot_selection)
+    if args.no_first_stage:
+        if any(first_stage):
+            parser.error("--no-first-stage cannot be combined with the first-stage options")
+    elif not all(first_stage):
+        parser.error("give --bootloader-dump, --boot-bin and --boot-selection, or --no-first-stage")
+    try:
+        spec = layout.CaptureSpec(args.boot_sectors, args.user_sectors, args.end_sectors)
+    except layout.LayoutError as error:
+        report.stop(str(error))
+        report.say("STOP: do not flash.")
+        return report.status()
+
+    compare_capture_folders(args.folder_a, args.folder_b, spec, report)
+    agree = not report.stops
+    if agree and not args.no_first_stage:
+        check_first_stage(args.folder_a, spec, args.bootloader_dump, args.boot_bin, args.boot_selection, report)
+    if agree and args.no_first_stage:
+        report.decide("the first-stage check was left out, so what the ROM starts is not established", DECISION_NOT_CHECKED)
+
+    if report.stops:
+        report.say("STOP: do not flash. %d hard stop(s) above." % len(report.stops))
+    elif report.decisions:
+        report.say("NOT A PASS: %d finding(s) above need a person's decision." % len(report.decisions))
+    else:
+        report.say("OK: BOTH CAPTURES AGREE AND THE FIRST STAGE IS CHECKED")
+    return report.status()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
