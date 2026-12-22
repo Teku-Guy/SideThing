@@ -173,8 +173,9 @@ The tool then skips loading it again, so the write itself goes through `superbir
    - If it still does not start, ask before doing more. The next thing to try is the stock `boot0` and `boot1` from step 4.
    - What this cannot fix: a hardware fault, or a Car Thing that never shows up in step 2 again.
 
-Before any image that writes `reserved`, such as Nocturne, raw copies of `reserved`, `boot0` and `boot1` are needed too. That
-takes a small read-only script that does not exist yet.
+Before any image that writes `reserved`, such as Nocturne, raw copies of `reserved`, `boot0` and `boot1` are needed too.
+[`tools/superbird/raw_capture.py`](../tools/superbird/raw_capture.py) is a read-only script for that. It has only been
+tested against a fake device, never run on a Car Thing (guess): read [its notes](../tools/superbird/README.md) first.
 
 ## Part 2: set up hello world
 
