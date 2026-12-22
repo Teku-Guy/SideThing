@@ -109,6 +109,8 @@ class FakeCarThing:
             return self._reply(b'failed:')
         if kind == 'garbage':
             return self._reply(b'\xff\xfe???')
+        if kind == 'failed-inside':                 # the word, but not at the start of the reply
+            return self._reply(b'xx failed')
         if kind == 'empty':
             return b''
         if kind == 'silent':

@@ -24,6 +24,10 @@ started, it can repeat its own repair of the partition table and test patterns i
 That, the handshake that loads the vendor program, and what else this script cannot guarantee are
 in tools/superbird/README.md. Read it before running this, and take method B first.
 
+ONLY ON THE STOCK LAYOUT: once our own image is flashed, burn mode itself may write a partition
+table or test pattern into that install. Run this before flashing, or after the restore folder
+was written back, never in between.
+
 NEVER RUN ON A DEVICE YET (guess): everything here was tested against a fake device only.
 
 Copy this file and windows_fix.py into the superbird-tool folder and run it from there:
@@ -196,7 +200,9 @@ def plan(areas):
     partition. With the user area selected ('inside') the device must read it; after the select of
     the boot partition ('end') it must refuse it. So each boot partition is entered from the user
     area, and a select that answers success without switching, or a --boot that is too small, stops
-    the run instead of saving the wrong bytes.
+    the run instead of saving the wrong bytes. The refusal comes from the size the vendor program
+    believes the selected partition has, so a card that reports a switch it did not make is not
+    caught here; only the comparison with method B settles that.
     """
     steps = []
     selected = None

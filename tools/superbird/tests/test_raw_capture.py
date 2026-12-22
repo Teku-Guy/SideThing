@@ -346,7 +346,7 @@ class AllowList(unittest.TestCase):
 
     def test_a_read_past_the_end_that_is_not_refused_stops(self):
         for kind, error in (('silent', rc.WrongPartition), ('garbage', rc.DeviceError), ('empty', rc.DeviceError),
-                            ('usb', rc.DeviceError)):
+                            ('failed-inside', rc.DeviceError), ('usb', rc.DeviceError)):
             link = self.link()
             link.send('mmc dev 1 1')
             self.fake.add_fault(kind, 'mmc read')

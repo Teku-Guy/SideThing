@@ -107,7 +107,9 @@ exceeds max") (guess, like all of that source).
   sector just past its stated end is asked for before and after the `mmc dev`: the user area must read it, the boot
   partition must refuse it. So a `mmc dev 1 1` or `mmc dev 1 2` that answers `success` and stays on the user area stops
   the run, and so does a `--boot` smaller than the real partition (a larger one fails at the read itself). **Not
-  caught:** a device that switches to the *other* boot partition, or to anything else of the stated size. The contents cannot decide it: the vendor writes the same image to `boot0`,
+  caught:** a device that switches to the *other* boot partition, or to anything else of the stated size; and a card
+  that reports the switch as done but did not switch (the refusal comes from the size the vendor program believes,
+  not from the card). The contents cannot decide it: the vendor writes the same image to `boot0`,
   `boot1` and the start of the user area, so identical files can be genuine. The script prints a `NOTE` when a boot
   file equals the start of `user-start.raw` or the other boot file, and does not stop. Only method B settles it.
 - **Bit errors the eMMC reports only in its status are not seen.** In the vendor source `mmc_read_blocks` checks that
@@ -143,6 +145,8 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthin
 - After any error the Car Thing stops answering until it loses power (as in the guide, step 3). After an error the
   script sends `mmc dev 1 0` once more, but an answer then may belong to an earlier command, so it never tells you the
   user area is selected.
+- **Only run this while the device has the stock layout** (now, or after the restore folder was written back). Once
+  our own image is flashed, burn mode itself may write a partition table or test pattern into that install.
 - **Always unplug the Car Thing for ten seconds afterwards**, whether it worked or not and whatever was printed: the
   key-area guard may still be off, and a boot partition may still be selected.
 - For the read-back after a restore, into another new folder (`env.raw` is only copied when asked for; the name is the one
@@ -237,7 +241,7 @@ What they do not prove:
   in `SHA256SUMS`. It says in its output which of the two comparisons it ran;
 - `make_restore_folder.py` does not run the first-stage check. That is a separate run of `compare_captures.py`.
 
-- **Test:** `python -m unittest discover -s tools/superbird/tests` from the repo root (about half a minute; one test
+- **Test:** `python -m unittest discover -s tools/superbird/tests` from the repo root (about a minute; one test
   writes two captures at their real size, about 500 MB of temporary files).
 
 ## Dependencies

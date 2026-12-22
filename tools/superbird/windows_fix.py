@@ -37,7 +37,8 @@ under the MIT option of its "Apache-2.0 OR MIT" license, whose notice follows:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-It patches pyamlboot and superbird-tool as soon as it is imported: it is meant to be run, not imported.
+It patches pyamlboot and superbird-tool as soon as it is imported: it is meant to be run. The one exception is
+raw_capture.py, which imports it for the same waits and sends only its own read commands.
 
 There are no retries: after any USB error the device stops answering until it loses power, so the
 only recovery is to unplug it and start again (see the guide).
