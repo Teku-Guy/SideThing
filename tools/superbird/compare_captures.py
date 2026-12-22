@@ -204,6 +204,8 @@ def compare_capture_folders(folder_a, folder_b, spec, report):
         if compare_tables(folder_a, tables[folder_a], folder_b, tables[folder_b], report):
             print_table(tables[folder_a], report)
         for folder in (folder_a, folder_b):
+            if tables[folder].version != 1:
+                report.stop("%s: partition table version text is not 01.00.00, the one the stock table has" % folder)
             for problem in layout.mpt_against_stock(tables[folder], spec.end_sectors):
                 report.stop("%s: partition table is not the stock one: %s" % (folder, problem))
 

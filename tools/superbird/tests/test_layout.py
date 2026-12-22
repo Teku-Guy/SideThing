@@ -300,6 +300,10 @@ class FileHelperTest(ToolTestCase):
         os.mkdir(os.path.join(folder, "sub"))
         self.assertIn("unexpected entry sub", layout.verify_folder(folder, {"a.raw": 3})[0][0])
         self.assertIn("not a folder", layout.verify_folder(self.path("nowhere"), {})[0][0])
+        # a folder where a file is expected, with a line in the manifest that names it
+        with open(os.path.join(folder, "SHA256SUMS"), "a", newline="\n") as handle:
+            handle.write("%s  sub\n" % ("0" * 64))
+        self.assertEqual(layout.verify_folder(folder, {"a.raw": 3, "sub": None})[0], ["%s: sub is not a plain file" % folder])
 
 
 @unittest.skipUnless(os.path.isfile(SPEC_PATH), "the specification is not in this checkout yet")

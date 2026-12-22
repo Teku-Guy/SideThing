@@ -314,8 +314,6 @@ def build(capture, cross_check, env_dump, env_sha256, out, gaps_out, spec, accep
     # The capture counts as verified only if it is complete, matches its own hashes and
     # agrees with the second capture.
     compare_captures.compare_capture_folders(capture, cross_check, spec, report)
-    if report.stops:
-        return
     for kind, text in zip(report.decision_kinds, report.decisions):
         if kind not in accepted:
             report.stop("not accepted (--accept %s was not given): %s" % (kind, text))

@@ -87,6 +87,7 @@ class ReservedDifferenceTest(CompareCase):
                     self.differ(offset),
                     "reserved.raw: key area: 1 byte(s) differ, first at byte %d, last at byte %d" % (offset, offset),
                     "this area is bytes %d to %d" % (B(32), B(544) - 1),
+                    "The key area may hold device keys and this would be their only copy.",
                     "do not flash",
                 )
 
@@ -357,6 +358,11 @@ class PartitionTableTest(CompareCase):
     def test_header_that_differs(self):
         result = self.with_table(layout.build_mpt(self.entries(), b"01.02.00"), folders=1)
         self.assertStop(result, "partition table header differs: version 2")
+
+    def test_version_text_other_than_the_stock_one_in_both_captures(self):
+        result = self.with_table(layout.build_mpt(self.entries(), b"01.02.00"))
+        self.assertStop(result, "partition table version text is not 01.00.00")
+        self.assertIn("reserved.raw: same", result[1])
 
     def test_bytes_of_the_table_area_after_the_entries(self):
         a, b = self.pair()
