@@ -17,9 +17,10 @@ Helpers for running [superbird-tool](https://github.com/ThingLabsOSS/superbird-t
 
 ## raw_capture.py
 
-**Never run on a device (guess).** It was written from source and tested against a fake device only
-(`tests/fake_device.py`). A person runs it; a coding agent never does. Its first real run is the test of everything
-marked (guess) here.
+**Run once on a device, and it stopped (2026-12-22).** The handshake, `mmc read` and the 64-byte RAM reads worked and
+the 8 MiB it saved were correct; then one RAM read timed out ("The first real run, and what changed" below). The bulk
+RAM read, `--resume` and everything else added since were written from source and tested against a fake device only
+(`tests/fake_device.py`) (guess). A person runs it; a coding agent never does.
 
 - **Owns:** copying the raw eMMC areas that `--dump_device` skips, in USB burn mode, into a new folder: the start of the
   user area, `reserved`, the gaps between the stock partitions, `boot0` and `boot1`. It is "method A" of the way-back
@@ -41,7 +42,18 @@ Three commands, and nothing else:
 | `mmc read <address> <lba> <count>` | all three as `0x` hex; 1 to 4096 sectors; the read ends inside the selected hardware partition (the sizes you gave); the address is sector-aligned and the read stays inside the 2 MiB RAM buffer at `0x13000000`; a hardware partition was selected and the device confirmed it; a read that touches the key area (sectors 73760 to 74271) only after `amlmmc key` |
 | `mmc read 0x13000000 0x1000 0x1` or `mmc read 0x13000000 0x2000 0x1` with a boot partition selected | the one exception to "ends inside": the single sector just past the stated end of the boot partition (`0x1000` for 4096 sectors, `0x2000` for 8192), sent only to see the device refuse it |
 
-And one USB request: pyamlboot's `readSimpleMemory` (read 64 bytes of RAM), only inside that RAM buffer.
+And two USB requests that read RAM, only inside that RAM buffer. `UsbTransport._control()` is their allow-list: it
+sends these two and refuses every other request number.
+
+| USB request | What it does in the vendor source (`usb_pcd.c`) | Used |
+| --- | --- | --- |
+| `0x40`/`0x12`, "read large memory", with 16 bytes: address, length | sends that many bytes of RAM on the bulk IN endpoint `0x81`; whole sectors only, at most 64 KiB a request, read back 16 KiB at a time | by default |
+| `0xc0`/`0x02`, "read memory" | answers with up to 64 bytes of RAM on the control endpoint (what pyamlboot's `readSimpleMemory` sends) | with `--ram-read control` |
+
+Neither changes anything on the device. Request `0x11`, one number below, is the vendor program's "write large
+memory": the script has no code that sends it, and a test sends every request number the vendor program knows
+through `_control()` to show that only the two above get out. Commands still go through pyamlboot's `bulkCmd`
+(request `0x34`, answer read from `0x81`), as before. Nothing is written to an endpoint and nothing is retried.
 
 `amlmmc key` writes nothing to storage: it sets a flag in the vendor program's RAM that lets `mmc read` cross the key
 area.
@@ -126,8 +138,112 @@ exceeds max") (guess, like all of that source).
   cannot check them against the device. A read past the real end is answered `failed`, which stops the run, and a
   boot partition larger than stated stops it too (above). A wrong user-area size or `data` end is not detected if it
   is too small: the tail is then cut short or missing.
-- **Speed and waits are guesses.** About 232 MiB at the 545 KB/s upstream measured is seven to eight minutes (guess). It
-  waits up to 5 s for each command's answer and 0.2 s after it (guess).
+- **Speed and waits are guesses.** See "How long it takes" below. It waits up to 5 s for each command's answer and
+  0.2 s after it, 5 s for each USB request and 10 s for each read from the bulk endpoint (guess).
+
+### The first real run, and what changed
+
+On 2026-12-22 the owner ran a full capture on Windows 11 (Python 3.13, pyusb 1.3.1, the device listed under "libusbK
+devices", on the powered hub, with the same port and cable that had worked minutes earlier). It entered burn mode,
+read four 2 MiB chunks of `user-start.raw` in about 19 seconds (about 0.45 MiB/s), and stopped inside the fifth:
+
+```
+STOPPED: this capture is not usable. DeviceError: reading RAM at 0x131c6840 failed on USB: USBError: [Errno None]
+b'libusb0-dll:err [control_msg] sending control message failed, win error: The semaphore timeout period has expired.'
+```
+
+The closing `mmc dev 1 0` failed the same way. The script failed closed: it left `user-start.raw.partial` (8,388,608
+bytes) and no `SHA256SUMS`. Those 8 MiB are byte for byte the same range of the SSH capture, so every read that
+completed was correct.
+
+Why that way of reading is fragile, as far as source shows:
+
+- The script read RAM with pyamlboot's `readSimpleMemory`: one control transfer for every 64 bytes
+  (`pyamlboot/pyamlboot.py` at `d2857f43`, lines 109 to 123). A full capture of about 232 MiB is about 3.8 million of
+  them, each with a setup, a data and a status stage. The run got through about 142,000 before one failed.
+- `readSimpleMemory` passes no timeout, so pyusb used its default of 1000 ms (`usb/core.py`, `_DEFAULT_TIMEOUT`).
+  `windows_fix.py` did not cover it: it replaces five functions of the handshake (`_writeLargeMemory`, `getBootAMLC`,
+  `_writeAMLCData`, `writeAMLCData`, `bl2_boot`) and none of the memory reads. So these reads never had the waits the
+  backups had. The backups themselves did not read this way either: superbird-tool's default dump asks the vendor
+  program to send a partition over the bulk endpoint, 64 KiB at a time, with 10 s waits
+  (`superbird_device.py` at `da05fb49`, `_dump_partition_fast`). That request only serves named partitions (or RAM),
+  so it cannot read `boot0`, `boot1`, the gaps or the key area, which is why this script reads through RAM.
+- One transfer that fails is enough to end the session, and waiting longer for the next one does not help ("What a
+  timeout does" below). So the risk grows with the number of transfers.
+
+Which of these it was on that day is not known (guess): a slow answer that a longer wait would have saved, or a
+packet lost on the wire. The changes cover both as far as a script can:
+
+- **RAM is read over the bulk endpoint**, with the vendor program's "read large memory" request: 64 KiB a request,
+  so about 3,700 requests for a full capture instead of 3.8 million, and about 475,000 data packets of 512 bytes
+  instead of 3.8 million of 64.
+- **Every transfer has its own timeout**, 5 s for a request and 10 s for a bulk read, instead of pyusb's 1 s.
+- **Nothing is retried.** It could not help (below), and the script does not pretend it does.
+- **A capture can take several sessions** (`--resume`, below), so a session that dies costs one file, not the capture.
+- The old way is still there as `--ram-read control`, with the 5 s timeout. It is the only RAM read proven on a
+  device so far. Use it if the bulk read fails at its first try.
+
+### What a timeout does
+
+From the vendor U-Boot source (spsgsb/uboot at `fd61b370`, `drivers/usb/gadget/v2_burning/v2_usb_tool/`); whether the
+device runs that source is a (guess), but it matches what the owner saw: after any USB timeout the device stays
+listed and answers nothing until it loses power.
+
+- When the device has sent data and gets no acknowledgement in time, `handle_in_ep_timeout_intr` (`dwc_pcd_irq.c`,
+  lines 511 to 538) tells the USB controller to refuse every IN transfer ("global IN NAK") and marks the endpoint
+  stopped. The code that would undo it is compiled out (`#if 0`, lines 484 to 507). The only place that clears it is
+  the handler for a new enumeration (line 822). Every answer the device gives, on the control endpoint and on the
+  bulk one, is an IN transfer, so after one such event nothing comes back.
+- When the PC gives up on a control transfer half way, the vendor program's control-endpoint state stays where it
+  was. `handle_ep0` (lines 212 to 262) only looks at a new request in its idle state, so the next request is dropped
+  or answered wrongly. Nothing in the program times this out.
+- So a second try of the same read, however long it waits, meets a device that no longer answers. Reading RAM twice
+  would be harmless; it would also be useless. That is why there are no retries, and why the only recovery is to cut
+  power. (A USB reset from the PC might clear it, going by line 822. The script does not try: it is not proven, and
+  the device has to be unplugged after a session anyway.)
+
+### A capture in several sessions (`--resume`)
+
+Each file is read whole, in one session. When its last sector is in, the script reads the file back from disk,
+compares the hash, gives the file its name, and adds a line to the **ledger**: `<folder>.ledger.jsonl`, next to the
+folder and not inside it (the PC tools accept nothing in a capture folder but the files and `SHA256SUMS`). The ledger
+holds the three numbers and the file list the capture was started with, every session with its start time and how it
+ended, and for every finished file its name, sector range, size, SHA-256 and the session that read it. Lines are only
+ever added. Keep the ledger with the folder.
+
+`--resume` goes on with such a folder in a new session:
+
+- It first checks the folder against the ledger, before USB is touched, and **refuses** (exit code 2, nothing sent,
+  nothing changed) if: `--boot`, `--end`, `--size` or `--only` differ from the first run; the ledger is missing, cut
+  off, edited or not what the script wrote; a finished file is missing, has another size or another hash; the folder
+  holds anything the ledger does not explain; the capture is already complete; or **any session stopped on something
+  other than a lost USB link, Ctrl+C or a PC error** (a wrong answer, a short read, a stale read, a partition of the
+  wrong size, a file that changed on disk). In that last case what the session read is not trusted and the folder is
+  closed for good: use a new one.
+- A finished file is never read again and never overwritten. An unfinished `.partial` file is deleted and that file
+  is read again from its first sector: no file is ever put together from two sessions.
+- The new session is a full one: the select of the user area, `amlmmc key` if a file it reads touches the key area,
+  the stale-read protection for every read, the two size checks around each boot partition it reads, and the select
+  of the user area at the end. `--resume --dry-run` prints what it would send.
+- `SHA256SUMS` is written only when every file is there and was read back from disk once more with the hash in the
+  ledger, in a session that ended with the user area selected. One exception: if every file was already read and
+  only the closing select was lost, `--resume` completes the folder **without the device**, because entering burn
+  mode again would only give the vendor program another chance to write.
+- **The files can then come from different sessions, and `reserved` can change between sessions.** The vendor program
+  can repair `reserved` each time it starts ("What it cannot guarantee"). `reserved.raw` always comes from one
+  session, and it shows `reserved` as it was then. When more than one session was needed, the script prints which
+  session read which file. It does not read `reserved` again to see whether it changed: the comparison with method
+  B, which was taken before any burn-mode session, is what settles that.
+- A file finished before a session died is kept even though that session never selected the user area again. The
+  final select says something about the state the device is left in, not about bytes already read and checked.
+
+### How long it takes
+
+- With the default bulk read: not measured (guess). A full capture sends about 125 commands with a 0.2 s pause each
+  (about 25 s) and then moves 232 MiB over the endpoint superbird-tool's dump uses, so one to three minutes would
+  be no surprise. The script prints the time for each file; the next real run will tell.
+- With `--ram-read control`: about 0.45 MiB/s measured on the first run, so about nine minutes for 232 MiB, in
+  3.8 million transfers that all have to work.
 
 ### Running it
 
@@ -140,16 +256,31 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> --dry-run 
 python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthing-backup\raw-method-a
 ```
 
-- The folder must not exist. Nothing is ever overwritten, and a folder from a failed run is not reused.
-- The run is good only if it ends with `ALL OK` and then the line telling you to unplug. While it runs, every file is
-  called `<name>.partial`; the files get their names, and `SHA256SUMS` is written, only after everything was read, the
-  user area was selected again and every file was read back from disk with the same hash.
-- **A folder without `SHA256SUMS` is not a capture**, whatever its files are called. That file is written last. If the
-  run prints `STOPPED`, the folder normally holds only `.partial` files; if the very last renames failed, a few files
-  may already have their names, and the folder is still unusable. Never complete such a folder by hand.
-- After any error the Car Thing stops answering until it loses power (as in the guide, step 3). After an error the
-  script sends `mmc dev 1 0` once more, but an answer then may belong to an earlier command, so it never tells you the
-  user area is selected.
+- **Before you start** (the setup the backups worked with; the owner's experience on one PC, not tested beyond it):
+  the Car Thing on the **powered USB hub** (a motherboard port dropped the connection every time), the driver Windows
+  lists under "libusbK devices", and `windows_fix.py` in the folder. Turn off sleep for the session (Settings, System,
+  Power: sleep "Never" while plugged in) and USB selective suspend (Control Panel, Power Options, Change plan
+  settings, Change advanced power settings, USB settings, USB selective suspend setting: Disabled). Whether sleep or
+  selective suspend played a part is not known (guess); they are cheap to rule out. Do not use the PC's other USB
+  devices on that hub during the run.
+- The folder must not exist, and neither must `<folder>.ledger.jsonl`. Nothing is ever overwritten.
+- The run is good only if it ends with `ALL OK` and then the line telling you to unplug. A file is called
+  `<name>.partial` while it is read and gets its name when it is whole, read back from disk and in the ledger.
+  `SHA256SUMS` is written last.
+- **A folder without `SHA256SUMS` is not a capture**, whatever its files are called. Never complete such a folder by
+  hand, and never hand it to the other tools: they refuse it.
+- **If the run prints `STOPPED`**, read its last lines. After a lost USB link (or Ctrl+C) it prints `TO GO ON`:
+  1. Unplug the Car Thing and leave it unplugged for ten seconds. Nothing else brings it back.
+  2. Plug it in again in USB Mode (hold buttons 1 and 4 while plugging in), on the powered hub.
+  3. Run the same command again with `--resume` added, same numbers, same folder:
+     ```powershell
+     python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> --resume C:\carthing-backup\raw-method-a
+     ```
+  Repeat until it ends with `ALL OK`. If it stops at the very first RAM read with the default bulk read, add
+  `--ram-read control` to the same `--resume` command and tell the maintainers. If instead it prints that the folder
+  "cannot be gone on with", something other than USB went wrong: keep the output, and use a new folder.
+- After an error the script sends `mmc dev 1 0` once more, but an answer then may belong to an earlier command, so it
+  never tells you the user area is selected.
 - **Only run this while the device has the stock layout** (now, or after the restore folder was written back). Once
   our own image is flashed, burn mode itself may write a partition table or test pattern into that install.
 - **Always unplug the Car Thing for ten seconds afterwards**, whether it worked or not and whatever was printed: the
@@ -164,7 +295,9 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthin
 ### Why it imports windows_fix.py
 
 `windows_fix.py` is unchanged: its `READ_ONLY_COMMANDS` list and its behaviour when run are the same. Importing it
-applies its patched waits, and `raw_capture.py` then calls superbird-tool's `enter_burn_mode` itself. The other way,
+applies its patched waits, and `raw_capture.py` then calls superbird-tool's `enter_burn_mode` itself. Those waits
+cover the handshake only: the RAM reads that follow are not pyamlboot functions it replaces, so `raw_capture.py` gives
+each of them its own timeout ("The first real run, and what changed"). The other way,
 adding a command to `READ_ONLY_COMMANDS`, would not have worked alone: that list only filters `superbird_tool.py`'s own
 flags, and none of them reads sectors of a hardware partition. On Linux and macOS the same import is used; the longer
 waits are harmless there (guess).
@@ -178,8 +311,11 @@ python -m unittest discover -s tools/superbird/tests
 ```
 
 The fake device models the three hardware partitions, the RAM buffer (a failed read leaves the old bytes), the
-key-area guard and its reset by `mmc dev`, replies, USB errors and short reads, from the vendor source. Whether the real
-device behaves like that source is what the first real run shows.
+key-area guard and its reset by `mmc dev`, replies, USB errors and short reads, from the vendor source. It also models
+the USB requests themselves (`FakeUsbDev`: the two RAM reads, the write requests next to them, and a device that
+answers nothing after a timeout), so the tests see what `UsbTransport` puts on the wire. `test_raw_capture_resume.py`
+covers a USB loss at each stage followed by `--resume`, ledgers and folders that were changed, and the refusals.
+Whether the real device behaves like that source is what the next real run shows.
 
 ## first_stage_proof.py
 
@@ -443,7 +579,9 @@ What they do not prove:
 ## Dependencies
 
 - `raw_capture.py` and `first_stage_proof.py` add none: they use the Python standard library, and pyamlboot through
-  superbird-tool.
+  superbird-tool. `raw_capture.py` sends its two RAM-read requests through the pyusb device pyamlboot already holds
+  (`ctrl_transfer` and `read` with a `timeout`, pyusb 1.3.1 in the guide's setup), because pyamlboot's own
+  `readSimpleMemory` takes no timeout and its `_readLargeMemory` waits 100 ms a block.
 
 - `libusb` (PyPI, pinned in the guide): ships `libusb-1.0.dll`. pyusb needs that DLL for its libusb-1.0 backend, the one
   that worked with WinUSB; Windows does not include it.
