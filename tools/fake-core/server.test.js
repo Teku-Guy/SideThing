@@ -1,18 +1,28 @@
-// Tests the fake core through its HTTP and WebSocket boundary. Run: node --test tools/fake-core
+// Tests the fake core through its HTTP and WebSocket boundary.
+// Run from the repo root: node --test tools/fake-core/server.test.js
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFile } = require("node:child_process");
 const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
 const path = require("node:path");
 const { test } = require("node:test");
-const { createFakeCore, STATES } = require("./server.js");
+const { createFakeCore, STATES, KEY_HELP } = require("./server.js");
 
 const FIXTURE_DIR = path.join(__dirname, "..", "..", "protocol", "fixtures", "valid");
+const HELLO = { role: "ui", version: 0 };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function start(state) {
+// Starts a fake core on a free port. It is closed when the test ends, pass or fail,
+// so a failed assertion cannot leave a server holding the run open.
+async function start(t, state) {
   const core = createFakeCore({ state });
+  t.after(() => core.close());
   await new Promise((resolve) => core.server.listen(0, "127.0.0.1", resolve));
-  return { core, host: `localhost:${core.server.address().port}` };
+  const port = core.server.address().port;
+  return { core, port, host: `localhost:${port}` };
 }
 
 // Opens the UI link and collects every frame the core sends.
@@ -20,13 +30,13 @@ function open(host, headers) {
   const ws = new WebSocket(`ws://${host}/ws`, headers ? { headers } : undefined);
   const frames = [];
   ws.addEventListener("message", (e) => frames.push(JSON.parse(e.data)));
-  const send = (type, payload, id = `t${frames.length}`) =>
+  const send = (type, payload, id = `t${Math.random()}`) =>
     ws.send(JSON.stringify({ v: 0, type, id, ts: Date.now(), from: "ui", payload }));
   const until = async (pred) => {
     for (let i = 0; i < 200; i += 1) {
       const found = frames.find(pred);
       if (found) return found;
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     throw new Error(`no such frame among: ${frames.map((f) => f.type).join(", ")}`);
   };
@@ -37,7 +47,60 @@ function open(host, headers) {
   return { ws, frames, send, until, opened };
 }
 
+// Opens the link and says hello.
+async function ui(host, headers) {
+  const link = open(host, headers);
+  await link.opened;
+  link.send("hello", HELLO);
+  return link;
+}
+
+// Writes raw bytes to the port and returns what came back by the time the server
+// closed the socket, or after `waitMs` if it stayed open.
+function raw(port, bytes, waitMs = 1500) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    const socket = net.connect(port, "127.0.0.1", () => socket.write(bytes));
+    const timer = setTimeout(() => socket.destroy(), waitMs);
+    socket.on("data", (chunk) => chunks.push(chunk));
+    socket.on("error", () => {});
+    socket.on("close", () => {
+      clearTimeout(timer);
+      resolve({ text: Buffer.concat(chunks).toString("latin1") });
+    });
+  });
+}
+
+// An HTTP GET with any headers, including Origin and the upgrade ones.
+function get(port, pathname, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: "127.0.0.1", port, path: pathname, headers }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode));
+    });
+    req.on("upgrade", (res, socket) => {
+      socket.destroy();
+      resolve(res.statusCode);
+    });
+    req.on("error", reject);
+  });
+}
+
+const UPGRADE = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" };
+const HANDSHAKE = "GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+  "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+
+// A client frame: masked, as RFC 6455 requires. `first` is the first byte (FIN, RSV, opcode).
+function clientFrame(first, payload) {
+  const data = Buffer.from(payload);
+  const head = data.length < 126 ? Buffer.from([first, 0x80 | data.length]) : Buffer.from([first, 0x80 | 126, data.length >> 8, data.length & 0xff]);
+  const mask = Buffer.from([1, 2, 3, 4]);
+  return Buffer.concat([head, mask, data.map((byte, i) => byte ^ mask[i % 4])]);
+}
+
+const helloFrame = () => clientFrame(0x81, JSON.stringify({ v: 0, type: "hello", id: "h", ts: 1, from: "ui", payload: HELLO }));
 const types = (frames) => [...new Set(frames.map((f) => f.type))].sort();
+const alive = async (host) => assert.equal((await fetch(`http://${host}/_fake/state`)).status, 200);
 
 test("every state names fixtures that exist, and overrides only existing fields", () => {
   for (const [state, entries] of Object.entries(STATES)) {
@@ -51,95 +114,244 @@ test("every state names fixtures that exist, and overrides only existing fields"
   }
 });
 
-test("normal: hello is answered with every kind of data, in the envelope", async () => {
-  const { core, host } = await start("normal");
-  const ui = open(host);
-  await ui.opened;
-  ui.send("hello", { role: "ui", version: 0 });
-  await ui.until((f) => f.type === "engine.status" && f.payload.engine === "basalt");
-  assert.deepEqual(types(ui.frames), ["deck.layout", "engine.status", "media.state", "pomodoro.state", "stats.snapshot"]);
-  const stats = ui.frames.find((f) => f.type === "stats.snapshot");
+test("normal: hello is answered with every kind of data, in the envelope", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  await link.until((f) => f.type === "engine.status" && f.payload.engine === "basalt");
+  assert.deepEqual(types(link.frames), ["deck.layout", "engine.status", "media.state", "pomodoro.state", "stats.snapshot"]);
+  const stats = link.frames.find((f) => f.type === "stats.snapshot");
   const original = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, "stats-snapshot-full.json"), "utf8"));
   assert.deepEqual(stats.payload, original.payload);
   assert.deepEqual(Object.keys(stats).sort(), ["from", "id", "payload", "ts", "type", "v"]);
-  assert.equal(new Set(ui.frames.map((f) => f.id)).size, ui.frames.length);
-  await core.close();
+  assert.equal(new Set(link.frames.map((f) => f.id)).size, link.frames.length);
 });
 
-test("empty: idle timer, nothing playing, no GPUs, engine down", async () => {
-  const { core, host } = await start("empty");
-  const ui = open(host);
-  await ui.opened;
-  ui.send("hello", { role: "ui", version: 0 });
-  await ui.until((f) => f.type === "engine.status");
-  const by = (type) => ui.frames.find((f) => f.type === type).payload;
+test("empty: idle timer, a paused track with no length, no GPUs, engine down", async (t) => {
+  const { host } = await start(t, "empty");
+  const link = await ui(host);
+  await link.until((f) => f.type === "engine.status");
+  const by = (type) => link.frames.find((f) => f.type === type).payload;
   assert.equal(by("pomodoro.state").phase, "idle");
-  assert.equal(by("media.state").playing, false);
+  assert.deepEqual([by("media.state").playing, by("media.state").duration_ms], [false, 0]);
   assert.deepEqual(by("stats.snapshot").gpus, []);
   assert.equal(by("engine.status").up, false);
-  await core.close();
 });
 
-test("offline: only the core's own messages, and an action fails", async () => {
-  const { core, host } = await start("offline");
-  const ui = open(host);
-  await ui.opened;
-  ui.send("hello", { role: "ui", version: 0 });
-  ui.send("action.run", { action_id: "a9" }, "run1");
-  const result = await ui.until((f) => f.type === "action.result");
-  assert.deepEqual([result.re, result.payload.action_id, result.payload.ok], ["run1", "a9", false]);
-  ui.send("media.command", { source: "pc", command: "play_pause" }, "m1");
-  assert.equal((await ui.until((f) => f.type === "error")).re, "m1");
-  assert.deepEqual(types(ui.frames), ["action.result", "deck.layout", "error", "pomodoro.state"]);
-  await core.close();
+test("offline: nothing from an agent, and commands that need it get no reply", async (t) => {
+  const { host } = await start(t, "offline");
+  const link = await ui(host);
+  await link.until((f) => f.type === "pomodoro.state");
+  link.send("action.run", { action_id: "a9" }, "run1");
+  link.send("media.command", { source: "pc", command: "play_pause" }, "m1");
+  link.send("pomodoro.command", { command: "skip" });
+  await link.until((f) => f.type === "pomodoro.state" && f.payload.phase === "break");
+  await sleep(1200); // long enough for a repeat of agent data, if any were sent
+  assert.deepEqual(types(link.frames), ["deck.layout", "pomodoro.state"]);
+  assert.deepEqual(link.frames.filter((f) => f.from !== "device"), []);
+  assert.deepEqual(link.frames.filter((f) => f.re !== undefined), []);
 });
 
-test("core-offline: the link is refused", async () => {
-  const { core, host } = await start("core-offline");
+test("core-offline: the link is refused", async (t) => {
+  const { host } = await start(t, "core-offline");
   await assert.rejects(open(host).opened, /link refused/);
-  await core.close();
 });
 
-test("commands from the UI are answered", async () => {
-  const { core, host } = await start("normal");
-  const ui = open(host);
-  await ui.opened;
-  ui.send("hello", { role: "ui", version: 0 });
-  await ui.until((f) => f.type === "media.state");
-  ui.send("pomodoro.command", { command: "skip" });
-  await ui.until((f) => f.type === "pomodoro.state" && f.payload.phase === "break");
-  ui.send("pomodoro.command", { command: "reset" });
-  assert.equal((await ui.until((f) => f.type === "pomodoro.state" && f.payload.phase === "idle")).payload.remaining_s, 1425);
-  ui.send("media.command", { source: "pc", command: "play_pause" });
-  await ui.until((f) => f.type === "media.state" && f.payload.playing === false);
-  ui.send("action.run", { action_id: "a2" }, "run2");
-  assert.equal((await ui.until((f) => f.re === "run2")).payload.ok, true);
-  ui.ws.send("not json");
-  await ui.until((f) => f.type === "error");
-  await core.close();
+test("commands from the UI are answered", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  await link.until((f) => f.type === "media.state");
+  link.send("pomodoro.command", { command: "skip" });
+  await link.until((f) => f.type === "pomodoro.state" && f.payload.phase === "break");
+  link.send("pomodoro.command", { command: "reset" });
+  assert.equal((await link.until((f) => f.type === "pomodoro.state" && f.payload.phase === "idle")).payload.remaining_s, 1425);
+  link.send("media.command", { source: "pc", command: "play_pause" });
+  await link.until((f) => f.type === "media.state" && f.payload.playing === false);
+  link.send("action.run", { action_id: "a2" }, "run2");
+  assert.equal((await link.until((f) => f.re === "run2")).payload.ok, true);
+  link.ws.send("not json");
+  await link.until((f) => f.type === "error");
 });
 
-test("?state= on the page picks the state through a cookie; the control URLs switch and send", async () => {
-  const { core, host } = await start("normal");
+test("?state= on the page sets a cookie; the control URLs switch and send; paths stay inside the UI", async (t) => {
+  const { host } = await start(t, "normal");
   const page = await fetch(`http://${host}/?state=empty`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<script src="app.js">/);
   const cookie = page.headers.get("set-cookie").split(";")[0];
-  assert.equal(cookie, "fake_core_state=empty");
+  assert.match(cookie, /^fake_core_state=empty\.[0-9a-f]+$/);
   assert.match((await fetch(`http://${host}/`)).headers.get("set-cookie"), /Max-Age=0/);
 
-  const ui = open(host, { cookie });
-  await ui.opened;
-  ui.send("hello", { role: "ui", version: 0 });
-  assert.equal((await ui.until((f) => f.type === "deck.layout")).payload.profile, "compact");
-
-  assert.equal((await (await fetch(`http://${host}/_fake/state?set=normal`)).text()).trim(), "normal");
-  await ui.until((f) => f.type === "deck.layout" && f.payload.profile === "default");
+  const link = await ui(host, { cookie });
+  assert.equal((await link.until((f) => f.type === "deck.layout")).payload.profile, "compact");
   assert.equal((await fetch(`http://${host}/_fake/state?set=nope`)).status, 400);
 
   await fetch(`http://${host}/_fake/send?fixture=input-event-dial-turn`);
-  assert.equal((await ui.until((f) => f.type === "input.event")).payload.delta, -2);
+  assert.equal((await link.until((f) => f.type === "input.event")).payload.delta, -2);
   assert.equal((await fetch(`http://${host}/_fake/send?fixture=..%2Fx`)).status, 400);
   assert.equal((await fetch(`http://${host}/%2e%2e/%2e%2e/AGENTS.md`)).status, 404);
-  await core.close();
+});
+
+// ---- Review follow-ups, numbered as in the review ----
+
+test("1: a prototype key is not a state", async (t) => {
+  const { host } = await start(t, "normal");
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal((await fetch(`http://${host}/_fake/state?set=${name}`)).status, 400, name);
+    const page = await fetch(`http://${host}/?state=${name}`);
+    assert.equal(page.status, 200, name);
+    assert.match(page.headers.get("set-cookie"), /Max-Age=0/, name);
+    const link = await ui(host, { cookie: `fake_core_state=${name}.0` });
+    await link.until((f) => f.type === "deck.layout");
+  }
+  assert.equal((await (await fetch(`http://${host}/_fake/state`)).text()).trim(), "normal");
+  assert.throws(() => createFakeCore({ state: "constructor" }), /unknown state/);
+});
+
+test("2: a request that cannot be parsed gets 400 and the server keeps running", async (t) => {
+  const { host, port } = await start(t, "normal");
+  const targets = ["http://[", "//%5c%5clocalhost%5c", "/index.html%00", "/%E0%A4%A", "/%00"];
+  for (const target of targets) {
+    const plain = await raw(port, `GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`);
+    assert.match(plain.text, /^HTTP\/1\.1 400 /, `GET ${target}`);
+  }
+  for (const target of ["http://[", "//%5c%5clocalhost%5c"]) {
+    const upgrade = await raw(port, HANDSHAKE.replace("/ws", target));
+    assert.match(upgrade.text, /^HTTP\/1\.1 400 /, `upgrade ${target}`);
+  }
+  await alive(host);
+});
+
+test("3: a page from another origin cannot open the link or use the control URLs", async (t) => {
+  const { core, host, port } = await start(t, "normal");
+  for (const origin of ["http://example.invalid", "http://localhost.example.invalid", "null"]) {
+    assert.equal(await get(port, "/_fake/state?set=empty", { origin }), 403, origin);
+    assert.equal(await get(port, "/_fake/send?fixture=input-event-dial-turn", { origin }), 403, origin);
+    assert.equal(await get(port, "/ws", { ...UPGRADE, origin }), 403, origin);
+  }
+  assert.equal(core.state, "normal");
+  for (const origin of [`http://localhost:${port}`, `http://127.0.0.1:${port}`, `http://[::1]:${port}`]) {
+    assert.equal(await get(port, "/_fake/state", { origin }), 200, origin);
+    assert.equal(await get(port, "/ws", { ...UPGRADE, origin }), 101, origin);
+  }
+  await alive(host);
+});
+
+test("4: a frame sent in the same packet as the handshake is read", async (t) => {
+  const { port } = await start(t, "normal");
+  const reply = await raw(port, Buffer.concat([Buffer.from(HANDSHAKE), helloFrame()]), 400);
+  assert.match(reply.text, /^HTTP\/1\.1 101 /);
+  assert.match(reply.text, /"type":"deck.layout"/);
+});
+
+test("5: a protocol error closes the socket at once and later bytes are not kept", async (t) => {
+  const { core, host, port } = await start(t, "normal");
+  const bad = {
+    "reserved bit": clientFrame(0xc1, "{}"),
+    "ping over 125 bytes": clientFrame(0x89, "x".repeat(126)),
+    "split ping": clientFrame(0x09, "x"),
+    "unknown opcode": clientFrame(0x83, "x"),
+    "binary frame": clientFrame(0x82, "x"),
+    "unmasked frame": Buffer.from([0x81, 0x02, 0x7b, 0x7d]),
+  };
+  for (const [name, frame] of Object.entries(bad)) {
+    const began = Date.now();
+    const reply = await raw(port, Buffer.concat([Buffer.from(HANDSHAKE), helloFrame(), frame]), 3000);
+    assert.ok(Date.now() - began < 2500, `${name}: socket was left open`);
+    assert.match(reply.text, /^HTTP\/1\.1 101 /, name);
+    assert.ok(reply.text.endsWith("\x88\x02\x03\xea"), `${name}: no close frame with code 1002`);
+  }
+  // A megabyte after the bad frame must not be buffered or hold the close up.
+  const began = Date.now();
+  await raw(port, Buffer.concat([Buffer.from(HANDSHAKE), bad["reserved bit"], Buffer.alloc(1 << 20, 0x81)]), 3000);
+  assert.ok(Date.now() - began < 2500, "socket was left open under a flood");
+  for (let i = 0; i < 100 && core.connections.size > 0; i += 1) await sleep(10);
+  assert.equal(core.connections.size, 0);
+  await alive(host);
+});
+
+test("6: a port in use gives one line that names --port, not a stack trace", async (t) => {
+  const { port } = await start(t, "normal");
+  const { code, stderr } = await new Promise((resolve) => {
+    execFile(process.execPath, [path.join(__dirname, "server.js"), "--port", String(port)], { timeout: 10000 }, (err, stdout, stderr) =>
+      resolve({ code: err ? err.code : 0, stderr }));
+  });
+  assert.equal(code, 1);
+  assert.match(stderr, /--port/);
+  assert.equal(stderr.trim().split("\n").length, 1, stderr);
+});
+
+test("8: action.run without action_id gets an error, not a result", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  link.send("action.run", {}, "run3");
+  link.send("action.run", { action_id: 7 }, "run4");
+  const error = await link.until((f) => f.re === "run3");
+  assert.deepEqual([error.type, error.from, error.payload.code, error.payload.re], ["error", "device", "bad_payload", "run3"]);
+  assert.equal((await link.until((f) => f.re === "run4")).type, "error");
+  assert.deepEqual(link.frames.filter((f) => f.type === "action.result"), []);
+});
+
+test("9: the most recent switch wins for every page, open or reconnecting", async (t) => {
+  const { host } = await start(t, "normal");
+  const cookieFor = async (state) => (await fetch(`http://${host}/?state=${state}`)).headers.get("set-cookie").split(";")[0];
+  const profile = async (link) => (await link.until((f) => f.type === "deck.layout")).payload.profile;
+
+  // A browser's own choice holds while nothing switches.
+  const cookie = await cookieFor("empty");
+  const first = await ui(host, { cookie });
+  const other = await ui(host);
+  assert.equal(await profile(first), "compact");
+  assert.equal(await profile(other), "default");
+
+  // A switch reaches both open pages at once, whatever they chose.
+  first.frames.length = 0;
+  other.frames.length = 0;
+  await fetch(`http://${host}/_fake/state?set=offline`);
+  for (const link of [first, other]) {
+    assert.equal(await profile(link), "default");
+    await sleep(50);
+    assert.deepEqual(types(link.frames), ["deck.layout", "pomodoro.state"]);
+  }
+  // And the old choice does not come back when that page reconnects.
+  const again = await ui(host, { cookie });
+  assert.equal(await profile(again), "default");
+  await sleep(50);
+  assert.deepEqual(types(again.frames), ["deck.layout", "pomodoro.state"]);
+
+  // A page that chose core-offline is let in after a switch away from it.
+  const offlineCookie = await cookieFor("core-offline");
+  await assert.rejects(open(host, { cookie: offlineCookie }).opened, /link refused/);
+  await fetch(`http://${host}/_fake/state?set=normal`);
+  const back = await ui(host, { cookie: offlineCookie });
+  await back.until((f) => f.type === "stats.snapshot");
+
+  // Switching to core-offline closes open pages and refuses new ones.
+  const closed = new Promise((resolve) => back.ws.addEventListener("close", resolve));
+  await fetch(`http://${host}/_fake/state?set=core-offline`);
+  await closed;
+  await assert.rejects(open(host).opened, /link refused/);
+
+  // Loading the page with ?state= again is the newest choice for that browser.
+  const fresh = await ui(host, { cookie: await cookieFor("empty") });
+  assert.equal(await profile(fresh), "compact");
+});
+
+test("11: a frame before hello gets an error and is not acted on", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = open(host);
+  await link.opened;
+  link.send("pomodoro.command", { command: "reset" }, "early1");
+  link.send("action.run", { action_id: "a1" }, "early2");
+  const error = await link.until((f) => f.re === "early2");
+  assert.equal((await link.until((f) => f.re === "early1")).type, "error");
+  assert.deepEqual([error.type, error.from], ["error", "device"]);
+  await sleep(1100); // no data is played before hello either
+  assert.deepEqual(types(link.frames), ["error"]);
+  link.send("hello", HELLO);
+  // The early reset was dropped: the timer is still the running one from the fixture.
+  assert.equal((await link.until((f) => f.type === "pomodoro.state")).payload.phase, "work");
+});
+
+test("13: the key help lists every key", () => {
+  assert.equal(KEY_HELP, "1 normal, 2 empty, 3 offline, 4 core-offline, d dial turn, s settings press, q quit");
 });

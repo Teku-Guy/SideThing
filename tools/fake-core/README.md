@@ -13,34 +13,43 @@ node tools/fake-core/server.js
 ```
 
 Then open `http://localhost:8765/?state=normal` in a browser window sized 800x480. `--port <n>` changes the port and
-`--state <name>` the state a page gets when its URL names none. It listens on loopback only.
+`--state <name>` the state it starts in. It listens on loopback only, and a web page from any other origin is refused
+on `/ws` and `/_fake/*`.
 
 ## States
 
 | State | What the UI gets |
 | --- | --- |
 | `normal` | Agent connected and everything has data: full deck, running Pomodoro, playing media, two GPUs, one engine up and one down. |
-| `empty` | Agent connected, as little data as the protocol allows: one tile, idle Pomodoro, nothing playing, no GPUs, engine down. |
-| `offline` | Agent offline: only the deck and the Pomodoro, which the core owns. An action fails and a media command gets an `error`. |
+| `empty` | Agent connected, as little data as the fixtures allow: one tile, idle Pomodoro, a paused track with no length, no GPUs, engine down. |
+| `offline` | Agent offline: only the deck and the Pomodoro, which the core owns. No frame from an agent is sent, and `action.run` and `media.command` get no reply. |
 | `core-offline` | The WebSocket is refused, so the UI shows its own retry state. |
 
-Pick one in any of these ways:
+Pick one in any of these ways. One rule covers them all: **the most recent switch wins.**
 
-- **Query parameter:** `/?state=empty`. It lasts for that browser until a page is loaded without it. Use this for
-  screenshots: each Playwright context keeps its own state.
 - **Keys** in the terminal that runs the server: `1` normal, `2` empty, `3` offline, `4` core-offline. They switch every
-  open page at once. `d` sends a dial turn, `s` a settings press, `q` quits.
-- **URL**, for scripts: `/_fake/state?set=offline` switches like a key. `/_fake/send?fixture=<name>` sends any file
-  from `protocol/fixtures/valid` (name without `.json`) to every open page, for example `input-event-dial-turn`.
+  open page at once, and every page that connects afterwards. `d` sends a dial turn, `s` a settings press, `q` quits.
+- **URL**, for scripts: `/_fake/state?set=offline` switches exactly like a key. `/_fake/send?fixture=<name>` sends any
+  file from `protocol/fixtures/valid` (name without `.json`) to every open page, for example `input-event-dial-turn`.
+- **Query parameter:** `/?state=empty` picks a state for that one browser, through a cookie. It holds until the next
+  key or `/_fake/state` switch, which replaces it for every browser, or until that browser loads the page without the
+  parameter. Loading the page with the parameter again picks it again. Use this for screenshots: each Playwright
+  context keeps its own state.
 
 ## What it answers
 
+- `hello` must be the first frame, as `PROTOCOL.md` says. Any other frame before it gets an `error` and is not acted
+  on. `PROTOCOL.md` names no error codes, so the code is the one in the `error-minimal` fixture.
 - `hello`: sends the state's frames. Stats, engine, media and Pomodoro frames then repeat as a live core's would, with
   the timer and the media position moving.
 - `pomodoro.command`: a small stand-in timer answers with `pomodoro.state`. It is not the real timer's rules.
 - `media.command`: `play_pause` flips `playing`; every command is answered with `media.state`.
-- `action.run`: `action.result` with the same `action_id`, and `re` set to the request's `id`.
+- `action.run`: `action.result` with the same `action_id`, and `re` set to the request's `id`. Without a text
+  `action_id` it gets the `error-payload-re` fixture instead.
+- In `offline`, `action.run` and `media.command` get no reply: an offline agent cannot answer, and `PROTOCOL.md`
+  defines no reply from the core for a command it could not pass on. The server log says when this happens.
 - A frame that is not a v0 envelope: `error`. Any other type is ignored.
+- A WebSocket protocol error (unmasked, split or binary frame, reserved bits, oversized control frame) closes the link.
 
 ## Owns
 
@@ -56,8 +65,10 @@ Pick one in any of these ways:
 
 ## Not decided yet
 
-`PROTOCOL.md` has no message that tells the UI the agent is offline, so `offline` can only stay silent about agent
-data. If the protocol gains such a message, add its fixture to the `offline` state.
+- `PROTOCOL.md` has no message that tells the UI the agent is offline, and no reply from the core to a command that
+  needs it, so `offline` can only stay silent. If the protocol gains either, add its fixture to the `offline` state.
+- No fixture says "nothing is playing", and `PROTOCOL.md` does not say what the core sends then. `empty` uses the
+  closest one, `media-state-spotify-with-art`: paused, at 0 of 0 ms. Replace it when such a fixture exists.
 
 ## How to test
 
@@ -66,5 +77,5 @@ node --check tools/fake-core/server.js
 node --test tools/fake-core/server.test.js
 ```
 
-The test starts the server on a free port and checks each state, each reply and the switches through HTTP and the
-WebSocket.
+The test starts the server on a free port and checks each state, each reply, the switches and the refusals through
+HTTP and the WebSocket.
