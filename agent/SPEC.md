@@ -12,6 +12,15 @@ agent opens its log, writes one start line and waits without asking for CPU — 
 must not exit on its own, because the task checks every five minutes and would
 start it again. The server and the pollers start where that wait begins (#34).
 
+## Releases
+A tag `agent-v<version>` makes `.github/workflows/agent-release.yml` build both
+programs for Windows x64 with `--locked` and publish them on GitHub Releases with
+`SHA256SUMS.txt`. The tag must match `version` in `Cargo.toml`. The release build
+links the C runtime in (`crt-static`), so the programs need no Visual C++
+redistributable; a plain `cargo build` does not, so the footprint numbers are
+from the other kind of build (guess: the difference is small). The programs are
+not code-signed.
+
 ## Owns
 - WebSocket server on `:7420/ws` (protocol v0).
 - Media: Windows media sessions (GSMTC, `Windows.Media.Control`) for title, timeline, play/pause, skip, seek. Per-app volume via Core Audio.
