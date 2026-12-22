@@ -57,8 +57,8 @@ RISKY_SPANS = {
 FLAG = re.compile(r"(?<![\w-])(?:--(?:unbrick|fastboot|console|stock|sparse|bulkcmd)(?![\w-])|-[fs](?!\w))")
 # The paragraphs that may name a flag of flashthing-cli, and which. All warn or describe.
 FLAGS = [
-    ("6. **`flashthing-cli` gives weak signals.**", ["-f", "--unbrick"]),
-    ("12. A person flashes, with the full path to the checked folder and no flags: never `--unbrick`,",
+    ("7. **`flashthing-cli` gives weak signals.**", ["-f", "--unbrick"]),
+    ("13. A person flashes, with the full path to the checked folder and no flags: never `--unbrick`,",
      ["--unbrick", "-f", "--fastboot", "--console", "-s", "--stock", "--sparse"]),
     ("- `flashthing` refuses `reserved` too", ["--bulkcmd"]),
     ("| `flashthing-cli --stock <dump folder>` in burn mode |", ["--stock"]),

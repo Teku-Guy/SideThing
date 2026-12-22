@@ -35,6 +35,11 @@ A green run does not mean the way back works. Not tested:
 
 - the real device, the kiosk's kernel, `ssh`, `sudo` and `dd` on it, and pasting by hand
   into a terminal;
+- the owner's real capture: one test builds a device in the shape read from the owner's unit
+  (2 MiB boot partitions, no tail, a key area and gaps of zeros, another bootloader in
+  `boot1`, byte 179 at `00`) and runs every block on it, but no test reads the real files;
+- where the chip's ROM reads the first stage from: the tests fix what the document says
+  about it, word for word, and cannot know whether it is true;
 - flashthing itself: field names were read in its source, but nothing here parses or
   flashes the folder with it;
 - the method A script (it does not exist yet), and a gaps folder (the document describes it

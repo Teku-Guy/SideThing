@@ -3,6 +3,7 @@
 The blocks are taken from the document as they are; only the placeholders on the EDIT
 line are filled in, as the owner would. No device, no network, no real ssh."""
 
+import hashlib
 import json
 import os
 import re
@@ -259,10 +260,12 @@ class SmallBlocks(SmallDevice):
         self.assertEqual(done.returncode, 0, done.text)
         self.assertEqual(done.lines[-4:], [str(self.boot), str(self.boot), str(self.size), "FAKE01"])
 
-    def test_boot_selection_byte(self):
-        """The fake answer has 10 at byte 179 and other digits everywhere else."""
+    def test_byte_179(self):
+        """The fake answer has 00 at byte 179, as on the owner's unit, and other digits elsewhere."""
         done = self.paste(w.block("ext_csd"), self.device)
-        self.assertEqual(done.lines, ["10"])
+        self.assertEqual(done.lines, ["00"])
+        self.assertEqual([c["command"] for c in self.sent(self.device)],
+                         ["sudo -n cat /sys/kernel/debug/emmc/emmc:0001/ext_csd"])
 
 
 class Compare(Shell):
@@ -378,15 +381,29 @@ class Compare(Shell):
         self.assertNotIn("AGREE", done.text)
 
 
+def other_bootloader(image):
+    """A second bootloader in the shape found in the owner's boot1: the same info sector,
+    another first stage and another bundle. Counted in 64 KiB blocks of the partition, blocks
+    0, 1 and 6 to 19 differ and blocks 2 to 5 are the same."""
+    out = bytearray(image)
+    for block in (0, 1, *range(6, 20)):
+        first = max(block << 16, 512)
+        for at in range(first, min((block + 1) << 16, len(out))):
+            out[at] ^= 0x5A
+    return bytes(out)
+
+
 class FirstStage(Shell):
-    """The block that settles which area bootloader.dump is a copy of."""
+    """The block that checks the first stage in the user area and boot0 against our boot
+    file, records boot1, and settles which area bootloader.dump is a copy of."""
+    USER_START = w.START["reserved"] * 512
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.device = make_device(cls.root / "device", 8192, w.END_LARGE, w.END_LARGE)
 
-    def prepare(self, boot, dump_from, same=False):
+    def prepare(self, boot, dump_from, same=False, boot1_other=False):
         folder = self.cwd / "raw-method-b"
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir()
@@ -396,13 +413,16 @@ class FirstStage(Shell):
         if not same:
             start[100000] ^= 1
         (folder / "boot0.raw").write_bytes(image)
-        (folder / "boot1.raw").write_bytes(image)
-        (folder / "user-start.raw").write_bytes(start)
-        source = {"boot1": image, "user": bytes(start)}[dump_from]
+        last = other_bootloader(image) if boot1_other else image
+        (folder / "boot1.raw").write_bytes(last)
+        with open(folder / "user-start.raw", "wb") as f:
+            f.write(start)
+            f.truncate(self.USER_START)
+        source = {"boot1": last, "user": bytes(start)}[dump_from]
         self.dump, self.ours = self.cwd / "bootloader.dump", self.cwd / "superbird-boot.bin"
         self.dump.write_bytes(source[512:512 + (2 << 20)])
         self.ours.write_bytes(image[:512 + 65536] + b"our bundle".ljust((2 << 20) - 66048, b"\0"))
-        self.boot0, self.user = folder / "boot0.raw", folder / "user-start.raw"
+        self.boot0, self.boot1, self.user = folder / "boot0.raw", folder / "boot1.raw", folder / "user-start.raw"
 
     def check(self, boot):
         body = fill(w.block("first_stage"), boot=boot)
@@ -411,10 +431,23 @@ class FirstStage(Shell):
             body = body.replace(old, str(new))
         return self.paste(body)
 
-    def assertStopped(self, done):
+    def assertStopped(self, done, *extra):
         self.assertNotEqual(done.returncode, 0, done.text)
         self.assertEqual(done.lines[-1], "STOP: do not flash", done.text)
         self.assertNotIn("FIRST STAGE CHECKED", done.text)
+        for text in extra:
+            self.assertIn(text, done.lines)
+
+    def assertChecked(self, done, *extra):
+        self.assertEqual((done.returncode, done.lines[-1]), (0, "FIRST STAGE CHECKED"), done.text)
+        self.assertNotIn("STOP", done.text)
+        self.assertEqual(done.lines[:2], ["first stage in the user area: same as our boot file",
+                                          "first stage in boot0: same as our boot file"])
+        for text in extra:
+            self.assertIn(text, done.lines)
+
+    BOOT1_SAME = "first stage in boot1: same as our boot file"
+    BOOT1_OTHER = "first stage in boot1: DIFFERENT (write it down; the ROM tries the user area and boot0 first)"
 
     def test_good_runs(self):
         for boot, source, line in ((8192, "boot1", "dump matches boot1"),
@@ -422,55 +455,96 @@ class FirstStage(Shell):
             with self.subTest(boot):
                 self.prepare(boot, source)
                 self.assertEqual((self.dump.stat().st_size, self.ours.stat().st_size), (2097152, 2097152))
+                self.assertEqual(self.user.stat().st_size, 37748736)
                 done = self.check(boot)
-                self.assertEqual(done.returncode, 0, done.text)
-                self.assertTrue(done.lines[-1].startswith("FIRST STAGE CHECKED"), done.text)
+                self.assertChecked(done, self.BOOT1_SAME)
                 self.assertEqual([x for x in done.lines if x.startswith("dump matches")], [line])
-                self.assertIn("first stage in boot0: the same", done.lines)
+                self.assertEqual(len(done.lines), 5)
 
     def test_all_copies_alike(self):
         """On a 2 MiB part boot1.raw is 512 bytes shorter than the dump needs; still a match."""
         self.prepare(4096, "user", same=True)
         done = self.check(4096)
-        self.assertEqual(done.returncode, 0, done.text)
+        self.assertChecked(done, self.BOOT1_SAME)
         self.assertEqual([x for x in done.lines if x.startswith("dump matches")],
                          ["dump matches boot1", "dump matches the user area"])
 
-    def test_another_first_stage_stops(self):
-        for name in ("dump", "ours"):
-            for offset in (0, 65535):
-                with self.subTest(name=name, offset=offset):
-                    self.prepare(8192, "boot1")
-                    change(getattr(self, name), offset + (512 if name == "ours" else 0))
-                    self.assertStopped(self.check(8192))
+    def test_boot1_with_another_bootloader_is_recorded_and_no_stop(self):
+        """The owner's unit: 2 MiB part, the dump is the user area, boot1 holds another bootloader."""
+        self.prepare(4096, "user", boot1_other=True)
+        a, b = self.boot0.read_bytes(), self.boot1.read_bytes()
+        self.assertEqual(a[:512], b[:512], "the same info sector")
+        differ = [n for n in range(32) if a[n << 16:(n + 1) << 16] != b[n << 16:(n + 1) << 16]]
+        self.assertEqual(differ, [0, 1, *range(6, 20)])
+        done = self.check(4096)
+        self.assertChecked(done, self.BOOT1_OTHER)
+        self.assertNotIn(self.BOOT1_SAME, done.lines)
+        self.assertEqual([x for x in done.lines if x.startswith("dump matches")], ["dump matches the user area"])
+        # On a 4 MiB part the dump would be boot1's, and it would carry that other first stage.
+        # On a 4 MiB part the vendor source makes the dump a copy of boot1: it then carries that
+        # other first stage, and the check is still made against our boot file, not the dump.
+        self.prepare(8192, "boot1", boot1_other=True)
+        self.assertTrue(self.dump.read_bytes()[:65536] != self.ours.read_bytes()[512:512 + 65536])
+        self.assertChecked(self.check(8192), self.BOOT1_OTHER, "dump matches boot1")
 
-    def test_boot0_differs(self):
-        self.prepare(8192, "boot1")
-        change(self.boot0, 512)
-        done = self.check(8192)
-        self.assertEqual(done.returncode, 0, done.text)
-        self.assertIn("first stage in boot0: DIFFERENT. Go on only if the boot selection was read as boot1", done.lines)
-
-    def test_boot0_first_stage_edges(self):
-        """All 65,536 bytes count, and nothing after them."""
+    def test_boot1_first_stage_edges(self):
+        """All 65,536 bytes count, and nothing before or after them. Never a stop."""
         for offset, same in ((511, True), (512, False), (512 + 65535, False), (512 + 65536, True)):
             with self.subTest(offset):
+                self.prepare(4096, "user")
+                change(self.boot1, offset)
+                done = self.check(4096)
+                self.assertChecked(done, self.BOOT1_SAME if same else self.BOOT1_OTHER)
+
+    def test_another_first_stage_in_the_user_area_or_boot0_stops(self):
+        """The two copies the ROM is documented to try first must hold our first stage."""
+        for name, first in (("user", "first stage in the user area: same as our boot file"),
+                            ("boot0", "first stage in boot0: same as our boot file")):
+            for offset, stops in ((511, False), (512, True), (512 + 65535, True), (512 + 65536, False)):
+                with self.subTest(name=name, offset=offset):
+                    self.prepare(8192, "boot1")
+                    change(getattr(self, name), offset)
+                    done = self.check(8192)
+                    if stops:
+                        self.assertStopped(done)
+                        self.assertNotIn(first, done.lines)
+                        self.assertEqual("first stage in the user area: same as our boot file" in done.lines,
+                                         name == "boot0")
+                    else:
+                        self.assertChecked(done)
+
+    def test_a_boot_file_with_another_first_stage_stops(self):
+        for offset in (0, 65535):
+            with self.subTest(offset):
                 self.prepare(8192, "boot1")
-                change(self.boot0, offset)
+                change(self.ours, 512 + offset)
                 done = self.check(8192)
-                self.assertEqual(done.returncode, 0, done.text)
-                self.assertEqual("first stage in boot0: the same" in done.lines, same)
+                self.assertStopped(done)
+                self.assertEqual(len(done.lines), 2, done.text)  # what cmp said, and the stop
+        # Our bundle is not compared: only the first stage is.
+        self.prepare(8192, "boot1")
+        change(self.ours, 512 + 65536)
+        self.assertChecked(self.check(8192))
+
+    def test_boot1_like_ours_does_not_make_up_for_boot0(self):
+        """What the old block required of boot1 is no longer enough."""
+        self.prepare(4096, "user", boot1_other=True)
+        self.boot0.write_bytes(self.boot1.read_bytes())
+        self.ours.write_bytes(self.boot1.read_bytes())
+        self.assertStopped(self.check(4096))
 
     def test_dump_that_matches_no_area_stops(self):
         for boot, source in ((8192, "boot1"), (4096, "user")):
-            for offset in (65536, -1):
+            for offset in (0, 65536, -1):
                 with self.subTest(boot=boot, offset=offset):
                     self.prepare(boot, source)
                     change(self.dump, offset)
-                    self.assertStopped(self.check(boot))
+                    done = self.check(boot)
+                    self.assertStopped(done)
+                    self.assertEqual([x for x in done.lines if x.startswith("dump matches")], [])
 
     def test_user_area_with_another_first_stage_stops(self):
-        """2 MiB part: the dump is the user area, but boot1 differs in the last byte."""
+        """2 MiB part: the dump is the user area and agrees with it, but neither is our first stage."""
         self.prepare(4096, "user")
         change(self.user, 512 + 65535)
         change(self.dump, 65535)
@@ -481,18 +555,26 @@ class FirstStage(Shell):
         def cut(path, length):
             path.write_bytes(path.read_bytes()[:length])  # prepare() made it, nothing is linked
 
-        for boot, source, name, length in (
-            (8192, "boot1", "dump", (2 << 20) - 1), (4096, "user", "dump", (2 << 20) - 1),
-            (8192, "boot1", "dump", 65535), (8192, "boot1", "ours", 512 + 65535),
-            (4096, "user", "user", 512 + (2 << 20) - 1),
+        for boot, source, name, length, said in (
+            (8192, "boot1", "dump", (2 << 20) - 1, "bootloader.dump has the wrong size: 2097151 bytes, not 2097152"),
+            (4096, "user", "dump", 65535, "bootloader.dump has the wrong size: 65535 bytes, not 2097152"),
+            (8192, "boot1", "ours", 512 + 65535, None),
+            (4096, "user", "user", 512 + (2 << 20), "user-start.raw has the wrong size: 2097664 bytes, not 37748736"),
+            (4096, "user", "user", 37748736 - 512, "user-start.raw has the wrong size: 37748224 bytes, not 37748736"),
+            (8192, "boot1", "boot0", 512 + 65535, "boot0.raw has the wrong size: 66047 bytes, not 4194304"),
+            (4096, "user", "boot1", (2 << 20) - 512, "boot1.raw has the wrong size: 2096640 bytes, not 2097152"),
         ):
             with self.subTest(name=name, boot=boot, length=length):
                 self.prepare(boot, source)
                 cut(getattr(self, name), length)
-                self.assertStopped(self.check(boot))
-        self.prepare(8192, "boot1")
-        cut(self.boot0, 512 + 65535)
-        self.assertIn("first stage in boot0: DIFFERENT", self.check(8192).text)
+                self.assertStopped(self.check(boot), *([said] if said else []))
+
+    def test_wrong_boot_size_typed_in(self):
+        for real, typed, said in ((4096, 8192, "boot0.raw has the wrong size: 2097152 bytes, not 4194304"),
+                                  (8192, 4096, "boot0.raw has the wrong size: 4194304 bytes, not 2097152")):
+            with self.subTest(typed):
+                self.prepare(real, "user")
+                self.assertStopped(self.check(typed), said)
 
     def test_dump_of_another_length_stops(self):
         """Also when every byte it does have is right, on both part sizes."""
@@ -508,11 +590,105 @@ class FirstStage(Shell):
                     self.assertEqual(done.lines[0], f"bootloader.dump has the wrong size: {len(data)} bytes, not 2097152")
 
     def test_missing_files_and_placeholders(self):
-        self.prepare(8192, "boot1")
-        self.dump.unlink()
-        self.assertStopped(self.check(8192))
+        for name in ("dump", "ours", "user", "boot0", "boot1"):
+            with self.subTest(name):
+                self.prepare(8192, "boot1")
+                getattr(self, name).unlink()
+                self.assertStopped(self.check(8192))
         self.assertIn("syntax error", self.paste(w.block("first_stage")).text)
         self.assertStopped(self.paste(fill(w.block("first_stage"), boot=8192)))
+
+
+class OwnersUnit(Shell):
+    """A device in the shape read from the owner's unit on 2026-12-22, through every block:
+    2 MiB boot partitions, no tail, a stock-looking table, a key area of zeros, gaps of zeros,
+    boot0 like the user-area bootloader, another bootloader in boot1, byte 179 at 00."""
+    boot, end, size = 4096, w.END_LARGE, w.END_LARGE
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.device = cls.root / "device"
+        cls.device.mkdir()
+        loader = hashlib.shake_256(b"the common stock bootloader").digest(2 << 20)  # sectors 1 to 4096
+        info = b"info sector".ljust(512, b"\x01")
+        cls.boot0 = info + loader[:(2 << 20) - 512]
+        cls.boot1 = other_bootloader(cls.boot0)
+        with open(cls.device / "mmcblk0", "wb") as f:
+            f.truncate(cls.size * 512)  # zeros: sector 0, the gaps, the key area
+            f.seek(512)
+            f.write(loader)
+            f.seek(w.START["reserved"] * 512)
+            f.write(b"MPT\0" + b"01.00.00")
+            for p in w.PATTERNS:
+                f.seek(w.START["reserved"] * 512 + p)
+                f.write(hashlib.shake_256(b"pattern %d" % p).digest(w.PATTERN_LENGTH))
+        for name, start, count in w.STOCK:
+            if name not in ("bootloader", "reserved") and count:
+                stamp(cls.device / "mmcblk0", start, 16, name)
+                stamp(cls.device / "mmcblk0", start + count - 16, 16, name)
+        (cls.device / "mmcblk0boot0").write_bytes(cls.boot0)
+        (cls.device / "mmcblk0boot1").write_bytes(cls.boot1)
+        cls.loader = loader
+
+    def test_every_block_passes_and_says_what_was_read(self):
+        numbers = dict(boot=self.boot, end=self.end, size=self.size)
+        done = self.paste(w.block("sizes"), self.device)
+        self.assertEqual(done.lines[-4:-1], ["4096", "4096", "7733248"])
+
+        done = self.paste(fill(w.block("capture"), **numbers), self.device)
+        self.assertEqual((done.returncode, done.lines[-1]), (0, "ALL OK"), done.text)
+        b = self.cwd / "raw-method-b"
+        files = sorted(p.name for p in b.glob("*.raw"))
+        self.assertEqual(len(files), 19)
+        self.assertNotIn("gap-tail.raw", files)
+        reserved = (b / "reserved.raw").read_bytes()
+        self.assertTrue(reserved.startswith(b"MPT\x00" + b"01.00.00"))
+        key = reserved[w.KEY_AREA[0]:sum(w.KEY_AREA)]
+        self.assertEqual((len(key), key.count(0)), (262144, 262144))
+        for name in files:
+            if name.startswith("gap-"):
+                self.assertFalse(any((b / name).read_bytes()), name)
+        start = (b / "user-start.raw").read_bytes()
+        self.assertFalse(any(start[:512]) or any(start[512 + (2 << 20):]))
+        self.assertEqual(start[512:2 << 20], (b / "boot0.raw").read_bytes()[512:])
+        self.assertNotEqual((b / "boot0.raw").read_bytes(), (b / "boot1.raw").read_bytes())
+
+        # Method A, if it reads the same bytes: the two captures agree, boot1 and all.
+        shutil.copytree(b, self.cwd / "raw-method-a", ignore=shutil.ignore_patterns("SHA256SUMS"))
+        done = self.paste(fill(w.block("compare"), **numbers))
+        self.assertEqual((done.returncode, done.lines[-1]), (0, "BOTH CAPTURES AGREE"), done.text)
+        self.assertIn("reserved: key area same", done.lines)
+
+        dump, ours = self.cwd / "bootloader.dump", self.cwd / "superbird-boot.bin"
+        dump.write_bytes(self.loader)
+        ours.write_bytes(self.boot0[:512 + 65536] + b"our bundle".ljust((2 << 20) - 66048, b"\0"))
+        body = fill(w.block("first_stage"), boot=self.boot)
+        body = body.replace("<backup>/bootloader.dump", str(dump)).replace("<our folder>/superbird-boot.bin", str(ours))
+        done = self.paste(body)
+        self.assertEqual(done.lines, [
+            "first stage in the user area: same as our boot file",
+            "first stage in boot0: same as our boot file",
+            "first stage in boot1: DIFFERENT (write it down; the ROM tries the user area and boot0 first)",
+            "dump matches the user area",
+            "FIRST STAGE CHECKED",
+        ], done.text)
+        self.assertEqual(done.returncode, 0)
+
+        # Byte 179 reads 00: nothing enabled. No block stops on it.
+        (self.device / "log").unlink()
+        self.assertEqual(self.paste(w.block("ext_csd"), self.device).lines, ["00"])
+
+        # A stale method A read of boot1 (boot0's bytes again) does not pass as agreement.
+        shutil.copyfile(b / "boot0.raw", self.cwd / "raw-method-a" / "boot1.raw")
+        done = self.paste(fill(w.block("compare"), **numbers))
+        self.assertEqual(done.lines[-1], "STOP: do not flash", done.text)
+        # And a method A that reads something in the key area stops too.
+        shutil.copyfile(b / "boot1.raw", self.cwd / "raw-method-a" / "boot1.raw")
+        change(self.cwd / "raw-method-a" / "reserved.raw", w.KEY_AREA[0] + 5)
+        done = self.paste(fill(w.block("compare"), **numbers))
+        self.assertEqual(done.lines[-1], "STOP: do not flash", done.text)
+        self.assertNotIn("reserved: key area same", done.lines)
 
 
 class Static(unittest.TestCase):
@@ -524,7 +700,7 @@ class Static(unittest.TestCase):
         "sizes": ['"ls -l /dev/mmcblk*"', '"cat /sys/block/mmcblk0boot0/size"', '"cat /sys/block/mmcblk0boot1/size"',
                   '"cat /sys/block/mmcblk0/size"', '"cat /sys/block/mmcblk0/device/name"'],
         "capture": ['"$1"'],  # inside run(); what run() gets is RUN
-        "ext_csd": ["\"sudo -n sh -c 'cat /sys/kernel/debug/mmc*/mmc*/ext_csd'\""],
+        "ext_csd": ['"sudo -n cat /sys/kernel/debug/emmc/emmc:0001/ext_csd"'],
         "compare": [],
         "first_stage": [],
     }
@@ -537,7 +713,7 @@ class Static(unittest.TestCase):
         "capture": {"set", "trap", "[", "echo", ":", "mkdir", "cd", "ssh", "run", "sha256sum", "wc", "exit", "grab"},
         "ext_csd": {"ssh", "cut"},
         "compare": {"set", "trap", "[", "echo", "for", "wc", "exit", "sizes", "cmp", "cd", "sha256sum", "piece", "check"},
-        "first_stage": {"set", "trap", "[", "echo", "wc", "exit", "cmp"},
+        "first_stage": {"set", "trap", "[", "echo", "wc", "exit", "cmp", "filesize"},
     }
     # Names a block may set. PATH, for one, would change what every word above means.
     NAMES = {
@@ -546,7 +722,7 @@ class Static(unittest.TestCase):
         "capture": {"boot", "end", "size", "there", "here", "bytes"},
         "ext_csd": set(),
         "compare": {"boot", "end", "size", "A", "B", "n", "bytes"},
-        "first_stage": {"boot", "dump", "ours", "bytes", "n", "found"},
+        "first_stage": {"boot", "dump", "ours", "B", "bytes", "n", "found"},
     }
     # Commands that make, enter or set something: the whole command is fixed.
     WHOLE = {
@@ -614,7 +790,7 @@ class Static(unittest.TestCase):
         want = {name: [] for name in w.SHELL}
         want["capture"] = [(">", '"$1"'), ("<", '"$1"'), (">", "SHA256SUMS")]
         want["compare"] = [("<", '"$d/$1"')]
-        want["first_stage"] = [("<", '"$dump"')]
+        want["first_stage"] = [("<", '"$1"')]
         self.assertEqual(got, want)
 
     def test_every_dd_reads(self):

@@ -54,7 +54,8 @@ ANSWERS = {
     "true": "",
     "ls -l /dev/mmcblk*": "/dev/mmcblk0\n/dev/mmcblk0boot0\n/dev/mmcblk0boot1\n",
     "cat /sys/block/mmcblk0/device/name": "FAKE01\n",
-    "sudo -n sh -c 'cat /sys/kernel/debug/mmc*/mmc*/ext_csd'": "ab" * 179 + "10" + "cd" * 332 + "\n",
+    # As read on the owner's unit: byte 179 is 00. Other digits everywhere else.
+    "sudo -n cat /sys/kernel/debug/emmc/emmc:0001/ext_csd": "ab" * 179 + "00" + "cd" * 332 + "\n",
 }
 for name in ("mmcblk0", "mmcblk0boot0", "mmcblk0boot1"):
     if command == f"cat /sys/block/{name}/size":

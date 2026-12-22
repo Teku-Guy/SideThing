@@ -112,9 +112,20 @@ class Statements(unittest.TestCase):
     def test_other_statements(self):
         for claim in (
             "If `bootloader.dump` is ever written to the user area by hand, it goes to sector 1, never 0:",
-            "which partition the ROM starts from. Expect 2, `boot1`;",
-            "`(value >> 3) & 7` must be 2 whatever is selected,",
-            "**If the boot selection is not 2, stop and do not flash.**",
+            # The ROM's order, and its strength: documented, not observed.
+            '"If not found it checks the boot0 partition, then the boot1 partition"',
+            "**This is documented upstream, not observed on this unit**",
+            "**That order is documented upstream, not observed on this unit** `(guess)`.",
+            "**Record the value of byte 179; it is not a stop condition.**",
+            "**If either differs, stop and do not flash:**",
+            "A different first stage there is expected on this unit; it is written down and is not a stop.",
+            "**`boot1.raw` from method B is now the only copy of that `boot1` bootloader.**",
+            "**On this unit they differ, so do not run it that way:**",
+            "**A blank key area stays a decision point until method A has read it too.**",
+            "**Method A has not been run.**",
+            "**Do not instead drop the archive's last three steps and write only the boot partitions.**",
+            "6. **Not written yet, and it needs the owner at the device.**",
+            "**Is it possible without fastboot? Yes, by the source.**",
             "If they are equal there is no tail. If `<size>` is larger, save the rest as `gap-tail.raw` with "
             "both methods. If `<size>` is smaller, something is wrong: stop.",
             "`hwpart` (1 for `boot0`, 2 for `boot1`)",

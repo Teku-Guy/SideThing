@@ -155,15 +155,18 @@ class Prose(unittest.TestCase):
             "4 MiB: the whole file is `boot1`, sectors 1 to 4096.",
             "2 MiB: the whole file is the user area, sectors 1 to 4096.",
             "gives `bootloader` 4 MiB (sectors 0 to 8191), though flashing tools treat it as 2 MiB",
-            "The 64 KiB from byte 512 of that partition's copy must be byte-identical to the first "
-            "64 KiB of the owner's `bootloader.dump`, and to the 64 KiB from byte 512 of our "
-            "`superbird-boot.bin`",
+            "the 64 KiB from byte 512 of `user-start.raw` and of `boot0.raw` must be byte-identical to "
+            "the 64 KiB from byte 512 of our `superbird-boot.bin`",
+            "sectors 1 to 4096 of `user-start.raw`, byte for byte",
+            "a user area of 7,733,248 sectors, which is exactly where stock `data` ends, so there is no tail",
+            "**The key area reads as all zeros**, all 262,144 bytes.",
             "bytes 0 to 65535 of Terbium's `bootloader.dump`",
             "A difference in `env` after byte 65,536 is not explained.",
             "cut it to its first 2 MiB (`head -c 2097152`)",
             "`head -c 65536 bootloader.dump | git hash-object --stdin`",
-            "Which boot partition the ROM uses (EXT_CSD byte 179)",
-            "the middle row: it was read with `boot0` selected. Do not expect `0x11` as such.",
+            "### Which copy the ROM starts, and what EXT_CSD byte 179 says",
+            "was read on their units with `boot0` selected: boot-enable 2.",
+            "byte 226 is 16, the boot partition size in units of 128 KiB, which is the 2 MiB that Linux reports",
             "third number writes that byte**, any byte from 0 to 191",
             "The kernel can show all 512 bytes as hex digits",
             "uses RAM at `0x13000000` as a staging area",
@@ -178,14 +181,28 @@ class Prose(unittest.TestCase):
         total = sum(c for _, c in w.expected_ranges().values()) + 2 * w.BOOT_SIZES[0]
         self.assertEqual(total * w.SECTOR, 232 << 20)
 
-    def test_boot_selection_values(self):
-        """Bits 5 to 3 say which partition the ROM starts, bits 2 to 0 what is selected."""
+    def test_byte_179_values(self):
+        """Bits 5 to 3 are the boot-enable bits, 0 on the owner's unit; bits 2 to 0 say what
+        is selected. Upstream's units had boot-enable 2, read with boot0 selected."""
+        enabled = 0
         rows = w.table("Selected right now", "Whole byte")
-        self.assertEqual([w.number(value) for _, value in rows], [2 << 3 | access for access in (0, 1, 2)])
+        self.assertEqual([w.number(value) for _, value in rows], [enabled << 3 | access for access in (0, 1, 2)])
         for access, (what, _) in enumerate(rows):
             self.assertIn(f"`mmc dev 1 {access}`", what)
-        self.assertIn("Upstream's `0x11` (", w.flat())
+        self.assertIn("**This unit reads `0x00`**: nothing enabled, user area selected.", w.flat())
+        self.assertIn(f"Upstream's `{2 << 3 | 1:#x}` (", w.flat())
         self.assertIn(f"byte 179 is characters {179 * 2 + 1} and {179 * 2 + 2} ", w.flat())
+        self.assertEqual(16 * (128 << 10), w.BOOT_SIZES[0] * w.SECTOR)
+
+    def test_this_unit_fits_the_stock_layout(self):
+        """The sizes read from the owner's device are ones the layout already knows."""
+        text = w.flat()
+        self.assertIn("three numbers are 4096, 7733248 and 7733248.", text)
+        self.assertEqual((w.BOOT_SIZES[0], w.END_LARGE), (4096, 7733248))
+        self.assertIn("`boot0` and `boot1` are 4096 sectors (2 MiB) each, the user area is 7,733,248 sectors", text)
+        # 19 files: no tail on this unit.
+        self.assertEqual(len(w.expected_ranges()) + 2, 19)
+        self.assertEqual(text.count("19 files"), 2)
 
     def test_sector_and_byte_pairs(self):
         """Every "N sectors (M MiB)", "N sectors, M bytes" and "N * 512" pair."""
