@@ -1,12 +1,13 @@
 //! What the two programs do: run the agent, or one of three commands.
 
-use crate::clock::SystemClock;
+use crate::clock::{Clock, SystemClock};
 use crate::config::{self, ConfigFile};
 use crate::logfile::LogFile;
 use crate::server::{Log, Server, Settings, Waits};
 use crate::task::install::{install, uninstall, wait_until_closed};
 use crate::task::schtasks::RunSchtasks;
 use crate::task::TASK_NAME;
+use std::convert::Infallible;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,8 @@ pub enum Command {
     Run,
     Install,
     Uninstall,
+    Pair,
+    Unpair,
     Version,
 }
 
@@ -43,10 +46,12 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         [] => Ok(Command::Run),
         ["install"] => Ok(Command::Install),
         ["uninstall"] => Ok(Command::Uninstall),
+        ["pair"] => Ok(Command::Pair),
+        ["unpair"] => Ok(Command::Unpair),
         ["version"] => Ok(Command::Version),
         _ => Err(format!(
-            "unknown command {:?}: side-agent-setup.exe takes install, uninstall, version, or \
-             nothing at all",
+            "unknown command {:?}: side-agent-setup.exe takes install, uninstall, pair, unpair, \
+             version, or nothing at all",
             args.join(" ")
         )),
     }
@@ -58,6 +63,8 @@ pub fn dispatch(args: &[String]) -> i32 {
         Ok(Command::Run) => serve(true),
         Ok(Command::Install) => do_install().map_err(|error| error.to_string()),
         Ok(Command::Uninstall) => do_uninstall().map_err(|error| error.to_string()),
+        Ok(Command::Pair) => own_config().and_then(|config| pair(&config, SystemClock.now_ms())),
+        Ok(Command::Unpair) => own_config().and_then(|config| unpair(&config)),
         Ok(Command::Version) => Ok(VERSION.to_string()),
         Err(message) => Err(message),
     };
@@ -121,6 +128,62 @@ fn config_in(named: Option<&OsStr>, local_app_data: Option<&OsStr>) -> Option<Pa
     Some(Path::new(root).join(FOLDER_NAME).join(CONFIG_NAME))
 }
 
+const NO_CONFIG: &str = "SIDETHING_CONFIG and LOCALAPPDATA are both unset";
+
+fn own_config() -> Result<PathBuf, String> {
+    config_in(
+        std::env::var_os("SIDETHING_CONFIG").as_deref(),
+        std::env::var_os("LOCALAPPDATA").as_deref(),
+    )
+    .ok_or_else(|| NO_CONFIG.to_string())
+}
+
+/// What to say about a config that a `git add` could pick up.
+fn git_warning(config: &Path) -> Option<String> {
+    config::in_git_work_tree(config).then(|| {
+        format!(
+            "warning: {} is inside a git work tree. The pairing token is written into it, so \
+             make sure git ignores it",
+            config.display()
+        )
+    })
+}
+
+/// Open pairing for two minutes. Only this command does: the running agent
+/// offers a token to nobody until the person at the PC has asked for it.
+pub fn pair(config: &Path, now_ms: u64) -> Result<String, String> {
+    let paired = config::token_at(config)
+        .map_err(|error| format!("could not read {}: {error}", config.display()))?;
+    if paired.is_some() {
+        return Err(
+            "already paired: run side-agent-setup.exe unpair first, then pair again".to_string(),
+        );
+    }
+    config::open_pairing(config, now_ms)
+        .map_err(|error| format!("could not open pairing: {error}"))?;
+    let mut said = "pairing is open for 2 minutes: connect the Car Thing and press its button \
+                    when it asks to pair with this PC"
+        .to_string();
+    if let Some(warning) = git_warning(config) {
+        said = format!("{warning}\n{said}");
+    }
+    Ok(said)
+}
+
+/// Forget the paired device. The running agent reads the config for every new
+/// link, so this needs no restart.
+pub fn unpair(config: &Path) -> Result<String, String> {
+    config::close_pairing(config);
+    let had = config::remove_token(config)
+        .map_err(|error| format!("could not change {}: {error}", config.display()))?;
+    Ok(match had {
+        true => "unpaired: no new link is trusted until a device pairs again. A link that is \
+                 open right now stays until it closes"
+            .to_string(),
+        false => "not paired: there was no token to remove".to_string(),
+    })
+}
+
 /// Run the agent. It does not return: the task would start it again within five
 /// minutes. Without a console, it only writes to the log.
 pub fn serve(has_console: bool) -> ! {
@@ -135,23 +198,24 @@ pub fn serve(has_console: bool) -> ! {
             }
         }
     });
+    // `rig` under [agent] in the config comes first, then this.
     let rig = std::env::var("SIDETHING_RIG").unwrap_or_else(|_| "desktop".to_string());
-    say(&format!("side-agent {VERSION} started on {rig}"));
+    say(&format!("side-agent {VERSION} started"));
 
-    let config = config_in(
-        std::env::var_os("SIDETHING_CONFIG").as_deref(),
-        std::env::var_os("LOCALAPPDATA").as_deref(),
-    );
     // One thread is enough for one device, and keeps the agent small.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
+        .max_blocking_threads(1)
         .build();
-    match (runtime, config) {
-        (Ok(runtime), Some(config)) => runtime.block_on(listen(&config, &rig, &say)),
+    match (runtime, own_config()) {
+        (Ok(runtime), Ok(config)) => {
+            runtime.block_on(async { match listen(&config, &rig, &say).await {} })
+        }
         (Err(error), _) => say(&format!("not listening: {error}")),
-        (_, None) => say("not listening: SIDETHING_CONFIG and LOCALAPPDATA are both unset"),
+        (_, Err(problem)) => say(&format!("not listening: {problem}")),
     }
+    // Nothing can be served, and leaving would only get the agent started again.
     loop {
         std::thread::park();
     }
@@ -160,14 +224,11 @@ pub fn serve(has_console: bool) -> ! {
 /// Serve the WebSocket for as long as the program runs. While that cannot be
 /// done, say why once and keep trying: nothing is served without a config
 /// that names an address.
-async fn listen(config: &Path, rig: &str, say: &Log) {
+async fn listen(config: &Path, rig: &str, say: &Log) -> Infallible {
     let mut said = String::new();
     loop {
         match open(config, rig, say).await {
-            Ok(server) => {
-                said.clear();
-                server.run().await;
-            }
+            Ok(server) => match server.run().await {},
             Err(problem) if problem != said => {
                 say(&format!("not listening: {problem}"));
                 said = problem;
@@ -189,8 +250,7 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
     let settings = Settings {
         rig: rig.clone(),
         version: VERSION.to_string(),
-        token: config.token,
-        store: Box::new(ConfigFile::new(path)),
+        store: Arc::new(ConfigFile::new(path)),
         clock: Box::new(SystemClock),
         log: Arc::clone(say),
         waits: Waits::default(),
@@ -198,17 +258,21 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
     let server = Server::bind(address, settings)
         .await
         .map_err(|error| format!("could not listen on {address}: {error}"))?;
-    let paired = match server.is_paired() {
-        true => "paired",
-        false => "not paired: the first device to connect is offered a token",
+    let paired = match config.token {
+        Some(_) => "paired",
+        None => "not paired: run side-agent-setup.exe pair to let a device pair",
     };
     say(&format!("listening on {address} as {rig}, {paired}"));
+    if let Some(warning) = git_warning(path) {
+        say(&warning);
+    }
     Ok(server)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{config_in, dispatch, log_in, open, parse, Command, LOG_MAX_BYTES};
+    use super::{config_in, dispatch, log_in, open, pair, parse, unpair, Command, LOG_MAX_BYTES};
+    use crate::config;
     use crate::server::Log;
     use crate::testutil::TempDir;
     use std::ffi::OsStr;
@@ -226,6 +290,8 @@ mod tests {
             (&[][..], Command::Run),
             (&["install"], Command::Install),
             (&["uninstall"], Command::Uninstall),
+            (&["pair"], Command::Pair),
+            (&["unpair"], Command::Unpair),
             (&["version"], Command::Version),
         ] {
             assert_eq!(parse(&args(words)), Ok(command));
@@ -236,7 +302,15 @@ mod tests {
     fn anything_else_is_refused_and_lists_the_commands() {
         for words in [&["intall"][..], &["uninstall", "--help"], &[""]] {
             let message = parse(&args(words)).unwrap_err();
-            for part in [words[0], "install", "uninstall", "version", "nothing"] {
+            let commands = [
+                "install",
+                "uninstall",
+                "pair",
+                "unpair",
+                "version",
+                "nothing",
+            ];
+            for part in commands.into_iter().chain([words[0]]) {
                 assert!(message.contains(part), "{message:?} lacks {part:?}");
             }
         }
@@ -327,5 +401,57 @@ mod tests {
         assert_eq!(opened.unwrap(), "127.0.0.1");
         let expected = format!("listening on 127.0.0.1:{port} as rig-2, not paired");
         assert!(lines[0].starts_with(&expected), "{lines:?}");
+    }
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn pair_opens_pairing_for_two_minutes_and_only_while_unpaired() {
+        let dir = TempDir::new("pair");
+        let path = dir.join("side-agent").join("local.toml");
+        let now = 1_766_140_000_000;
+        assert!(!config::pairing_is_open(&path, now));
+
+        let said = pair(&path, now).unwrap();
+        assert!(said.contains("open for 2 minutes"), "{said}");
+        assert!(config::pairing_is_open(&path, now + 119_000));
+        assert!(!config::pairing_is_open(&path, now + 121_000));
+        assert!(
+            !path.exists(),
+            "opening pairing writes no config and no token"
+        );
+
+        // A paired agent is not opened again by accident.
+        config::close_pairing(&path);
+        fs::write(&path, format!("[agent]\ntoken = \"{TOKEN}\"\n")).unwrap();
+        let refused = pair(&path, now).unwrap_err();
+        assert!(refused.contains("already paired"), "{refused}");
+        assert!(!refused.contains(TOKEN));
+        assert!(!config::pairing_is_open(&path, now));
+
+        fs::write(&path, "[agent\n").unwrap();
+        assert!(pair(&path, now).unwrap_err().contains("could not read"));
+        assert!(!config::pairing_is_open(&path, now));
+    }
+
+    #[test]
+    fn unpair_takes_the_token_out_and_closes_pairing() {
+        let dir = TempDir::new("unpair");
+        let path = dir.join("local.toml");
+        assert!(unpair(&path).unwrap().starts_with("not paired"));
+
+        let text = format!("[agent]\nrig = \"desktop\" # mine\ntoken = \"{TOKEN}\"\n");
+        fs::write(&path, text).unwrap();
+        config::open_pairing(&path, 5).unwrap();
+        let said = unpair(&path).unwrap();
+        assert!(said.starts_with("unpaired"), "{said}");
+        assert!(!said.contains(TOKEN));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[agent]\nrig = \"desktop\" # mine\n"
+        );
+        assert!(!config::pairing_is_open(&path, 5));
+        // Now pairing can be opened again.
+        assert!(pair(&path, 5).is_ok());
     }
 }
