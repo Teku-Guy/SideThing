@@ -22,6 +22,31 @@ an optional second route: this unit already runs that archive's first stage when
 over USB, but nobody has started it from the eMMC here, or run the archive over burn mode.
 No flash or restore of our image has been run on this device.**
 
+### Open review findings: settle these before taking copies or flashing
+
+A last review (2026-12-21) found gaps that the sections below do not fix yet. Where they
+disagree, this list wins.
+
+1. **Also copy the start of the user area**, sectors 0 to 73727, and the gaps between
+   partitions, to their own files. The vendor's dump command may have filled
+   `bootloader.dump` from a boot partition instead of the user area `(guess)`, and rule 2
+   needs a copy of everything the flash overwrites. Until then the restore folder's
+   `bootloader.dump` step is not settled.
+2. **A copy of the whole user area taken from the running system is only for those gaps.**
+   Never restore it in one piece: files were in use while it was read.
+3. **Keep method A and method B copies in separate folders.** Both use the same file names,
+   and the second must never overwrite the first.
+4. **If the two methods do not agree on the key area, stop.** Do not rely on one method alone.
+5. **`done!` does not prove the bytes landed.** Read the restored areas back and compare.
+6. Leg (c') does not put back the owner's `reserved` or boot partitions; run (e1) first.
+7. `flash_boot_partition.py raw` writes one image to both boot partitions, so use it only if
+   `boot0.raw` and `boot1.raw` are identical.
+8. The owner's backup is stock 8.9.2 plus any later changes, not proven clean factory.
+9. The RAM-load test ends at a fastboot screen, so it needs the owner's decision (rule 3).
+
+The backup restore itself is proven on this device: a full read-back after it matched the
+backup on all 17 files (2026-12-20).
+
 ### State of the routes
 
 | Route | Status | The one thing that would move it up |
