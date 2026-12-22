@@ -48,6 +48,16 @@ sidething_mask_usb_role() {
     ln -s /dev/null ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/superbird-usb-role.service
 }
 
+# SWUpdate comes with the board layer's runtime group and accepts unsigned
+# updates. We ship no update path yet, and if its socket unit failed the
+# daemon would open world-writable sockets by itself, so mask both units.
+sidething_mask_swupdate() {
+    for unit in swupdate.service swupdate.socket; do
+        find ${IMAGE_ROOTFS}${sysconfdir}/systemd/system -name $unit -delete
+        ln -s /dev/null ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/$unit
+    done
+}
+
 # mDNS adverts for services that do not run in this image: SSH (no server)
 # and the board layer's web advert (nothing listens on its port; device-core
 # will add its own advert with #28).
@@ -87,6 +97,11 @@ sidething_check_locked_down() {
     if [ "$(readlink ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/superbird-usb-role.service)" != /dev/null ]; then
         bbfatal "sidething-image: a saved USB host role could still be applied at boot"
     fi
+    for unit in swupdate.service swupdate.socket; do
+        if [ "$(readlink ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/$unit)" != /dev/null ]; then
+            bbfatal "sidething-image: $unit is not masked"
+        fi
+    done
     # Every agetty line in both unit trees, drop-ins included, for the long
     # and the short autologin option.
     if grep -rhs -e 'getty' \
@@ -97,4 +112,4 @@ sidething_check_locked_down() {
     fi
 }
 
-ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_mask_usb_role; sidething_drop_adverts; sidething_check_locked_down; "
+ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_mask_usb_role; sidething_mask_swupdate; sidething_drop_adverts; sidething_check_locked_down; "

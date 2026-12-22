@@ -103,13 +103,18 @@ Checked in the root filesystems built on 2026-12-22 (read with `debugfs` from th
 | `superbird-usb-role.service` | masked (link to `/dev/null`) | enabled, as upstream |
 | Serial console | `agetty` with no `--autologin` | `agetty --autologin root` |
 | `/etc/avahi/services/ssh.service`, `http.service` | absent | present |
-| `swupdate`, our socket drop-in | present (board layer), present | present, present |
+| `swupdate` daemon and socket units | masked (links to `/dev/null`) | enabled, socket made root-only by our drop-in |
 | `superbird-ota`, `swupdate-client` | absent | absent |
 
 What that leaves on `sidething-image`: the serial pads should still show a login prompt
 that no account can pass (guess: root's password is `*` and no other account has one, but
-not tried on a device). U-Boot's own console and USB modes are not changed by any of this.
-With no shell, the only way to change a `sidething-image` device is a full flash.
+not tried on a device). U-Boot's own console and USB modes are not changed by any of this. Its on-screen boot menu
+offers "Target Disk Mode", which exports the whole eMMC to a PC as a USB disk
+([U: cmd_bootmenu.c](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L100)),
+and "Fastboot", which AGENTS.md rule 3 bans. So the lock-down stops programs on the PC and
+the network, not a person holding the device; keep it that way, because those modes also
+help recovery. Never let Windows "initialise" or format that disk if it appears. Apart from
+that menu, the only way to change a `sidething-image` device is a full flash. (guess)
 **Start on the dev image** (see Flashing).
 
 `sidething-dev-image` is wide open on purpose. Its only network is the USB link to the PC,
@@ -230,7 +235,8 @@ second copy ([B: fw_env.config#L4](https://github.com/JoeyEamigh/yocto-superbird
 **What is still installed.** The board layer's runtime packagegroup installs SWUpdate in
 both images
 ([B: packagegroup-superbird-runtime.bb](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/packagegroups/packagegroup-superbird-runtime.bb)).
-We add no update tooling (`superbird-ota` and `swupdate-client` are not in either image).
+We add no update tooling (`superbird-ota` and `swupdate-client` are not in either image),
+and `sidething-image` masks SWUpdate's daemon and socket. On the dev image it runs:
 SWUpdate listens on two Unix sockets in `/tmp`, and meta-swupdate's socket unit sets no
 mode ([S: swupdate.socket.tmpl#L6-L8](https://github.com/sbabic/meta-swupdate/blob/48b1bf09b565f9927d7b52d48703028ba6c29526/recipes-support/swupdate/swupdate/swupdate.socket.tmpl#L6-L8)),
 which with systemd means 0666: any local process could install a root filesystem. Our
