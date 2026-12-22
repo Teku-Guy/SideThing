@@ -80,6 +80,7 @@ jobs:
 
   ui:
     # The UI is plain JavaScript run by Chromium, so this only checks the syntax.
+    # The fake core that serves it during development runs on Node and has tests.
     name: UI syntax (Node 22)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -93,5 +94,9 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
-      - name: Check the syntax of every UI script
-        run: for file in device/ui/*.js; do node --check "$file"; done
+      - name: Check the syntax of every UI and fake core script
+        run: for file in device/ui/*.js tools/fake-core/*.js; do node --check "$file"; done
+
+      # The fake core has no dependencies, so there is nothing to install.
+      - name: Test the fake core
+        run: node --test tools/fake-core/server.test.js

@@ -13,6 +13,16 @@ otherwise waits without asking for CPU — it must not exit on its own, because 
 task checks every five minutes and would start it again. The pollers start next
 to the server, each with its own ticket.
 
+## Releases
+A tag `agent-v<version>` makes `.github/workflows/agent-release.yml` build both
+programs for Windows x64 with `--locked` and publish them on GitHub Releases with
+`SHA256SUMS.txt`. The tag must match `version` in `Cargo.toml`. The release build
+links the C runtime in (`crt-static`) and the workflow fails if either program
+still imports `VCRUNTIME140.dll`, because a fresh Windows PC may not have that
+file (guess). A plain `cargo build` does not link it in, and the footprint
+numbers are from that kind of build: the release build staying under the 20 MB
+limit is not measured yet (guess). The programs are not code-signed.
+
 ## Owns
 - WebSocket server on `/ws` (protocol v0), on the one address in the config and
   nowhere else. `0.0.0.0` and `::` are refused, with a line in the log that says

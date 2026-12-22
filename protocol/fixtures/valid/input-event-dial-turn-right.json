@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "input.event",
+  "id": "b12",
+  "ts": 1766140000150,
+  "from": "device",
+  "payload": {
+    "control": "dial",
+    "action": "turn",
+    "delta": 1
+  }
+}
