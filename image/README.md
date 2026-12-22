@@ -165,25 +165,54 @@ and the journal.
 | --- | --- | --- |
 | Reboot, power loss | kept (guess) | it is a normal ext4 partition |
 | Flash `…-flashthing-env-only.zip` (we don't use it, see Output) | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
-| Flash the full `…-flashthing.zip` | **wiped** (guess) | see below |
-| Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** (guess) | the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
+| Flash the full `…-flashthing.zip` | **not predictable**: may be wiped, may come back (guess) | see below |
+| Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** (guess) | the deliberate wipe, see below: the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
 | Going back to stock or the Debian kiosk | gone | those layouts put other partitions there |
 
-Why the full zip wipes it. Its last step writes the whole disk image from block 0
+Why a full flash is not predictable. Its last step writes the whole disk image from block 0
 ([B: mainline-flashthing.bbclass#L87-L92](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L87-L92)).
 That replaces the partition table with one that has no `data`, so the next boot makes
-`data` again, in the same place. The old files would still be found there, except that the
-disk image is 34 blocks longer than its last partition: it ends with the backup copy of the
-partition table, at blocks 2793472 to 2793505. `bandaid` ends at block 2793471, so those 34
-blocks are the first 34 blocks of `data`, where ext4 keeps its superblock. We checked this
-on the build PC with the built image: an ext4 filesystem is no longer recognised after those
-34 blocks are copied over its start, so `x-systemd.makefs` formats the partition. Not
-checked on a device. (guess)
+`data` again, in the same place, over the old files. The disk image is 34 blocks longer
+than its last partition: it ends with the backup copy of the partition table, at blocks
+2793472 to 2793505. `bandaid` ends at block 2793471, so those 34 blocks are the first 34
+blocks of `data`, where ext4 keeps its main superblock. Nothing else in `data` is written.
+Two things then act on the partition at boot:
 
-So **no flash keeps `/var/lib/sidething`**: before a full flash of a paired device, copy
-it off first. Only an A/B update would keep it, and v1 ships none (next section). A flashthing zip
-that writes only the system partitions at fixed block numbers was tried and dropped in
-review: on a device with any other partition layout it would land on the wrong partitions.
+- `x-systemd.makefs` no longer sees a filesystem and would format it.
+- `superbird-fsck@data.service` runs `e2fsck -p` and, when that refuses, `e2fsck -f -y`
+  ([B: superbird-fsck.sh#L57-L80](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-fsck/files/superbird-fsck.sh#L57-L80)),
+  which can rebuild the filesystem from a backup superblock further in.
+
+Nothing orders one against the other: the fsck unit is only ordered before
+`local-fs-pre.target`
+([B: superbird-fsck@.service#L4-L5](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-fsck/files/superbird-fsck%40.service#L4-L5)),
+and systemd does not order the unit it generates for `x-systemd.makefs` after that target
+([systemd v259: generator.c#L690](https://github.com/systemd/systemd/blob/v259/src/shared/generator.c#L690)).
+We tried both halves on the build PC, on an ext4 file with a test token in
+`lib/sidething`: after the disk image's last 34 blocks are copied over its start, `blkid`
+finds no filesystem, and the two `e2fsck` commands above bring the filesystem and the token
+back. Which one wins on a device is not known. (guess)
+
+So **do not rely on a full flash to keep `/var/lib/sidething`, or to wipe it.** An old
+config and pairing token can come back after a flash:
+
+- On `sidething-dev-image`, copy off what you want to keep before a full flash.
+- `sidething-image` has no shell, so nothing can be copied off it. Expect to pair again
+  after a full flash.
+- To wipe on purpose, use the board layer's factory reset. It runs after the fsck and
+  before the format, because it waits for the `env` mount
+  ([B: superbird-factory-reset.service#L4-L7](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.service#L4-L7)).
+  It clears its flag before it wipes
+  ([B: superbird-factory-reset.sh#L10-L16](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L10-L16)),
+  so a power cut between the two leaves the old data in place with no reset pending: check,
+  and arm it again if needed. It is not a secure erase either: old blocks stay on the chip
+  until something overwrites them. Arming it takes a root shell
+  (`fw_setenv factory_reset 1`), so today only the dev image can do it. (guess)
+
+Only an A/B update would keep the data by design, and v1 ships none (next section). A
+flashthing zip that writes only the system partitions at fixed block numbers was tried and
+dropped in review: on a device with any other partition layout it would land on the wrong
+partitions.
 
 `bandaid` (192 MiB, mounted at `/var/lib/bandaid`) is the board layer's place for app files
 that can be updated without a new root filesystem. We don't use it yet. The full zip
