@@ -66,74 +66,14 @@ sidething_drop_adverts() {
     rm -f ${IMAGE_ROOTFS}${sysconfdir}/avahi/services/http.service
 }
 
-# Fail the build if an open login comes back, whatever brought it in.
+# Fail the build if an open login comes back, whatever brought it in. The rules
+# are in a script of their own so that image/tests can run them without a build.
+SIDETHING_LOCK_CHECK = "${THISDIR}/files/sidething-check-locked-down.sh"
 sidething_check_locked_down() {
-    shadow=${IMAGE_ROOTFS}${sysconfdir}/shadow
-    passwd=${IMAGE_ROOTFS}${sysconfdir}/passwd
-    if [ ! -f "$shadow" ] || [ ! -f "$passwd" ]; then
-        bbfatal "sidething-image: no passwd or shadow file to check"
-    fi
-    open=$(awk -F: '$2 == "" { print $1 }' "$shadow" "$passwd" | sort -u | tr '\n' ' ')
-    if [ -n "$open" ]; then
-        bbfatal "sidething-image: accounts with an empty password: $open"
-    fi
-    # Nor may any account have a working password: only locked entries, which
-    # start with * or !, are allowed.
-    usable=$(awk -F: '$2 !~ /^[*!]/ { print $1 }' "$shadow" | tr '\n' ' ')
-    if [ -n "$usable" ]; then
-        bbfatal "sidething-image: accounts with a password that works: $usable"
-    fi
-    # A hash also works from passwd itself: login only looks in shadow when
-    # the field there is x.
-    usable=$(awk -F: '$2 != "x" && $2 !~ /^[*!]/ { print $1 }' "$passwd" | tr '\n' ' ')
-    if [ -n "$usable" ]; then
-        bbfatal "sidething-image: accounts with a password in passwd: $usable"
-    fi
-    for server in sshd dropbear; do
-        if [ -e ${IMAGE_ROOTFS}${sbindir}/$server ]; then
-            bbfatal "sidething-image: SSH server $server is installed"
-        fi
-    done
-    if [ -e ${IMAGE_ROOTFS}${bindir}/adbd ] || [ -e ${IMAGE_ROOTFS}${sysconfdir}/usb-debugging-enabled ]; then
-        bbfatal "sidething-image: adbd is installed or switched on"
-    fi
-    if [ ! -e ${IMAGE_ROOTFS}${systemd_system_unitdir}/sidething-usb-ncm.service ]; then
-        bbfatal "sidething-image: nothing would bind the USB gadget without adbd"
-    fi
-    # Being installed is not enough: with the unit switched off or its script
-    # gone, the device would boot with no USB link and no way in.
-    if [ ! -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants/sidething-usb-ncm.service ]; then
-        bbfatal "sidething-image: sidething-usb-ncm.service is not enabled"
-    fi
-    # Anything of that name under /etc replaces the unit: a link to /dev/null
-    # or an empty file masks it.
-    if [ -e ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/sidething-usb-ncm.service ] || [ -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/sidething-usb-ncm.service ]; then
-        bbfatal "sidething-image: sidething-usb-ncm.service is masked or replaced"
-    fi
-    if [ ! -f ${IMAGE_ROOTFS}${libexecdir}/sidething-usb-ncm ] || [ ! -x ${IMAGE_ROOTFS}${libexecdir}/sidething-usb-ncm ]; then
-        bbfatal "sidething-image: ${libexecdir}/sidething-usb-ncm is missing or not executable"
-    fi
-    if [ "$(readlink ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/superbird-usb-role.service)" != /dev/null ]; then
-        bbfatal "sidething-image: a saved USB host role could still be applied at boot"
-    fi
-    for unit in swupdate.service swupdate.socket; do
-        if [ "$(readlink ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/$unit)" != /dev/null ]; then
-            bbfatal "sidething-image: $unit is not masked"
-        fi
-    done
-    # Every getty line in both unit trees, drop-ins included, comments left
-    # out. agetty takes the user name after --autologin (or a shortened form:
-    # no other long option starts with "a"), after -a with or without a space,
-    # after -a behind other one-letter flags (-Ja), or as the credential
-    # agetty.autologin.
-    # systemd joins a line ending in a backslash with the next one, so do the
-    # same before looking: the option may sit on a continuation line.
-    if find ${IMAGE_ROOTFS}${systemd_system_unitdir} ${IMAGE_ROOTFS}${sysconfdir}/systemd/system \
-            -type f -exec sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta' '{}' + 2>/dev/null \
-        | grep -e 'getty' \
-        | grep -vE -e '^[[:space:]]*[#;]' \
-        | grep -qE -e "autologin|[[:space:]\"'](--a|-[8cEhiJmnNpRsUw]*a)"; then
-        bbfatal "sidething-image: a console logs in without a password"
+    if ! problem=$(bindir="${bindir}" sbindir="${sbindir}" sysconfdir="${sysconfdir}" \
+            libexecdir="${libexecdir}" systemd_system_unitdir="${systemd_system_unitdir}" \
+            sh "${SIDETHING_LOCK_CHECK}" "${IMAGE_ROOTFS}" 2>&1); then
+        bbfatal "$problem"
     fi
 }
 
@@ -149,3 +89,6 @@ do_rootfs[vardeps] += " \
     sidething_drop_adverts \
     sidething_check_locked_down \
 "
+# Nor does it look inside a script a function runs: this makes an edit to the
+# script count too.
+do_rootfs[file-checksums] += "${SIDETHING_LOCK_CHECK}:True"
