@@ -1,0 +1,43 @@
+#!/bin/sh
+# Finish the USB gadget on an image that has no adbd.
+#
+# superbird-usb-gadget has already built the gadget in configfs with two
+# functions, ncm.usb0 and ffs.adb, linked into config c.1, and has left it
+# unbound: a FunctionFS function cannot be bound until its daemon has opened
+# it, and no daemon will. So unlink and remove the ADB function, then bind
+# what is left (the network link) to the USB controller.
+#
+# The names c.1, ffs.adb and /dev/usb-ffs/adb are the board layer's. If it
+# renames them this script fails, and the device has no USB link until it is
+# fixed and reflashed.
+set -eu
+
+gadget=/sys/kernel/config/usb_gadget/@GADGET@
+ffs_mount=/dev/usb-ffs/adb
+
+if [ ! -d "$gadget" ]; then
+    echo "sidething-usb-ncm: no gadget at $gadget" >&2
+    exit 1
+fi
+
+if [ -n "$(cat "$gadget/UDC")" ]; then
+    echo "sidething-usb-ncm: gadget is already bound"
+    exit 0
+fi
+
+if mountpoint -q "$ffs_mount"; then
+    umount "$ffs_mount"
+fi
+rm -f "$gadget/configs/c.1/ffs.adb"
+if [ -d "$gadget/functions/ffs.adb" ]; then
+    rmdir "$gadget/functions/ffs.adb"
+fi
+
+udc=$(ls /sys/class/udc | head -n 1)
+if [ -z "$udc" ]; then
+    echo "sidething-usb-ncm: no USB device controller" >&2
+    exit 1
+fi
+
+printf '%s' "$udc" > "$gadget/UDC"
+echo "sidething-usb-ncm: bound $udc with the network function only"

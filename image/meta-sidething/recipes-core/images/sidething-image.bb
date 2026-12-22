@@ -1,7 +1,7 @@
 SUMMARY = "Side Thing image"
 DESCRIPTION = "Boots into the Chromium kiosk on the Car Thing's screen. \
-Read-only root, writable state on the data partition. No SSH server and no \
-password login."
+Read-only root, writable state on the data partition. No SSH server, no \
+ADB and no password login."
 
 require sidething-image-base.inc
 
@@ -19,6 +19,20 @@ SIDETHING_OPEN_LOGIN_FEATURES = " \
     serial-autologin-root \
 "
 IMAGE_FEATURES:remove = "${SIDETHING_OPEN_LOGIN_FEATURES}"
+
+# ADB is the other open door: the board layer's USB gadget package depends on
+# adbd, which gives a root shell over the cable to anyone, with no key or
+# password. The package cannot be left out without changing the board layer's
+# recipe, so take the daemon, the file that switches it on and its place in
+# the boot out of this image. sidething-usb-ncm then brings the USB network
+# link up, which adbd's unit would otherwise have done.
+IMAGE_INSTALL:append = " sidething-usb-ncm"
+
+sidething_drop_adbd() {
+    rm -f ${IMAGE_ROOTFS}${bindir}/adbd
+    rm -f ${IMAGE_ROOTFS}${sysconfdir}/usb-debugging-enabled
+    find ${IMAGE_ROOTFS}${sysconfdir}/systemd/system -name android-tools-adbd.service -delete
+}
 
 # Nothing listens for SSH here, so mDNS must not announce it.
 sidething_drop_ssh_advert() {
@@ -41,6 +55,12 @@ sidething_check_locked_down() {
             bbfatal "sidething-image: SSH server $server is installed"
         fi
     done
+    if [ -e ${IMAGE_ROOTFS}${bindir}/adbd ] || [ -e ${IMAGE_ROOTFS}${sysconfdir}/usb-debugging-enabled ]; then
+        bbfatal "sidething-image: adbd is installed or switched on"
+    fi
+    if [ ! -e ${IMAGE_ROOTFS}${systemd_system_unitdir}/sidething-usb-ncm.service ]; then
+        bbfatal "sidething-image: nothing would bind the USB gadget without adbd"
+    fi
     if grep -rqs -e '--autologin' \
         ${IMAGE_ROOTFS}${systemd_system_unitdir}/serial-getty@.service \
         ${IMAGE_ROOTFS}${systemd_system_unitdir}/getty@.service; then
@@ -48,4 +68,4 @@ sidething_check_locked_down() {
     fi
 }
 
-ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_ssh_advert; sidething_check_locked_down; "
+ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_drop_ssh_advert; sidething_check_locked_down; "

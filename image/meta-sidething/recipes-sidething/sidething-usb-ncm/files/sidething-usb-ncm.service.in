@@ -1,0 +1,14 @@
+[Unit]
+Description=Bring the USB link up without ADB
+Requires=superbird-usb-gadget.service
+After=superbird-usb-gadget.service
+# Where ADB is switched on, its unit binds the gadget. Stay out of the way.
+ConditionPathExists=!/etc/usb-debugging-enabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@LIBEXECDIR@/sidething-usb-ncm
+
+[Install]
+WantedBy=multi-user.target
