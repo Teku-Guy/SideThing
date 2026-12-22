@@ -5,17 +5,17 @@
 const $ = (id) => document.getElementById(id);
 
 // ---- The button map: the one place that says what each control does ----
-// Keys are input.event `control` values, then the `action`. Values name an entry in
-// ACTIONS below. The default map is the one in the v1 spec. To remap, change this
-// table only. The core will own it later and read it from the config.
+// It has the shape and the action names of [buttons] in config/example.toml, so the
+// dial press is `press` of `dial`. Values name an entry in ACTIONS below. The default
+// map is the one in the v1 spec. To remap, change this table only. The core will own
+// it later and read it from the config.
 const BUTTON_MAP = {
   b1: { press: "screen:now-playing" },
-  b2: { press: "screen:pomodoro", hold: "pomodoro:toggle" },
-  b3: { press: "screen:stats", hold: "stats:next-rig" },
+  b2: { press: "screen:pomodoro", hold: "pomodoro:start-stop" },
+  b3: { press: "screen:stats", hold: "stats:toggle-rig" },
   b4: { press: "screen:deck" },
-  settings: { press: "back", hold: "screen:off" },
-  dial: { turn: "media:volume" },
-  dial_press: { press: "media:play_pause" },
+  settings: { press: "nav:back", hold: "screen:off" },
+  dial: { turn: "media:volume", press: "media:play-pause" },
 };
 
 // Dev mode, and the device until the core reads /dev/input: what Chromium itself
@@ -33,9 +33,18 @@ const MAX_TILES = 8; // one 4x2 page
 // ---- Link to the core ----
 let ws;
 
+// Returns whether the frame went out, so nothing on screen claims what did not happen.
 function send(type, payload) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   ws.send(JSON.stringify({ v: 0, type, id: Math.random().toString(16).slice(2, 10), ts: Date.now(), from: "ui", payload }));
+  return true;
+}
+
+// Sends what the user asked for, or says that it could not.
+function command(type, payload) {
+  const sent = send(type, payload);
+  if (!sent) toast("Core offline");
+  return sent;
 }
 
 function connect() {
@@ -66,7 +75,11 @@ function receive(type, p) {
     $("event").textContent = `${p.control} ${p.action}`;
     handleInput(p.control, p.action, p.delta);
   } else if (type === "media.state") showMedia(p);
-  else if (type === "stats.snapshot") { keep(rigs, String(p.rig), p, MAX_RIGS); showStats(); }
+  else if (type === "stats.snapshot") {
+    if (!isStats(p)) throw new Error("not a stats payload");
+    keep(rigs, p.rig, p, MAX_RIGS);
+    showStats();
+  }
   else if (type === "engine.status") { keep(engines, `${p.rig}:${p.engine}`, p, MAX_ENGINES); showStats(); }
   else if (type === "deck.layout") showDeck(p);
   else if (type === "error") console.warn("core refused a frame:", p.code, p.message);
@@ -105,21 +118,18 @@ const ACTIONS = {
   "screen:stats": () => show("stats"),
   "screen:deck": () => show("deck"),
   "screen:off": () => { $("screen-off").hidden = false; },
-  back: () => { if (backStack.length) show(backStack.pop(), false); },
-  "pomodoro:toggle": () => {
+  "nav:back": () => { if (backStack.length) show(backStack.pop(), false); },
+  "pomodoro:start-stop": () => {
     const running = pomodoroRunning();
-    send("pomodoro.command", { command: running ? "pause" : "start" });
-    pomo.running = !running;
-    pomo.tickAt = Date.now();
-    toast(running ? "Pomodoro paused" : "Pomodoro started");
+    if (pomodoroCommand(running ? "pause" : "start")) toast(running ? "Pomodoro paused" : "Pomodoro started");
   },
-  "stats:next-rig": () => {
+  "stats:toggle-rig": () => {
     const names = [...rigs.keys()];
     if (names.length) rig = names[(names.indexOf(rig) + 1) % names.length];
     showStats();
     toast(names.length > 1 ? `Rig: ${rig}` : "No other rig");
   },
-  "media:play_pause": () => send("media.command", { source: mediaSource, command: "play_pause" }),
+  "media:play-pause": () => command("media.command", { source: mediaSource, command: "play_pause" }),
   "media:volume": (delta) => {
     // A fast dial sends many events: add them up and send one command at most every 100 ms.
     // `value` is the number of steps, up or down: PROTOCOL.md does not say yet what volume takes.
@@ -132,20 +142,26 @@ let volumeSteps = 0;
 let volumeTimer = 0;
 function flushVolume() {
   volumeTimer = 0;
-  if (!volumeSteps) return;
-  send("media.command", { source: mediaSource, command: "volume", value: volumeSteps });
-  toast(`Volume ${volumeSteps > 0 ? "+" : ""}${volumeSteps}`);
+  const value = volumeSteps;
   volumeSteps = 0;
+  if (!value) return;
+  if (command("media.command", { source: mediaSource, command: "volume", value })) toast(`Volume ${value > 0 ? "+" : ""}${value}`);
 }
+
+// ---- The two covers: "screen off" and "block done" ----
+// The input that finds a cover up only clears it. The core clears "block done" within
+// milliseconds of the report, so a key or a tap has to note at its start that a cover
+// was up: by its end the cover is gone.
+const covered = () => !$("screen-off").hidden || !$("done").hidden;
+const wake = () => { $("screen-off").hidden = true; };
 
 // Every input ends up here, from the core (input.event) or from the browser (below).
 // `press` is a short press and `hold` a long one. A `hold` with no action does nothing.
 function handleInput(control, action, delta) {
   // Letting go is not an input: the release after a settings hold must not undo "screen off".
   if (action === "release") return;
-  // The first input after "screen off" or "block done" only clears the cover.
-  if (!$("screen-off").hidden) { $("screen-off").hidden = true; return; }
-  if (!$("done").hidden) return;
+  if (covered()) return wake();
+  if (control === "dial_press") control = "dial"; // the map lists it under the dial, as the config does
   const entry = Object.hasOwn(BUTTON_MAP, control) ? BUTTON_MAP[control] : null;
   const name = entry && Object.hasOwn(entry, action) ? entry[action] : null;
   if (name && Object.hasOwn(ACTIONS, name)) ACTIONS[name](delta);
@@ -153,28 +169,43 @@ function handleInput(control, action, delta) {
 
 // ---- Pomodoro ----
 const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-// pomodoro.state does not say if the timer runs, so it is worked out here: the core
-// sends a state every second while it runs, with a new remaining_s.
-const pomo = { last: null, running: false, tickAt: 0 };
+// pomodoro.state does not say if the timer runs, so it is worked out here: a command
+// this page sent decides at once, and otherwise a remaining_s that moved means it runs.
+// The core sends a state every second while it runs, so silence means it does not.
+const pomo = { last: null, running: false, tickAt: 0, commandAt: 0 };
 const pomodoroRunning = () => pomo.running && Date.now() - pomo.tickAt < 2500;
+
+function pomodoroCommand(name) {
+  if (!command("pomodoro.command", { command: name })) return false;
+  if (name === "start" || name === "pause") {
+    pomo.running = name === "start";
+    pomo.tickAt = pomo.commandAt = Date.now();
+  }
+  return true;
+}
 
 function showPomodoro(p) {
   const last = pomo.last;
+  const now = Date.now();
   if (p.phase === "idle") pomo.running = false;
   else if (last && last.phase === p.phase && last.block_index === p.block_index) {
-    pomo.running = last.remaining_s !== p.remaining_s;
-    if (pomo.running) pomo.tickAt = Date.now();
-  }
+    // The answer to a pause can carry one last second, so it does not count as moving.
+    if (last.remaining_s !== p.remaining_s && now - pomo.commandAt > 500) pomo.running = true;
+    if (last.remaining_s !== p.remaining_s) pomo.tickAt = now;
+  } else pomo.tickAt = now; // the next block of a running timer
   pomo.last = { phase: p.phase, block_index: p.block_index, remaining_s: p.remaining_s };
 
   $("pomo-phase").textContent = p.phase;
   $("pomo-time").textContent = clock(p.remaining_s);
-  $("pomo-block").textContent = `block ${p.block_index} of ${p.blocks_total}`;
+  // block_index is 0-based, and equals blocks_total once the last block has ended.
+  $("pomo-block").textContent = `block ${Math.min(p.block_index + 1, p.blocks_total)} of ${p.blocks_total}`;
   // The device has no speaker, so a block that ended covers the whole screen.
   // Core sets block_done and clears it on the first input; the UI only follows.
   const over = p.block_index >= p.blocks_total;
   $("done-next").textContent = over ? "session finished" : `now: ${p.phase} ${clock(p.remaining_s)}`;
-  $("done").hidden = p.block_done !== true;
+  const done = p.block_done === true;
+  if (done && $("done").hidden) wake(); // a new notice must be seen, so it ends "screen off"
+  $("done").hidden = !done;
 }
 
 // ---- Placeholders for the screens that later tickets build. Text only. ----
@@ -183,12 +214,18 @@ const rigs = new Map(); // rig -> last stats.snapshot payload
 const engines = new Map(); // "rig:engine" -> last engine.status payload
 let rig = null; // the rig the Stats screen shows
 
-// Keeps the newest `max` entries of a map.
+// Keeps at most `max` entries. A known key keeps its place, so the order of the rigs
+// does not change under "next rig"; only a new key pushes the oldest one out.
 function keep(map, key, value, max) {
-  map.delete(key);
+  if (!map.has(key) && map.size >= max) map.delete(map.keys().next().value);
   map.set(key, value);
-  if (map.size > max) map.delete(map.keys().next().value);
 }
+
+// What showStats reads. A payload without it is dropped, so it cannot break the screen.
+const isStats = (p) =>
+  typeof p.rig === "string" && Number.isFinite(p.cpu?.usage_pct) &&
+  Number.isFinite(p.ram?.used_mb) && Number.isFinite(p.ram?.total_mb) && Array.isArray(p.gpus) &&
+  p.gpus.every((g) => typeof g?.name === "string" && Number.isFinite(g.usage_pct) && Number.isFinite(g.temp_c));
 
 function showMedia(p) {
   if (typeof p.source === "string") mediaSource = p.source;
@@ -210,7 +247,7 @@ function showStats() {
   $("stats-gpus").textContent = s
     ? s.gpus.slice(0, 4).map((g) => `${g.name} ${Math.round(g.usage_pct)}% ${Math.round(g.temp_c)}°C`).join(" · ") || "No GPU"
     : "";
-  $("stats-engines").textContent = [...engines.values()]
+  $("stats-engines").textContent = [...engines.values()].filter((e) => e.rig === rig)
     .map((e) => `${e.engine} ${e.up ? (e.model ? `up: ${e.model}` : "up") : "down"}`).join(" · ");
 }
 
@@ -252,7 +289,6 @@ function clearData() {
 const devKeys = new URLSearchParams(location.search).get("keys") !== "off";
 const report = (control, action, delta) =>
   send("input.event", delta === undefined ? { control, action } : { control, action, delta });
-const holdTimers = new Map(); // key -> timer, while the key is down and not yet a hold
 
 addEventListener("wheel", (e) => {
   // The dial may arrive on either wheel axis (guess).
@@ -261,43 +297,71 @@ addEventListener("wheel", (e) => {
   report("dial", "turn", delta);
   if (devKeys) handleInput("dial", "turn", delta);
 });
+
+// Keys that are down, each with what its release will do:
+//   { state: "down", timer }  not yet a hold: the release is a press
+//   { state: "held" }         the hold has run: the release does nothing
+//   { state: "consumed" }     it cleared a cover: neither hold nor release does anything
+const keysDown = new Map();
+
 addEventListener("keydown", (e) => {
-  if (e.repeat) return;
   const control = Object.hasOwn(KEYS, e.key) ? KEYS[e.key] : null;
+  const wasCovered = covered();
+  // Before every return below: the browser must not click a focused button with a key
+  // that is a control, or with one that only cleared a cover.
+  if (control || wasCovered || keysDown.get(e.key)?.state === "consumed") e.preventDefault();
+  if (e.repeat) return;
   $("event").textContent = `key ${e.key}`;
   report(control || "dial_press", "press");
-  if (!devKeys || !control || holdTimers.has(e.key)) return;
-  e.preventDefault();
-  holdTimers.set(e.key, setTimeout(() => {
-    holdTimers.set(e.key, 0);
-    $("event").textContent = `${control} hold`;
-    handleInput(control, "hold");
-  }, HOLD_MS));
+  if (!devKeys) return;
+  clearTimeout(keysDown.get(e.key)?.timer); // a keyup this page never saw
+  if (wasCovered) {
+    wake();
+    keysDown.set(e.key, { state: "consumed" });
+  } else if (control) {
+    const timer = setTimeout(() => {
+      keysDown.set(e.key, { state: "held" });
+      $("event").textContent = `${control} hold`;
+      handleInput(control, "hold");
+    }, HOLD_MS);
+    keysDown.set(e.key, { state: "down", timer });
+  }
 });
 addEventListener("keyup", (e) => {
-  if (!holdTimers.has(e.key)) return;
-  const timer = holdTimers.get(e.key);
-  holdTimers.delete(e.key);
-  if (!timer) return; // it was a hold, already handled
-  clearTimeout(timer);
+  const key = keysDown.get(e.key);
+  keysDown.delete(e.key);
+  if (key?.state !== "down") return;
+  clearTimeout(key.timer);
   handleInput(KEYS[e.key], "press");
 });
 // A window that loses focus never sees the keyup: drop the pending holds.
 addEventListener("blur", () => {
-  for (const timer of holdTimers.values()) clearTimeout(timer);
-  holdTimers.clear();
+  for (const key of keysDown.values()) clearTimeout(key.timer);
+  keysDown.clear();
 });
+
+// A tap that starts under a cover is used up by clearing it. Its click comes after the
+// cover is gone and would land on what was underneath, so it is stopped here. Only the
+// next tap ends that, not a timer: a finger can rest on the glass for any time.
+let swallowClick = false;
 addEventListener("pointerdown", (e) => {
+  if (e.isPrimary) swallowClick = covered(); // a second finger makes no click
   $("event").textContent = `touch ${Math.round(e.clientX)},${Math.round(e.clientY)}`;
   report("dial_press", "press");
-  // A touch wakes the screen like any input; the tap itself is then not used.
-  if (!$("screen-off").hidden) { $("screen-off").hidden = true; e.preventDefault(); }
-});
+  wake();
+}, true);
+addEventListener("click", (e) => {
+  if (!swallowClick) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+// A tapped button must not keep the focus, or a later key would click it again.
+addEventListener("mousedown", (e) => e.preventDefault());
 
 document.querySelectorAll(".tab").forEach((tab) =>
   tab.addEventListener("click", () => show(tab.dataset.screen)));
 document.querySelectorAll("#pomo-buttons button").forEach((b) =>
-  b.addEventListener("click", () => send("pomodoro.command", { command: b.dataset.cmd })));
+  b.addEventListener("click", () => pomodoroCommand(b.dataset.cmd)));
 
 show(SCREENS[0], false);
 connect();
