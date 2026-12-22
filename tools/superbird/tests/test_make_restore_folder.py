@@ -197,6 +197,14 @@ class DeviceShapedTest(MakeCase):
         self.assertEqual(status, 0, out)
         self.assertIn("boot0.raw and boot1.raw hold DIFFERENT bytes: each goes back to its own partition and to no other.", out)
         self.assertIn("the raw files carry the hashes recorded in", out)
+        self.assertNotIn("WARNING", out)
+
+    def test_a_blank_boot1_needs_the_owners_word(self):
+        for folder in (self.a, self.b):
+            fixtures.put(os.path.join(folder, "boot1.raw"), B(1), b"\0" * B(4095))
+            fixtures.rehash(folder)
+        self.assertRefused(self.build(**self.accept), "not accepted (--accept boot1-suspect was not given)", "one repeated byte")
+        self.assertBuilt(self.build(**{"--accept": ["blank-key-area", "boot1-suspect"]}))
 
     def test_boot_files_swapped_in_the_restore_folder(self):
         self.assertBuilt(self.build(**self.accept))
@@ -206,7 +214,7 @@ class DeviceShapedTest(MakeCase):
         fixtures.rehash(self.out)
         status, out = self.check()
         self.assertEqual(status, 0, out)
-        self.assertIn("Only --capture can tell whether the two were swapped.", out)
+        self.assertIn("WARNING: without --capture this check CANNOT tell whether boot0.raw and boot1.raw were swapped.", out)
         self.assertIn("were NOT compared with the hashes recorded in a capture", out)
         self.assertCheckFails(
             self.check(extra=["--capture", self.b]),

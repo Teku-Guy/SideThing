@@ -56,6 +56,7 @@ ACCEPT_KINDS = (
     compare_captures.DECISION_PATTERN,
     compare_captures.DECISION_BLANK_KEY,
     compare_captures.DECISION_EQUAL_FILES,
+    compare_captures.DECISION_BOOT1,
 )
 
 
@@ -262,9 +263,13 @@ def check_restore_folder(folder, boot_sectors, capture=None, env_sha256=None):
         summary.append("%s and %s hold the same bytes" % (boot0, boot1))
     else:
         summary.append(
-            "%s and %s hold DIFFERENT bytes: each goes back to its own partition and to no other."
-            " Only --capture can tell whether the two were swapped." % (boot0, boot1)
+            "%s and %s hold DIFFERENT bytes: each goes back to its own partition and to no other." % (boot0, boot1)
         )
+        if capture is None:
+            summary.append(
+                "WARNING: without --capture this check CANNOT tell whether %s and %s were swapped."
+                " Run it again with --capture before any use." % (boot0, boot1)
+            )
     if env_sha256 is None:
         summary.append("env.dump was NOT compared with the hash recorded for the backup (no --env-dump-sha256)")
     elif ours[env_name] != env_sha256.strip().lower():

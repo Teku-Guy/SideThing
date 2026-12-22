@@ -321,29 +321,48 @@ The first real capture (method B, over SSH, 2026-12-22) changed what this check 
 - the key area is all zeros, and so are the gaps and the user area after the bootloader. Data ends where the device
   ends, so there is no `gap-tail.raw`.
 
-Which copy the ROM starts was **not observed** on that device. Mainline U-Boot's Amlogic boot-flow document (u-boot at
-`9caa9de`, `doc/board/amlogic/boot-flow.rst`, "eMMC") says the ROM of GXL and newer chips looks for the first stage at
-sector 1 of the user area, then in `boot0`, then in `boot1` `(guess: for the Car Thing)`. An earlier version of this
-tool took the copy from byte 179 and expected `boot1`; that rule stopped on this healthy device and is gone. Now:
+Which copy the ROM starts was **not observed** on that device, and the two sources do not agree:
+
+- Mainline U-Boot's Amlogic boot-flow document (u-boot at `9caa9de`, `doc/board/amlogic/boot-flow.rst`, "eMMC"): the
+  ROM of GXL and newer chips looks for the first stage at sector 1 of the user area, then in `boot0`, then in `boot1`.
+- superbird-fip-tools (at `a1696cf`, `docs/boot-chain.md`): the ROM loads the first stage "from boot0 or boot1 (per
+  EXT_CSD BOOT_PARTITION_ENABLE)", and `boot1` is the default on the Car Thing. That rests on a register reading of
+  `0x11` on their units, not on a test that tells `boot0` from `boot1`.
+
+This device reads `0x00` (nothing enabled) and starts. That weakens the second reading for this device; it does not
+settle it `(guess, both ways)`. An earlier version of this tool went by the second reading alone and expected
+`boot1`; that rule stopped on this healthy device. The tool now checks what holds under either reading:
 
 - **stop:** the first stage in the user area (sector 1) or in `boot0` is not the first 64 KiB of `bootloader.dump`, or
   not the 64 KiB at byte 512 of the boot file; `bootloader.dump` matches neither the user area from sector 1 nor a
   boot partition; either file is not 2 MiB;
 - **recorded, no stop:** `boot1`'s first stage differs from `boot0`'s; the bundle after it differs; `boot0` and
-  `boot1` differ in their first 2 MiB. Nothing requires `boot0` to equal `boot1`. A `boot1` like that is not known to
-  be able to start the device, and `boot1.raw` is its only copy: restore it to `boot1` only;
-- **decision (`3`):** the key area is one repeated byte in both captures. Read from the running system that means
-  empty: the published kernel source has no guard on that area `(guess: that the device runs that source)`. Read in
-  burn mode a refused read can look the same, which is why both captures must show it;
-- `--ext-csd-179` takes the byte as read from the device (`0x00` on that device). It is printed with what its bits
-  mean and decides nothing. It can be left out.
+  `boot1` differ in their first 2 MiB. Nothing requires `boot0` to equal `boot1`. **The tool cannot tell a damaged
+  `boot1` from a different but valid one**, and says so on each of these lines. `boot1.raw` is its only copy: restore
+  it to `boot1` only;
+- **decision (`3`), `boot1-suspect`:** sector 0 of `boot1` (the info sector) differs from `boot0`'s, or a sector of
+  `boot1`'s first stage is one repeated byte (blank, cut short). These are the only two signs of a broken `boot1`
+  the tool can see;
+- **decision, `boot0-not-dump`:** `boot0` from its second sector is not `bootloader.dump` over its whole length (2 MiB
+  less one sector on a 2 MiB part). Each of the three copies is compared with the whole dump and the result is
+  always printed, also when it does not match;
+- **decision, `dump-origin`:** the user-area copy is not `bootloader.dump` over its whole 2 MiB, or on a 4 MiB part
+  `boot1` is not;
+- **decision, `boot-enable`:** `boot1`'s first stage is not the boot file's and `--ext-csd-179` says `boot1` is
+  enabled for boot, or was not given. Under the second reading the ROM would then start that other first stage;
+- **decision, `blank-key-area`:** the key area is one repeated byte in both captures. Read from the running system
+  that means empty: the published kernel source has no guard on that area `(guess: that the device runs that
+  source)`. Read in burn mode a refused read can look the same, which is why both captures must show it;
+- `--ext-csd-179` takes the byte as read from the device (`0x00` on that device). No value of it is a stop.
 
 `make_restore_folder.py` refuses a capture that is incomplete, has a wrong size or does not match its own hashes; a
 capture that does not agree with the second one (a finding that needs a decision needs `--accept <kind>` from the
-owner: `test-pattern`, `blank-key-area` or `equal-files`; a `RECORDED` line needs none); an
+owner: `test-pattern`, `blank-key-area`, `equal-files` or `boot1-suspect`; a `RECORDED` line needs none); an
 `env.dump` of the wrong size or hash; an output path that exists; and steps that overlap or are out of order. The
 restore folder holds the five files, `meta.json` exactly as the document prints it, and a `SHA256SUMS` that also covers
 `meta.json`. `--check` prints what each step writes where, in sectors and MiB: read that before running anything.
+**Without `--capture`, `--check` cannot tell whether `boot0.raw` and `boot1.raw` were swapped** (with `SHA256SUMS`
+rewritten to match): it prints a `WARNING` and still passes. Always give `--capture`.
 
 What they prove:
 

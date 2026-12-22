@@ -6,6 +6,8 @@ three environment variables, works in a temporary folder outside the repo, and r
     SUPERBIRD_REAL_CAPTURE   a capture folder (for example method B's), with its SHA256SUMS
     SUPERBIRD_REAL_BACKUP    the backup folder that holds bootloader.dump and env.dump
     SUPERBIRD_REAL_SIZES     boot,user,end in sectors, for example 4096,7733248,7733248
+    SUPERBIRD_REAL_EXT_CSD_179  optional: EXT_CSD byte 179 as read from the device, for example 0x00.
+                             Without it a boot1 that differs from the boot file needs a decision.
     SUPERBIRD_REAL_BOOT_BIN  optional: the build's superbird-boot.bin. Without it a stand-in is
                              made from bootloader.dump, so the boot file's own check proves nothing.
 
@@ -33,6 +35,7 @@ CAPTURE = os.environ.get("SUPERBIRD_REAL_CAPTURE")
 BACKUP = os.environ.get("SUPERBIRD_REAL_BACKUP")
 SIZES = os.environ.get("SUPERBIRD_REAL_SIZES")
 BOOT_BIN = os.environ.get("SUPERBIRD_REAL_BOOT_BIN")
+EXT_CSD = os.environ.get("SUPERBIRD_REAL_EXT_CSD_179")
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
 
@@ -83,7 +86,7 @@ class RealCaptureTest(unittest.TestCase):
         self.assertEqual(raw == layout.build_mpt(layout.stock_mpt_entries(self.end)), True, "the table bytes differ from the stock table")
 
     def test_2_compare_does_not_stop(self):
-        first_stage = ["--bootloader-dump", self.dump, "--boot-bin", self.boot_bin]
+        first_stage = ["--bootloader-dump", self.dump, "--boot-bin", self.boot_bin] + (["--ext-csd-179", EXT_CSD] if EXT_CSD else [])
         status, out = run(compare_captures, [self.copy, CAPTURE] + self.sizes + first_stage)
         lines = [line for line in out.splitlines() if line.startswith(("STOP", "DECISION", "RECORDED", "first stage", "bundle", "bootloader.dump", "OK", "NOT A PASS"))]
         self.assertIn(status, (compare_captures.EXIT_MATCH, compare_captures.EXIT_DECISION), "\n".join(lines))

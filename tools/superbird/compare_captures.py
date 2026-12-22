@@ -14,7 +14,9 @@ Exit status: 0 only if every check ran and everything matched; 1 for a hard stop
 which a person still has to decide on; 2 for a mistake on the command line.
 
 Lines that start with RECORDED are facts to write down. They do not change the exit status:
-a boot1 that holds another bootloader than boot0 is one (see check_first_stage).
+a boot1 that holds another bootloader than boot0 is one (see check_first_stage). A boot1 that
+looks blank or broken, a boot0 that is not the dump after its first stage, and a boot1 that
+differs while EXT_CSD byte 179 enables it (or was not given) are decisions.
 """
 
 import argparse
@@ -34,6 +36,11 @@ DECISION_BLANK_KEY = "blank-key-area"
 DECISION_EQUAL_FILES = "equal-files"
 DECISION_DUMP_ORIGIN = "dump-origin"
 DECISION_NOT_CHECKED = "not-checked"
+DECISION_BOOT1 = "boot1-suspect"
+DECISION_BOOT0 = "boot0-not-dump"
+DECISION_BOOT_ENABLE = "boot-enable"
+
+CANNOT_TELL = "This tool cannot tell a damaged boot1 from a different but valid one."
 
 
 class Report:
@@ -263,7 +270,40 @@ def _boot_copies(folder, report):
     else:
         report.record(
             "%s: boot0 and boot1 DIFFER in their first 2 MiB (%d bytes, first at byte %d)."
-            " Restore them one file each, never one image to both." % (folder, diff.count, diff.first)
+            " Restore them one file each, never one image to both. %s" % (folder, diff.count, diff.first, CANNOT_TELL)
+        )
+    _boot1_looks_wrong(folder, report)
+
+
+def _boot1_looks_wrong(folder, report):
+    """The two signs of a blank or broken boot1 that can be seen without knowing what it should hold.
+
+    The vendor writer puts the same info sector at the start of both boot partitions (spsgsb/uboot
+    at fd61b37, common/cmd_aml_mmc.c, amlmmc_write_info_sector), and a first stage is encrypted, so
+    none of its sectors is one repeated byte (true of both first stages on the one device read so
+    far). Anything subtler than that is not seen here.
+    """
+    sector = layout.SECTOR_BYTES
+    boot0, boot1 = os.path.join(folder, "boot0.raw"), os.path.join(folder, "boot1.raw")
+    diff = layout.compare_span(boot0, 0, boot1, 0, sector)
+    if diff is not None:
+        report.decide(
+            "%s: sector 0 of boot1 (the info sector) differs from boot0's (%d byte(s), first at byte %d)."
+            " boot1 may be damaged, or was never written by the vendor writer. %s" % (folder, diff.count, diff.first, CANNOT_TELL),
+            DECISION_BOOT1,
+        )
+    first = layout.FIRST_STAGE_FIRST_SECTOR
+    blank = [
+        index
+        for index in range(first, first + layout.FIRST_STAGE_SECTORS)
+        if layout.repeated_byte(boot1, index * sector, sector) is not None
+    ]
+    if blank:
+        report.decide(
+            "%s: %d of the %d sectors of boot1's first stage are one repeated byte (the first is sector %d)."
+            " A first stage has none: boot1 is blank, cut short or damaged there. %s"
+            % (folder, len(blank), layout.FIRST_STAGE_SECTORS, blank[0], CANNOT_TELL),
+            DECISION_BOOT1,
         )
 
 
@@ -290,17 +330,34 @@ def _span_text(diff):
     return "%d byte(s) differ, first at byte %d of the 64 KiB, last at byte %d" % (diff.count, diff.first, diff.last)
 
 
-def check_first_stage(folder, spec, dump, boot_bin, report):
+BOOT_ENABLE_NAMES = {0: "none", 1: "boot0", 2: "boot1", 7: "the user area"}
+
+
+def check_first_stage(folder, spec, dump, boot_bin, report, ext_csd=None):
     """The first stage the ROM starts, and what bootloader.dump is a copy of.
 
-    Mainline U-Boot's Amlogic boot-flow document (u-boot at 9caa9de, doc/board/amlogic/boot-flow.rst,
-    "eMMC") says the ROM of GXL and newer chips looks for the first stage at sector 1 of the user
-    area, then in boot0, then in boot1. Nobody has observed that order on a Car Thing (guess). So:
+    Two sources say where the ROM looks, and they do not agree:
+
+    - Mainline U-Boot's Amlogic boot-flow document (u-boot at 9caa9de, doc/board/amlogic/boot-flow.rst,
+      "eMMC"): the ROM of GXL and newer chips looks at sector 1 of the user area, then in boot0,
+      then in boot1.
+    - superbird-fip-tools (ThingLabsOSS, at a1696cf, docs/boot-chain.md): the ROM loads the first
+      stage "from boot0 or boot1 (per EXT_CSD BOOT_PARTITION_ENABLE)", and boot1 is the default on
+      the Car Thing. That rests on a register reading of 0x11 on their units, not on a test that
+      tells boot0 from boot1.
+
+    The one device read so far has 0x00 in that register (nothing enabled) and starts. That weakens
+    the second claim for that device. It does not settle it: which copy a ROM used has not been
+    observed on any Car Thing (guess). So:
 
     - the first stage at sector 1 of the user area and the one in boot0 must both be the dump's
-      and the boot file's: a difference is a stop;
-    - boot1 is compared with boot0 and what is found is said, or RECORDED if it differs. A boot1
-      that holds another bootloader is not a stop, and nothing requires boot0 to equal boot1.
+      and the boot file's: a difference is a STOP;
+    - boot0 from its second sector on must be the dump over its whole length, and so must the
+      user-area copy: a difference after the first stage is a DECISION;
+    - boot1 is compared with boot0 and with the boot file. A boot1 that holds another bootloader
+      is RECORDED, and nothing requires boot0 to equal boot1. It becomes a DECISION if byte 179
+      says boot1 is enabled for boot, or if the byte was not given, because then the second source
+      would have the ROM start that other first stage.
     """
     sector = layout.SECTOR_BYTES
     image_bytes = layout.BOOT_IMAGE_SECTORS * sector
@@ -331,9 +388,31 @@ def check_first_stage(folder, spec, dump, boot_bin, report):
         report.say("first stage in boot1: the same as in boot0")
     else:
         report.record(
-            "first stage in boot1: DIFFERENT from boot0's (%s). Not a stop: the ROM is documented to try the"
-            " user area, then boot0, then boot1 (guess: not observed on a Car Thing). boot1.raw is the only copy"
-            " of that first stage." % _span_text(diff)
+            "first stage in boot1: DIFFERENT from boot0's (%s). Not a stop by itself: mainline U-Boot documents"
+            " that the ROM tries the user area, then boot0, then boot1 (guess: not observed on a Car Thing)."
+            " boot1.raw is the only copy of that first stage. %s" % (_span_text(diff), CANNOT_TELL)
+        )
+    ours = layout.compare_span(boot1, stage_at, boot_bin, stage_at, stage_bytes)
+    enable = None if ext_csd is None else (ext_csd >> 3) & 7
+    if ours is not None and enable == 2:
+        report.decide(
+            "EXT_CSD byte 179 says boot1 is enabled for boot, and the first stage in boot1 is not the one in the"
+            " boot file (%s). By superbird-fip-tools' reading the ROM starts the first stage in boot1; by mainline"
+            " U-Boot's it starts the user area's. Which one holds is not known." % _span_text(ours),
+            DECISION_BOOT_ENABLE,
+        )
+    elif ours is not None and enable is None:
+        report.decide(
+            "the first stage in boot1 is not the one in the boot file (%s), and EXT_CSD byte 179 was not given."
+            " If it says boot1 is enabled for boot, superbird-fip-tools' reading has the ROM start that first"
+            " stage. Read the byte and give it with --ext-csd-179." % _span_text(ours),
+            DECISION_BOOT_ENABLE,
+        )
+    elif enable == 1 and layout.compare_span(boot0, stage_at, boot_bin, stage_at, stage_bytes) is not None:
+        report.decide(
+            "EXT_CSD byte 179 says boot0 is enabled for boot, and the first stage in boot0 is not the one in the"
+            " boot file.",
+            DECISION_BOOT_ENABLE,
         )
     rest_at = stage_at + stage_bytes
     rest_bytes = min(spec.boot_sectors * sector, sector + image_bytes) - rest_at
@@ -343,23 +422,40 @@ def check_first_stage(folder, spec, dump, boot_bin, report):
     else:
         report.record(
             "bundle after the first stage in boot1: DIFFERENT from boot0's (%d byte(s) differ, first at byte %d"
-            " of the partition, last at byte %d)." % (diff.count, rest_at + diff.first, rest_at + diff.last)
+            " of the partition, last at byte %d). %s" % (diff.count, rest_at + diff.first, rest_at + diff.last, CANNOT_TELL)
         )
 
-    # On a 2 MiB part a boot partition ends one sector before the dump does.
+    # Each copy against the whole dump. On a 2 MiB part a boot partition ends one sector before the dump does.
     boot_span = image_bytes if spec.boot_sectors > layout.BOOT_IMAGE_SECTORS else image_bytes - sector
-    from_user = layout.compare_span(user, sector, dump, 0, image_bytes) is None
-    from_boot0 = layout.compare_span(boot0, sector, dump, 0, boot_span) is None
-    from_boot1 = layout.compare_span(boot1, sector, dump, 0, boot_span) is None
-    for found, label in ((from_user, "the user area"), (from_boot0, "boot0"), (from_boot1, "boot1")):
-        if found:
-            report.say("bootloader.dump matches %s" % label)
-    if not (from_user or from_boot0 or from_boot1):
+    whole = {}
+    for label, path, span in (("the user area", user, image_bytes), ("boot0", boot0, boot_span), ("boot1", boot1, boot_span)):
+        diff = layout.compare_span(path, sector, dump, 0, span)
+        whole[label] = diff is None
+        if diff is None:
+            report.say("bootloader.dump matches %s (%d bytes from its second sector)" % (label, span))
+        else:
+            report.say(
+                "bootloader.dump does NOT match %s: %d byte(s) differ in the %d bytes from its second sector,"
+                " first at byte %d, last at byte %d" % (label, diff.count, span, diff.first, diff.last)
+            )
+    if not any(whole.values()):
         report.stop("bootloader.dump matches neither the user area from sector 1 nor a boot partition")
-    elif spec.boot_sectors > layout.BOOT_IMAGE_SECTORS and not from_boot1:
+        return
+    if not whole["boot0"]:
+        report.decide(
+            "boot0 from its second sector is not bootloader.dump over its whole length (above). After the first"
+            " stage that is the bundle a first stage falls back to. It is damaged, or it is another build.",
+            DECISION_BOOT0,
+        )
+    if not whole["the user area"]:
+        report.decide(
+            "the user area from sector 1 is not bootloader.dump over its whole length (above). By the vendor"
+            " source a 2 MiB part's bootloader.dump is a copy of the user area; on any part the user-area copy"
+            " is the one the documented ROM order tries first.",
+            DECISION_DUMP_ORIGIN,
+        )
+    if spec.boot_sectors > layout.BOOT_IMAGE_SECTORS and not whole["boot1"]:
         report.decide("by the vendor source a 4 MiB part's bootloader.dump is a copy of boot1; here it is not", DECISION_DUMP_ORIGIN)
-    elif spec.boot_sectors == layout.BOOT_IMAGE_SECTORS and not from_user:
-        report.decide("by the vendor source a 2 MiB part's bootloader.dump is a copy of the user area; here it is not", DECISION_DUMP_ORIGIN)
 
 
 def ext_csd_179(text):
@@ -373,21 +469,22 @@ def ext_csd_179(text):
 
 
 def say_ext_csd_179(value, report):
-    """Print what the byte says. It is information: no value of it is a stop.
+    """Print what the byte says. No value of it is a stop; check_first_stage uses its boot-enable bits.
 
-    Bits 5 to 3 tell the card which area to send in the eMMC standard's own boot mode, and 0 means
-    none. The Amlogic ROM is documented to read the three places in a fixed order instead (see
-    check_first_stage), and a device that reads 0x00 here starts all the same.
+    Bits 5 to 3 (BOOT_PARTITION_ENABLE) tell the card which area to send in the eMMC standard's
+    own boot mode, and 0 means none. Whether the Amlogic ROM goes by them is what the two sources
+    in check_first_stage disagree on.
     """
     if value is None:
         report.say("EXT_CSD byte 179 was not given (--ext-csd-179): nothing is recorded for it")
         return
     enable, access = (value >> 3) & 7, value & 7
-    names = {0: "none", 1: "boot0", 2: "boot1", 7: "the user area"}
     report.say(
         "EXT_CSD byte 179 as given: 0x%02x. Boot-enable bits: %d (%s). Area selected when it was read: %d."
-        " Information only: the checks below do not depend on it."
-        % (value, enable, names.get(enable, "a reserved value"), access)
+        " Sources disagree on whether the ROM goes by the boot-enable bits (superbird-fip-tools: yes, boot1 on"
+        " the Car Thing; mainline U-Boot: no, user area, then boot0, then boot1). A device that reads 0 and"
+        " starts weakens the first reading and does not settle it."
+        % (value, enable, BOOT_ENABLE_NAMES.get(enable, "a reserved value"), access)
     )
 
 
@@ -458,7 +555,7 @@ def build_parser():
         "--ext-csd-179",
         type=ext_csd_179,
         metavar="HEX",
-        help="EXT_CSD byte 179 as read from the device, for example 0x00. Printed with what it means; no value is a stop",
+        help="EXT_CSD byte 179 as read from the device, for example 0x00. No value is a stop; without it a boot1 that differs needs a decision",
     )
     parser.add_argument("--no-first-stage", action="store_true", help="leave the first-stage check out (never exits 0)")
     return parser
@@ -501,7 +598,7 @@ def main(argv=None, out=None):
     compare_capture_folders(args.folder_a, args.folder_b, spec, report)
     agree = not report.stops
     if agree and not args.no_first_stage:
-        check_first_stage(args.folder_a, spec, args.bootloader_dump, args.boot_bin, report)
+        check_first_stage(args.folder_a, spec, args.bootloader_dump, args.boot_bin, report, args.ext_csd_179)
     if agree and args.no_first_stage:
         report.decide("the first-stage check was left out, so what the ROM starts is not established", DECISION_NOT_CHECKED)
 
