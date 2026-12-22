@@ -115,6 +115,27 @@ class BuildTest(MakeCase):
             handle.write(b"\x55")
         self.assertEqual(fixtures.read(os.path.join(self.b, "boot1.raw")), fixtures_before)
 
+    def test_a_copy_that_differs_from_its_source_is_refused(self):
+        real = tool.shutil.copyfile
+
+        def bad_copy(source, target):
+            real(source, target)
+            if target.endswith("reserved.raw"):
+                with open(target, "r+b") as handle:
+                    handle.write(b"\x55")
+
+        tool.shutil.copyfile = bad_copy
+        self.addCleanup(setattr, tool.shutil, "copyfile", real)
+        status, out = self.build()
+        self.assertEqual(status, 1, out)
+        self.assertIn("reserved.raw changed while it was copied", out)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_build_says_the_first_stage_check_is_a_separate_step(self):
+        out = self.assertBuilt(self.build())
+        self.assertIn("The first-stage check", out)
+        self.assertIn("is a separate step and was NOT run here", out)
+
     def test_build_prints_what_each_step_writes(self):
         out = self.assertBuilt(self.build())
         self.assertIn("step 1: writeUserArea user-start.raw -> user area, sectors 0 to 73727 (73728 sectors, 36.00 MiB)", out)
@@ -198,7 +219,7 @@ class RefusalTest(MakeCase):
     def test_explained_differences_need_the_owners_word(self):
         self.change(self.a, "reserved.raw", B(6144))
         self.assertRefused(self.build(), "not accepted (--accept test-pattern was not given)")
-        self.assertRefused(self.build(**{"--accept": "zero-key-area"}), "not accepted (--accept test-pattern")
+        self.assertRefused(self.build(**{"--accept": "blank-key-area"}), "not accepted (--accept test-pattern")
         self.assertBuilt(self.build(**{"--accept": "test-pattern"}))
 
     def test_one_acceptance_does_not_cover_another_finding(self):
@@ -333,6 +354,32 @@ class CheckTest(MakeCase):
         self.assertEqual(status, 0, out)
         self.assertIn("the raw files carry the hashes recorded in", out)
         self.assertCheckFails(self.check(extra=["--capture", self.path("nowhere")]))
+        self.assertIn("were NOT compared with the hashes recorded in a capture", self.check()[1])
+
+    def test_check_against_a_capture_whose_manifest_lacks_a_file(self):
+        path = os.path.join(self.b, "SHA256SUMS")
+        lines = [line for line in fixtures.read(path).decode().splitlines() if "boot1.raw" not in line]
+        fixtures.rewrite(path, ("\n".join(lines) + "\n").encode())
+        result = self.check(extra=["--capture", self.b])
+        self.assertCheckFails(result, "boot1.raw does not have the hash recorded for it")
+        self.assertNotIn("boot0.raw does not", result[1])
+
+    def test_check_env_dump_against_the_recorded_hash(self):
+        digest = layout.sha256_file(self.env)
+        status, out = self.check(extra=["--env-dump-sha256", digest.upper()])
+        self.assertEqual(status, 0, out)
+        self.assertIn("env.dump carries the hash given with --env-dump-sha256", out)
+        self.assertIn("env.dump was NOT compared", self.check()[1])
+        self.assertCheckFails(self.check(extra=["--env-dump-sha256", "1" * 64]), "env.dump does not have the hash given")
+        # replaced together with its line in the folder's own manifest: only the recorded hash tells
+        fixtures.poke(os.path.join(self.out, "env.dump"), B(9000))
+        fixtures.rehash(self.out)
+        self.assertEqual(self.check()[0], 0)
+        self.assertCheckFails(self.check(extra=["--capture", self.b, "--env-dump-sha256", digest]), "env.dump does not have the hash given")
+
+    def test_meta_nested_too_deeply_is_refused_without_a_crash(self):
+        self.set_meta("[" * 200000 + "]" * 200000)
+        self.assertCheckFails(self.check(), "meta.json cannot be read: it is nested too deeply")
 
     def test_an_lba_changed(self):
         for old, new, needle in (

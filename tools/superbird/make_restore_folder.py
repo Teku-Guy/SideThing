@@ -9,6 +9,7 @@ tool: it copies files, writes `meta.json` and `SHA256SUMS`, and prints.
       --boot-sectors 4096 --user-sectors N --end-sectors N [--gaps-out <new folder>]
 
   make_restore_folder.py --check <restore folder> --boot-sectors 4096 [--capture raw-method-b]
+      [--env-dump-sha256 <hash recorded for the backup>]
   make_restore_folder.py --check-gaps <gaps folder> --user-sectors N --end-sectors N
 
 The folder is read by flashthing (JoeyEamigh/flashthing at
@@ -53,7 +54,7 @@ Step = namedtuple("Step", "type number spec")
 
 ACCEPT_KINDS = (
     compare_captures.DECISION_PATTERN,
-    compare_captures.DECISION_ZERO_KEY,
+    compare_captures.DECISION_BLANK_KEY,
     compare_captures.DECISION_EQUAL_FILES,
     compare_captures.DECISION_BOOT_COPIES,
 )
@@ -144,6 +145,8 @@ def _check_meta(text, name, description, expected):
     """Compare a meta.json with the steps it must hold. Returns a list of problems."""
     try:
         meta = json.loads(text, object_pairs_hook=_no_duplicates)
+    except RecursionError:
+        return ["meta.json cannot be read: it is nested too deeply"]
     except ValueError as error:
         return ["meta.json cannot be read: %s" % error]
     if not isinstance(meta, dict) or not isinstance(meta.get("steps"), list):
@@ -240,30 +243,42 @@ def _check_folder(folder, name, description, steps, boot_sectors=None):
     return ([], describe_steps(steps, hashes))
 
 
-def check_restore_folder(folder, boot_sectors, capture=None):
+def check_restore_folder(folder, boot_sectors, capture=None, env_sha256=None):
     """Check the (e1) restore folder. Returns (problems, summary lines).
 
     With `capture`, the four raw files must also carry the hashes in that capture's
-    SHA256SUMS; without it they are checked only against the folder's own.
+    SHA256SUMS, and with `env_sha256` env.dump must carry that hash; without them the
+    files are checked only against the folder's own SHA256SUMS.
     """
     if boot_sectors not in layout.BOOT_SECTOR_CHOICES:
         return (["boot partition size must be 4096 or 8192 sectors"], [])
     steps = e1_steps(boot_sectors)
     problems, summary = _check_folder(folder, E1_NAME, E1_DESCRIPTION, steps, boot_sectors)
-    if problems or capture is None:
-        return (problems, summary)
-    try:
-        recorded = layout.read_manifest(capture)
-    except (OSError, ValueError) as error:
-        return (["%s: %s" % (capture, error)], [])
-    ours = layout.read_manifest(folder)
-    for step in steps:
-        name = step.spec.name
-        if name != layout.env_spec().name and recorded.get(name) != ours[name]:
-            problems.append("%s does not have the hash recorded for it in %s" % (name, capture))
     if problems:
         return (problems, [])
-    return ([], summary + ["the raw files carry the hashes recorded in %s" % capture])
+    ours = layout.read_manifest(folder)
+    env_name = layout.env_spec().name
+    if env_sha256 is None:
+        summary.append("env.dump was NOT compared with the hash recorded for the backup (no --env-dump-sha256)")
+    elif ours[env_name] != env_sha256.strip().lower():
+        problems.append("env.dump does not have the hash given with --env-dump-sha256")
+    else:
+        summary.append("env.dump carries the hash given with --env-dump-sha256")
+    if capture is None:
+        summary.append("the raw files were NOT compared with the hashes recorded in a capture (no --capture)")
+    else:
+        try:
+            recorded = layout.read_manifest(capture)
+        except (OSError, ValueError) as error:
+            return (["%s: %s" % (capture, error)], [])
+        for step in steps:
+            name = step.spec.name
+            if name != env_name and recorded.get(name) != ours[name]:
+                problems.append("%s does not have the hash recorded for it in %s" % (name, capture))
+        summary.append("the raw files carry the hashes recorded in %s" % capture)
+    if problems:
+        return (problems, [])
+    return ([], summary)
 
 
 def check_gaps_folder(folder, spec):
@@ -408,17 +423,19 @@ def main(argv=None, out=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     report = compare_captures.Report(out)
-    build_args = (args.capture, args.out, args.cross_check, args.env_dump, args.env_dump_sha256, args.gaps_out)
+    build_args = (args.capture, args.out, args.cross_check, args.env_dump, args.gaps_out)
 
     if args.check or args.check_gaps:
-        if (args.check and args.check_gaps) or any(build_args) or args.accept:
+        if (args.check and args.check_gaps) or any(build_args) or args.accept or (args.check_gaps and args.env_dump_sha256):
             parser.error("--check and --check-gaps take only the folder and the sizes")
         if args.capture_for_check and not args.check:
             parser.error("--capture goes with --check")
         if args.check:
             if args.boot_sectors is None:
                 parser.error("--check needs --boot-sectors")
-            problems, summary = check_restore_folder(args.check, args.boot_sectors, args.capture_for_check)
+            problems, summary = check_restore_folder(
+                args.check, args.boot_sectors, args.capture_for_check, args.env_dump_sha256
+            )
         else:
             if args.user_sectors is None or args.end_sectors is None:
                 parser.error("--check-gaps needs --user-sectors and --end-sectors")
@@ -450,6 +467,10 @@ def main(argv=None, out=None):
     if report.stops:
         report.say("REFUSED: nothing was built. %d reason(s) above." % len(report.stops))
         return compare_captures.EXIT_STOP
+    report.say(
+        "The first-stage check (what the ROM starts, against bootloader.dump and the boot file) is a separate"
+        " step and was NOT run here: run compare_captures.py with --bootloader-dump, --boot-bin and --boot-selection."
+    )
     report.say("Built. Read the steps above against the specification, then run --check before any use.")
     return compare_captures.EXIT_MATCH
 
