@@ -7,26 +7,52 @@ function send(type, payload) {
   ws.send(JSON.stringify({ v: 0, type, id: Math.random().toString(16).slice(2, 10), ts: Date.now(), from: "ui", payload }));
 }
 
+const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+function showPomodoro(p) {
+  $("pomo-phase").textContent = p.phase;
+  $("pomo-time").textContent = clock(p.remaining_s);
+  // The device has no speaker, so a block that ended covers the whole screen.
+  // Core sets block_done and clears it on the first input; the UI only follows.
+  const over = p.block_index >= p.blocks_total;
+  $("done-next").textContent = over ? "session finished" : `now: ${p.phase} ${clock(p.remaining_s)}`;
+  $("done").hidden = p.block_done !== true;
+}
+
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = () => { $("status").textContent = "connected to core"; send("hello", { role: "ui", version: 0 }); };
+  ws.onopen = () => { $("status").textContent = "connected to core"; send("hello", { role: "ui", version: "0" }); };
   ws.onclose = () => { $("status").textContent = "core offline, retrying..."; setTimeout(connect, 2000); };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "pomodoro.state") {
-      const s = msg.payload.remaining_s;
-      $("pomo-phase").textContent = msg.payload.phase;
-      $("pomo-time").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+      showPomodoro(msg.payload);
     } else if (msg.type === "input.event") {
       $("event").textContent = `${msg.payload.control} ${msg.payload.action}`;
+    } else if (msg.type === "error") {
+      console.warn("core refused a frame:", msg.payload.code, msg.payload.message);
     }
   };
 }
 
-// Until core reads /dev/input, show what Chromium itself receives (guess: dial = wheel, buttons = keys).
-addEventListener("wheel", (e) => { $("event").textContent = `dial ${e.deltaY > 0 ? "right" : "left"}`; });
-addEventListener("keydown", (e) => { $("event").textContent = `key ${e.key}`; });
-addEventListener("pointerdown", (e) => { $("event").textContent = `touch ${e.clientX},${e.clientY}`; });
+// Until core reads /dev/input, show what Chromium itself receives and tell core
+// there was input, by the interim rule in device/core/SPEC.md
+// (guess: dial = wheel, buttons = keys 1 to 4 and m).
+const KEYS = { 1: "b1", 2: "b2", 3: "b3", 4: "b4", m: "settings" };
+const press = (control) => send("input.event", { control, action: "press" });
+addEventListener("wheel", (e) => {
+  const delta = e.deltaY > 0 ? 1 : -1;
+  $("event").textContent = `dial ${delta > 0 ? "right" : "left"}`;
+  send("input.event", { control: "dial", action: "turn", delta });
+});
+addEventListener("keydown", (e) => {
+  $("event").textContent = `key ${e.key}`;
+  if (!e.repeat) press(KEYS[e.key] || "dial_press");
+});
+addEventListener("pointerdown", (e) => {
+  $("event").textContent = `touch ${Math.round(e.clientX)},${Math.round(e.clientY)}`;
+  press("dial_press");
+});
 document.querySelectorAll("#pomodoro button").forEach((b) =>
   b.addEventListener("click", () => send("pomodoro.command", { command: b.dataset.cmd })));
 
