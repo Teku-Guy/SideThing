@@ -182,6 +182,6 @@ Only after the way back is proven (step 6) and the device runs the Debian image 
 
 9. Networking: the Car Thing talks to the desktop over a USB network link, no Pi needed. Note which driver Windows uses (RNDIS or CDC-NCM) and the static addresses that work, in the git-ignored `AGENTS.local.md` (ticket #2). Our own image will use CDC-NCM.
 10. SSH in (`superbird` / `superbird`, port 2022 through the Pi). Run `sudo evtest` and record what the dial and every button send in [input-map.md](input-map.md).
-11. Copy `device/ui/` to `/home/superbird/sidething/ui` and `device/core/` to `/home/superbird/sidething/core`.
+11. Copy `device/ui/` to `/home/superbird/sidething/ui` and an aarch64 Linux build of `sidething-device-core` to `/home/superbird/sidething/` (guess: the cross-build steps are not written yet; see `device/core/SPEC.md`). Copy your `config/local.toml` (made from `config/example.toml`) to `/home/superbird/sidething/config/local.toml` (guess: path): the unit passes that file to the core, which will not start without it.
 12. Install the unit: `sudo cp device/system/sidething-core.service /etc/systemd/system/ && sudo systemctl enable --now sidething-core`.
 13. Point the kiosk at `http://localhost:8765/` (guess: setting name in the kiosk WebUI or config file).
