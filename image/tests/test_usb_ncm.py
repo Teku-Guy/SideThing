@@ -19,9 +19,11 @@ CONTROLLER = "ff400000.usb"
 SHIMS = {
     # "mounted" exists while the fake FunctionFS counts as mounted.
     "mountpoint": '[ -e "$SIDETHING_USB_NCM_ROOT/mounted" ]',
-    "umount": 'rm "$SIDETHING_USB_NCM_ROOT/mounted"',
-    # Like configfs: a function still linked into a config cannot be removed.
-    "rmdir": '[ ! -L "$SIDETHING_USB_NCM_ROOT/$GADGET/configs/c.1/ffs.adb" ] && exec /bin/rmdir "$@"',
+    # "busy" makes unmounting fail.
+    "umount": '[ ! -e "$SIDETHING_USB_NCM_ROOT/busy" ] && rm "$SIDETHING_USB_NCM_ROOT/mounted"',
+    # A function that is mounted or still linked into a config cannot be removed.
+    "rmdir": '[ ! -e "$SIDETHING_USB_NCM_ROOT/mounted" ] && '
+             '[ ! -L "$SIDETHING_USB_NCM_ROOT/$GADGET/configs/c.1/ffs.adb" ] && exec /bin/rmdir "$@"',
 }
 GADGET = "sys/kernel/config/usb_gadget/sidething"
 
@@ -117,6 +119,22 @@ class UsbNcmTest(unittest.TestCase):
         self.assertIn("no USB device controller", result.stderr)
         self.assertEqual(self.udc.read_text(), "\n")
 
+    def test_failed_unmount_stops_the_script(self):
+        (self.root / "busy").touch()
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.udc.read_text(), "\n")
+        self.assertTrue(self.adb_link.is_symlink())
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write to a read-only file")
+    def test_failed_bind(self):
+        self.udc.chmod(0o444)
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("bound", result.stdout)
+        self.udc.chmod(0o644)
+        self.assert_bound_without_adb(self.run_script())
+
     def test_second_run_after_a_failed_first_one(self):
         # The controller shows up late: the first run takes ADB out and fails.
         (self.controllers / CONTROLLER).rmdir()
@@ -138,6 +156,30 @@ class UsbNcmTest(unittest.TestCase):
         result = subprocess.run(["sh", str(self.script)], capture_output=True, text=True, env=env)
         self.assertEqual(result.returncode, 1)
         self.assertIn(f"no gadget at /{GADGET}\n", result.stderr)
+
+
+class UsbNcmUnitTest(unittest.TestCase):
+    def test_the_lines_the_link_depends_on(self):
+        section, lines = "", set()
+        for line in render("sidething-usb-ncm.service.in").splitlines():
+            if line.startswith("["):
+                section = line
+            elif not line.startswith("#"):
+                lines.add(section + line)
+        for wanted in ("[Unit]Wants=superbird-usb-gadget.service",
+                       "[Unit]After=superbird-usb-gadget.service",
+                       # The dev image has this file: there adbd binds the gadget.
+                       "[Unit]ConditionPathExists=!/etc/usb-debugging-enabled",
+                       "[Unit]StartLimitIntervalSec=60",
+                       "[Unit]StartLimitBurst=5",
+                       "[Service]Type=oneshot",
+                       "[Service]RemainAfterExit=yes",
+                       "[Service]ExecStart=/usr/libexec/sidething-usb-ncm",
+                       "[Service]Restart=on-failure",
+                       "[Service]RestartSec=2s",
+                       "[Install]WantedBy=multi-user.target"):
+            with self.subTest(wanted):
+                self.assertIn(wanted, lines)
 
 
 if __name__ == "__main__":
