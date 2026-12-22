@@ -447,7 +447,7 @@ class FirstStage(Shell):
             self.assertIn(text, done.lines)
 
     BOOT1_SAME = "first stage in boot1: same as our boot file"
-    BOOT1_OTHER = "first stage in boot1: DIFFERENT (write it down; the ROM tries the user area and boot0 first)"
+    BOOT1_OTHER = "first stage in boot1: DIFFERENT (write it down; the documented order tries the user area and boot0 first)"
 
     def test_good_runs(self):
         for boot, source, line in ((8192, "boot1", "dump matches boot1"),
@@ -526,6 +526,28 @@ class FirstStage(Shell):
         change(self.ours, 512 + 65536)
         self.assertChecked(self.check(8192))
 
+    def test_a_boot_file_of_another_length_stops(self):
+        """Cut right after the first stage, or 4 MiB long: the first stage alone would pass."""
+        for boot, source in ((4096, "user"), (8192, "boot1")):
+            self.prepare(boot, source)
+            good = self.ours.read_bytes()
+            for data in (good[:512 + 65536], good[:-1], good + b"\0", good + good):
+                with self.subTest(boot=boot, length=len(data)):
+                    self.ours.write_bytes(data)
+                    self.assertStopped(self.check(boot),
+                                       f"superbird-boot.bin has the wrong size: {len(data)} bytes, not 2097152")
+
+    def test_dump_from_the_wrong_area_for_the_part_stops(self):
+        """2 MiB part: the dump must be the user area. 4 MiB part: it must be boot1."""
+        said = "bootloader.dump is not a copy of the area it should come from"
+        for boot, source, line in ((4096, "boot1", "dump matches boot1"), (8192, "user", "dump matches the user area")):
+            with self.subTest(boot):
+                self.prepare(boot, source)
+                self.dump.write_bytes(self.dump.read_bytes().ljust(2 << 20, b"\0"))  # boot1 is 512 bytes short
+                done = self.check(boot)
+                self.assertStopped(done, said)
+                self.assertEqual([x for x in done.lines if x.startswith("dump matches")], [line])
+
     def test_boot1_like_ours_does_not_make_up_for_boot0(self):
         """What the old block required of boot1 is no longer enough."""
         self.prepare(4096, "user", boot1_other=True)
@@ -558,7 +580,7 @@ class FirstStage(Shell):
         for boot, source, name, length, said in (
             (8192, "boot1", "dump", (2 << 20) - 1, "bootloader.dump has the wrong size: 2097151 bytes, not 2097152"),
             (4096, "user", "dump", 65535, "bootloader.dump has the wrong size: 65535 bytes, not 2097152"),
-            (8192, "boot1", "ours", 512 + 65535, None),
+            (8192, "boot1", "ours", 512 + 65535, "superbird-boot.bin has the wrong size: 66047 bytes, not 2097152"),
             (4096, "user", "user", 512 + (2 << 20), "user-start.raw has the wrong size: 2097664 bytes, not 37748736"),
             (4096, "user", "user", 37748736 - 512, "user-start.raw has the wrong size: 37748224 bytes, not 37748736"),
             (8192, "boot1", "boot0", 512 + 65535, "boot0.raw has the wrong size: 66047 bytes, not 4194304"),
@@ -579,7 +601,7 @@ class FirstStage(Shell):
     def test_dump_of_another_length_stops(self):
         """Also when every byte it does have is right, on both part sizes."""
         for boot in w.BOOT_SIZES:
-            self.prepare(boot, "user", same=True)
+            self.prepare(boot, "user" if boot == 4096 else "boot1", same=True)
             good = self.dump.read_bytes()
             self.assertEqual(self.check(boot).returncode, 0)
             for data in (b"", good[:-512], good[:-1], good + b"\0", good + good):
@@ -669,7 +691,7 @@ class OwnersUnit(Shell):
         self.assertEqual(done.lines, [
             "first stage in the user area: same as our boot file",
             "first stage in boot0: same as our boot file",
-            "first stage in boot1: DIFFERENT (write it down; the ROM tries the user area and boot0 first)",
+            "first stage in boot1: DIFFERENT (write it down; the documented order tries the user area and boot0 first)",
             "dump matches the user area",
             "FIRST STAGE CHECKED",
         ], done.text)

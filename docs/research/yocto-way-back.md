@@ -79,7 +79,9 @@ step 6 is still marked `(guess)`.
   states the expected fix, inferred from source (section 4), is the same: buttons 1 and
   4, then run our archive again. By the documented order, a cut while the boot partitions are
   written cannot take the first stage away: the user-area copy is untouched until step 4, and
-  by then `boot0` is complete `(guess)`. If a help screen or menu appears instead of a black
+  by then `boot0` is complete `(guess)`. If that order is wrong, running our archive again
+  does not help in every case: section 4, "If the documented order is wrong", says what to do
+  then. If a help screen or menu appears instead of a black
   screen, press nothing; unplug and change the cable or port (section 4).
 - The serial number and Bluetooth address are in the chip's eFuses, not on the eMMC. The
   flash cannot change them.
@@ -100,7 +102,8 @@ step 6 is still marked `(guess)`.
    first stage is the one in the user area and in `boot0`, and the ROM tries those two first.
    That order comes from mainline U-Boot's documentation for this chip family. The eMMC
    register that upstream fip-tools read as "the ROM uses `boot1`" reads `0x00` here, nothing
-   enabled, and the unit boots, so that register does not decide it (section 1). If the ROM
+   enabled, and the unit boots, so this ROM does not need that register set `(guess)`
+   (section 1). If the ROM
    did start from `boot1` after all, this unit would be running the `boot1` first stage today
    and ours would be unproven on it. Two things can narrow that: loading our first stage into
    RAM over USB (checklist step 6), which shows that this unit accepts and runs it but not
@@ -159,14 +162,14 @@ step 6 is still marked `(guess)`.
    `/dev/mmcblk*` and read Linux files): `boot0` and `boot1` are 4096 sectors (2 MiB) each,
    the user area is 7,733,248 sectors, the eMMC part is `004GA0`, and EXT_CSD byte 179 reads
    `0x00` (section 1). That byte is written down and is **not** a stop condition: it does not
-   decide where this chip's ROM reads. Still to do before the flash: save anything on the
+   show where this chip's ROM reads. Still to do before the flash: save anything on the
    kiosk worth keeping (apps, services, settings, SSH keys): the way back to the kiosk is a
    fresh install.
 4. Done on 2026-12-22: **first capture, method B**, from the running Debian system, streamed
    over SSH to the PC from Git Bash or WSL and never saved on the eMMC: the start of the user
    area, `reserved`, `boot0`, `boot1` and the gaps, into a new folder of its own (section 1).
    The block ended with `ALL OK`. Keep that folder as it is; nothing is ever read into it
-   again.
+   again. Copy it off the PC now; `boot1.raw` exists nowhere else.
 5. **Second capture, method A**, in burn mode, into a different new folder; it must never
    overwrite the first. No tool exists yet: it needs a new read-only script and a change to
    the allowed-command list in `tools/superbird/windows_fix.py`, reviewed in a PR, and a
@@ -178,9 +181,9 @@ step 6 is still marked `(guess)`.
    down, it is not a stop.
    Keep both captures with the backup, off the PC too: `boot1.raw` is the only copy of that
    bootloader.
-6. **Not written yet, and it needs the owner at the device.** Prove our boot file's first
-   stage on this unit, in RAM. It needs a reviewed option in `tools/superbird/windows_fix.py`
-   that sends the first 64 KiB of the owner's `bootloader.dump` in place of the tool's bundled
+6. **Never run yet, and it needs the owner at the device.** Prove our boot file's first
+   stage on this unit, in RAM. It needs a reviewed tool (one is proposed in another pull
+   request, section 5) that sends the first 64 KiB of the owner's `bootloader.dump` in place of the tool's bundled
    first stage, then the usual vendor program, and then only reports the mode the way
    `--find_device` does. It sends no write command and nothing that speaks fastboot. If the
    device reaches burn mode, this unit's ROM accepted that first stage and it started this
@@ -689,20 +692,30 @@ What fits it:
   boot partitions
   ([FT: docs/emmc-layout.md#L144-L153](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L144-L153),
   [FT: docs/secure-boot.md#L64-L73](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/secure-boot.md#L64-L73)).
-  That is a ROM that searches, not one that is told where to read.
+  That test shows a start without a user-area first stage, but fip-tools reports boot-enable
+  2, so it does not separate searching from being told. The table's row for `boot0` going on
+  to `boot1` is not marked as tested. In flashthing issue #5 (web), a unit with 4096-sector
+  boot partitions cold-started after an image was written from sector 0; its byte 179 was not
+  reported. No fallback with byte 179 at `0x00` has been published.
 - Nobody has published a test that tells the copies apart. fip-tools says so itself: every
   `boot0` write of theirs also went to `boot1`
   ([FT: docs/boot-chain.md#L117-L134](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/boot-chain.md#L117-L134)).
 
-**Only a serial capture can observe it.** Linux cannot see which copy the ROM read. The ROM
-prints a short line of tags on the serial (UART) port at power-on, with one mark for each
-check that failed before one passed, and the first stage then prints which area it loads from
-([FT: docs/flash-howto.md#L141-L148](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md#L141-L148),
-[FT: docs/boot-chain.md#L101-L115](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/boot-chain.md#L101-L115)).
-A capture of one normal power-on of this unit would show whether the first place the ROM
-tried passed. It writes nothing, but it needs the case opened and a 3.3 V serial adapter. It
-would add the one thing no other check here can: an observation in place of documentation.
-How to read those tags is itself taken from upstream's notes `(guess)`.
+**What would settle it.** Linux cannot see which copy the ROM read. Two observations can:
+
+- **A serial capture of one normal power-on.** The ROM prints a short line of tags on the
+  serial (UART) port, with one mark for each check that failed before one passed, and the
+  first stage then prints which area it loads from
+  ([FT: docs/flash-howto.md#L141-L148](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/flash-howto.md#L141-L148),
+  [FT: docs/boot-chain.md#L101-L115](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/boot-chain.md#L101-L115)).
+  It writes nothing, but it needs the case opened and a 3.3 V serial adapter. It is the only
+  way to observe the ROM's choice. The count of marks is ambiguous by itself: fip-tools
+  explains the single failed mark on its units as sector 0 and then sector 1 of one area, and
+  the same line also fits the user area and then `boot0`. A capture of this unit as it is today,
+  with a first stage in the user area, is what could tell the two readings apart `(guess)`.
+- **A cold start after the flash.** After our flash the user area holds no first stage, so
+  the fallback to a boot partition is proven on this unit only when it starts our image from
+  power-off. Nothing before the flash can show it.
 
 **What byte 179 holds.** Two separate things
 ([UB: include/mmc.h#L235-L237](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/include/mmc.h#L235-L237)):
@@ -715,7 +728,8 @@ How to read those tags is itself taken from upstream's notes `(guess)`.
   (0 user area, 1 `boot0`, 2 `boot1`). They change with every switch.
 
 **This unit reads `0x00`**: nothing enabled, user area selected. It boots all the same, so
-this chip's ROM does not wait for the card to be told where to boot from `(guess)`. With
+this chip's ROM does not need a boot partition enabled there `(guess)`. That shows nothing
+about what the ROM would do with the bits set. With
 those boot-enable bits at 0, the whole byte on this unit is:
 
 | Selected right now | Whole byte |
@@ -926,8 +940,9 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    flash would then replace a first stage the ROM may be starting with one this unit is not
    known to hold. `boot1.raw` is compared too. A different first stage there is expected on
    this unit; it is written down and is not a stop. The block also checks that the three raw
-   files and `bootloader.dump` have the right sizes, and that the dump equals the area the
-   vendor source says it came from.
+   files, `bootloader.dump` and our `superbird-boot.bin` have the right sizes (a boot file
+   that is cut short or 4 MiB long would otherwise pass on its first stage alone), and that
+   the dump equals the area the vendor source says it came from.
    **Compare against the owner's files, not against Terbium's pinned hash**: that hash
    is of a different first stage (section 2).
 
@@ -942,6 +957,7 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
      if [ "$bytes" -ne "$2" ]; then echo "${1##*/} has the wrong size: $bytes bytes, not $2"; exit 1; fi
    }
    filesize "$dump" 2097152
+   filesize "$ours" 2097152
    filesize "$B/user-start.raw" 37748736
    filesize "$B/boot0.raw" $((boot * 512))
    filesize "$B/boot1.raw" $((boot * 512))
@@ -952,13 +968,19 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    if cmp -s -i 512:512 -n 65536 "$B/boot1.raw" "$ours"; then
      echo "first stage in boot1: same as our boot file"
    else
-     echo "first stage in boot1: DIFFERENT (write it down; the ROM tries the user area and boot0 first)"
+     echo "first stage in boot1: DIFFERENT (write it down; the documented order tries the user area and boot0 first)"
    fi
    if [ "$boot" -eq 8192 ]; then n=2097152; else n=2096640; fi
    found=no
-   if cmp -s -i 512:0 -n $n "$B/boot1.raw" "$dump"; then echo "dump matches boot1"; found=yes; fi
-   if cmp -s -i 512:0 -n 2097152 "$B/user-start.raw" "$dump"; then echo "dump matches the user area"; found=yes; fi
-   [ $found = yes ]
+   if cmp -s -i 512:0 -n $n "$B/boot1.raw" "$dump"; then
+     echo "dump matches boot1"
+     if [ "$boot" -eq 8192 ]; then found=yes; fi
+   fi
+   if cmp -s -i 512:0 -n 2097152 "$B/user-start.raw" "$dump"; then
+     echo "dump matches the user area"
+     if [ "$boot" -eq 4096 ]; then found=yes; fi
+   fi
+   if [ $found = no ]; then echo "bootloader.dump is not a copy of the area it should come from"; exit 1; fi
    echo "FIRST STAGE CHECKED"
    )
    ```
@@ -966,8 +988,9 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    On a healthy device like this one the block ends with `FIRST STAGE CHECKED`, after the
    lines "first stage in boot1: DIFFERENT" and "dump matches the user area". It has not been
    run on the real capture yet, only on a test device of that shape.
-   The two "dump matches" lines say which area the dump came from; both may appear. By the
-   vendor source, a 4 MiB part must match `boot1` and a 2 MiB part must match the user area.
+   The two "dump matches" lines say which area the dump equals; both may appear. By the
+   vendor source, a 4 MiB part must match `boot1` and a 2 MiB part must match the user area,
+   and the block stops if that one does not match.
    (On a 2 MiB part `boot1.raw` ends 512 bytes before the dump does, so the last 512 bytes are
    compared only with the user area.) The other one not matching is no fault in the copies.
 6. The files must differ from each other in the expected way: a `reserved.raw` or
@@ -1432,9 +1455,24 @@ Points that matter:
   mode by itself, or need buttons 1+4.
 - **Where the ROM finds the first stage changes; its bytes do not.** No step of our archive
   or of the factory archive writes the boot-enable bits of EXT_CSD byte 179: selecting `boot0`
-  or `boot1` for a write changes only the access bits, and this ROM does not go by that byte
-  anyway (section 1). What changes is the copy the ROM ends up with: before the flash the user
+  or `boot1` for a write changes only the access bits, and this unit starts with those bits at
+  0, which our flash leaves unchanged; whether the ROM would obey them if set is not known
+  `(guess)` (section 1). What changes is the copy the ROM ends up with: before the flash the user
   area's, after it `boot0`'s.
+- **After our flash the device depends on the ROM going on from the user area to a boot
+  partition.** Every start then needs it. Upstream's images rely on the same thing: they too
+  are written from sector 0 and leave no first stage in the user area. The evidence that the
+  ROM does go on: the documented order; fip-tools' start with a wiped user area, on units
+  with boot-enable 2; and the cold start in issue #5 (web), byte 179 not reported. None of
+  them is a unit with byte 179 at `0x00` (section 1).
+
+**If the documented order is wrong** `(guess)`. After step 4 the user area has no first
+stage, so every start needs the ROM to go on to a boot partition. If it does not, our image
+never starts and flashing it again will not help. If the ROM starts `boot1` today, a cut in
+step 3 can stop it starting, and after the flash it runs a first stage not proven here. If it
+starts `boot0`, a cut in step 2 can do the same. In each case use buttons 1+4: USB mode does
+not depend on any of this. If a complete flash of our archive still gives a black screen, do
+not repeat it: run (e1), then (e2) (section 6).
 
 ### How flashthing behaves
 
@@ -1719,7 +1757,7 @@ RAM load, not a read. So no tool for this test exists on Windows yet: it needs e
 Linux host, or a change to the wrapper that adds only this command, written so that it
 cannot reach a write, reviewed in a PR, and run by a person.
 
-### Proving our boot file's first stage in RAM (proposed, not written)
+### Proving our boot file's first stage in RAM (proposed, never run)
 
 This is checklist step 6. It is our own proposal and no upstream document describes it.
 
@@ -1757,8 +1795,13 @@ Terbium's eMMC image (check O), so at least that one serves both ways.
 What has to be built first, and reviewed in a PR: `windows_fix.py` today runs only its
 read-only list, and `--find_device` by itself sends nothing: it only reports the mode
 ([S: superbird_tool.py#L199-L200](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L199-L200)).
-So the new option has to do the load itself, take the first-stage file by name, check that
+So the tool has to do the load itself, take the first-stage file by name, check that
 the file is 65,536 bytes, report the mode, and refuse every other command on the same line.
+**It can pass falsely unless it guards against two things**: `superbird-tool` reports success
+when the device is already in burn mode, and its bundled first stage is 65,536 bytes too. It
+must refuse unless the device starts in ROM USB mode, and unless the file equals bytes 512 to
+66047 of our boot file. Such a tool now exists as `tools/superbird/first_stage_proof.py` in
+another pull request; it has never run on hardware.
 A person runs it, with the owner at the device.
 
 ### Another possible test
@@ -1987,7 +2030,7 @@ Linux reads and PC-only checks first.
 | G | What is in the key area? | look at bytes 16 KiB to 272 KiB of `reserved.raw`: all zeros in method B. That fits an area that was never used, but **does not prove it**: an earlier erase looks the same, and so would a read that hides the area, though the published kernel source has no such guard `(guess)`. Settled only when method A reads the same zeros | no (uses F) |
 | H | Does the vendor kernel guard the key area or hide the boot devices? | done on 2026-12-22: the boot devices are visible. A guard cannot be seen from a read; the published source has none `(guess: that the kiosk runs it)` | Linux reads |
 | T | Which copy does this unit's ROM read the first stage from? | a serial (UART) capture of one normal power-on, first lines only (section 1). Needs the case opened and a 3.3 V serial adapter. The only way to observe it; until then the answer is the documented order | reads the serial port; writes nothing |
-| U | Does this unit accept and run our boot file's first stage? | checklist step 6 and section 5: load it into RAM over USB with a reviewed `windows_fix.py` option that does not exist yet | RAM only |
+| U | Does this unit accept and run our boot file's first stage? | checklist step 6 and section 5: load it into RAM over USB with a reviewed tool; one is proposed in another pull request and has never run on hardware | RAM only |
 | V | What is the bootloader in `boot1`? | not answerable by looking: everything after the info sector is encrypted. Keep `boot1.raw` | no |
 | D | Does `flashthing-cli` work from the flashing PC, with the USB driver already installed? | USB mode, then `flashthing-cli --bulkcmd "echo check-d"` and nothing else on the line. The vendor program hands any command it does not handle itself to its command line and answers "success" when it returns 0 ([UB: optimus_transform.c#L518-L534](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_usb_tool/optimus_transform.c#L518-L534)); `echo` is built in ([UB: superbird_production.h#L502](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/board/amlogic/configs/superbird_production.h#L502)) and touches no storage `(guess: that the device runs this source)`. Expect `success` and exit status 0; anything else is a failure (section 4, exit status). Loading the RAM program is still not strictly read-only (section 1), as in every `superbird-tool` session so far. Earlier drafts used `amlmmc part 1`: it prints the partition table but first calls the eMMC start-up code ([UB: common/cmd_aml_mmc.c#L1561-L1585](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L1561-L1585)), which can rewrite `reserved` if it has not run yet in that session ([UB: drivers/mmc/mmc.c#L1855-L1894](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/mmc/mmc.c#L1855-L1894)). `echo` proves the link without that | burn mode, no storage command |
 | I | Does our signed bootloader start on this unit? | section 5, **only if the owner decides for it under rule 3**: stop at the FASTBOOT screen and send nothing; hash a partition dump before and after | RAM only |

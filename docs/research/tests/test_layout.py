@@ -190,6 +190,7 @@ class Prose(unittest.TestCase):
         for access, (what, _) in enumerate(rows):
             self.assertIn(f"`mmc dev 1 {access}`", what)
         self.assertIn("**This unit reads `0x00`**: nothing enabled, user area selected.", w.flat())
+        self.assertNotIn("register does not decide it", w.flat())  # 0x00 shows only that the ROM needs no bit set
         self.assertIn(f"Upstream's `{2 << 3 | 1:#x}` (", w.flat())
         self.assertIn(f"byte 179 is characters {179 * 2 + 1} and {179 * 2 + 2} ", w.flat())
         self.assertEqual(16 * (128 << 10), w.BOOT_SIZES[0] * w.SECTOR)

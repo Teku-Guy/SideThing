@@ -124,7 +124,16 @@ class Statements(unittest.TestCase):
             "**A blank key area stays a decision point until method A has read it too.**",
             "**Method A has not been run.**",
             "**Do not instead drop the archive's last three steps and write only the boot partitions.**",
-            "6. **Not written yet, and it needs the owner at the device.**",
+            "6. **Never run yet, and it needs the owner at the device.**",
+            "It must refuse unless the device starts in ROM USB mode, and unless the file equals bytes 512 to "
+            "66047 of our boot file.",
+            "Copy it off the PC now; `boot1.raw` exists nowhere else.",
+            "**If the documented order is wrong** `(guess)`. After step 4 the user area has no first stage, so "
+            "every start needs the ROM to go on to a boot partition. If it does not, our image never starts and "
+            "flashing it again will not help.",
+            "If a complete flash of our archive still gives a black screen, do not repeat it: run (e1), then (e2)",
+            "No fallback with byte 179 at `0x00` has been published.",
+            "whether the ROM would obey them if set is not known `(guess)`",
             "**Is it possible without fastboot? Yes, by the source.**",
             "If they are equal there is no tail. If `<size>` is larger, save the rest as `gap-tail.raw` with "
             "both methods. If `<size>` is smaller, something is wrong: stop.",
