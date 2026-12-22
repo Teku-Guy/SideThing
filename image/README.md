@@ -113,8 +113,8 @@ offers "Target Disk Mode", which exports the eMMC's whole user area (every
 partition, but not `boot0` or `boot1`) to a PC as a writable USB disk
 ([U: cmd_bootmenu.c](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L100)),
 and "Fastboot", which AGENTS.md rule 3 bans. So the lock-down stops programs on the PC and
-the network, not a person holding the device; keep it that way, because those modes also
-help recovery. Never let Windows "initialise" or format that disk if it appears. Apart from
+the network, not a person holding the device. Never select Fastboot: recovery uses the
+chip's own USB mode (buttons 1 and 4). Never let Windows "initialise" or format that disk if it appears. Apart from
 that menu, the only way to change a `sidething-image` device is a full flash. (guess)
 **Start on the dev image** (see Flashing).
 
@@ -435,7 +435,8 @@ flash of this image:
 these areas stay untouched: no image built on this board layer can leave them alone.
 AGENTS.md rule 2 allows these writes only when the owner approves that flash and everything
 it overwrites can be put back from checked copies. Steps 2 and 3 above are not done, so
-**do not flash these images yet.**
+**do not flash these images yet.** The full pre-flash checklist is in
+`docs/research/yocto-way-back.md` (PR #50).
 
 **A known problem with the full zip as built.** Its `meta.json` marks the disk image step
 `sparse: true`; the board layer's class hard-codes that
@@ -450,9 +451,8 @@ that one field to `false`, and give `flashthing-cli` the folder; the write then 
 four minutes.
 
 We do not change the zip in the build: a flash archive that differs from the board layer's
-is the owner's call, not a build script's. Before the first flash, decide between (a) trying
-the zip as it is, knowing the failure above leaves the device needing a second flash from
-burn mode, and (b) unpacking it and setting `sparse` to `false` by hand, after checking that
+is the owner's call, not a build script's. **Do not flash the zip as it is:** unpack it and
+set `sparse` to `false` by hand, after checking that
 the two other files (`superbird-boot.bin` and `superbird.wic`) still match the zip. Either way, do not trust the exit status: read
 the log to the last line. Whether the same timeout happens on Windows is not known. (guess)
 
