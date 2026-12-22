@@ -107,8 +107,8 @@ No flash or restore of our image has been run on this device.**
    comparison after every rebuild. Any route that builds a boot image must take its
    first stage from the owner's own `bootloader.dump`, never from a third-party file.
 2. Done, PC only: the first stage `superbird-tool` sends over USB is the one in Terbium's
-   archive (check O). Still open, and only useful for the optional factory route: record
-   which stock firmware version the owner's backup holds (check P). Use the owner's copies
+   archive (check O), and the owner's backup holds stock firmware 8.9.2 while the archive
+   is 8.2.5, which likely explains the two first stages (check P). Use the owner's copies
    as the first way back and Terbium's archive only if they fail.
 3. From the running Debian system, over SSH, list `/dev/mmcblk*` and record the boot
    partition size, the user-area size and the eMMC part name (section 1). These are
@@ -1174,9 +1174,9 @@ Linux reads and PC-only checks first.
 | --- | --- | --- | --- |
 | A | Is the owner's `bootloader.dump` the common stock image? | done in part (see the end). Still to do: compare it with the first 2 MiB of fip-tools' `stock.bootloader.bin`. Either way, keep the owner's copy as the one to restore | no |
 | B | Is our `superbird-boot.bin` well formed? | done (see the end): size, first stage identical to the owner's, partition list. Repeat after every rebuild, comparing with the owner's first stage | no |
-| M | Why does Terbium's stock first stage differ from this unit's, and would this unit start it from the eMMC? Matters only for the optional factory route | acceptance over USB is settled by O. Why they differ: check P, then a byte comparison after check C. Starting from the eMMC has no PC-only answer | no |
+| M | Why does Terbium's stock first stage differ from this unit's, and would this unit start it from the eMMC? Matters only for the optional factory route | acceptance over USB is settled by O. Why they differ: most likely the firmware version (P); a byte comparison after check C would confirm it. Starting from the eMMC has no PC-only answer | no |
 | O | Is the first stage `superbird-tool` sends over USB Terbium's, the owner's, or neither? | done: Terbium's, byte for byte (see the end) | no |
-| P | Which stock firmware version is the owner's backup? Different from 8.2.5 is the likeliest cause of M `(guess)` | read it from the backup's files and write it next to the backup | no |
+| P | Which stock firmware version is the owner's backup? | done: 8.9.2 in both slots, newer than Terbium's 8.2.5 (see the end) | no |
 | R | Is the restore folder for (e1) right? | compare it with section 6 line by line: four steps, the owner's four files, sizes and hashes as recorded. A second person reads it | no |
 | C | Is the factory reset archive what the manifest says? (optional) | SHA-256 of the download against `e7496a7f...ec99`; test the zip; read `meta.json` against the step list in section 2; size of `zero-data.bin` against the device | no |
 | E | Boot partition size, user-area size, eMMC part | the three Linux files in section 1 (method B). Which boot partition the ROM uses (`amlmmc ext_csd 1 179`) needs burn mode: do it in the same session as method A | Linux reads |
@@ -1278,6 +1278,11 @@ Closed by source reading (section 4):
   program, in every backup and restore session. It is not the owner's: 65,267 of the
   65,536 bytes differ from the first 64 KiB of the owner's `bootloader.dump`. So this unit
   runs at least two different first stages.
+- **P, on the owner's backup.** `/etc/superbird/version` inside `system_a` and `system_b`
+  says `v8.9.2-release` in both. Terbium's archive is 8.2.5, an older release, so a first
+  stage that changed between the two is the likeliest cause of the difference `(guess)`.
+  It also means the owner's backup is itself a factory system, plus whatever was changed
+  on it later: the main way back returns to that.
 - **Our archive's step list.** The `meta.json` inside our last built flashthing zip,
   read on the PC: four steps, `bulkcmd` `amlmmc key`, `writeBootPartition` hwpart 1 and
   hwpart 2 with `superbird-boot.bin`, and `writeUserArea` lba 0 with `superbird.wic` and
