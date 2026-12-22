@@ -362,16 +362,18 @@ settle it `(guess, both ways)`. An earlier version of this tool went by the seco
   `boot1` differ in their first 2 MiB. Nothing requires `boot0` to equal `boot1`. **The tool cannot tell a damaged
   `boot1` from a different but valid one**, and says so on each of these lines. `boot1.raw` is its only copy: restore
   it to `boot1` only;
-- **decision (`3`), `boot1-suspect`:** sector 0 of `boot1` (the info sector) differs from `boot0`'s, or a sector of
-  `boot1`'s first stage is one repeated byte (blank, cut short). These are the only two signs of a broken `boot1`
-  the tool can see;
+- **decision (`3`), `boot1-suspect`:** sector 0 of `boot1` (the info sector) differs from `boot0`'s; a sector of
+  `boot1`'s first stage is one repeated byte (blank, cut short); `boot1`'s bundle is blank, or has a sector of one
+  repeated byte before its last sector of data. These are the only signs of a broken `boot1` the tool can see. **Not
+  seen:** a bundle that is cut short and blank from there on, because a bundle ends in padding anyway;
 - **decision, `boot0-not-dump`:** `boot0` from its second sector is not `bootloader.dump` over its whole length (2 MiB
   less one sector on a 2 MiB part). Each of the three copies is compared with the whole dump and the result is
   always printed, also when it does not match;
 - **decision, `dump-origin`:** the user-area copy is not `bootloader.dump` over its whole 2 MiB, or on a 4 MiB part
   `boot1` is not;
 - **decision, `boot-enable`:** `boot1`'s first stage is not the boot file's and `--ext-csd-179` says `boot1` is
-  enabled for boot, or was not given. Under the second reading the ROM would then start that other first stage;
+  enabled for boot, or was not given. Under the second reading the ROM would then start that other first stage. The
+  same when `boot1`'s first stage is the boot file's and the bundle after it is not `boot0`'s;
 - **decision, `blank-key-area`:** the key area is one repeated byte in both captures. Read from the running system
   that means empty: the published kernel source has no guard on that area `(guess: that the device runs that
   source)`. Read in burn mode a refused read can look the same, which is why both captures must show it;

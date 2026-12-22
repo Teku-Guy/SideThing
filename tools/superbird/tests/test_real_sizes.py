@@ -43,6 +43,7 @@ class RealSizeTest(ToolTestCase):
                 elif file_spec.name != "gap-tail.raw" and not file_spec.name.startswith("gap-"):
                     handle.seek(512)
                     handle.write(STAGE)  # user-start, boot0, boot1: the first stage at byte 512
+                    handle.write(STAGE[:1024])  # and a bundle that holds something
         fixtures.rehash(folder)
         return folder
 
@@ -54,7 +55,7 @@ class RealSizeTest(ToolTestCase):
             self.assertEqual(os.path.getsize(os.path.join(a, name)), size, name)
         self.assertEqual(sum(os.path.getsize(os.path.join(a, n)) for n in os.listdir(a) if n.endswith(".raw")),
                          (36 + 64 + 128 + 1 + 4 + 4) * 1024 * 1024)  # fmt: skip
-        dump = self.write("bootloader.dump", STAGE + b"\0" * (2097152 - len(STAGE)))
+        dump = self.write("bootloader.dump", STAGE + STAGE[:1024] + b"\0" * (2097152 - len(STAGE) - 1024))
         boot_bin = self.write("superbird-boot.bin", b"\0" * 512 + STAGE + b"\x01" * (2097152 - 512 - len(STAGE)))
         sizes = ["--boot-sectors", 8192, "--user-sectors", spec.user_sectors, "--end-sectors", spec.end_sectors]
         first_stage = ["--bootloader-dump", dump, "--boot-bin", boot_bin]

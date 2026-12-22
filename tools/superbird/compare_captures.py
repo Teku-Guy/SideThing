@@ -293,18 +293,38 @@ def _boot1_looks_wrong(folder, report):
             DECISION_BOOT1,
         )
     first = layout.FIRST_STAGE_FIRST_SECTOR
-    blank = [
-        index
-        for index in range(first, first + layout.FIRST_STAGE_SECTORS)
-        if layout.repeated_byte(boot1, index * sector, sector) is not None
-    ]
-    if blank:
+    after = first + layout.FIRST_STAGE_SECTORS
+    with open(boot1, "rb") as handle:
+        data = handle.read((1 + layout.BOOT_IMAGE_SECTORS) * sector)  # the image: sectors 1 to 4096, or to the end
+    end = len(data) // sector
+    blank = [i for i in range(first, end) if data[i * sector : (i + 1) * sector].count(data[i * sector]) == sector]
+    stage_blank = [i for i in blank if i < after]
+    if stage_blank:
         report.decide(
             "%s: %d of the %d sectors of boot1's first stage are one repeated byte (the first is sector %d)."
             " A first stage has none: boot1 is blank, cut short or damaged there. %s"
-            % (folder, len(blank), layout.FIRST_STAGE_SECTORS, blank[0], CANNOT_TELL),
+            % (folder, len(stage_blank), layout.FIRST_STAGE_SECTORS, stage_blank[0], CANNOT_TELL),
             DECISION_BOOT1,
         )
+    # The bundle ends in padding, so sectors of one repeated byte at its end are normal. A bundle that
+    # holds nothing else, or has such a sector before its last sector of data, is not.
+    holds = [i for i in range(after, end) if i not in set(blank)]
+    if not holds:
+        report.decide(
+            "%s: boot1's bundle (sectors %d to %d) is one repeated byte in every sector: it is blank. %s"
+            % (folder, after, end - 1, CANNOT_TELL),
+            DECISION_BOOT1,
+        )
+    else:
+        holes = [i for i in blank if after <= i < holds[-1]]
+        if holes:
+            report.decide(
+                "%s: %d sector(s) of boot1's bundle are one repeated byte before its last sector of data (sector %d);"
+                " the first is sector %d. On the one device read so far a bundle has none: boot1 may be damaged"
+                " there. A bundle that is cut short and then blank looks like padding and is NOT seen. %s"
+                % (folder, len(holes), holds[-1], holes[0], CANNOT_TELL),
+                DECISION_BOOT1,
+            )
 
 
 def _stale_reads(folder, specs, hashes, report):
@@ -357,7 +377,8 @@ def check_first_stage(folder, spec, dump, boot_bin, report, ext_csd=None):
     - boot1 is compared with boot0 and with the boot file. A boot1 that holds another bootloader
       is RECORDED, and nothing requires boot0 to equal boot1. It becomes a DECISION if byte 179
       says boot1 is enabled for boot, or if the byte was not given, because then the second source
-      would have the ROM start that other first stage.
+      would have the ROM start that other first stage. The same goes for a boot1 whose first
+      stage is the boot file's and whose bundle is not boot0's.
     """
     sector = layout.SECTOR_BYTES
     image_bytes = layout.BOOT_IMAGE_SECTORS * sector
@@ -424,6 +445,14 @@ def check_first_stage(folder, spec, dump, boot_bin, report, ext_csd=None):
             "bundle after the first stage in boot1: DIFFERENT from boot0's (%d byte(s) differ, first at byte %d"
             " of the partition, last at byte %d). %s" % (diff.count, rest_at + diff.first, rest_at + diff.last, CANNOT_TELL)
         )
+        if ours is None and enable in (2, None):
+            report.decide(
+                "the first stage in boot1 is the boot file's, but the bundle after it is not boot0's, and EXT_CSD"
+                " byte 179 %s. By superbird-fip-tools' reading the ROM starts from boot1, and that bundle is then"
+                " the one its first stage can fall back to. It is damaged, or it is another build."
+                % ("says boot1 is enabled for boot" if enable == 2 else "was not given (--ext-csd-179)"),
+                DECISION_BOOT_ENABLE,
+            )
 
     # Each copy against the whole dump. On a 2 MiB part a boot partition ends one sector before the dump does.
     boot_span = image_bytes if spec.boot_sectors > layout.BOOT_IMAGE_SECTORS else image_bytes - sector

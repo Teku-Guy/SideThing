@@ -626,6 +626,7 @@ class FirstStageTest(CompareCase):
             "all 0xff": (0, ones, "128 of the 128 sectors of boot1's first stage are one repeated byte", True),
             "first stage zeros": (B(1), zeros[: B(128)], "128 of the 128 sectors", False),
             "cut short, then zeros": (B(65), zeros[: B(4031)], "64 of the 128 sectors of boot1's first stage are one repeated byte (the first is sector 65)", False),
+            "all zeros, bundle": (0, zeros, "boot1's bundle (sectors 129 to 4095) is one repeated byte in every sector: it is blank.", True),
             "its last sector blank": (B(128), ones[: B(1)], "1 of the 128 sectors of boot1's first stage are one repeated byte (the first is sector 128)", False),
             "its first sector blank": (B(1), b"\x5a" * B(1), "1 of the 128 sectors of boot1's first stage are one repeated byte (the first is sector 1)", False),
             "junk info sector": (0, random.Random("junk").randbytes(B(1)), "sector 0 of boot1 (the info sector) differs from boot0's", None),
@@ -646,15 +647,6 @@ class FirstStageTest(CompareCase):
                         self.assertEqual("the info sector) differs" in result[1], info_too and source.files["boot0.raw"][: B(1)] != data[: B(1)])
                     else:
                         self.assertNotIn("one repeated byte", result[1])
-
-    def test_sectors_just_outside_boot1s_first_stage_may_be_blank(self):
-        source = fixtures.read_world()
-        a, b = self.pair(source)
-        for folder in (a, b):
-            fixtures.put(os.path.join(folder, "boot1.raw"), B(129), b"\0" * B(1))
-            fixtures.put(os.path.join(folder, "reserved.raw"), B(KEY_FIRST) + 5, b"k")
-            fixtures.rehash(folder)
-        self.assertMatch(self.compare(a, b, source))
 
     def test_a_damaged_boot0_bundle_is_never_a_match(self):
         for offset in (B(129), B(200), B(4096) - 1):
@@ -727,7 +719,57 @@ class FirstStageTest(CompareCase):
         for value in ("0x10", None):
             extra = [] if value is None else ["--ext-csd-179", value]
             self.assertMatch(self.run_with(extra=extra))
-            self.assertMatch(self.run_with(change=[("boot1.raw", B(129))], extra=extra), "RECORDED: bundle after")
+        self.assertMatch(self.run_with(change=[("boot1.raw", B(4097))], extra=["--ext-csd-179", "0x10"], source=world(boot=8192)))  # past the image
+
+    def test_boot1_with_the_right_first_stage_and_another_bundle(self):
+        needle = "DECISION NEEDED: the first stage in boot1 is the boot file's, but the bundle after it is not boot0's, and EXT_CSD byte 179 "
+        for offset in (B(129), B(4096) - 1):
+            for value, text in (("0x10", "says boot1 is enabled for boot"), ("0x12", "says boot1 is enabled for boot"), (None, "was not given (--ext-csd-179)")):
+                extra = [] if value is None else ["--ext-csd-179", value]
+                result = self.run_with(change=[("boot1.raw", offset)], extra=extra)
+                self.assertDecision(result, needle + text, "RECORDED: bundle after the first stage in boot1: DIFFERENT", "first stage in boot1: the same as in boot0")
+                self.assertEqual(result[1].count("DECISION NEEDED"), 1)
+            for value in ("0x00", "0x08", "0x38"):
+                self.assertMatch(self.run_with(change=[("boot1.raw", offset)], extra=["--ext-csd-179", value]), "RECORDED: bundle after")
+        # with another first stage as well, one decision says it, not two
+        result = self.run_with(change=[("boot1.raw", B(1)), ("boot1.raw", B(129))], extra=["--ext-csd-179", "0x10"])
+        self.assertEqual(result[1].count("DECISION NEEDED"), 1)
+        self.assertNotIn("but the bundle after it", result[1])
+
+    def test_a_blank_or_holed_boot1_bundle_is_never_a_match(self):
+        # the right first stage, a key area that holds something, byte 179 at 0x00: only the bundle is wrong
+        source = fixtures.read_world()
+        last = 2559  # the last sector of boot1 that holds data in this fixture
+        cases = {
+            "bundle zeroed": (B(129), b"\0" * B(4096 - 129), "boot1's bundle (sectors 129 to 4095) is one repeated byte in every sector: it is blank."),
+            "bundle 0xff": (B(129), b"\xff" * B(4096 - 129), "boot1's bundle (sectors 129 to 4095) is one repeated byte in every sector"),
+            "first sector of the bundle": (B(129), b"\0" * B(1), "1 sector(s) of boot1's bundle are one repeated byte before its last sector of data (sector %d); the first is sector 129" % last),
+            "a hole": (B(1000), b"\x33" * B(3), "3 sector(s) of boot1's bundle are one repeated byte before its last sector of data (sector %d); the first is sector 1000" % last),
+            "the sector before the last": (B(last - 1), b"\0" * B(1), "1 sector(s) of boot1's bundle are one repeated byte before its last sector of data (sector %d); the first is sector %d" % (last, last - 1)),
+        }
+        for name, (offset, data, needle) in cases.items():
+            with self.subTest(name=name):
+                a, b = self.pair(source)
+                for folder in (a, b):
+                    fixtures.put(os.path.join(folder, "boot0.raw"), B(1), source.files["boot0.raw"][B(1) : B(129)])
+                    fixtures.put(os.path.join(folder, "boot1.raw"), B(1), source.files["boot0.raw"][B(1) : B(129)])
+                    fixtures.put(os.path.join(folder, "boot1.raw"), offset, data)
+                    fixtures.put(os.path.join(folder, "reserved.raw"), B(KEY_FIRST) + 5, b"k")
+                    fixtures.rehash(folder)
+                result = self.compare(a, b, source)
+                self.assertDecision(result, "first stage in boot1: the same as in boot0", needle, "This tool cannot tell a damaged boot1 from a different but valid one.")
+                self.assertNotIn("STOP", result[1])
+                self.assertNotIn("boot1's first stage are one repeated byte", result[1])
+
+    def test_padding_at_the_end_of_boot1s_bundle_is_normal(self):
+        source = fixtures.read_world()
+        for offset, length in ((B(2559), B(1)), (B(2000), B(4096 - 2000))):  # the last data sector blank; cut short at 2000
+            a, b = self.pair(source)
+            for folder in (a, b):
+                fixtures.put(os.path.join(folder, "boot1.raw"), offset, b"\0" * length)
+                fixtures.put(os.path.join(folder, "reserved.raw"), B(KEY_FIRST) + 5, b"k")
+                fixtures.rehash(folder)
+            self.assertMatch(self.compare(a, b, source))  # NOT seen: the tool says so in its text for a hole
 
     def test_the_boot_file_decides_whether_boot1_differs_not_boot0(self):
         # boot1 holds the boot file's first stage and boot0 does not: boot0 stops, and byte 179 adds nothing for boot1
