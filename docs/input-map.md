@@ -27,15 +27,17 @@ The UI from the screens PR was loaded in the kiosk's Chromium 120 (under Xorg) w
 Two sources: the core's log, and what the owner saw on the screen and reported afterwards.
 
 - Buttons 1 to 4 arrive as keys: the owner saw each one switch to its tab, 1 to 4. The UI does that on the keys `1` to `4`.
-- A hold works: the owner saw holding button 2 start the timer, and the log has Pomodoro Start.
-- The dial turn arrives as wheel events with the sign the UI expects: the owner saw the volume go up turning right and
-  down turning left, and the log has `media.command`. Which wheel axis Chromium uses was not recorded
-  (guess: horizontal, from `REL_HWHEEL`).
+- A hold works: the owner reported that holding button 2 started the timer. The log has Pomodoro Start too, but the
+  on-screen Start button sends the same command.
+- The dial turn arrives as wheel events with the sign the UI expects: the owner reported "vol up" turning right and
+  "vol down" turning left. That is the UI's own message; the core ignores `media.command` for now, so no volume changed.
+  Which wheel axis Chromium uses was not recorded (guess: horizontal, from `REL_HWHEEL`).
 - Touch works: the log has Pomodoro Skip and Reset, which the UI sends only when its on-screen buttons are tapped.
-- The settings button does something: the owner saw "the 5th button" go "to the last tab". The UI maps both `m` and
-  `Escape` to "back", so that fits going back to the tab shown before, but whether it was that or the fourth tab was not checked (guess).
-- The dial press was seen by the kernel (`KEY_ENTER`); that the page gets it as `Enter` is a (guess). Its action,
-  play/pause, shows nothing on screen yet.
+- A fifth button works: the owner reported that "the 5th button seems to go to the last tab". That fits the UI's "back"
+  action (the tab shown before), which it does on `m` and `Escape`, so one of those keys arrived. That it was the
+  settings button, sending `m`, is a (guess).
+- The dial press was seen by the kernel (`KEY_ENTER`); that the page gets it as `Enter` is a (guess). The page would show
+  `key Enter` in its footer, but nobody noted that. Play/pause itself has no visible effect yet.
 - The back button by the dial was not checked on its own (guess: `Escape`).
 
 So the UI runs on the device with its desktop key handling, before `device-core` reads `/dev/input` itself.
