@@ -20,7 +20,9 @@ $share = ($p.TotalProcessorTime.TotalSeconds - $cpu) / $clock.Elapsed.TotalSecon
 Stop-Process -Id $p.Id
 ```
 
-"Memory" is the working set: the physical memory Windows has given the agent. Nothing polls the agent until the server in #34 exists, so measure again then, while it is polled.
+"Memory" is the working set: the physical memory Windows has given the agent.
+
+Since #34 the agent serves its WebSocket when its config names an address. To measure it serving, put `listen = "127.0.0.1:<port>"` under `[agent]` in a scratch config, set `$env:SIDETHING_CONFIG` to that file before `Start-Process`, and open a link to `/ws` inside the loop. It sends no stats yet, so "polled" means links being opened until the pollers exist.
 
 ## If a change goes over
 
@@ -35,3 +37,4 @@ merged until these are written down under the table:
 | Date | Change | Host | Memory | CPU (one core) | Over? |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-19 | Agent that opens its log and waits, started directly — not polled yet, no server | desktop | 6.4 MB | 0.00% | No |
+| 2026-12-21 | WebSocket server with token check and pairing (#34), listening on loopback, one new unpaired link opened every second | desktop | 7.9 MB | 0.07% | No |
