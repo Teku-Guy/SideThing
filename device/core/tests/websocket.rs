@@ -674,9 +674,11 @@ async fn the_timer_moves_on_its_own_once_the_tick_loop_is_running() {
     let left = moved["payload"]["remaining_s"]
         .as_u64()
         .expect("remaining_s");
+    // 3000 is a right answer: the loop was running before `start`, so its first
+    // tick can come less than a second after it, and seconds are rounded up.
     assert!(
-        (2_997..3_000).contains(&left),
-        "a second or two of fifty minutes gone, not {left} left: {moved}"
+        (2_997..=3_000).contains(&left),
+        "at most a few seconds of fifty minutes gone, not {left} left: {moved}"
     );
 
     ticker.abort();

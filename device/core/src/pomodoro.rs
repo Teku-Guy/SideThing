@@ -152,9 +152,10 @@ impl Pomodoro {
     }
 
     /// Jump to the next block without saying it finished. Skipping the last
-    /// block ends the session and stops the timer.
+    /// block ends the session and stops the timer. Before `start` there is no
+    /// block to leave, so it does nothing.
     fn skip(&mut self) {
-        if self.index >= self.blocks.len() {
+        if !self.started || self.index >= self.blocks.len() {
             return;
         }
         self.index += 1;
@@ -514,6 +515,22 @@ mod tests {
         );
         assert!(!state.block_done, "you chose to leave, so nothing ended");
         assert!(timer.running(), "and the new block is counting");
+    }
+
+    #[test]
+    fn skip_before_start_does_nothing() {
+        let clock = FakeClock::new();
+        let mut timer = timer(&clock);
+        let fresh = timer.state();
+        timer.command(PomodoroCommandKind::Skip, &clock);
+        assert_eq!(timer.state(), fresh, "never started");
+        assert!(!timer.running());
+
+        // A reset timer has not been started either.
+        timer.command(PomodoroCommandKind::Start, &clock);
+        timer.command(PomodoroCommandKind::Reset, &clock);
+        timer.command(PomodoroCommandKind::Skip, &clock);
+        assert_eq!(timer.state(), fresh, "not started since the reset");
     }
 
     #[test]

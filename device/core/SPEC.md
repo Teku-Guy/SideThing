@@ -23,6 +23,7 @@ cargo run --release -p sidething-device-core -- [--ui <folder>] [--host <ip>] [-
 - Config file, first one found: the argument, `$SIDETHING_CONFIG`, `config/local.toml` relative to the working folder, then the copy of `config/example.toml` built into the binary. A file that was found but cannot be read or parsed stops the core with an error; it does not fall back.
 - UI folder: `--ui`, then `$SIDETHING_UI`, then `device/ui` relative to the working folder.
 - Address: `127.0.0.1:8765` unless `--host` (an IP address) or `--port` say otherwise. Anything but loopback is for development only, for example `--host 0.0.0.0` to open the UI from the desktop: the link has no login, so whoever can reach the address can drive the device. The core logs a warning.
+- With `--host`, open the UI by IP address (`http://<ip>:<port>/`): the Origin check on `/ws` refuses every host name except `localhost`, so by name the page loads but its socket gets a 403.
 - Open `http://localhost:8765/` in a desktop browser to see the hello world page.
 - Ctrl-C, or SIGTERM on Linux, stops it with exit code 0.
 

@@ -183,7 +183,9 @@ impl Hub {
         loop {
             let out = tokio::select! {
                 inbound = socket.recv() => match inbound {
-                    Some(Ok(Message::Text(frame))) => self.handle(&mut link, frame.as_str()),
+                    Some(Ok(Message::Text(frame))) => {
+                        self.handle(&mut link, &mut watch, frame.as_str())
+                    }
                     Some(Ok(Message::Binary(_))) => {
                         link.log(format_args!("ignored a binary frame; a frame is JSON text"));
                         None
@@ -219,14 +221,19 @@ impl Hub {
 
     /// Handle one frame from a browser. Returns the frame to send back to that
     /// browser alone: an `error`, or the first state after its `hello`.
-    fn handle(&self, link: &mut Link, frame: &str) -> Option<String> {
+    fn handle(
+        &self,
+        link: &mut Link,
+        watch: &mut broadcast::Receiver<String>,
+        frame: &str,
+    ) -> Option<String> {
         let envelope = match Envelope::decode(frame) {
             Ok(envelope) => envelope,
             Err(failure) => return self.refuse(link, &failure),
         };
         if !link.greeted {
             return match &envelope.payload {
-                Payload::Hello(hello) => self.greet(link, hello, &envelope.id),
+                Payload::Hello(hello) => self.greet(link, watch, hello, &envelope.id),
                 _ => {
                     link.log(format_args!("refused a frame that came before hello"));
                     self.error(
@@ -256,8 +263,15 @@ impl Hub {
         None
     }
 
-    /// Take a `hello`, or refuse it. A good one is answered with the state.
-    fn greet(&self, link: &mut Link, hello: &HelloPayload, id: &str) -> Option<String> {
+    /// Take a `hello`, or refuse it. A good one is answered with the state, and
+    /// drops the frames still queued in `watch` from before it.
+    fn greet(
+        &self,
+        link: &mut Link,
+        watch: &mut broadcast::Receiver<String>,
+        hello: &HelloPayload,
+        id: &str,
+    ) -> Option<String> {
         if hello.role != UI_ROLE {
             link.log(format_args!(
                 "refused a hello with role \"{}\"",
@@ -274,6 +288,9 @@ impl Hub {
             "a UI connected, version \"{}\"",
             quoted(&hello.version)
         ));
+        // Before the state is read, not after: a change in between is then sent
+        // twice at worst, never lost.
+        *watch = watch.resubscribe();
         self.state_frame()
     }
 
@@ -393,6 +410,9 @@ fn is_local_authority(authority: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::FakeClock;
+    use crate::pomodoro::{Block, BlockPhase};
+    use tokio::sync::broadcast::error::TryRecvError;
 
     fn headers(origin: Option<&str>, host: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -438,6 +458,36 @@ mod tests {
         ] {
             assert!(!origin_allowed(&headers(origin, host)), "{origin:?} {host}");
         }
+    }
+
+    #[test]
+    fn a_state_from_before_hello_is_not_sent_after_it() {
+        let clock = FakeClock::new();
+        let block = Block {
+            phase: BlockPhase::Work,
+            minutes: 50,
+        };
+        let timer = Pomodoro::new(vec![block], &clock).expect("one block");
+        let hub = Hub::with_clock(timer, Arc::new(clock.clone()));
+        let mut link = Link::default();
+        let mut watch = hub.out.subscribe();
+
+        // Two states are published, and still queued when the hello is read.
+        hub.command(PomodoroCommandKind::Start);
+        clock.advance(60_000);
+        hub.tick();
+        assert_eq!(watch.len(), 2, "queued before the hello");
+
+        let hello = r#"{"v":0,"type":"hello","id":"h1","ts":1,"from":"ui","payload":{"role":"ui","version":"0"}}"#;
+        let first = hub.handle(&mut link, &mut watch, hello).expect("the state");
+        assert!(first.contains("\"remaining_s\":2940"), "current: {first}");
+        assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "nothing stale");
+
+        // What changes after the hello still arrives.
+        clock.advance(60_000);
+        hub.tick();
+        let next = watch.try_recv().expect("the next state");
+        assert!(next.contains("\"remaining_s\":2880"), "{next}");
     }
 
     #[test]
