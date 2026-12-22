@@ -1,0 +1,118 @@
+"""The meta.json the owner would flash to get the raw areas back (section 6).
+
+Field names were read in flashthing at 80146130826532482d703d8f351fb2aede0bf54a,
+lib/src/config.rs: `FlashConfig` needs name, version (a string), description, steps and
+metadataVersion; a step is {"type": ..., "value": ...}; `WriteUserAreaValue` is lba, data
+and an optional sparse; `WriteBootPartitionValue` is hwpart (1 = boot0, 2 = boot1) and
+data; a file is {"filePath": ...}. lib/src/lib.rs accepts metadataVersion 1 and 2.
+Nothing there rejects unknown fields, so flashthing would ignore a misspelled optional
+one without a word. That is why these tests compare the exact set of keys.
+"""
+
+import json
+import re
+import unittest
+
+import wayback as w
+
+FROM_BACKUP = {"env.dump": (w.START["env"], w.COUNT["env"])}
+
+
+def no_repeats(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError(f"a key appears twice: {keys}")
+    return dict(pairs)
+
+
+class RestoreFolder(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.meta = json.loads(w.block("restore"), object_pairs_hook=no_repeats)
+        cls.steps = [(s["type"], s["value"]) for s in cls.meta["steps"]]
+        cls.user = [(v["data"]["filePath"], v["lba"]) for t, v in cls.steps if t == "writeUserArea"]
+        cls.boot = [(v["data"]["filePath"], v["hwpart"]) for t, v in cls.steps if t == "writeBootPartition"]
+
+    def test_top_level_fields(self):
+        self.assertEqual(set(self.meta), {"metadataVersion", "name", "version", "description", "steps"})
+        self.assertIn(self.meta["metadataVersion"], (1, 2))
+        for key in ("name", "version", "description"):
+            self.assertIsInstance(self.meta[key], str)
+
+    def test_only_the_two_raw_write_steps_with_exact_fields(self):
+        fields = {"writeUserArea": ("lba", int), "writeBootPartition": ("hwpart", int)}
+        for step in self.meta["steps"]:
+            with self.subTest(step):
+                self.assertEqual(set(step), {"type", "value"})
+                self.assertIn(step["type"], fields)
+                key, kind = fields[step["type"]]
+                # The exact set also rules out `sparse`, true or false.
+                self.assertEqual(set(step["value"]), {key, "data"})
+                self.assertIs(type(step["value"][key]), kind)
+                self.assertEqual(set(step["value"]["data"]), {"filePath"})
+                self.assertRegex(step["value"]["data"]["filePath"], r"^[\w.-]+$")
+
+    def test_each_file_goes_back_where_it_came_from(self):
+        ranges = {**w.expected_ranges(), **FROM_BACKUP}
+        self.assertEqual(self.user, [(n, ranges[n][0]) for n in ("user-start.raw", "reserved.raw", "env.dump")])
+
+    def test_boot_partitions_and_order(self):
+        self.assertEqual(self.boot, [("boot0.raw", 1), ("boot1.raw", 2)])
+        self.assertEqual(self.steps[-1][1]["data"]["filePath"], "boot1.raw", "boot1 must be last")
+
+    def test_every_file_has_a_source(self):
+        captured = {line[0] for line in w.grab_lines()}
+        for name, _ in self.user + self.boot:
+            if name in captured:
+                continue
+            self.assertIn(name, FROM_BACKUP)
+            self.assertIn(f"`{name}` is the one from the backup", w.flat())
+
+    def test_steps_do_not_overlap(self):
+        ranges = {**w.expected_ranges(), **FROM_BACKUP}
+        spans = sorted((lba, lba + ranges[name][1]) for name, lba in self.user)
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertLessEqual(end, start)
+
+    def test_step_table_agrees_with_the_json(self):
+        rows = w.table("Step", "File", "Target", "Sectors", "Bytes")
+        ranges = {**w.expected_ranges(), **FROM_BACKUP}
+        want = [[str(i), f"`{n}`", "user area", f"{lba} to {lba + ranges[n][1] - 1}", f"{ranges[n][1] * 512:,}"]
+                for i, (n, lba) in enumerate(self.user, 1)]
+        want += [["4", "`boot0.raw`", "`boot0`", "0 to 4095, or 0 to 8191 on a 4 MiB part",
+                  "2,097,152 or 4,194,304"],
+                 ["5", "`boot1.raw`", "`boot1`", "the same", "the same"]]
+        self.assertEqual(rows, want)
+
+    def test_other_lists_of_the_files_agree(self):
+        """The checklist and the route table name the same five files."""
+        files = [n for n, _ in self.user + self.boot]
+        for pattern in (r"owner's own (`user-start\.raw`.*?)\. Untested",
+                        r"the restore folder below: the owner's (.*?) \|"):
+            found = re.search(pattern, w.flat())
+            self.assertIsNotNone(found, pattern)
+            self.assertEqual(re.findall(r"`([\w.-]+)`", found[1]), files)
+
+
+class GapsFolder(unittest.TestCase):
+    """The document describes the optional second folder in words and gives no JSON. These
+    check the words, and that a folder built by them fits beside the first one."""
+
+    def test_rule_is_stated(self):
+        text = w.flat()
+        self.assertIn("one `writeUserArea` step per file with `lba` set to its first sector (decimal) "
+                      "from the table in section 1", text)
+        self.assertIn("`gap-tail.raw` included if there is one, in a second folder", text)
+
+    def test_both_folders_and_the_backup_put_back_every_sector(self):
+        spans = [(f, f + c) for f, c in w.expected_ranges().values()]
+        spans += [(s, s + c) for n, s, c in w.STOCK if n not in ("bootloader", "reserved", "cache")]
+        at = 0
+        for start, end in sorted(spans):
+            self.assertEqual(start, at)
+            at = end
+        self.assertEqual(at, w.END_LARGE)
+
+
+if __name__ == "__main__":
+    unittest.main()
