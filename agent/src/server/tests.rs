@@ -41,15 +41,15 @@ fn is_hex64(text: &str) -> bool {
     Token::new(text).is_some()
 }
 
-/// A clock the test moves by hand.
-struct HandClock(Arc<AtomicU64>);
+/// A clock the test sets by hand, and can take the time zone away from.
+struct HandClock(Arc<AtomicU64>, Arc<AtomicBool>);
 
 impl Clock for HandClock {
     fn now_ms(&self) -> u64 {
         self.0.load(Ordering::SeqCst)
     }
-    fn utc_offset_min(&self) -> i32 {
-        OFFSET_MIN
+    fn utc_offset_min(&self) -> Option<i32> {
+        (!self.1.load(Ordering::SeqCst)).then_some(OFFSET_MIN)
     }
 }
 
@@ -135,6 +135,7 @@ struct Agent {
     address: SocketAddr,
     lines: Arc<Mutex<Vec<String>>>,
     memory: Arc<Memory>,
+    no_zone: Arc<AtomicBool>,
     running: JoinHandle<()>,
 }
 
@@ -180,6 +181,7 @@ impl Agent {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let memory = Arc::new(Memory::default());
         let now = Arc::new(AtomicU64::new(NOW_MS));
+        let no_zone = Arc::new(AtomicBool::new(false));
         let keep = Arc::clone(&lines);
         let log: Log = Arc::new(move |line: &str| keep.lock().unwrap().push(line.to_string()));
         let store: Arc<dyn Store> = match file {
@@ -190,7 +192,7 @@ impl Agent {
             rig: "desktop".to_string(),
             version: "9.9.9".to_string(),
             store,
-            clock: Box::new(HandClock(Arc::clone(&now))),
+            clock: Box::new(HandClock(Arc::clone(&now), Arc::clone(&no_zone))),
             log,
             waits,
             serve_own_addresses: own,
@@ -206,6 +208,7 @@ impl Agent {
             address,
             lines,
             memory,
+            no_zone,
             running,
         }
     }
@@ -331,6 +334,8 @@ impl Client {
         let error = self.expect("error").await;
         assert_eq!(error["payload"]["code"], code, "{error}");
         assert_eq!(error.get("re").and_then(Value::as_str), re, "{error}");
+        // The frame it answers is named twice, or not at all.
+        assert_eq!(error["payload"].get("re"), error.get("re"), "{error}");
         assert_eq!(self.next().await, None, "the link stayed open");
         error
     }
@@ -436,6 +441,17 @@ async fn proving_the_token_gets_hello_with_the_rig_version_and_time() {
     assert_is_agent_hello(&hello);
 }
 
+/// A PC that cannot tell its time zone says nothing about it, not "UTC".
+#[tokio::test]
+async fn the_utc_offset_is_left_out_when_the_pc_cannot_tell() {
+    let agent = Agent::paired().await;
+    agent.no_zone.store(true, Ordering::SeqCst);
+    let mut client = agent.connect().await;
+    let hello = client.login(TOKEN).await.unwrap();
+    assert_eq!(hello["payload"]["time_ms"], NOW_MS);
+    assert_eq!(hello["payload"].get("utc_offset_min"), None, "{hello}");
+}
+
 /// Item 3: the token is proved, never sent, once a device is paired.
 #[tokio::test]
 async fn a_paired_link_never_carries_the_token() {
@@ -522,20 +538,21 @@ async fn the_first_frame_must_be_a_core_hello_from_the_device() {
         let good = json!({"role": "core", "version": "0.1.0", "nonce": CORE_NONCE});
         let no_nonce = json!({"role": "core", "version": "0.1.0"});
         let other_role = json!({"role": "agent", "version": "0.1.0", "nonce": CORE_NONCE});
-        for (from, kind, payload) in [
-            (
-                "device",
-                "action.run",
-                json!({"action_id": "open-something"}),
-            ),
-            ("device", "hello", no_nonce),
-            ("device", "hello", other_role),
-            ("ui", "hello", good.clone()),
-            ("agent:desktop", "hello", good),
+        let no_version = json!({"role": "core", "version": "", "nonce": CORE_NONCE});
+        let action = json!({"action_id": "open-something"});
+        for (from, kind, payload, code) in [
+            ("device", "action.run", action, "hello_required"),
+            ("device", "hello", no_nonce, "bad_hello"),
+            ("device", "hello", other_role, "bad_hello"),
+            ("device", "hello", no_version, "bad_hello"),
+            ("ui", "hello", good.clone(), "bad_hello"),
+            ("agent:desktop", "hello", good, "bad_hello"),
         ] {
             let mut client = agent.connect().await;
             client.send_as(from, kind, "r1", None, payload).await;
-            client.expect_refusal("unauthorized", Some("r1")).await;
+            client.expect_refusal(code, Some("r1")).await;
+            assert!(!client.seen.contains("auth.challenge"));
+            assert!(!client.seen.contains("pair.offer"));
         }
         assert!(agent.kept().is_empty());
     }
@@ -554,8 +571,9 @@ async fn bad_json_gets_an_error_and_a_trusted_link_stays_open() {
     // A frame that is JSON but not protocol v0 is answered by its id.
     client.send("media.command", "m7", None, json!({})).await;
     let error = client.expect("error").await;
-    assert_eq!(error["payload"]["code"], "bad_frame");
+    assert_eq!(error["payload"]["code"], "bad_payload");
     assert_eq!(error["re"], "m7");
+    assert_eq!(error["payload"]["re"], "m7", "named in the payload as well");
 
     client
         .socket
@@ -574,7 +592,7 @@ async fn bad_json_before_hello_gets_an_error_and_the_link_is_closed() {
 
         let mut client = agent.connect().await;
         client.send("hello", "h9", None, json!({"role": 7})).await;
-        client.expect_refusal("bad_frame", Some("h9")).await;
+        client.expect_refusal("bad_payload", Some("h9")).await;
         assert!(agent.kept().is_empty());
     }
 }
@@ -745,7 +763,7 @@ async fn only_an_answer_to_the_offer_itself_pairs() {
     client
         .send("pair.answer", "p1", Some(&offer_id), payload)
         .await;
-    client.expect_refusal("bad_frame", Some("p1")).await;
+    client.expect_refusal("bad_payload", Some("p1")).await;
 
     assert!(agent.kept().is_empty());
 }
@@ -963,10 +981,10 @@ async fn a_peer_is_not_told_what_went_wrong_on_the_pc() {
     agent.memory.read_fails.store(false, Ordering::SeqCst);
     let mut client = agent.connect().await;
     client.send("hello", "h9", None, json!({"role": 7})).await;
-    let error = client.expect_refusal("bad_frame", Some("h9")).await;
+    let error = client.expect_refusal("bad_payload", Some("h9")).await;
     assert_eq!(
         error["payload"]["message"],
-        "the frame is not valid protocol v0"
+        "the payload does not fit the frame's type"
     );
 }
 
@@ -1282,7 +1300,7 @@ async fn the_server_itself_refuses_a_wildcard_and_binds_only_what_it_is_given() 
         rig: "desktop".to_string(),
         version: "9.9.9".to_string(),
         store: Arc::new(Memory::default()),
-        clock: Box::new(HandClock(Arc::new(AtomicU64::new(NOW_MS)))),
+        clock: Box::new(HandClock(Arc::new(AtomicU64::new(NOW_MS)), Arc::default())),
         log: Arc::new(|_: &str| {}),
         waits: Waits::default(),
         serve_own_addresses: None,

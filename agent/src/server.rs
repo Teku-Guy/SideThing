@@ -10,8 +10,8 @@ use crate::clock::Clock;
 use futures_util::future::{select, Either};
 use futures_util::{SinkExt, StreamExt};
 use sidething_protocol::{
-    proof, AuthChallengePayload, DecodeError, Envelope, ErrorPayload, HelloPayload, Nonce,
-    PairOfferPayload, Payload, Prover, Source, Token,
+    proof, AuthChallengePayload, DecodeError, Envelope, ErrorKind, ErrorPayload, HelloPayload,
+    Nonce, PairOfferPayload, Payload, Prover, Source, Token,
 };
 use std::collections::VecDeque;
 use std::io;
@@ -590,7 +590,7 @@ impl Refusal {
 
     fn bad_frame(error: DecodeError) -> Refusal {
         let line = format!("bad frame ({:?})", error.kind());
-        Refusal::new("bad_frame", line, error.id)
+        Refusal::new(code_for(&error), line, error.id)
     }
 
     fn silent(line: &str) -> Refusal {
@@ -602,11 +602,24 @@ impl Refusal {
     }
 }
 
+/// `bad_payload` when the envelope was fine and the payload did not fit its
+/// type, `bad_frame` for anything wrong with the envelope itself: the same
+/// split the device core makes on the UI link.
+fn code_for(error: &DecodeError) -> &'static str {
+    match error.kind() {
+        ErrorKind::InvalidPayload => "bad_payload",
+        _ => "bad_frame",
+    }
+}
+
 /// All a peer that is not trusted is told. What went wrong on this PC, such
 /// as the text of a disk error, stays in the log.
 fn told(code: &str) -> &'static str {
     match code {
-        "bad_frame" => "the frame is not valid protocol v0",
+        "bad_frame" => "the frame is not a valid protocol v0 envelope",
+        "bad_payload" => "the payload does not fit the frame's type",
+        "hello_required" => "the first frame must be hello",
+        "bad_hello" => "the hello must come from a device core, with a version and a nonce",
         "not_paired" => "this agent is not paired, and pairing is not open on the PC",
         "pairing_busy" => "another link is being offered pairing",
         "pairing_declined" => "the device declined to pair",
@@ -638,19 +651,16 @@ impl Link {
     async fn authenticate(&mut self) -> Result<Token, Refusal> {
         let envelope = self.expect_frame("hello").await?;
         let hello_id = Some(envelope.id);
-        let (hello, core_nonce) = match envelope.payload {
-            Payload::Hello(hello) if hello.role == CORE_ROLE && envelope.from == Source::Device => {
-                match hello.nonce.clone() {
-                    Some(nonce) => (hello, nonce),
-                    None => {
-                        let line = "a hello without a nonce";
-                        return Err(Refusal::new("unauthorized", line, hello_id));
-                    }
-                }
-            }
+        let Payload::Hello(hello) = envelope.payload else {
+            let line = "the first frame was not hello";
+            return Err(Refusal::new("hello_required", line, hello_id));
+        };
+        let is_core = hello.role == CORE_ROLE && envelope.from == Source::Device;
+        let core_nonce = match hello.nonce.clone() {
+            Some(nonce) if is_core && !hello.version.is_empty() => nonce,
             _ => {
-                let line = "the first frame must be a device core's hello";
-                return Err(Refusal::new("unauthorized", line, hello_id));
+                let line = "a hello that is not a device core's, or has no version or nonce";
+                return Err(Refusal::new("bad_hello", line, hello_id));
             }
         };
 
@@ -715,7 +725,7 @@ impl Link {
             version: self.shared.version.clone(),
             nonce: None,
             time_ms: Some(self.shared.clock.now_ms()),
-            utc_offset_min: Some(self.shared.clock.utc_offset_min()),
+            utc_offset_min: self.shared.clock.utc_offset_min(),
         });
         self.send(answer, hello_id)
             .await
@@ -930,9 +940,9 @@ impl Link {
                     // The frame's own words are not sent back: what it said
                     // was wrong is enough, and an answer stays small.
                     let payload = Payload::Error(ErrorPayload {
-                        code: "bad_frame".to_string(),
+                        code: code_for(&error).to_string(),
                         message: format!("{:?}", error.kind()),
-                        re: None,
+                        re: error.id.clone(),
                     });
                     if self.send(payload, error.id).await.is_none() {
                         break;
@@ -951,7 +961,7 @@ impl Link {
             let payload = Payload::Error(ErrorPayload {
                 code: code.to_string(),
                 message: told(code).to_string(),
-                re: None,
+                re: refusal.re.clone(),
             });
             if self.send(payload, refusal.re).await.is_none() {
                 return;

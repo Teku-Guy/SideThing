@@ -12,11 +12,15 @@ screen_off_after_min = 10
 rig = "desktop"
 # This PC's own address on the USB link to the Car Thing, and the port.
 # 0.0.0.0 and [::] are refused. Without this line the agent serves nothing.
+# Unless this is a loopback address, links from this PC itself are dropped, so
+# to try the agent by hand from the same PC use 127.0.0.1:<port>.
+# Changing rig or listen needs the agent restarted.
 listen = "<desktop-usb-ip>:7420"
 # token = "..."   # Written by the agent when the Car Thing has paired. Never type
 #                 # one in. To pair: run `side-agent-setup.exe pair`, then accept on
 #                 # the Car Thing within 2 minutes. To unpair: `side-agent-setup.exe
-#                 # unpair`, or delete the line. Neither needs a restart.
+#                 # unpair`, or delete the line. Pairing and unpairing need no
+#                 # restart: an open link is closed within 15 seconds.
 
 [[rigs]]
 name = "desktop"

@@ -22,7 +22,7 @@ Stop-Process -Id $p.Id
 
 "Memory" is the working set: the physical memory Windows has given the agent.
 
-Since #34 the agent serves its WebSocket when its config names an address. To measure it serving, put `listen = "127.0.0.1:<port>"` under `[agent]` in a scratch config, set `$env:SIDETHING_CONFIG` to that file before `Start-Process`, and open a link to `/ws` inside the loop. It sends no stats yet, so "polled" means links being opened until the pollers exist.
+Since #34 the agent serves its WebSocket when its config names an address. To measure it serving, put `listen = "127.0.0.1:<port>"` under `[agent]` in a scratch config, set `$env:SIDETHING_CONFIG` to that file before `Start-Process`, and open a link to `/ws` inside the loop. It sends no stats yet, so until the pollers exist "polled" means this: a config with a token, one client that proves it and holds its link open (answering the agent's pings), and the same client logging in on a new link once a second. The rows from #34 say which of the two they measured; the client was a throwaway program and is not in the repo.
 
 ## If a change goes over
 
@@ -39,3 +39,4 @@ merged until these are written down under the table:
 | 2026-12-19 | Agent that opens its log and waits, started directly — not polled yet, no server | desktop | 6.4 MB | 0.00% | No |
 | 2026-12-21 | WebSocket server with token check and pairing (#34), listening on loopback, one new unpaired link opened every second | desktop | 7.9 MB | 0.07% | No |
 | 2026-12-21 | Pairing only while opened on the PC, HMAC-SHA256 proofs both ways, link caps and keepalive (#34), same measurement as the row above | desktop | 8.0 MB | 0.07% | No |
+| 2026-12-21 | Same build line after the security and spec reviews (#34): paired, one trusted link held open, plus one full login (hello, challenge, proof, hello) on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.33% | No |

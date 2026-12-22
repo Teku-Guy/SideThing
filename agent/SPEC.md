@@ -16,52 +16,78 @@ to the server, each with its own ticket.
 ## Owns
 - WebSocket server on `/ws` (protocol v0), on the one address in the config and
   nowhere else. `0.0.0.0` and `::` are refused, with a line in the log that says
-  why. Without a config that names an address, nothing is served. A handshake
-  that carries an `Origin` header is refused, so a web page open on the PC cannot
-  reach the agent. Frames up to 64 KiB. On Windows the socket is bound with
-  `SO_EXCLUSIVEADDRUSE`, so no other program can share the address.
+  why. Any other address is taken, a LAN one included; one that is not loopback,
+  link-local or private gets a warning in the log. Without a config that names
+  an address, nothing is served. A handshake that carries an `Origin` header is
+  refused, so a web page open on the PC cannot reach the agent. Frames up to
+  64 KiB. On Windows the socket is bound with `SO_EXCLUSIVEADDRUSE`. After 5
+  accept errors in a row the listener is given up and bound again.
 - Auth, as in the "Auth and pairing" part of
   [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md): the core's `hello` (its
-  `role` and `from` are checked) is answered with a challenge, both sides prove
-  the token with HMAC-SHA256 over two fresh nonces, and nothing else is read
-  until the core's proof is right. A paired link never carries the token.
+  `role`, `from`, `version` and `nonce` are checked) is answered with a
+  challenge, both sides prove the token with HMAC-SHA256 over two fresh nonces,
+  and nothing else is read until the core's proof is right. A paired link never
+  carries the token. Errors follow the rule of the "Errors" part: `re` in the
+  envelope and the payload, `bad_frame` for a bad envelope and `bad_payload` for
+  a payload that does not fit.
 - Pairing: an agent with no token offers one only while the person at the PC
   has opened pairing with `side-agent-setup.exe pair`, which is good for 2
-  minutes. That command writes the time into a `pairing-open` file next to the
-  config; the agent looks for it when a core says hello. One offer is out at a
-  time. The token is written to the config only after the device has accepted
-  and proved it; until then it is held in memory, for 2 minutes from the offer,
-  so a link lost in between is made good by the device's next link.
-  `side-agent-setup.exe unpair` removes the token.
-- Limits on links: each frame of a link that is not trusted must come within 3
-  seconds (2 minutes for the answer to an offer). At most 3 untrusted links, and
-  one more closes the oldest; at most 2 trusted links, and one more replaces the
-  oldest. Untrusted links never push a trusted one out. A trusted link that is
-  silent for 15 seconds is pinged, and closed after 15 more.
+  minutes. That command writes the time and a random id into a `pairing-open`
+  file next to the config; the agent looks for it when a core says hello. One
+  offer is out at a time; the same address asking again takes its own offer
+  over. The token is written to the config only after the device has accepted
+  and proved it, only if the pairing it was offered in is still the open one,
+  and never over another token. Until then it is held in memory, until 2
+  minutes after the offer was sent, so a link lost in between is made good by
+  the device's next link. `side-agent-setup.exe unpair` removes the token and
+  takes back a pairing that is under way.
+- Limits on links: the HTTP upgrade and each frame of a link that is not
+  trusted must come within 3 seconds (2 minutes from the offer for its answer).
+  At most 3 untrusted links, counted from the TCP accept; one more closes the
+  oldest link of the source address that holds the most. At most 2 trusted
+  links, and one more replaces the oldest. Untrusted links never push a trusted
+  one out. A trusted link that is silent for 15 seconds is pinged and closed
+  after 15 more; it is closed when a frame cannot be sent within 5 seconds, and
+  within 15 seconds of the stored token no longer being the one it proved.
+  Lines about refused links are logged at most 10 times a minute.
+- Links from this PC: unless `listen` is a loopback address, a link whose
+  source address is one of the PC's own is dropped, because the device core
+  connects from its own address and programs on the PC do not. This is not
+  checked on hardware (guess): it rests on the Car Thing's end of the USB link
+  having its own address. It also means the agent cannot be tried by hand from
+  the same PC on its real address: for that, set `listen` to `127.0.0.1:<port>`.
 - Config: the `[agent]` table (`rig`, `listen`, `token`) of the file that
   `SIDETHING_CONFIG` names, or else `%LOCALAPPDATA%\side-agent\local.toml`, next to
-  the log and in no repository. The token is read from it for every new link, so
-  removing the `token` line (or `unpair`) unpairs without a restart; a link that
-  is already open stays until it closes. `rig` and `listen` are read when the
-  agent starts listening. The rig name is `rig` under `[agent]`, or else
-  `SIDETHING_RIG`, or else `desktop`. The token is written by replacing the
-  file: new text to a file beside it, flushed to disk, then moved over the old
-  one, on a thread of its own. If the config is inside a git work tree the agent
-  and `pair` say so, because the token must not be committed; it is not refused,
-  since an ignored `config/local.toml` is a fair place for it.
+  the log and in no repository. The token is read from it for every new link and
+  every 15 seconds on an open one, so `unpair`, or removing the `token` line,
+  unpairs without a restart. `rig` and `listen` are read when the agent starts
+  listening, so changing those does need one. The rig name is `rig` under
+  `[agent]`, or else `SIDETHING_RIG`, or else `desktop`. Writers take turns
+  through a `local.toml.lock` file; the token is written to a
+  `local.toml.new.<pid>.<n>` file, flushed to disk and moved over the old
+  config, on a thread of its own. Nothing sets or checks who may write these
+  files: under `%LOCALAPPDATA%` Windows lets only this person's programs, and a
+  config named by `SIDETHING_CONFIG` is only as closed as its folder. If the
+  config is inside a git work tree the agent and `pair` say so; the repo's
+  `.gitignore` covers `config/local.toml*` and `config/pairing-open`.
   While the file or the address is not there yet, the agent says so once and
-  tries again every 5 seconds. Whether a listener survives the Car Thing being
-  unplugged and plugged back in is not checked on hardware (guess).
+  tries again every 5 seconds. Whether the address comes back by itself after
+  the Car Thing is unplugged and plugged back in is not checked on hardware
+  (guess).
 - Clock: the agent's `hello` carries the PC's time and its offset from UTC, which
   Windows gives (`GetTimeZoneInformation`). The offset is the one in force when
-  the `hello` is sent. On anything but Windows the offset is given as 0: the
-  agent is Windows-only in v1 and nothing looks the zone up elsewhere.
+  the `hello` is sent, so it is stale after a daylight-saving change until the
+  next link. When Windows cannot tell, and on anything but Windows, the field is
+  left out.
 
-What pairing does not cover: it is trust on first use. While pairing is open, the
-first thing to connect gets the offer, and a program running as the same user
-could be that thing, could open pairing itself, and could read the token from
-the config. The agent defends against other users, other machines and web pages,
-not against the signed-in user's own programs. The link is not encrypted.
+What pairing does not cover: it is trust on first use. While pairing is open,
+the first thing that reaches the agent's address gets the offer: any machine or
+program that can connect there, another user's included, unless it connects
+from one of the PC's own addresses to a `listen` that is not loopback. A program
+running as the same user can also open pairing itself and read the token from
+the config. Untrusted places can still be taken by a peer that connects from
+many source addresses, or forges the device's. The link is not encrypted, and
+whatever relays a trusted link can read and change its frames.
 
 - Media: Windows media sessions (GSMTC, `Windows.Media.Control`) for title, timeline, play/pause, skip, seek. Per-app volume via Core Audio.
 - Stats: CPU/RAM (Win32), GPUs via NVML (all rigs are NVIDIA), CPU package power (may need elevation, guess).
@@ -98,13 +124,15 @@ In use:
 - `sidething-protocol`: the envelope, the payloads and `Token`, shared with the device core.
 - `tokio` (`rt`, `net`, `time`, `sync`, one thread plus one for file writes): the
   socket, the time limits on a link, and the signal that closes a link to make room.
-- `tokio-tungstenite` (`handshake` only, no TLS): the WebSocket handshake and framing.
+- `tokio-tungstenite` 0.29 (`handshake` only, no TLS): the WebSocket handshake and
+  framing. 0.29 and not the newest, because that is the one `axum` brings into the
+  device core, and the workspace builds it once.
 - `futures-util` (`sink`): `send` and `next` on the WebSocket, which `tokio-tungstenite`
   hands out as a `Sink` and a `Stream`, and `select` to stop a link that has to make
   room. It is in the tree already.
 - `toml_edit`: reads `[agent]` and writes the token back without losing the
   owner's comments, which `toml` would drop. It replaces `toml` in this list.
-- `getrandom`: the operating system's random source for a new token or nonce. The standard
+- `getrandom` 0.3: the operating system's random source for a new token or nonce. The standard
   library has none. It is in the tree already, through `tungstenite`.
 - `windows-sys` (Windows only, `Win32_System_Time` and `Win32_Networking_WinSock`): the
   PC's offset from UTC and the exclusive bind, neither of which the standard library

@@ -27,7 +27,8 @@ Reads and writes Side Thing protocol v0 in Rust, for the device core and the age
 - `serde_json` is the wire format, and its `Value` holds the payload of an unknown type.
 - `hmac` and `sha2` (RustCrypto, no default features) compute `proof`. The standard
   library has no SHA-256, and a proof written twice, once per side, is a proof that can
-  differ. `sha2` shares `digest` with the `sha1` the WebSocket handshake already brings.
+  differ. They are 0.12 and 0.10, the line that shares `digest` 0.10 with the `sha1` the WebSocket
+  handshake already brings into both programs.
 
 ## Rules for callers
 
