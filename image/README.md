@@ -108,7 +108,7 @@ The file names without a timestamp are links to the newest build.
 [AGENTS.md](../AGENTS.md) and [docs/setup-device.md](../docs/setup-device.md) first.
 
 This image is not like the Debian kiosk. Its `meta.json` has four steps: `amlmmc key`
-(reads only), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
+(writes nothing to storage; it switches off the vendor program's guard on the key area in RAM), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
 behind the stock first stages), then `superbird.wic` to the user area from block 0: a new partition table that replaces
 `reserved`, the stock env area, both bootloader copies and every stock partition. Details
 and sources: [nocturne-flash.md](../docs/research/nocturne-flash.md). So before the first
