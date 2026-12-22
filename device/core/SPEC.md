@@ -57,7 +57,7 @@ Until the core reads `/dev/input`, the UI reports the browser's own events as `i
 
 | Browser event | `input.event` payload |
 | --- | --- |
-| `wheel` | `{control: "dial", action: "turn", delta: 1 or -1}` (guess) |
+| `wheel` | `{control: "dial", action: "turn", delta: 1 or -1}` |
 | `keydown` `1` to `4` | `{control: "b1".."b4", action: "press"}` |
 | `keydown` `m` or `Escape` | `{control: "settings", action: "press"}` |
 | any other `keydown`, and `pointerdown` (touch) | `{control: "dial_press", action: "press"}` |
