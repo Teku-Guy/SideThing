@@ -18,7 +18,7 @@ How to build and flash, and what survives a flash: [../README.md](../README.md).
 | --- | --- |
 | `conf/distro/sidething.conf` | The `sidething` distro: `superbird.conf` plus our hostname, USB names, kiosk URL and state directory |
 | `recipes-core/images/sidething-image-base.inc` | Shared image settings: package list, read-only ext4 root and its mkfs options, partition layout, the flashthing zip |
-| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, `adbd`, the SSH and web mDNS adverts, masks the saved USB host role, and fails the build if any open login is left or the USB link unit would not run |
+| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, `adbd`, the SSH and web mDNS adverts, masks the saved USB host role and SWUpdate, and fails the build if any open login is left or the USB link unit would not run |
 | `recipes-core/images/sidething-dev-image.bb` | The same root plus SSH and ADB as root with no password, and `packagegroup-sidething-dev` |
 | `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, our page, state directory and USB link unit |
 | `recipes-core/packagegroups/packagegroup-sidething-dev.bb` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`. Why each: `rsync` for the coming dev sync mode, `evtest` to read dial, button and touch events (#3), the rest to measure memory and debug. Also the SWUpdate socket drop-in, because SWUpdate runs in the dev image |

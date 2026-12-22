@@ -116,7 +116,12 @@ partition, but not `boot0` or `boot1`) to a PC as a writable USB disk
 ([U: cmd_bootmenu.c](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L100)),
 and "Fastboot", which AGENTS.md rule 3 bans. So the lock-down stops programs on the PC and
 the network, not a person holding the device. Never select Fastboot: recovery uses the
-chip's own USB mode (buttons 1 and 4). Never let Windows "initialise" or format that disk if it appears. Apart from
+chip's own USB mode (buttons 1 and 4). **Fastboot is the first entry in that menu and is
+already highlighted when it opens**, and the menu also opens by itself when buttons 1 and 4
+were held but the USB connection failed
+([U: spotify-carthing.c#L382-L392](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L382-L392)).
+If a boot menu or a failure screen appears, do not press the knob: unplug, change the cable
+or port, and try buttons 1 and 4 again. Never let Windows "initialise" or format that disk if it appears. Apart from
 that menu, the only way to change a `sidething-image` device is a full flash. (guess)
 **Start on the dev image** (see Flashing).
 
@@ -207,7 +212,8 @@ config and pairing token can come back after a flash:
   so a power cut between the two leaves the old data in place with no reset pending: check,
   and arm it again if needed. It is not a secure erase either: old blocks stay on the chip
   until something overwrites them. Arming it takes a root shell
-  (`fw_setenv factory_reset 1`), so today only the dev image can do it. (guess)
+  (`fw_setenv factory_reset 1`), so today only the dev image can do it. That command writes
+  the `env` partition, an area AGENTS.md rule 2 protects, so it needs the owner's go. (guess)
 
 Only an A/B update would keep the data by design, and v1 ships none (next section). A
 flashthing zip that writes only the system partitions at fixed block numbers was tried and
@@ -439,11 +445,14 @@ dev image. (guess: none of it tried on a device yet)
    - `ls /sys/kernel/config/usb_gadget/sidething/configs/c.1` lists `ncm.usb0` and **not**
      `ffs.adb`;
    - `cat /sys/kernel/config/usb_gadget/sidething/UDC` prints a controller name;
-   - `journalctl -u sidething-rehearsal` ends with "with the network function only".
+   - `journalctl -u sidething-rehearsal` contains a line ending in "with the network
+     function only" (systemd adds its own lines after it).
 
    All three must hold. `adb devices` on the PC no longer listing the device is not proof: a
    PC without an ADB driver never lists it.
 3. Reboot. Nothing on the root was changed, so the dev image comes back with ADB as before.
+   To run the rehearsal again without a reboot after a failed try, first run
+   `systemctl reset-failed sidething-rehearsal`.
    If the link did not come back in step 2, use the serial console, or power-cycle: that
    also restores it.
 
@@ -503,14 +512,17 @@ Open items:
 - **Slot-good mark and the USB link.** We did not make `superbird-slot-ok.service` wait for
   `sidething-usb-ncm` on the release image. After a full flash both slots hold the same
   image, so falling back to the other slot cannot help. Revisit with any update path.
-- **Two bad slots.** U-Boot never gives up and never opens a recovery mode by itself. When
+- **Two bad slots.** With two bad slots, U-Boot never gives up and never opens a recovery
+  mode by itself. When
   the active slot's tries reach zero it makes the other slot active, gives it 3 new tries
   and resets, so two bad slots alternate for ever
   ([U: spotify-carthing.c#L916-L922](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L916-L922),
   [#L946-L961](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L946-L961)).
   A boot that hangs only moves this on when something resets the device. The way out is the
-  chip's own USB mode (hold buttons 1 and 4 while plugging in) and a reflash. (guess: read
-  in the source, not seen on a device)
+  chip's own USB mode (hold buttons 1 and 4 while plugging in) and a reflash. If a boot menu
+  or a failure screen appears instead, do not press the knob (Fastboot is preselected):
+  unplug, change the cable or port, and try again. (guess: read in the source, not seen on
+  a device)
 - Persisted host role on the dev image: the dev image still applies it, as upstream. On a
   dev device set to host role, the serial console is the way back. (guess)
 - Not done yet for #26: `device-core` in the image (waits on #28), the dev sync mode, and
