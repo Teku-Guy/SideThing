@@ -191,6 +191,33 @@ test("?state= on the page sets a cookie; the control URLs switch and send; paths
   assert.equal((await fetch(`http://${host}/%2e%2e/%2e%2e/AGENTS.md`)).status, 404);
 });
 
+test("every control of the default button map can be played as an input.event", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  await link.until((f) => f.type === "deck.layout");
+  const inputs = {
+    "b1-press": { control: "b1", action: "press" },
+    "b2-press": { control: "b2", action: "press" },
+    "b2-hold": { control: "b2", action: "hold" },
+    "b3-press": { control: "b3", action: "press" },
+    "b3-hold": { control: "b3", action: "hold" },
+    "b4-press": { control: "b4", action: "press" },
+    "settings-press": { control: "settings", action: "press" },
+    "settings-hold": { control: "settings", action: "hold" },
+    "settings-release": { control: "settings", action: "release" },
+    "dial-turn": { control: "dial", action: "turn", delta: -2 },
+    "dial-turn-right": { control: "dial", action: "turn", delta: 1 },
+    "dial-press": { control: "dial_press", action: "press" },
+  };
+  for (const name of Object.keys(inputs)) {
+    assert.equal((await fetch(`http://${host}/_fake/send?fixture=input-event-${name}`)).status, 200, name);
+  }
+  const played = () => link.frames.filter((f) => f.type === "input.event");
+  await link.until(() => played().length === Object.keys(inputs).length);
+  assert.deepEqual(played().map((f) => f.payload), Object.values(inputs));
+  assert.ok(played().every((f) => f.from === "device"));
+});
+
 // ---- Review follow-ups, numbered as in the review ----
 
 test("1: a prototype key is not a state", async (t) => {
