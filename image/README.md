@@ -109,7 +109,8 @@ Checked in the root filesystems built on 2026-12-22 (read with `debugfs` from th
 What that leaves on `sidething-image`: the serial pads should still show a login prompt
 that no account can pass (guess: root's password is `*` and no other account has one, but
 not tried on a device). U-Boot's own console and USB modes are not changed by any of this. Its on-screen boot menu
-offers "Target Disk Mode", which exports the whole eMMC to a PC as a USB disk
+offers "Target Disk Mode", which exports the eMMC's whole user area (every
+partition, but not `boot0` or `boot1`) to a PC as a writable USB disk
 ([U: cmd_bootmenu.c](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L100)),
 and "Fastboot", which AGENTS.md rule 3 bans. So the lock-down stops programs on the PC and
 the network, not a person holding the device; keep it that way, because those modes also
