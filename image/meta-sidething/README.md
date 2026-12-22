@@ -5,7 +5,10 @@ Side Thing's Yocto layer. It sits on top of `meta-superbird` (the Car Thing boar
 the image ours. GPL-3.0, like the rest of `image/`. We inherit the board layer's classes and install its packages. No file was copied
 from yocto-superbird or Nocturne, but an image recipe on this board layer has to name the
 same classes, packages and variables as the board layer's own images, so
-`sidething-image-base.inc` and the packagegroups look like theirs in places.
+`sidething-image-base.inc` and the packagegroups look like theirs in places. The root
+filesystem's mkfs options (`-i 16384 -m 0 -O ^has_journal`) are the same as Nocturne's
+(GPL-3.0), which we credit; we pass them through the board layer's variable instead of
+copying Nocturne's layout file.
 
 How to build and flash, and what survives a flash: [../README.md](../README.md).
 
@@ -15,15 +18,14 @@ How to build and flash, and what survives a flash: [../README.md](../README.md).
 | --- | --- |
 | `conf/distro/sidething.conf` | The `sidething` distro: `superbird.conf` plus our hostname, USB names, kiosk URL and state directory |
 | `recipes-core/images/sidething-image-base.inc` | Shared image settings: package list, read-only ext4 root and its mkfs options, partition layout, the flashthing zip |
-| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, the SSH advert and `adbd`, and fails the build if any open login is left |
+| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, `adbd`, the SSH and web mDNS adverts, masks the saved USB host role, and fails the build if any open login is left |
 | `recipes-core/images/sidething-dev-image.bb` | The same root plus SSH and ADB as root with no password, and `packagegroup-sidething-dev` |
-| `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, the updater script, our page and state directory |
+| `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, our page, state directory, USB link unit and SWUpdate socket drop-in |
 | `recipes-core/packagegroups/packagegroup-sidething-dev.bb` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`. Why each: `rsync` for the coming dev sync mode, `evtest` to read dial, button and touch events (#3), the rest to measure memory and debug |
 | `recipes-sidething/sidething-placeholder-ui/` | The static 800x480 page the kiosk opens until `device-core` serves the real UI (#28) |
 | `recipes-sidething/sidething-state-dirs/` | A unit, ordered after the data partition's mount, that creates `/var/lib/sidething` (mode 0700) |
-| `recipes-sidething/sidething-update/` | `sidething-update` and `sidething-dev-update`: A/B update bundles (`.swu`). They `require` the board layer's `superbird-bsp-update.inc` and only name the image |
-| `recipes-sidething/sidething-usb-ncm/` | Only in `sidething-image`: removes the ADB function from the board layer's USB gadget and binds it, which `adbd`'s unit does elsewhere. Depends on the board layer's names `c.1` and `ffs.adb` (guess: not run on a device) |
-| `recipes-sidething/sidething-swupdate-socket/` | A drop-in that makes SWUpdate's two control sockets mode 0600 instead of systemd's default 0666 |
+| `recipes-sidething/sidething-usb-ncm/` | In both images, inert while `/etc/usb-debugging-enabled` exists: removes the ADB function from the board layer's USB gadget and binds it, which `adbd`'s unit does otherwise. Retries on failure. Depends on the board layer's names `c.1` and `ffs.adb` (guess: not run on a device) |
+| `recipes-sidething/sidething-swupdate-socket/` | A drop-in that makes SWUpdate's two control sockets mode 0600 instead of systemd's default 0666. SWUpdate itself comes from the board layer; we ship no update path |
 
 ## Settings
 
@@ -48,9 +50,9 @@ Set in `recipes-core/images/sidething-image-base.inc`:
 
 Everything else (partition sizes, Chromium build options, boot policy) is inherited from
 `superbird.conf` unchanged, which is also what lets the build reuse the board layer's
-prebuilt shared state instead of compiling Chromium. The layer now also depends on
-meta-swupdate, for the class that packs the bundles; the board layer's kas file already
-pulls it in at a pinned commit.
+prebuilt shared state instead of compiling Chromium. The layer also depends on
+meta-swupdate, which provides the `swupdate` package our socket drop-in changes; the board
+layer's kas file already pulls it in at a pinned commit.
 
 ## Adding to it
 
@@ -60,10 +62,8 @@ pulls it in at a pinned commit.
   changes from the placeholder file to its local address. Its unit needs
   `RequiresMountsFor=/var/lib/sidething` and `After=sidething-state-dirs.service`.
 - Anything that opens a login or a shell goes in `sidething-dev-image.bb` only. The check
-  in `sidething-image.bb` knows about empty passwords, SSH servers, `adbd` and console
-  autologin; teach it about any new door.
-- A new image needs its own two-line recipe in `recipes-sidething/sidething-update/` to get
-  an update bundle.
+  in `sidething-image.bb` knows about empty passwords, SSH servers, `adbd`, the saved USB
+  host role and console autologin; teach it about any new door.
 - If a file is ever adapted from Nocturne's `meta-nocturne`, keep its `COPYING.MIT` notice
   next to it. Never copy from yocto-superbird: it has no licence file
   ([flash-licences.md](../../docs/research/flash-licences.md)).
