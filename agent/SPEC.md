@@ -16,10 +16,11 @@ start it again. The server and the pollers start where that wait begins (#34).
 A tag `agent-v<version>` makes `.github/workflows/agent-release.yml` build both
 programs for Windows x64 with `--locked` and publish them on GitHub Releases with
 `SHA256SUMS.txt`. The tag must match `version` in `Cargo.toml`. The release build
-links the C runtime in (`crt-static`), so the programs need no Visual C++
-redistributable; a plain `cargo build` does not, so the footprint numbers are
-from the other kind of build (guess: the difference is small). The programs are
-not code-signed.
+links the C runtime in (`crt-static`) and the workflow fails if either program
+still imports `VCRUNTIME140.dll`, because a fresh Windows PC may not have that
+file (guess). A plain `cargo build` does not link it in, and the footprint
+numbers are from that kind of build: the release build staying under the 20 MB
+limit is not measured yet (guess). The programs are not code-signed.
 
 ## Owns
 - WebSocket server on `:7420/ws` (protocol v0).

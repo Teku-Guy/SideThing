@@ -30,8 +30,8 @@ jobs:
     env:
       TARGET: x86_64-pc-windows-msvc
       # Link the C runtime into the programs. Without this they need
-      # VCRUNTIME140.dll, which a fresh Windows PC does not always have, and the
-      # release is for people who have not installed any build tools.
+      # VCRUNTIME140.dll, which a fresh Windows PC does not always have (guess),
+      # and the release is for people who have not installed any build tools.
       RUSTFLAGS: -C target-feature=+crt-static
 
     steps:
@@ -39,13 +39,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # All history and branches, so the step below can tell whether the
+          # tagged commit is on main.
+          fetch-depth: 0
+
+      # A release is only ever built from a commit that has been merged. A tag
+      # on a branch or on a commit of its own fails here, before anything is built.
+      - name: Check that the tagged commit is on main
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main"
+            exit 1
+          fi
 
       - name: Show the toolchain the runner ships with
         shell: bash
         run: rustup show active-toolchain
 
-      # The runner's own toolchain builds for this target already; asking for it
-      # makes the run not depend on that.
+      # The runner's own toolchain builds for this target already (guess); asking
+      # for it makes the run not depend on that.
       - name: Add the Windows x64 target
         shell: bash
         run: rustup target add "$TARGET"
@@ -67,6 +81,20 @@ jobs:
       # left by an earlier run can end up in the published programs.
       - name: Build the release programs
         run: cargo build --release --locked -p sidething-agent --target ${{ env.TARGET }}
+
+      # The import table holds the name of every DLL a program needs as plain
+      # text, so finding the name in the file means the C runtime was not linked
+      # in. grep is used because Git Bash always has it.
+      - name: Check that neither program needs VCRUNTIME140.dll
+        shell: bash
+        run: |
+          for program in side-agent.exe side-agent-setup.exe; do
+            if grep --text --ignore-case --quiet 'vcruntime140' "target/$TARGET/release/$program"; then
+              echo "::error::$program imports VCRUNTIME140.dll, so the C runtime was not linked in"
+              exit 1
+            fi
+            echo "$program does not import VCRUNTIME140.dll"
+          done
 
       - name: Collect the programs and write their SHA-256 checksums
         shell: bash
