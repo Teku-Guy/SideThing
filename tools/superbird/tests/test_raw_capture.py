@@ -1,0 +1,734 @@
+"""Tests for raw_capture.py against a fake device. No USB, pyusb or pyamlboot is needed.
+
+Run from the repo root:  python -m unittest discover -s tools/superbird/tests
+"""
+import hashlib
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import raw_capture as rc  # noqa: E402
+from fake_device import FakeCarThing, FakeEmmc  # noqa: E402
+
+# The expected-file list of docs/research/yocto-way-back.md, section 1: the table under "What to
+# save, and where to put it", which is also the list of `grab` lines in method B and of `check`
+# lines in "How to verify the copies". Copied here as data: file, first sector, sectors, bytes.
+# If the script and the document ever disagree, the tests below fail.
+DOC_USER_FILES = (
+    ('user-start.raw', 0, 73728, 37748736),
+    ('reserved.raw', 73728, 131072, 67108864),
+    ('gap-before-env.raw', 204800, 32768, 16777216),
+    ('gap-before-fip_a.raw', 253952, 16384, 8388608),
+    ('gap-before-fip_b.raw', 278528, 16384, 8388608),
+    ('gap-before-logo.raw', 303104, 16384, 8388608),
+    ('gap-before-dtbo_a.raw', 335872, 16384, 8388608),
+    ('gap-before-dtbo_b.raw', 360448, 16384, 8388608),
+    ('gap-before-vbmeta_a.raw', 385024, 16384, 8388608),
+    ('gap-before-vbmeta_b.raw', 403456, 16384, 8388608),
+    ('gap-before-boot_a.raw', 421888, 16384, 8388608),
+    ('gap-before-boot_b.raw', 471040, 16384, 8388608),
+    ('gap-before-system_a.raw', 520192, 16384, 8388608),
+    ('gap-before-system_b.raw', 1593432, 16384, 8388608),
+    ('gap-before-misc.raw', 2666672, 16384, 8388608),
+    ('gap-before-settings.raw', 2699440, 16384, 8388608),
+    ('gap-before-data.raw', 3240112, 16384, 8388608),
+)
+# The same document: `env` for the read-back after a restore is sectors 237568 to 253951, and the
+# restore folder calls the file env.dump. Stock data ends at 7733248, or 7634944 if it is the
+# smaller one. The key area is sectors 73760 to 74271.
+DOC_ENV = ('env.dump', 237568, 16384, 8388608)
+DOC_ENDS = (7733248, 7634944)
+DOC_KEY = (73760, 74271)
+END = 7733248
+
+
+def doc_files(boot, end, size):
+    """(file, hardware partition, first sector, sectors) as the document lists them."""
+    files = [(name, 0, first, sectors) for name, first, sectors, _ in DOC_USER_FILES]
+    if size > end:
+        files.append(('gap-tail.raw', 0, end, size - end))
+    return files + [('boot0.raw', 1, 0, boot), ('boot1.raw', 2, 0, boot)]
+
+
+def doc_commands(files):
+    """The command sequence of method A for these files, written out independently of plan()."""
+    commands = []
+    selected = None
+    for name, hwpart, first, sectors in files:
+        if hwpart != selected:
+            commands.append(f'mmc dev 1 {hwpart}')
+            if hwpart == 0 and any(n == 'reserved.raw' for n, *_ in files):
+                commands.append('amlmmc key')
+            selected = hwpart
+        for offset in range(0, sectors, 0x1000):
+            commands.append('mmc read 0x13000000 0x%x 0x%x' % (first + offset, min(0x1000, sectors - offset)))
+    return commands + ['mmc dev 1 0']
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.folder = os.path.join(self._tmp.name, 'raw-method-a')
+        self.lines = []
+
+    def run_main(self, fake, *args, boot=4096, end=END, size=END):
+        opened = []
+
+        def open_device():
+            opened.append(1)
+            if isinstance(fake, Exception):
+                raise fake
+            return fake
+        code = rc.main(['--boot', str(boot), '--end', str(end), '--size', str(size), *args, self.folder],
+                       open_device=open_device, say=self.lines.append)
+        self.opened = len(opened)
+        return code
+
+    def text(self):
+        return '\n'.join(self.lines)
+
+    def assert_files_equal_emmc(self, emmc, files):
+        self.assertEqual(sorted(os.listdir(self.folder)), sorted([f[0] for f in files] + ['SHA256SUMS']))
+        sums = []
+        for name, hwpart, first, sectors in files:
+            with open(os.path.join(self.folder, name), 'rb') as handle:
+                data = handle.read()
+            self.assertEqual(len(data), sectors * 512, name)
+            expected = b''.join(emmc.read(hwpart, first + at, min(8192, sectors - at)) for at in range(0, sectors, 8192))
+            self.assertTrue(data == expected, f'{name} does not hold the bytes of its sectors')
+            sums.append(f'{hashlib.sha256(expected).hexdigest()}  {name}\n')
+        with open(os.path.join(self.folder, 'SHA256SUMS'), 'rb') as handle:
+            self.assertEqual(handle.read(), ''.join(sorted(sums, key=lambda line: line.split('  ')[1])).encode())
+
+    def assert_failed_safely(self, fake, code, alive=True):
+        self.assertEqual(code, 1, self.text())
+        self.assertIn('STOPPED: this capture is not usable', self.text())
+        self.assertIn('unplug the Car Thing for ten seconds', self.text())
+        if os.path.isdir(self.folder):
+            for name in os.listdir(self.folder):
+                self.assertTrue(name.endswith('.partial'), f'{name} looks complete after a failure')
+        self.assertEqual(fake.commands()[-1], 'mmc dev 1 0', 'the last command must select the user area')
+        if alive:
+            self.assertEqual(fake.selected, 0)
+        self.assertEqual(fake.forbidden, [])
+        self.assertEqual(fake.emmc.writes, [])
+
+
+class Geometry(unittest.TestCase):
+    def test_file_list_and_sizes_equal_the_document(self):
+        for boot in (4096, 8192):
+            for end in DOC_ENDS:
+                for size in (end, end + 5000):
+                    areas = rc.choose_areas(boot, end, size)
+                    self.assertEqual([tuple(a) for a in areas], doc_files(boot, end, size))
+        for area, (_, _, _, size_bytes) in zip(rc.choose_areas(4096, END, END), DOC_USER_FILES):
+            self.assertEqual(area.sectors * rc.SECTOR, size_bytes)
+        self.assertEqual(sum(a.sectors for a in rc.choose_areas(4096, END, END)) * 512, 232 * 1024 * 1024)
+
+    def test_user_files_touch_and_do_not_overlap(self):
+        areas = [a for a in rc.all_areas(8192, END, END + 7) if a.hwpart == 0]
+        self.assertEqual(areas[0].first, 0)
+        self.assertEqual(areas[0].first + areas[0].sectors, areas[1].first)
+        for before, after in zip(areas, areas[1:]):
+            self.assertLessEqual(before.first + before.sectors, after.first)
+        self.assertEqual(areas[-1].first + areas[-1].sectors, END + 7)
+
+    def test_env_is_only_on_request_and_matches_the_document(self):
+        self.assertNotIn('env.dump', [a.name for a in rc.choose_areas(4096, END, END)])
+        chosen = rc.choose_areas(4096, END, END, ['env.dump'])
+        self.assertEqual([(a.name, a.first, a.sectors, a.sectors * 512) for a in chosen], [DOC_ENV])
+        self.assertEqual(chosen[0].hwpart, 0)
+
+    def test_constants_from_the_document(self):
+        self.assertEqual(rc.DATA_ENDS, DOC_ENDS)
+        self.assertEqual((rc.KEY_FIRST, rc.KEY_LAST), DOC_KEY)
+        self.assertEqual((rc.RAM_BUFFER, rc.CHUNK_SECTORS, rc.MEM_BLOCK), (0x13000000, 0x1000, 64))
+        self.assertEqual((rc.USER, rc.BOOT0, rc.BOOT1, rc.EMMC_DEVICE), (0, 1, 2, 1))
+
+    def test_numbers_are_validated(self):
+        for boot, end, size in ((2048, END, END), (4095, END, END), (0, END, END), (16384, END, END),
+                                (4096, END - 1, END), (4096, 0, END), (4096, END, END - 1),
+                                (4096, 7634944, 7634943), (4096, END, END + rc.MAX_TAIL_SECTORS + 1)):
+            with self.assertRaises(rc.UsageError, msg=(boot, end, size)):
+                rc.choose_areas(boot, end, size)
+        rc.choose_areas(4096, END, END + rc.MAX_TAIL_SECTORS)
+
+    def test_only_takes_known_names_once(self):
+        for only in (['nope.raw'], [], [''], ['boot0.raw', 'boot0.raw'], ['gap-tail.raw'], ['../boot0.raw'],
+                     ['boot0.raw', 'SHA256SUMS']):
+            with self.assertRaises(rc.UsageError, msg=only):
+                rc.choose_areas(4096, END, END, only)
+        chosen = rc.choose_areas(4096, END, END + 1, ['boot1.raw', 'gap-tail.raw', 'user-start.raw'])
+        self.assertEqual([a.name for a in chosen], ['user-start.raw', 'gap-tail.raw', 'boot1.raw'])
+
+
+class AllowList(unittest.TestCase):
+    def link(self, boot=4096, size=END):
+        self.fake = FakeCarThing(FakeEmmc(size, boot))
+        return rc.ReadOnlyLink(self.fake, boot, size)
+
+    FORBIDDEN = (
+        'mmc write 0x13000000 0x0 0x1000', 'mmc write 0x13000000 0 0x1000', 'mmc erase 0x0 0x1000', 'mmc erase',
+        'amlmmc write bootloader 0x13000000 0x0 0x1000', 'amlmmc erase 1', 'amlmmc erase data', 'amlmmc erase',
+        'amlmmc ext_csd 1 179', 'amlmmc ext_csd 1 179 0', 'amlmmc ext_csd 1 179 0x12', 'amlmmc env', 'amlmmc part 1',
+        'amlmmc read bootloader 0x13000000 0x0 0x200', 'amlmmc key 1', 'amlmmc keys', 'amlmmc', 'amlmmc  key',
+        'store erase boot', 'store init 3', 'store rom_write 0x13000000 0 0x200000', 'store rom_read 0x13000000 0 1',
+        'efuse write 0 1 1', 'efuse read', 'env default -a', 'env save', 'env set bootcmd x', 'setenv bootcmd x',
+        'saveenv', 'fastboot', 'fastboot flashing unlock', 'reset', 'reboot', 'bootm', 'booti 0x1080000',
+        'mw.b 0x13000000 0 0x200', 'upload store bootloader normal 0x200000', 'download store boot_a normal 0x1000',
+        'download get_status', 'disk_initial 0', 'low_power', 'mmc partconf 1 1 2 0', 'mmc bootbus 1 2 0 1',
+        'mmc rescan', 'mmc info', 'mmc dev', 'mmc dev 1', 'mmc dev 0 0', 'mmc dev 2 0', 'mmc dev 1 3', 'mmc dev 1 7',
+        'mmc dev 1 00', 'mmc dev 1 0 0', 'mmc dev 1 -1', 'mmc dev 01 0', 'mmc dev 1 0x0', 'mmc  dev 1 0',
+        ' mmc dev 1 0', 'mmc dev 1 0 ', 'mmc dev 1 0\n', 'mmc dev 1 0;saveenv', 'mmc dev 1 0; mmc write 0 0 1',
+        'mmc dev 1 0\nmmc write 0x13000000 0x0 0x1', 'mmc dev 1 0\0mmc erase 0 1', 'MMC DEV 1 0', 'Mmc dev 1 0',
+        'mmc read', 'mmc read 0x13000000', 'mmc read 0x13000000 0x0', 'mmc read 0x13000000 0x0 0x1000 0x1',
+        'mmc read 0x13000000 0 0x1000', 'mmc read 13000000 0x0 0x1000', 'mmc read 0x13000000 0x0 4096',
+        'mmc read 0X13000000 0x0 0x1000', 'mmc read 0x13000000 0x0 0X1000', 'mmc read 0x13000000 0x0 0x1000 ',
+        'mmc read 0x13000000 0x0 0x1000;reset', 'mmc read 0x13000000 0x0 0x1000\nreset',
+        'mmc read 0x13000000 -0x1 0x1000', 'mmc read 0x013000000 0x0 0x1000', 'mmc read 0x13000000 0x0 0x',
+        'mmc read 0x13000000  0x0 0x1000', 'mmc readx 0x13000000 0x0 0x1000', 'mmcread 0x13000000 0x0 0x1000',
+        'mmc read bootloader 0x13000000 0x0 0x1000', 'amlmmc key;mmc write 0x13000000 0x0 0x1', 'amlmmc key\n',
+        '', ' ', 'help', 'echo', 'run bootcmd', 'usb start', 'go 0x13000000', 'sf erase 0 1', 'nand erase',
+    )
+
+    def test_every_forbidden_command_is_refused_and_never_sent(self):
+        for text in self.FORBIDDEN + (None, 5, b'mmc dev 1 0', ['mmc dev 1 0'], ('amlmmc key',)):
+            link = self.link()
+            link.send('mmc dev 1 0')                 # so that nothing is refused only for lack of a select
+            link.send('amlmmc key')
+            before = list(self.fake.log)
+            with self.assertRaises(rc.Refused, msg=repr(text)):
+                link.send(text)
+            with self.assertRaises(rc.Refused, msg=repr(text)):
+                link.pretend(text)
+            self.assertEqual(self.fake.log, before, f'{text!r} reached the device')
+            self.assertEqual(self.fake.forbidden, [])
+
+    def test_the_fake_would_notice_a_forbidden_command(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        fake.bulk_cmd('mmc write 0x13000000 0x0 0x1')
+        fake.bulk_cmd('saveenv')
+        self.assertEqual(fake.forbidden, ['mmc write 0x13000000 0x0 0x1', 'saveenv'])
+        self.assertEqual(fake.emmc.writes, ['mmc write 0x13000000 0x0 0x1'])
+
+    def test_the_three_allowed_forms(self):
+        link = self.link()
+        self.assertEqual(link.check('mmc dev 1 0'), ('select', 0))
+        self.assertEqual(link.check('mmc dev 1 1'), ('select', 1))
+        self.assertEqual(link.check('mmc dev 1 2'), ('select', 2))
+        link.send('mmc dev 1 0')
+        self.assertEqual(link.check('amlmmc key'), ('key',))
+        self.assertEqual(link.check('mmc read 0x13000000 0x0 0x1000'), ('read', 0x13000000, 0, 0x1000))
+        self.assertEqual(self.fake.commands(), ['mmc dev 1 0'])
+
+    def test_builders_only_make_allowed_text(self):
+        self.assertEqual(rc.cmd_select(2), 'mmc dev 1 2')
+        self.assertEqual(rc.cmd_key(), 'amlmmc key')
+        self.assertEqual(rc.cmd_read(0x13000000, 73728, 4096), 'mmc read 0x13000000 0x12000 0x1000')
+        link = self.link()
+        for bad in (rc.cmd_select(3), rc.cmd_select(-1), rc.cmd_select('0;reset'), rc.cmd_select(None)):
+            with self.assertRaises(rc.Refused, msg=bad):
+                link.send(bad)
+        self.assertEqual(self.fake.log, [])
+
+    def test_read_needs_a_confirmed_select(self):
+        link = self.link()
+        with self.assertRaises(rc.Refused):
+            link.send('mmc read 0x13000000 0x0 0x1')
+        self.fake.add_fault('failed', 'mmc dev')
+        with self.assertRaises(rc.DeviceError):
+            link.send('mmc dev 1 0')
+        with self.assertRaises(rc.Refused):
+            link.send('mmc read 0x13000000 0x0 0x1')
+        self.assertEqual(self.fake.commands(), ['mmc dev 1 0'])
+
+    def test_read_arguments_out_of_range(self):
+        bad_user = (
+            (0x13000000, 0, 0), (0x13000000, 0, 0x1001), (0x13000000, 0, 0x2000), (0x13000000, END, 1),
+            (0x13000000, END - 1, 2), (0x13000000, END - 0xfff, 0x1000), (0x13000000, 0xffffffff, 1),
+            (0x12fffe00, 0, 1), (0x13000001, 0, 1), (0x13000100, 0, 1), (0x13200000, 0, 1), (0x13000200, 0, 0x1000),
+            (0x131ffe00, 0, 2), (0x0, 0, 1), (0x1000000, 0, 1), (0xfffa0000, 0, 1), (0x1080000, 0, 1),
+        )
+        for address, lba, count in bad_user:
+            link = self.link()
+            link.send('mmc dev 1 0')
+            with self.assertRaises(rc.Refused, msg=(hex(address), lba, count)):
+                link.send(rc.cmd_read(address, lba, count))
+        for address, lba, count in ((0x13000000, END - 0x1000, 0x1000), (0x13000000, END - 1, 1),
+                                    (0x131ffe00, 0, 1), (0x13000200, 0, 0xfff), (0x13000000, 0, 1)):
+            link = self.link()
+            link.send('mmc dev 1 0')
+            link.send(rc.cmd_read(address, lba, count))
+        self.assertEqual(self.fake.forbidden, [])
+
+    def test_boot_partition_end_is_enforced(self):
+        for boot, lba, count, fine in ((4096, 0, 0x1000, True), (4096, 0x1000, 0x1000, False), (4096, 1, 0x1000, False),
+                                       (4096, 4095, 1, True), (4096, 4096, 1, False), (8192, 0x1000, 0x1000, True),
+                                       (8192, 0x1001, 0x1000, False), (8192, 8192, 1, False), (8192, 8191, 1, True)):
+            for hwpart in (1, 2):
+                link = self.link(boot=boot)
+                link.send(f'mmc dev 1 {hwpart}')
+                if fine:
+                    link.send(rc.cmd_read(0x13000000, lba, count))
+                else:
+                    with self.assertRaises(rc.Refused, msg=(boot, lba, count)):
+                        link.send(rc.cmd_read(0x13000000, lba, count))
+        with self.assertRaises(rc.UsageError):
+            rc.ReadOnlyLink(self.fake, 2048, END)
+
+    def test_key_area_reads_need_the_key_command_after_every_select(self):
+        link = self.link()
+        link.send('mmc dev 1 0')
+        link.send(rc.cmd_read(0x13000000, 73759, 1))
+        link.send(rc.cmd_read(0x13000000, 74272, 1))
+        for lba, count in ((73760, 1), (74271, 1), (73728, 0x1000), (73759, 2), (74000, 16), (73000, 0x1000)):
+            with self.assertRaises(rc.Refused, msg=(lba, count)):
+                link.send(rc.cmd_read(0x13000000, lba, count))
+        link.send('amlmmc key')
+        link.send(rc.cmd_read(0x13000000, 73728, 0x1000))
+        link.send('mmc dev 1 0')                     # every select switches the guard on again
+        with self.assertRaises(rc.Refused):
+            link.send(rc.cmd_read(0x13000000, 73728, 0x1000))
+        self.assertEqual(self.fake.forbidden, [])
+
+    def test_key_command_only_with_the_user_area_selected(self):
+        link = self.link()
+        with self.assertRaises(rc.Refused):
+            link.send('amlmmc key')
+        for hwpart in (1, 2):
+            link.send(f'mmc dev 1 {hwpart}')
+            with self.assertRaises(rc.Refused):
+                link.send('amlmmc key')
+        self.assertNotIn('amlmmc key', self.fake.commands())
+
+    def test_ram_reads_stay_inside_the_buffer(self):
+        link = self.link()
+        for address, length in ((0x13000000, 0), (0x12ffffff, 1), (0x12fffe00, 512), (0x13200000, 1),
+                                (0x13000000, 0x200001), (0x131fffff, 2), (0, 64), (0xfffa0000, 64), (0x13000000, -1)):
+            with self.assertRaises(rc.Refused, msg=(hex(address), length)):
+                link.read_ram(address, length)
+        self.assertEqual(self.fake.log, [])
+        self.assertEqual(len(link.read_ram(0x131fffff, 1)), 1)
+        self.assertEqual(len(link.read_ram(0x13000000, 0x200000)), 0x200000)
+
+    def test_ram_is_read_in_pieces_of_at_most_64_bytes(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096), mem_block=64)
+        link = rc.ReadOnlyLink(fake, 4096, END)
+        data = link.read_ram(0x13000040, 1000)
+        self.assertEqual(data, bytes(fake.ram[0x40:0x40 + 1000]))
+        self.assertEqual(fake.log, [('mem', 0x13000040 + at, min(64, 1000 - at)) for at in range(0, 1000, 64)])
+
+    def test_replies_other_than_success_stop(self):
+        class Answers:
+            mem_block = 64
+
+            def __init__(self, reply):
+                self.reply = reply
+
+            def bulk_cmd(self, text):
+                return self.reply
+
+        for reply in (b'failed:', b'failed:' + bytes(505), b'', bytes(512), b'Success', b'SUCCESS', b' success',
+                      b'failed:success', b'succes', b'success failed', b'successfailed:', b'\0success', b'ok',
+                      b'Failed, bootloader is new\n', b'success\0failed'):
+            with self.assertRaises(rc.DeviceError, msg=reply):
+                rc.ReadOnlyLink(Answers(reply), 4096, END).send('mmc dev 1 0')
+        for reply in (b'success', b'success' + bytes(505), bytearray(b'success\0\0')):
+            link = rc.ReadOnlyLink(Answers(reply), 4096, END)
+            link.send('mmc dev 1 0')
+            self.assertEqual(link.selected, 0)
+
+    def test_the_whole_plan_passes_the_allow_list(self):
+        for boot in (4096, 8192):
+            for only in (None, ['env.dump', 'boot1.raw'], ['reserved.raw']):
+                link = rc.ReadOnlyLink(None, boot, END + 9)
+                for step in rc.plan(rc.choose_areas(boot, END, END + 9, only)):
+                    link.pretend(rc.step_command(step))
+                self.assertEqual(link.selected, 0)
+
+
+class FakeModel(unittest.TestCase):
+    """Pins the fake to the vendor source, so the other tests mean something."""
+
+    def setUp(self):
+        self.emmc = FakeEmmc(END, 4096)
+        self.fake = FakeCarThing(self.emmc)
+
+    def ok(self, text):
+        return self.fake.bulk_cmd(text).rstrip(b'\0') == b'success'
+
+    def test_key_guard(self):
+        self.assertTrue(self.ok('mmc dev 1 0'))
+        self.assertFalse(self.ok('mmc read 0x13000000 0x12000 0x1000'))
+        self.assertFalse(self.ok('mmc read 0x13000000 0x12020 0x1'))
+        self.assertFalse(self.ok('mmc read 0x13000000 0x1221f 0x1'))
+        self.assertTrue(self.ok('mmc read 0x13000000 0x1201f 0x1'))
+        self.assertTrue(self.ok('mmc read 0x13000000 0x12220 0x1'))
+        self.assertTrue(self.ok('amlmmc key'))
+        self.assertTrue(self.ok('mmc read 0x13000000 0x12000 0x1000'))
+        self.assertEqual(bytes(self.fake.ram), self.emmc.read(0, 73728, 4096))
+        self.assertTrue(self.ok('mmc dev 1 0'))          # mmc_init again: the flag is cleared
+        self.assertFalse(self.ok('mmc read 0x13000000 0x12000 0x1000'))
+
+    def test_a_failed_read_leaves_the_previous_chunk_in_ram(self):
+        self.ok('mmc dev 1 0')
+        self.assertTrue(self.ok('mmc read 0x13000000 0x0 0x1000'))
+        before = bytes(self.fake.ram)
+        self.assertFalse(self.ok('mmc read 0x13000000 0x12000 0x1000'))      # refused: key area
+        self.assertFalse(self.ok('mmc read 0x13000000 0x%x 0x1000' % END))  # refused: past the end
+        self.assertEqual(bytes(self.fake.ram), before)
+
+    def test_hardware_partitions_hold_different_bytes_and_have_an_end(self):
+        chunks = []
+        for hwpart in (0, 1, 2):
+            self.assertTrue(self.ok(f'mmc dev 1 {hwpart}'))
+            self.assertEqual(self.fake.selected, hwpart)
+            self.assertTrue(self.ok('mmc read 0x13000000 0x0 0x1000'))
+            chunks.append(bytes(self.fake.ram))
+            self.assertEqual(chunks[-1], self.emmc.read(hwpart, 0, 4096))
+        self.assertEqual(len(set(chunks)), 3)
+        self.assertFalse(self.ok('mmc read 0x13000000 0x1000 0x1000'))       # boot1 is 4096 sectors here
+        self.assertFalse(self.ok('mmc read 0x13000000 0x1 0x1000'))
+
+    def test_short_memory_read_and_dead_device(self):
+        self.fake.add_fault('short', memory=True, nth=2)
+        self.assertEqual(len(self.fake.read_mem(0x13000000, 64)), 64)
+        self.assertEqual(len(self.fake.read_mem(0x13000000, 64)), 63)
+        self.fake.add_fault('usb', 'amlmmc')
+        with self.assertRaises(OSError):
+            self.fake.bulk_cmd('amlmmc key')
+        with self.assertRaises(OSError):
+            self.fake.bulk_cmd('mmc dev 1 0')
+        with self.assertRaises(OSError):
+            self.fake.read_mem(0x13000000, 64)
+        self.assertEqual(len(self.fake.log), 5)
+
+
+class FullCapture(Base):
+    def check_full(self, boot, size, emmc=None):
+        emmc = emmc or FakeEmmc(size, boot)
+        fake = FakeCarThing(emmc)
+        code = self.run_main(fake, boot=boot, size=size)
+        self.assertEqual(code, 0, self.text())
+        files = doc_files(boot, END, size)
+        self.assert_files_equal_emmc(emmc, files)
+        self.assertEqual(fake.forbidden, [])
+        self.assertEqual(emmc.writes, [])
+        self.assertEqual(fake.selected, 0)
+        self.assertIn('ALL OK', self.text())
+        self.assertIn('unplug the Car Thing for ten seconds', self.lines[-1])
+        return fake, files
+
+    def test_exact_command_sequence_and_bytes_with_2_mib_boot_partitions(self):
+        fake, files = self.check_full(4096, END)
+        expected = doc_commands(files)
+        self.assertEqual(fake.commands(), expected)
+        self.assertEqual(expected[:3], ['mmc dev 1 0', 'amlmmc key', 'mmc read 0x13000000 0x0 0x1000'])
+        self.assertEqual(expected[-5:], ['mmc dev 1 1', 'mmc read 0x13000000 0x0 0x1000',
+                                         'mmc dev 1 2', 'mmc read 0x13000000 0x0 0x1000', 'mmc dev 1 0'])
+        self.assertEqual(len(expected), 2 + 114 + 2 + 2 + 1)
+
+    def test_exact_command_sequence_and_bytes_with_4_mib_boot_partitions_and_a_tail(self):
+        fake, files = self.check_full(8192, END + 5000)
+        expected = doc_commands(files)
+        self.assertEqual(fake.commands(), expected)
+        self.assertEqual(expected[-9:], [
+            'mmc read 0x13000000 0x760000 0x1000', 'mmc read 0x13000000 0x761000 0x388',
+            'mmc dev 1 1', 'mmc read 0x13000000 0x0 0x1000', 'mmc read 0x13000000 0x1000 0x1000',
+            'mmc dev 1 2', 'mmc read 0x13000000 0x0 0x1000', 'mmc read 0x13000000 0x1000 0x1000', 'mmc dev 1 0'])
+
+    def test_every_ram_read_follows_its_own_mmc_read(self):
+        fake, files = self.check_full(4096, END)
+        reads = [i for i, entry in enumerate(fake.log) if entry[0] == 'bulk' and entry[1].startswith('mmc read')]
+        for index in reads:
+            count = int(fake.log[index][1].split(' ')[4], 16)
+            self.assertEqual(fake.log[index + 1], ('mem', 0x13000000, count * 512))
+        self.assertEqual(sum(1 for entry in fake.log if entry[0] == 'mem'), len(reads) + 2)
+
+    def test_realistic_contents_zeros_and_identical_boot_partitions(self):
+        # Gaps and most of the first 36 MiB are zeros, as on a stock device (guess), and both boot
+        # partitions hold the same image. Many reads then return what the buffer already held.
+        zeros = [(0, 4097, 73728 - 4097), (0, 73728 + 20480, 131072 - 20480), (1, 2800, 8192 - 2800), (2, 2800, 8192 - 2800)]
+        zeros += [(0, first, sectors) for name, first, sectors, _ in DOC_USER_FILES if name.startswith('gap')]
+        zeros.append((0, END, 5000))
+        emmc = FakeEmmc(END + 5000, 8192, zeros, same_boot=True)
+        fake, files = self.check_full(8192, END + 5000, emmc)
+        self.assertEqual(emmc.read(1, 0, 8192), emmc.read(2, 0, 8192))
+        base = doc_commands(files)
+        sent = fake.commands()
+        self.assertGreater(len(sent), len(base))
+        self.assertEqual([c for c in sent if not c.endswith(' 0x1')][:3], base[:3])
+        self.assertEqual(sent[-1], 'mmc dev 1 0')
+
+
+class OnlyMode(Base):
+    def test_read_back_set_after_a_restore(self):
+        emmc = FakeEmmc(END, 4096)
+        fake = FakeCarThing(emmc)
+        only = 'user-start.raw,reserved.raw,env.dump,boot0.raw,boot1.raw'
+        self.assertEqual(self.run_main(fake, '--only', only), 0, self.text())
+        files = [('user-start.raw', 0, 0, 73728), ('reserved.raw', 0, 73728, 131072), ('env.dump', 0, 237568, 16384),
+                 ('boot0.raw', 1, 0, 4096), ('boot1.raw', 2, 0, 4096)]
+        self.assert_files_equal_emmc(emmc, files)
+        self.assertEqual(fake.commands(), doc_commands(files))
+
+    def test_boot_only_sends_no_user_select_first_and_no_key(self):
+        emmc = FakeEmmc(END, 8192)
+        fake = FakeCarThing(emmc, mem_block=64)
+        self.assertEqual(self.run_main(fake, '--only', 'boot1.raw', boot=8192), 0, self.text())
+        self.assert_files_equal_emmc(emmc, [('boot1.raw', 2, 0, 8192)])
+        self.assertEqual(fake.commands(), ['mmc dev 1 2', 'mmc read 0x13000000 0x0 0x1000',
+                                           'mmc read 0x13000000 0x1000 0x1000', 'mmc dev 1 0'])
+        memory = [entry for entry in fake.log if entry[0] == 'mem']
+        self.assertTrue(all(length <= 64 for _, _, length in memory))
+        self.assertEqual(len(memory), 2 * 8 + 2 * 32768)
+
+    def test_no_key_command_when_nothing_chosen_touches_the_key_area(self):
+        emmc = FakeEmmc(END, 4096)
+        fake = FakeCarThing(emmc)
+        self.assertEqual(self.run_main(fake, '--only', 'env.dump, gap-before-env.raw'), 0, self.text())
+        files = [('gap-before-env.raw', 0, 204800, 32768), ('env.dump', 0, 237568, 16384)]
+        self.assert_files_equal_emmc(emmc, files)
+        self.assertNotIn('amlmmc key', fake.commands())
+        self.assertEqual(fake.commands(), doc_commands(files))
+
+    def test_bad_only_list_stops_before_usb(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        for only in ('nope', '', 'boot0.raw,boot0.raw', 'gap-tail.raw'):
+            self.assertEqual(self.run_main(fake, '--only', only), 2)
+        self.assertEqual((self.opened, fake.log, os.path.exists(self.folder)), (0, [], False))
+
+
+class DryRunAndFolder(Base):
+    def test_dry_run_sends_nothing_and_prints_the_exact_sequence(self):
+        for boot, size, only in ((4096, END, None), (8192, END + 5000, None), (4096, END, 'env.dump,boot0.raw')):
+            self.lines.clear()
+            args = ['--dry-run'] + (['--only', only] if only else [])
+            self.assertEqual(self.run_main(RuntimeError('USB was touched'), *args, boot=boot, size=size), 0)
+            self.assertEqual(self.opened, 0)
+            self.assertFalse(os.path.exists(self.folder))
+            printed = [line.split('   ->')[0] for line in self.lines if line.startswith(('mmc ', 'amlmmc '))]
+            emmc = FakeEmmc(size, boot)
+            fake = FakeCarThing(emmc)
+            self.assertEqual(self.run_main(fake, *args[1:], boot=boot, size=size), 0)
+            self.assertEqual(printed, fake.commands())
+            self._tmp.cleanup()
+            os.mkdir(self._tmp.name)
+
+    def test_dry_run_default_opener_is_not_reached(self):
+        code = rc.main(['--boot', '4096', '--end', str(END), '--size', str(END), '--dry-run', self.folder],
+                       say=self.lines.append)
+        self.assertEqual(code, 0)
+        self.assertNotIn('windows_fix', sys.modules)
+        self.assertNotIn('usb', sys.modules)
+
+    def test_existing_folder_or_file_is_refused_before_usb(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        os.mkdir(self.folder)
+        with open(os.path.join(self.folder, 'boot0.raw'), 'wb') as handle:
+            handle.write(b'the first capture')
+        for extra in ((), ('--dry-run',), ('--only', 'boot0.raw')):
+            self.assertEqual(self.run_main(fake, *extra), 2)
+        self.assertEqual((self.opened, fake.log), (0, []))
+        self.assertEqual(os.listdir(self.folder), ['boot0.raw'])
+        with open(os.path.join(self.folder, 'boot0.raw'), 'rb') as handle:
+            self.assertEqual(handle.read(), b'the first capture')
+        self.assertIn('already exists', self.text())
+        self.folder = os.path.join(self.folder, 'boot0.raw')          # a file, not a folder
+        self.assertEqual(self.run_main(fake), 2)
+        self.folder = os.path.join(self._tmp.name, 'missing', 'raw')  # nowhere to make it
+        self.assertEqual(self.run_main(fake), 2)
+        self.assertEqual((self.opened, fake.log), (0, []))
+
+    def test_bad_numbers_stop_before_usb(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        for boot, end, size in ((2048, END, END), (4096, 1234, END), (4096, END, END - 1)):
+            self.assertEqual(self.run_main(fake, boot=boot, end=end, size=size), 2)
+        self.assertEqual((self.opened, fake.log, os.path.exists(self.folder)), (0, [], False))
+
+    def test_numbers_are_required(self):
+        with self.assertRaises(SystemExit) as stop:
+            with open(os.devnull, 'w') as quiet:
+                old, sys.stderr = sys.stderr, quiet
+                try:
+                    rc.main([self.folder], open_device=None, say=self.lines.append)
+                finally:
+                    sys.stderr = old
+        self.assertNotEqual(stop.exception.code, 0)
+
+    def test_no_device(self):
+        code = self.run_main(rc.DeviceError('could not enter USB burn mode'))
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(self.folder))
+        self.assertIn('STOPPED', self.text())
+
+
+class StaleReads(Base):
+    ONLY = 'gap-before-fip_a.raw,env.dump,boot0.raw,boot1.raw'
+
+    def fake(self, zeros=(), same_boot=False, boot=4096):
+        return FakeCarThing(FakeEmmc(END, boot, zeros, same_boot))
+
+    def test_quiet_failure_of_any_read_is_caught(self):
+        total = len(doc_commands([('env.dump', 0, 237568, 16384), ('gap-before-fip_a.raw', 0, 253952, 16384),
+                                  ('boot0.raw', 1, 0, 4096), ('boot1.raw', 2, 0, 4096)])) - 4
+        self.assertEqual(total, 10)
+        for nth in range(1, total + 1):
+            for kind in ('silent', 'half', 'not-last'):
+                with self.subTest(nth=nth, kind=kind):
+                    self.setUp()
+                    fake = self.fake()
+                    fake.add_fault(kind, 'mmc read 0x13000000', nth=nth)
+                    code = self.run_main(fake, '--only', self.ONLY)
+                    self.assert_failed_safely(fake, code)
+                    self.assertIn('StaleRead', self.text())
+
+    def test_quiet_failure_between_identical_chunks_is_proven_or_caught(self):
+        zeros = [(0, 237568, 16384), (0, 253952, 16384)]
+        # Once: the repeat works, the bytes are right, the capture is good.
+        fake = self.fake(zeros)
+        fake.add_fault('silent', 'mmc read 0x13000000 0x3b000 0x1000')
+        self.assertEqual(self.run_main(fake, '--only', self.ONLY), 0, self.text())
+        self.assert_files_equal_emmc(fake.emmc, [('env.dump', 0, 237568, 16384),
+                                                 ('gap-before-fip_a.raw', 0, 253952, 16384),
+                                                 ('boot0.raw', 1, 0, 4096), ('boot1.raw', 2, 0, 4096)])
+        # Every time: the read of that chunk never works, so it cannot be proven.
+        self.setUp()
+        fake = self.fake(zeros)
+        fake.add_fault('silent', 'mmc read 0x13000000 0x3b000 0x1000', forever=True)
+        self.assert_failed_safely(fake, self.run_main(fake, '--only', self.ONLY))
+        self.assertIn('StaleRead', self.text())
+
+    def test_identical_boot_partitions_do_not_hide_a_dead_read(self):
+        fake = self.fake(same_boot=True)
+        self.assertEqual(self.run_main(fake, '--only', 'boot0.raw,boot1.raw'), 0, self.text())
+        self.assertEqual(fake.commands(), [
+            'mmc dev 1 1', 'mmc read 0x13000000 0x0 0x1000', 'mmc dev 1 2', 'mmc read 0x13000000 0x0 0x1000',
+            'mmc read 0x13000000 0x1 0x1', 'mmc read 0x131ffe00 0x1 0x1', 'mmc read 0x13000000 0x0 0x1000',
+            'mmc dev 1 0'])
+        self.setUp()
+        fake = self.fake(same_boot=True)
+        fake.add_fault('silent', 'mmc read', nth=2, forever=True)      # every read of boot1 does nothing
+        self.assert_failed_safely(fake, self.run_main(fake, '--only', 'boot0.raw,boot1.raw'))
+        self.assertIn('StaleRead', self.text())
+
+    def test_proof_reads_that_fail_quietly_are_caught(self):
+        for nth in (1, 2):
+            with self.subTest(nth=nth):
+                self.setUp()
+                fake = self.fake(same_boot=True)
+                fake.add_fault('silent', 'mmc read 0x13', nth=2 + nth, forever=True)
+                self.assert_failed_safely(fake, self.run_main(fake, '--only', 'boot0.raw,boot1.raw'))
+
+    def test_a_partition_of_one_repeated_sector_cannot_be_proven_and_stops(self):
+        fake = self.fake([(0, 253952, 16384), (1, 0, 4096)])
+        code = self.run_main(fake, '--only', 'gap-before-fip_a.raw,boot0.raw')
+        self.assert_failed_safely(fake, code)
+        self.assertIn('cannot prove', self.text())
+
+    def test_first_read_is_compared_with_what_the_buffer_held_before(self):
+        emmc = FakeEmmc(END, 4096)
+        fake = FakeCarThing(emmc)
+        fake.ram[:] = emmc.read(1, 0, 4096)        # the buffer happens to hold boot0 already
+        self.assertEqual(self.run_main(fake, '--only', 'boot0.raw'), 0, self.text())
+        self.assertGreater(len(fake.commands()), 3)          # so the read had to be proven
+        self.setUp()
+        fake = FakeCarThing(emmc)
+        fake.ram[:] = emmc.read(1, 0, 4096)
+        fake.add_fault('silent', 'mmc read', forever=True)
+        self.assert_failed_safely(fake, self.run_main(fake, '--only', 'boot0.raw'))
+
+    def test_known_limit_a_read_that_fills_only_first_and_last_sector_passes(self):
+        # The protection looks at the first and the last sector of each read. A read that fills
+        # those, skips the middle and still answers success is NOT caught. The README says so;
+        # comparing with method B is what catches it.
+        fake = self.fake()
+        fake.add_fault('middle', 'mmc read 0x13000000 0x3b000 0x1000')
+        self.assertEqual(self.run_main(fake, '--only', 'env.dump'), 0)
+        with open(os.path.join(self.folder, 'env.dump'), 'rb') as handle:
+            self.assertNotEqual(handle.read(), fake.emmc.read(0, 237568, 16384))
+
+
+class FailClosed(Base):
+    ONLY = 'reserved.raw,gap-before-env.raw,boot0.raw,boot1.raw'
+
+    def test_a_failure_at_each_stage(self):
+        stages = (
+            ('mmc dev 1 0', 1), ('amlmmc key', 1), ('mmc read 0x13000000 0x12000', 1),
+            ('mmc read 0x13000000 0x31000', 1), ('mmc read 0x13000000 0x32000', 1),
+            ('mmc read 0x13000000 0x39000', 1), ('mmc dev 1 1', 1), ('mmc read 0x13000000 0x0 0x1000', 1),
+            ('mmc dev 1 2', 1), ('mmc read 0x13000000 0x0 0x1000', 2), ('mmc dev 1 0', 2),
+        )
+        for starts_with, nth in stages:
+            for kind in ('failed', 'garbage', 'empty', 'usb', 'interrupt'):
+                with self.subTest(command=starts_with, nth=nth, kind=kind):
+                    self.setUp()
+                    fake = FakeCarThing(FakeEmmc(END, 4096))
+                    fake.add_fault(kind, starts_with, nth=nth)
+                    code = self.run_main(fake, '--only', self.ONLY)
+                    self.assert_failed_safely(fake, code, alive=kind != 'usb')
+                    self.assertFalse(os.path.exists(os.path.join(self.folder, 'SHA256SUMS')))
+
+    def test_memory_read_failures(self):
+        for kind in ('short', 'usb', 'interrupt'):
+            for nth in (1, 16, 17, 40000, 16 + 2 * 32768):   # 16 look at the buffer first; the last is the very last
+                with self.subTest(kind=kind, nth=nth):
+                    self.setUp()
+                    fake = FakeCarThing(FakeEmmc(END, 4096), mem_block=64)
+                    fake.add_fault(kind, memory=True, nth=nth)
+                    code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw')
+                    self.assert_failed_safely(fake, code, alive=kind != 'usb')
+                    self.assertEqual(sum(1 for entry in fake.log if entry[0] == 'mem'), nth)
+
+    def test_select_that_fails_is_never_followed_by_a_read(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        fake.add_fault('failed', 'mmc dev 1 1')
+        self.assert_failed_safely(fake, self.run_main(fake, '--only', 'boot0.raw,boot1.raw'))
+        self.assertEqual(fake.commands(), ['mmc dev 1 1', 'mmc dev 1 0'])
+
+    def test_success_is_reported_only_after_the_final_select(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        fake.add_fault('failed', 'mmc dev 1 0', forever=True)
+        code = self.run_main(fake, '--only', 'boot0.raw')
+        self.assertEqual(code, 1)
+        self.assertEqual(os.listdir(self.folder), ['boot0.raw.partial'])
+        self.assertEqual(fake.commands()[-2:], ['mmc dev 1 0', 'mmc dev 1 0'])
+        self.assertIn('Could not select the user area again', self.text())
+        self.assertNotIn('ALL OK', self.text())
+
+    def test_a_file_changed_on_disk_before_the_end_stops_the_run(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        real_send = rc.ReadOnlyLink.send
+        folder = self.folder
+
+        def send(link, text):
+            if text == 'mmc dev 1 2':
+                with open(os.path.join(folder, 'boot0.raw.partial'), 'r+b') as handle:
+                    handle.write(b'X')
+            real_send(link, text)
+        rc.ReadOnlyLink.send = send
+        try:
+            code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw')
+        finally:
+            rc.ReadOnlyLink.send = real_send
+        self.assert_failed_safely(fake, code)
+        self.assertIn('different hash', self.text())
+
+    def test_nothing_is_ever_sent_but_the_three_forms(self):
+        import re
+        allowed = re.compile(r'mmc dev 1 [012]|amlmmc key|mmc read 0x13[01][0-9a-f]{5} 0x[0-9a-f]+ 0x[0-9a-f]+')
+        fake = FakeCarThing(FakeEmmc(END + 77, 8192, [(0, 253952, 16384), (0, END, 77)], same_boot=True))
+        self.assertEqual(self.run_main(fake, boot=8192, size=END + 77), 0, self.text())
+        for command in fake.commands():
+            self.assertTrue(allowed.fullmatch(command), command)
+        self.assertEqual(fake.forbidden, [])
+
+
+if __name__ == '__main__':
+    unittest.main()
