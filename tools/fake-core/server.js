@@ -1,0 +1,413 @@
+#!/usr/bin/env node
+// Fake core: serves device/ui and plays the protocol fixtures over the UI WebSocket,
+// so UI work needs no device core and no agent. See README.md in this folder.
+// Node built-ins only: no install step.
+"use strict";
+
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const UI_DIR = path.join(ROOT, "device", "ui");
+const FIXTURE_DIR = path.join(ROOT, "protocol", "fixtures", "valid");
+const COOKIE = "fake_core_state";
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const MAX_FRAME = 1 << 20;
+
+// What the core sends in each state. An entry is a fixture name from
+// protocol/fixtures/valid, or [name, payloadOverrides] where no fixture has the
+// value a state needs. Overrides change payload fields only, never the shape.
+const STATES = {
+  // Agent connected, everything has data.
+  normal: [
+    "deck-layout-full",
+    "pomodoro-state-work",
+    "media-state-pc-no-art",
+    "stats-snapshot-full",
+    "engine-status-llama-full",
+    "engine-status-basalt-down",
+  ],
+  // Agent connected, as little data as the protocol allows.
+  empty: [
+    "deck-layout-minimal",
+    ["pomodoro-state-work", { phase: "idle" }],
+    "media-state-spotify-with-art",
+    "stats-snapshot-minimal",
+    "engine-status-basalt-down",
+  ],
+  // Agent offline: only what the core owns. Nothing from an agent arrives.
+  offline: ["deck-layout-full", "pomodoro-state-work"],
+  // Core offline: the WebSocket is refused, so the UI shows its own retry state.
+  "core-offline": [],
+};
+
+const KEYS = { 1: "normal", 2: "empty", 3: "offline", 4: "core-offline" };
+const KEY_FIXTURES = { d: "input-event-dial-turn", s: "input-event-settings-press" };
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+};
+
+function fixture(name) {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`bad fixture name: ${name}`);
+  return JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, `${name}.json`), "utf8"));
+}
+
+let nextId = 0;
+// A fixture frame with a new id and the time now, as a live core would send it.
+function fresh(frame, re) {
+  const out = { ...frame, id: `fake${(nextId += 1)}`, ts: Date.now() };
+  if (re !== undefined) out.re = re;
+  return out;
+}
+
+function stateFrames(state) {
+  return STATES[state].map((entry) => {
+    const [name, overrides] = Array.isArray(entry) ? entry : [entry, {}];
+    const frame = fixture(name);
+    return { ...frame, payload: { ...frame.payload, ...overrides } };
+  });
+}
+
+// ---- WebSocket (RFC 6455), server side, text frames only ----
+
+function encodeFrame(opcode, data) {
+  const len = data.length;
+  let head;
+  if (len < 126) head = Buffer.from([0x80 | opcode, len]);
+  else if (len < 65536) {
+    head = Buffer.alloc(4);
+    head[0] = 0x80 | opcode;
+    head[1] = 126;
+    head.writeUInt16BE(len, 2);
+  } else {
+    head = Buffer.alloc(10);
+    head[0] = 0x80 | opcode;
+    head[1] = 127;
+    head.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([head, data]);
+}
+
+// Takes one whole frame off the front of `buf`, or returns null when more bytes are needed.
+function decodeFrame(buf) {
+  if (buf.length < 2) return null;
+  const masked = (buf[1] & 0x80) !== 0;
+  let len = buf[1] & 0x7f;
+  let offset = 2;
+  if (len === 126) {
+    if (buf.length < 4) return null;
+    len = buf.readUInt16BE(2);
+    offset = 4;
+  } else if (len === 127) {
+    if (buf.length < 10) return null;
+    const big = buf.readBigUInt64BE(2);
+    if (big > BigInt(MAX_FRAME)) return { error: "frame too large" };
+    len = Number(big);
+    offset = 10;
+  }
+  if (len > MAX_FRAME) return { error: "frame too large" };
+  if (!masked) return { error: "client frame not masked" };
+  if (buf.length < offset + 4 + len) return null;
+  const mask = buf.subarray(offset, offset + 4);
+  const data = Buffer.from(buf.subarray(offset + 4, offset + 4 + len));
+  for (let i = 0; i < len; i += 1) data[i] ^= mask[i % 4];
+  return { fin: (buf[0] & 0x80) !== 0, opcode: buf[0] & 0x0f, data, size: offset + 4 + len };
+}
+
+// ---- One connected UI ----
+
+class Connection {
+  constructor(socket, state, log) {
+    this.socket = socket;
+    this.log = log;
+    this.buffer = Buffer.alloc(0);
+    this.saidHello = false;
+    this.ticks = 0;
+    this.setState(state, false);
+    this.timer = setInterval(() => this.tick(), 1000);
+    socket.on("data", (chunk) => this.onData(chunk));
+    socket.on("error", () => {});
+  }
+
+  // Loads the frames of `state`. `push` sends them now; a new link waits for hello.
+  setState(state, push) {
+    this.state = state;
+    this.current = new Map(); // key -> last frame of that kind, kept so replies can change it
+    for (const frame of stateFrames(state)) this.current.set(Connection.key(frame), frame);
+    const pomodoro = this.current.get("pomodoro.state");
+    this.pomodoroRunning = Boolean(pomodoro) && pomodoro.payload.phase !== "idle";
+    this.pomodoroStart = pomodoro ? { ...pomodoro.payload } : null;
+    if (push) this.sendAll();
+  }
+
+  // One slot per engine and per rig, so two engines do not overwrite each other.
+  static key(frame) {
+    const p = frame.payload;
+    if (frame.type === "engine.status") return `${frame.type}:${p.rig}:${p.engine}`;
+    if (frame.type === "stats.snapshot") return `${frame.type}:${p.rig}`;
+    return frame.type;
+  }
+
+  send(frame, re) {
+    if (this.socket.destroyed) return;
+    this.socket.write(encodeFrame(0x1, Buffer.from(JSON.stringify(fresh(frame, re)))));
+  }
+
+  sendAll() {
+    for (const frame of this.current.values()) this.send(frame);
+  }
+
+  close() {
+    clearInterval(this.timer);
+    if (!this.socket.destroyed) this.socket.end(encodeFrame(0x8, Buffer.alloc(0)));
+  }
+
+  onData(chunk) {
+    this.buffer = Buffer.concat([this.buffer, chunk]);
+    for (;;) {
+      const frame = decodeFrame(this.buffer);
+      if (!frame) return;
+      if (frame.error || !frame.fin || frame.opcode === 0x0 || frame.opcode === 0x2) {
+        this.log(`closing link: ${frame.error || "only whole text frames are supported"}`);
+        this.close();
+        return;
+      }
+      this.buffer = this.buffer.subarray(frame.size);
+      if (frame.opcode === 0x8) return this.close();
+      if (frame.opcode === 0x9) this.socket.write(encodeFrame(0xa, frame.data));
+      if (frame.opcode === 0x1) this.onText(frame.data.toString("utf8"));
+    }
+  }
+
+  onText(text) {
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      msg = null;
+    }
+    const ok = msg && typeof msg === "object" && msg.v === 0 && typeof msg.type === "string" &&
+      typeof msg.id === "string" && msg.payload && typeof msg.payload === "object";
+    if (!ok) {
+      this.log("ui -> bad frame");
+      const re = msg && typeof msg.id === "string" ? msg.id : undefined;
+      return this.send(fixture("error-minimal"), re);
+    }
+    this.log(`ui -> ${msg.type} ${JSON.stringify(msg.payload)}`);
+    const agentUp = this.state !== "offline";
+    if (msg.type === "hello") {
+      this.saidHello = true;
+      this.sendAll();
+    } else if (msg.type === "pomodoro.command") {
+      this.pomodoroCommand(msg.payload.command);
+    } else if (msg.type === "action.run") {
+      const result = fixture(agentUp ? "action-result-ok" : "action-result-failed");
+      result.payload.action_id = msg.payload.action_id;
+      this.send(result, msg.id);
+    } else if (msg.type === "media.command") {
+      const media = this.current.get("media.state");
+      if (!agentUp || !media) return this.send(fixture("error-reply-envelope-re"), msg.id);
+      if (msg.payload.command === "play_pause") media.payload.playing = !media.payload.playing;
+      this.send(media);
+    }
+    // Any other type is ignored, as PROTOCOL.md says.
+  }
+
+  // A stand-in for the real timer: enough for the UI to see every phase.
+  pomodoroCommand(command) {
+    const frame = this.current.get("pomodoro.state");
+    if (!frame) return;
+    const p = frame.payload;
+    if (command === "start") {
+      if (p.phase === "idle") p.phase = "work";
+      this.pomodoroRunning = true;
+    } else if (command === "pause") {
+      this.pomodoroRunning = false;
+    } else if (command === "skip") {
+      p.phase = p.phase === "work" ? "break" : "work";
+      p.remaining_s = p.phase === "break" ? 300 : this.pomodoroStart.remaining_s;
+      this.pomodoroRunning = true;
+    } else if (command === "reset") {
+      Object.assign(p, this.pomodoroStart, { phase: "idle" });
+      this.pomodoroRunning = false;
+    }
+    this.send(frame);
+  }
+
+  // Once a second: move the clocks on, and repeat the agent's data as a poll would.
+  tick() {
+    if (!this.saidHello) return;
+    this.ticks += 1;
+    for (const frame of this.current.values()) {
+      const p = frame.payload;
+      if (frame.type === "pomodoro.state") {
+        if (!this.pomodoroRunning) continue;
+        p.remaining_s = p.remaining_s > 0 ? p.remaining_s - 1 : this.pomodoroStart.remaining_s;
+        this.send(frame);
+      } else if (frame.type === "media.state") {
+        if (!p.playing) continue;
+        p.position_ms = p.duration_ms > 0 ? (p.position_ms + 1000) % p.duration_ms : 0;
+        this.send(frame);
+      } else if (frame.type !== "deck.layout" && this.ticks % 2 === 0) {
+        this.send(frame);
+      }
+    }
+  }
+}
+
+// ---- HTTP: the UI files, the state cookie and two control URLs ----
+
+function createFakeCore({ state = "normal", log = () => {} } = {}) {
+  if (!(state in STATES)) throw new Error(`unknown state: ${state}`);
+  const connections = new Set();
+  const core = { state, connections };
+
+  core.setState = (next) => {
+    core.state = next;
+    log(`state: ${next}`);
+    for (const conn of [...connections]) {
+      if (next === "core-offline") conn.close();
+      else conn.setState(next, conn.saidHello);
+    }
+  };
+
+  core.sendFixture = (name) => {
+    const frame = fixture(name);
+    log(`core -> ${frame.type} (${name})`);
+    for (const conn of connections) conn.send(frame);
+  };
+
+  const cookieState = (req) => {
+    const match = new RegExp(`(?:^|;\\s*)${COOKIE}=([a-z-]+)`).exec(req.headers.cookie || "");
+    return match && match[1] in STATES ? match[1] : null;
+  };
+
+  const text = (res, code, body) => {
+    res.writeHead(code, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    res.end(`${body}\n`);
+  };
+
+  core.server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/_fake/state") {
+      const set = url.searchParams.get("set");
+      if (set !== null && !(set in STATES)) return text(res, 400, `states: ${Object.keys(STATES).join(", ")}`);
+      if (set !== null) core.setState(set);
+      return text(res, 200, core.state);
+    }
+    if (url.pathname === "/_fake/send") {
+      try {
+        core.sendFixture(url.searchParams.get("fixture") || "");
+      } catch {
+        return text(res, 400, "fixture: a file name from protocol/fixtures/valid, without .json");
+      }
+      return text(res, 200, "sent");
+    }
+
+    let rel;
+    try {
+      rel = decodeURIComponent(url.pathname);
+    } catch {
+      return text(res, 400, "bad path");
+    }
+    if (rel.endsWith("/")) rel += "index.html";
+    const file = path.join(UI_DIR, rel);
+    if (!file.startsWith(UI_DIR + path.sep)) return text(res, 403, "forbidden");
+    fs.readFile(file, (err, body) => {
+      if (err) return text(res, 404, "not found");
+      const headers = {
+        "content-type": MIME[path.extname(file)] || "application/octet-stream",
+        "cache-control": "no-store",
+      };
+      if (path.basename(file) === "index.html") {
+        // ?state= on the page picks the state for this browser's next WebSocket.
+        // A page loaded without it follows the server's state again.
+        const wanted = url.searchParams.get("state");
+        headers["set-cookie"] = wanted in STATES
+          ? `${COOKIE}=${wanted}; Path=/; SameSite=Strict`
+          : `${COOKIE}=; Path=/; Max-Age=0; SameSite=Strict`;
+      }
+      res.writeHead(200, headers);
+      res.end(body);
+    });
+  });
+
+  core.server.on("upgrade", (req, socket) => {
+    const key = req.headers["sec-websocket-key"];
+    const state = cookieState(req) || core.state;
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    if (pathname !== "/ws" || !key || state === "core-offline") {
+      socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    const accept = crypto.createHash("sha1").update(key + WS_GUID).digest("base64");
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    const conn = new Connection(socket, state, log);
+    connections.add(conn);
+    log(`ui connected (${state})`);
+    socket.on("close", () => {
+      clearInterval(conn.timer);
+      connections.delete(conn);
+      log("ui disconnected");
+    });
+  });
+
+  core.close = () =>
+    new Promise((resolve) => {
+      for (const conn of [...connections]) conn.close();
+      core.server.close(() => resolve());
+      core.server.closeAllConnections();
+    });
+
+  return core;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const arg = (name, fallback) => {
+    const i = args.indexOf(name);
+    return i === -1 ? fallback : args[i + 1];
+  };
+  const port = Number(arg("--port", "8765"));
+  const state = arg("--state", "normal");
+  if (args.includes("--help") || !(state in STATES) || !Number.isInteger(port)) {
+    console.log(`usage: node tools/fake-core/server.js [--port 8765] [--state ${Object.keys(STATES).join("|")}]`);
+    process.exit(args.includes("--help") ? 0 : 2);
+  }
+
+  const log = (line) => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
+  const core = createFakeCore({ state, log });
+  // Loopback only: this is a development tool and has no auth.
+  core.server.listen(port, "127.0.0.1", () => {
+    console.log(`Fake core: http://localhost:${port}/?state=${state}`);
+    console.log("Keys: 1 normal, 2 empty, 3 offline, 4 core-offline, d dial turn, s settings press, q quit");
+  });
+
+  if (process.stdin.isTTY) {
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.on("data", (data) => {
+      const key = data.toString();
+      if (key === "q" || key === "\u0003") process.exit(0);
+      if (KEYS[key]) core.setState(KEYS[key]);
+      if (KEY_FIXTURES[key]) core.sendFixture(KEY_FIXTURES[key]);
+    });
+  }
+}
+
+module.exports = { createFakeCore, STATES };
+
+if (require.main === module) main();
