@@ -24,7 +24,9 @@ function connect() {
   ws.onopen = () => { $("status").textContent = "connected to core"; send("hello", { role: "ui", version: "0" }); };
   ws.onclose = () => { $("status").textContent = "core offline, retrying..."; setTimeout(connect, 2000); };
   ws.onmessage = (e) => {
-    const msg = JSON.parse(e.data);
+    let msg;
+    try { msg = JSON.parse(e.data); } catch (err) { console.warn("core sent a frame that is not JSON:", err); return; }
+    if (!msg || typeof msg.payload !== "object" || msg.payload === null) return;
     if (msg.type === "pomodoro.state") {
       showPomodoro(msg.payload);
     } else if (msg.type === "input.event") {

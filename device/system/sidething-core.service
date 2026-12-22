@@ -6,7 +6,7 @@ After=network.target
 User=superbird
 # (guess) Paths are not checked on the device yet; #30 decides where the image puts these.
 WorkingDirectory=/home/superbird/sidething
-ExecStart=/home/superbird/sidething/sidething-device-core --ui /home/superbird/sidething/ui
+ExecStart=/home/superbird/sidething/sidething-device-core --ui /home/superbird/sidething/ui /home/superbird/sidething/config/local.toml
 Restart=always
 RestartSec=2
 
