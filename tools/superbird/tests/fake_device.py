@@ -8,7 +8,13 @@ drivers/mmc/mmc.c (mmc_bread, emmckey_is_access_range_legal, mmc_init) and commo
 
 Anything else it receives is kept in `forbidden`, and `mmc write` really changes the fake eMMC,
 so a test can prove that nothing of the kind arrived.
+
+FakeUsbDev and FakeSoc put the same fake behind the USB requests themselves, as pyusb and pyamlboot
+would show them: the vendor requests of drivers/usb/gadget/v2_burning/v2_usb_tool/usb_pcd.c
+(do_vendor_request, do_vendor_out_complete) and the "no more IN data after a timeout" of
+dwc_pcd_irq.c (handle_in_ep_timeout_intr). That is for the tests of raw_capture.UsbTransport.
 """
+import array
 import hashlib
 import struct
 
@@ -49,7 +55,8 @@ class Fault:
     nothing), 'half' (a read fills only the first half, answers success), 'not-last' (a read fills
     all but the last sector, answers success), 'middle' (a read fills only its first and last
     sector, answers success), 'garbage', 'empty', 'usb' (raises, and the device stops answering),
-    'interrupt' (raises KeyboardInterrupt). Kinds for memory reads: 'short', 'usb', 'interrupt'.
+    'interrupt' (raises KeyboardInterrupt). Kinds for memory reads, of either sort: 'short', 'usb',
+    'interrupt'.
     With `forever`, every matching call from the nth on goes wrong.
     """
 
@@ -65,14 +72,15 @@ class Fault:
 
 
 class FakeCarThing:
-    def __init__(self, emmc, mem_block=RAM_BYTES):
+    def __init__(self, emmc, mem_block=RAM_BYTES, large_block=0x10000):
         self.emmc = emmc
-        self.mem_block = mem_block
+        self.mem_block = mem_block       # most bytes per read_mem (the real request: 64)
+        self.large_block = large_block   # most bytes per read_large
         self.ram = bytearray(b'\xa5\x5a\xc3\x3c' * (RAM_BYTES // 4))   # whatever was there before
         self.selected = 0
         self.key_flag = False
         self.dead = False
-        self.log = []            # every call: ('bulk', text) or ('mem', address, length)
+        self.log = []            # every call: ('bulk', text), ('mem', address, length) or ('large', address, length)
         self.forbidden = []      # every command that is not a select, the key command or a read
         self.faults = []
 
@@ -81,7 +89,7 @@ class FakeCarThing:
 
     def add_fault(self, kind, starts_with=None, nth=1, forever=False, memory=False, ends_with=''):
         if memory:
-            fault = Fault(kind, lambda what, *rest: what == 'mem', nth, forever)
+            fault = Fault(kind, lambda what, *rest: what in ('mem', 'large'), nth, forever)
         else:
             fault = Fault(kind, lambda what, text, *rest: what == 'bulk' and text.startswith(starts_with)
                           and text.endswith(ends_with), nth, forever)
@@ -160,19 +168,134 @@ class FakeCarThing:
         return True
 
     def read_mem(self, address, length):
-        self.log.append(('mem', address, length))
+        """Request 0x02, AM_REQ_READ_MEM: the bytes come back in the answer."""
+        return self._read_ram('mem', address, length, self.mem_block)
+
+    def read_large(self, address, length):
+        """Request 0x12, AM_REQ_RD_LARGE_MEM, with the bulk reads that follow it, as one call."""
+        return self._read_ram('large', address, length, self.large_block)
+
+    def _read_ram(self, what, address, length, most):
+        self.log.append((what, address, length))
         if self.dead:
             raise OSError('the device does not answer')
-        kind = self._fault('mem', address, length)
+        kind = self._fault(what, address, length)
         if kind == 'usb':
             self.dead = True
             raise OSError('pipe error')
         if kind == 'interrupt':
             raise KeyboardInterrupt()
         offset = address - RAM_BASE
-        assert 0 <= offset and offset + length <= RAM_BYTES and length <= self.mem_block, 'wild memory read'
+        assert 0 <= offset and offset + length <= RAM_BYTES and 0 < length <= most, 'wild memory read'
         data = bytes(self.ram[offset:offset + length])
         return data[:-1] if kind == 'short' else data
+
+
+# --- burn mode as USB requests: what raw_capture.UsbTransport talks to -----------------------------
+
+BULK_IN = 0x81
+DEVICE_BLOCK = 8 * 512      # DWC_BLK_MAX_LEN at high speed: the most the device queues per transfer
+
+
+class FakeUsbDev:
+    """The pyusb device of a FakeCarThing in burn mode: ctrl_transfer, read and write.
+
+    From usb_pcd.c at fd61b370 (guess that a device runs it):
+      0xc0/0x02 READ_MEM      memcpy of wLength bytes from (wValue << 16) + wIndex, answered on the
+                              control endpoint. Its buffer is 512 bytes and the control IN code
+                              cannot continue a transfer ("FIX ME" in handle_ep0), so more than one
+                              64-byte packet is not modelled: it is an assertion here.
+      0x40/0x12 RD_LARGE_MEM  16 bytes of data: address, length, two unused words. The device then
+                              sends `length` bytes from that address on bulk IN, in transfers of
+                              at most 4096 bytes, and ignores wValue and wIndex.
+      0x40/0x11 WR_LARGE_MEM  the same with the direction turned round: bulk OUT data is WRITTEN
+                              to that address. Never expected: kept in `forbidden`, and it works.
+      0x40/0x01 WRITE_MEM     the data is written to (wValue << 16) + wIndex. The same.
+      0x40/0x34 BULKCMD       the text is run and 512 bytes of answer are sent on bulk IN.
+    A new request replaces whatever was still waiting on bulk IN.
+
+    After a transfer the PC gave up on (`timeout_at`), the device sets "NAK every IN" and nothing in
+    that source clears it short of a new enumeration: every later request raises.
+    """
+
+    def __init__(self, thing):
+        self.thing = thing
+        self.waiting = b''          # bytes the device has ready on bulk IN
+        self.write_to = None        # RAM offset a WR_LARGE_MEM armed
+        self.requests = []          # (bmRequestType, bRequest, wValue, wIndex, data or length, timeout)
+        self.reads = []             # (endpoint, size, timeout)
+        self.timeout_at = None      # ('control', n) or ('read', n): the nth such call (from 1) times out
+        self.short_at = None        # n: the nth bulk read returns one byte less than was asked for
+
+    def _dead_or_due(self, what, count):
+        if self.thing.dead:
+            raise OSError('timeout: the device answers nothing')
+        if self.timeout_at == (what, count):
+            self.thing.dead = True
+            raise OSError('timeout')
+
+    def ctrl_transfer(self, bmRequestType, bRequest, wValue=0, wIndex=0, data_or_wLength=None, timeout=None):
+        self.requests.append((bmRequestType, bRequest, wValue, wIndex, data_or_wLength, timeout))
+        self._dead_or_due('control', len(self.requests))
+        pair = (bmRequestType, bRequest)
+        if pair == (0xc0, 0x02):
+            assert 0 < data_or_wLength <= 64, 'a control read of more than one packet'
+            offset = (wValue << 16) + wIndex - RAM_BASE
+            assert 0 <= offset and offset + data_or_wLength <= RAM_BYTES, 'wild memory read'
+            self.thing.log.append(('mem', offset + RAM_BASE, data_or_wLength))
+            return array.array('B', self.thing.ram[offset:offset + data_or_wLength])
+        if pair in ((0x40, 0x12), (0x40, 0x11)):
+            address, length, _, _ = struct.unpack('<IIII', bytes(data_or_wLength))
+            offset = address - RAM_BASE
+            assert 0 <= offset and offset + length <= RAM_BYTES, 'wild memory transfer'
+            if bRequest == 0x12:
+                self.thing.log.append(('large', address, length))
+                self.waiting = bytes(self.thing.ram[offset:offset + length])
+            else:
+                self.thing.forbidden.append('USB request 0x11: write large memory')
+                self.write_to = offset
+            return 16
+        if pair == (0x40, 0x34):
+            text = bytes(data_or_wLength if not isinstance(data_or_wLength, str) else data_or_wLength.encode())
+            self.waiting = self.thing.bulk_cmd(text.rstrip(b'\0').decode())
+            return len(text)
+        self.thing.forbidden.append(f'USB request {hex(bmRequestType)}/{hex(bRequest)}')
+        if pair == (0x40, 0x01):
+            offset = (wValue << 16) + wIndex - RAM_BASE
+            self.thing.ram[offset:offset + len(data_or_wLength)] = bytes(data_or_wLength)
+        return 0
+
+    def read(self, endpoint, size_or_buffer, timeout=None):
+        self.reads.append((endpoint, size_or_buffer, timeout))
+        assert endpoint == BULK_IN, 'a read from another endpoint'
+        self._dead_or_due('read', len(self.reads))
+        if not self.waiting:                    # nothing to send: the device NAKs until the PC gives up
+            self.thing.dead = True
+            raise OSError('timeout')
+        size = size_or_buffer - 1 if self.short_at == len(self.reads) else size_or_buffer
+        data, self.waiting = self.waiting[:size], self.waiting[size:]
+        return array.array('B', data)
+
+    def write(self, endpoint, data, timeout=None):
+        self.thing.forbidden.append(f'bulk write to endpoint {hex(endpoint)}')
+        if self.write_to is not None:
+            self.thing.ram[self.write_to:self.write_to + len(data)] = bytes(data)
+        return len(data)
+
+
+class FakeSoc:
+    """pyamlboot's AmlogicSoC as far as raw_capture uses it: `dev`, and bulkCmd as pyamlboot sends it
+    (pyamlboot.py at d2857f43: request 0x34 with the text and a NUL, then 512 bytes from 0x81)."""
+
+    def __init__(self, thing):
+        self.dev = FakeUsbDev(thing)
+
+    def bulkCmd(self, command, read_status=True, timeout=None):
+        self.dev.ctrl_transfer(bmRequestType=0x40, bRequest=0x34, wValue=0, wIndex=2, data_or_wLength=command + '\0')
+        return self.dev.read(BULK_IN, 512, timeout=timeout)
+
+    def __getattr__(self, name):
+        raise AssertionError(f'raw_capture used AmlogicSoC.{name}')
 
 
 # --- USB Mode: the handshake that loads a first stage and the vendor program ---------------------
