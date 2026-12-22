@@ -490,15 +490,22 @@ class FirstStage(Shell):
                 self.prepare(boot, source)
                 cut(getattr(self, name), length)
                 self.assertStopped(self.check(boot))
-        # The one gap, named in the README: all copies alike on a 2 MiB part.
-        self.prepare(4096, "user", same=True)
-        cut(self.dump, (2 << 20) - 512)
-        self.assertIn("FIRST STAGE CHECKED", self.check(4096).text)
-        cut(self.dump, (2 << 20) - 513)
-        self.assertStopped(self.check(4096))
         self.prepare(8192, "boot1")
         cut(self.boot0, 512 + 65535)
         self.assertIn("first stage in boot0: DIFFERENT", self.check(8192).text)
+
+    def test_dump_of_another_length_stops(self):
+        """Also when every byte it does have is right, on both part sizes."""
+        for boot in w.BOOT_SIZES:
+            self.prepare(boot, "user", same=True)
+            good = self.dump.read_bytes()
+            self.assertEqual(self.check(boot).returncode, 0)
+            for data in (b"", good[:-512], good[:-1], good + b"\0", good + good):
+                with self.subTest(boot=boot, length=len(data)):
+                    self.dump.write_bytes(data)
+                    done = self.check(boot)
+                    self.assertStopped(done)
+                    self.assertEqual(done.lines[0], f"bootloader.dump has the wrong size: {len(data)} bytes, not 2097152")
 
     def test_missing_files_and_placeholders(self):
         self.prepare(8192, "boot1")
@@ -530,7 +537,7 @@ class Static(unittest.TestCase):
         "capture": {"set", "trap", "[", "echo", ":", "mkdir", "cd", "ssh", "run", "sha256sum", "wc", "exit", "grab"},
         "ext_csd": {"ssh", "cut"},
         "compare": {"set", "trap", "[", "echo", "for", "wc", "exit", "sizes", "cmp", "cd", "sha256sum", "piece", "check"},
-        "first_stage": {"set", "trap", "[", "echo", "cmp"},
+        "first_stage": {"set", "trap", "[", "echo", "wc", "exit", "cmp"},
     }
     # Names a block may set. PATH, for one, would change what every word above means.
     NAMES = {
@@ -539,7 +546,7 @@ class Static(unittest.TestCase):
         "capture": {"boot", "end", "size", "there", "here", "bytes"},
         "ext_csd": set(),
         "compare": {"boot", "end", "size", "A", "B", "n", "bytes"},
-        "first_stage": {"boot", "dump", "ours", "n", "found"},
+        "first_stage": {"boot", "dump", "ours", "bytes", "n", "found"},
     }
     # Commands that make, enter or set something: the whole command is fixed.
     WHOLE = {
@@ -607,6 +614,7 @@ class Static(unittest.TestCase):
         want = {name: [] for name in w.SHELL}
         want["capture"] = [(">", '"$1"'), ("<", '"$1"'), (">", "SHA256SUMS")]
         want["compare"] = [("<", '"$d/$1"')]
+        want["first_stage"] = [("<", '"$dump"')]
         self.assertEqual(got, want)
 
     def test_every_dd_reads(self):

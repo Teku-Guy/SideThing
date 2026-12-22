@@ -42,7 +42,4 @@ A green run does not mean the way back works. Not tested:
 - whether a linked line says what the text claims; the online check only sees that it exists;
 - claims about the hardware or the vendor program, and everything marked `(guess)`;
 - small numbers in the running text, such as dates, step numbers, timings and most
-  "64 KiB" mentions. Only the sentences quoted in the tests are fixed word for word;
-- the length of `bootloader.dump`: the first-stage block does not notice extra bytes at its
-  end, and on a 2 MiB part whose copies are all alike it accepts one cut short by up to 512
-  bytes.
+  "64 KiB" mentions. Only the sentences quoted in the tests are fixed word for word.

@@ -755,6 +755,8 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    boot=<4096 or 8192>; dump="<backup>/bootloader.dump"; ours="<our folder>/superbird-boot.bin"   # EDIT; forward slashes, e.g. C:/folder
    set -eu
    trap '[ $? -eq 0 ] || echo "STOP: do not flash"' EXIT
+   bytes=$(wc -c < "$dump")
+   if [ "$bytes" -ne 2097152 ]; then echo "bootloader.dump has the wrong size: $bytes bytes, not 2097152"; exit 1; fi
    cmp -i 512:0   -n 65536 raw-method-b/boot1.raw "$dump"
    cmp -i 512:512 -n 65536 raw-method-b/boot1.raw "$ours"
    echo "first stage in boot1: same as the dump and our boot file"
