@@ -90,6 +90,13 @@ def expand(text, values):
         text = new
 
 
+def shell_functions(recipe):
+    """The shell functions of a recipe, {name: body}, with BitBake's variables in place."""
+    found = re.findall(r"^(\w+)\(\) \{\n(.*?)^\}$", recipe.read_text(), flags=re.M | re.S)
+    return {name: expand(body, {**variables(recipe), "THISDIR": str(recipe.parent)})
+            for name, body in found}
+
+
 def template(name):
     """Find one of our .in files and the recipe that installs it."""
     [path] = LAYER.glob(f"recipes-*/*/files/{name}")
