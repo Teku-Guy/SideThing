@@ -6,7 +6,8 @@ rest of the repo is MIT.
 - `kas/sidething.yml` builds the two images, the dev image first. It pulls the board support layer `meta-superbird`
   from [yocto-superbird](https://github.com/JoeyEamigh/yocto-superbird), pinned to the same
   commit Nocturne pins, and adds our layer.
-- `kas/lowmem.yml` lowers build parallelism to 4 so the PC keeps RAM for other work.
+- `kas/lowmem.yml` limits the build to 4 BitBake tasks with 4 compile jobs each, so the PC
+  keeps RAM for other work.
 - `kas/from-source.yml` turns off the upstream binary caches (see below).
 - `meta-sidething/` is our layer: the `sidething` distro, the images, the USB link without ADB,
   the placeholder page and the state directory. Its own [README](meta-sidething/README.md) lists every file.
@@ -54,7 +55,6 @@ which meta-openembedded builds to run as root
 ([O: adbd.mk#L124](https://github.com/openembedded/meta-openembedded/blob/420222862f5a6d95023b8f5f3b7e1808b2264ef9/meta-oe/recipes-devtools/android-tools/android-tools/adbd.mk#L124))
 and which asks for no key (guess, from the source: its key check is switched on by an
 Android system property that does not exist here).
-
 
 `sidething-image.bb` takes all of that out, in our layer:
 
@@ -374,7 +374,7 @@ In `build/tmp/deploy/images/superbird/`, for each image (`sidething-image`,
   ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)).
   It is only right on a device that already runs an image with exactly this partition
   layout; on stock firmware or the Debian kiosk it would overwrite part of something else.
-  It also resets the slot choice to `a`.
+  It also resets the slot choice to `a`. `env` is also an area AGENTS.md rule 2 protects.
 
 The file names without a timestamp are links to the newest build.
 
@@ -408,7 +408,9 @@ root, and if the link then fails only the serial console gets you back in. Do it
 the serial console wired, and put the file back afterwards.
 
 The full zip is not like the Debian kiosk. Its `meta.json` has four steps: `amlmmc key`
-(writes nothing to storage; it switches off the vendor program's guard on the key area in RAM), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
+(writes nothing to storage; it switches off the vendor program's guard on the key area in
+RAM, [source](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L1612-L1626),
+which is what lets the last step overwrite `reserved`), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
 behind the stock first stages), then `superbird.wic` to the user area from block 0: a new partition table that replaces
 `reserved`, the stock env area, both bootloader copies and every stock partition. Details
 and sources: [nocturne-flash.md](../docs/research/nocturne-flash.md). So before the first
@@ -420,10 +422,11 @@ flash of this image:
 3. The way back from this image to the backup is written down. After this image, name-based
    restore commands cannot find partitions, so going back means raw writes.
 
-The owner decided on 2026-12-21 that these writes are acceptable as long as the device
-stays recoverable (#25). AGENTS.md rule 2 still applies: the flash needs the owner's go, and
-everything it overwrites must be restorable from checked copies. Steps 2 and 3 above are not
-done yet, so the full zip must not be flashed yet.
+#25 requires that the device stays recoverable (owner decision, 2026-12-21), not that
+these areas stay untouched: no image built on this board layer can leave them alone.
+AGENTS.md rule 2 allows these writes only when the owner approves that flash and everything
+it overwrites can be put back from checked copies. Steps 2 and 3 above are not done, so
+**do not flash these images yet.**
 
 **A known problem with the full zip as built.** Its `meta.json` marks the disk image step
 `sparse: true`; the board layer's class hard-codes that
