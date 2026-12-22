@@ -7,3 +7,10 @@ h1 { margin: 0; font-size: 40px; }
 #pomodoro { display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 24px; }
 button { font-size: 20px; padding: 10px 18px; border: 0; border-radius: 10px; background: #2a2a2a; color: inherit; }
 button:active { background: #444; }
+/* Block done: covers the whole screen in a colour the idle screen never uses. */
+#done { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 16px; background: #f2b632; color: #111; }
+#done[hidden] { display: none; }
+#done p { margin: 0; }
+#done-what { font-size: 96px; font-weight: 700; }
+#done-next { font-size: 32px; }
+#done-hint { font-size: 20px; opacity: .7; }

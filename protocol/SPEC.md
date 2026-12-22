@@ -45,7 +45,8 @@ Reads and writes Side Thing protocol v0 in Rust, for the device core and the age
   sending, because a fraction is refused.
 - **Another version** is reported before anything else about the frame.
 - **Answering a bad frame:** `DecodeError` carries the frame's `id` when it had one. Use it
-  as `re` in the `error` you send back.
+  as `re` in the `error` you send back, in both the envelope and the payload.
+- **`block_done`** is a `bool` that is written only when `true`. `false` on the wire is refused.
 - **`encode` refuses** what `decode` would not take back: a bad agent name, NaN or infinity,
   and a `Payload::Unknown` that names a known type or is not an object.
 

@@ -45,7 +45,7 @@ const V1_TYPES: [&str; 17] = [
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 17] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 18] = [
     ("hello", "/rig"),
     ("hello", "/nonce"),
     ("hello", "/time_ms"),
@@ -62,13 +62,14 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 17] = [
     ("deck.layout", "/pages/0/tiles/0/icon"),
     ("deck.layout", "/pages/0/tiles/0/live"),
     ("action.result", "/message"),
+    ("pomodoro.state", "/block_done"),
     ("error", "/re"),
 ];
 
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 62] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 64] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -262,6 +263,16 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 62] = [
         "payload-pomodoro-state-unknown-phase",
         ErrorKind::InvalidPayload,
         Some("unknown variant"),
+    ),
+    (
+        "payload-pomodoro-state-block-done-is-null",
+        ErrorKind::InvalidPayload,
+        Some("invalid type"),
+    ),
+    (
+        "payload-pomodoro-state-block-done-is-false",
+        ErrorKind::InvalidPayload,
+        Some("left out"),
     ),
     (
         "payload-pomodoro-command-unknown-command",

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::hint::black_box;
 
-use hmac::{Hmac, KeyInit, Mac};
+use hmac::{Hmac, Mac};
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -36,6 +36,21 @@ fn named<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<T, D
 /// An optional field that is there: it must hold a value, not null.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Option<T>, D::Error> {
     T::deserialize(from).map(Some)
+}
+
+/// A flag that is only ever written as `true`: left out when it is not set, and
+/// refused as `false` or null.
+fn only_true<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    match bool::deserialize(from)? {
+        true => Ok(true),
+        false => Err(D::Error::custom(
+            "a flag that is not true is left out, not sent as false",
+        )),
+    }
+}
+
+fn is_false(flag: &bool) -> bool {
+    !flag
 }
 
 /// An optional object that is there.
@@ -627,6 +642,16 @@ pub struct PomodoroStatePayload {
     pub block_index: u64,
     pub blocks_total: u64,
     pub remaining_s: u64,
+    /// Set while a block that ended by itself is still waiting for input, so
+    /// the UI can hold a full-screen notice. PROTOCOL.md: the device has no
+    /// speaker, so the screen is the only way to say it. On the wire it is
+    /// `true` or left out, never `false`.
+    #[serde(
+        default,
+        deserialize_with = "only_true",
+        skip_serializing_if = "is_false"
+    )]
+    pub block_done: bool,
 }
 
 /// `pomodoro.command` payload: press a timer button.
