@@ -363,7 +363,7 @@ recipe change: about 2 minutes. The first build with the mirror took
 | Disk image (`.wic`) | 1.43 GB (1,430,275,072 bytes) | the same: the partition sizes are fixed |
 | Full zip | 357 MB | 363 MB |
 | Root filesystem (`.ext4`) | 516 MiB, the whole slot | the same |
-| Free in the root filesystem | 96.3 MiB (24,648 blocks) | 87.8 MiB (22,471 blocks) |
+| Free in the root filesystem | 96.3 MiB (24,650 blocks) | 87.8 MiB (22,471 blocks) |
 
 The biggest parts of the root filesystem are Chromium (176 MB, of which the `cast_shell`
 binary is 154 MB), the fonts the kiosk launcher depends on (41 MB), ICU data (32 MB) and
