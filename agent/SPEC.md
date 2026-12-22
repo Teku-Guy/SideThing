@@ -44,41 +44,53 @@ limit is not measured yet (guess). The programs are not code-signed.
   carries the token. Errors follow the rule of the "Errors" part: `re` in the
   envelope and the payload, `bad_frame` for a bad envelope and `bad_payload` for
   a payload that does not fit. An `id` longer than 64 bytes is not repeated as `re`.
-- Pairing: an agent with no token offers one only while the person at the PC
-  has opened pairing with `side-agent-setup.exe pair`, which is good for 2
-  minutes. That command writes the time and a random id into a file next to the
-  config, named after it (`local.toml.pairing-open`), so two configs in one
-  folder do not open each other's pairing; the agent looks for it when a core
-  says hello. One
-  offer is out at a time; the same address asking again takes its own offer
-  over. Before an offer goes out the agent looks once more that the pairing is
-  still open and that no token was stored meanwhile. The token is written to
-  the config only after the device has accepted and proved it, only within 2
-  minutes of the offer, only if the pairing it was offered in is still the open
-  one, and never over another token; the same token proved on a second link
-  counts as stored. An accepted token that is not stored yet is held in memory,
-  until 2 minutes after the offer was sent, so a link lost in between is made
-  good by the device's next link. A link is trusted only if the token it proved
-  is still the stored one after the proof, so no new login succeeds once
-  `unpair` has returned; a login that is at that last step at that instant can
-  still finish, and is closed by the 15-second check like any trusted link. A
-  pairing file that cannot be removed is an error, for `unpair` too ("pairing
-  may still be open"), and then no token is stored. When the token cannot be
-  made or written, or the write does not come back within 4 seconds, the
-  accepted token is dropped, the device is told `pairing_failed`, and the agent
-  makes no more offers in that pairing, whether or not its file is still there:
-  the person runs `pair` again. A write that only gets its turn after the link
-  stopped waiting stores nothing. `pair` refuses a config that holds a token,
-  and looks under the lock. After a "no" on the device no more offers are made
-  in that pairing either, also when its file could not be removed; a "no" on a
-  link whose offer a newer link took over ends nothing. Which pairing is over
-  is kept in memory only, so it does not outlive a restart of the agent or of
-  its listener. `side-agent-setup.exe unpair` removes the token and
-  ends a pairing that is under way; so does running `pair` again. A link with
-  an offer out is closed with `not_paired` within about a second of either (it
-  looks once a second), an offer from a pairing that is no longer the open one
-  gives way to any new link, and an accepted token that is not stored yet is
-  dropped. A "no" on the device closes only the pairing its offer was made in.
+- Pairing. The steps are in PROTOCOL.md; this is what the agent holds to.
+  - Opening: `side-agent-setup.exe pair` opens pairing for 2 minutes by writing
+    the time and a new random id into a file next to the config, named after it
+    (`local.toml.pairing-open`), so two configs in one folder do not open each
+    other's pairing. It takes the config's lock, and refuses a config that
+    holds a token.
+  - Offering: a core that says hello is offered a token only when no token is
+    stored, no accepted token is waiting for its proof, the pairing is no more
+    than 2 minutes old by the PC's clock, and it is not a pairing this agent
+    has ended (below). One offer is out at a time; a link from the same address
+    takes over its own offer, and so does any link when the offer was made in a
+    pairing that is not the open one any more. Having taken the offer, the
+    agent reads the store once more and sends nothing if a token has been
+    stored, the pairing is another one, or it is too old by now.
+  - Waiting for the press: up to 2 minutes from the offer. Once a second the
+    agent looks whether the pairing file still holds this pairing's id (its
+    age is not judged again), and closes the link with `not_paired` if not.
+    That is how `unpair` and a second `pair` end an offer.
+  - A "no": on the link that still has the offer it ends the pairing for this
+    agent, removes the pairing file if it is still this pairing's, and is
+    answered `pairing_declined`. On a link whose offer a newer link took over
+    it ends nothing.
+  - A "yes": the token is held in memory until 2 minutes after the offer was
+    sent, and the link is counted with the untrusted links again. Any link of
+    the device's can prove it in that time.
+  - Storing, after a right proof: nothing is written when that same token is
+    stored already (that is success) or another one is (`unauthorized`); when
+    this agent has ended the pairing; when the 2 minutes are over; or when the
+    pairing file does not hold this pairing's id any more. Otherwise the
+    pairing file is removed and then the token written, under the config's
+    lock. If the file cannot be removed, nothing is written.
+  - Failing: when the token cannot be made or stored, or the store has not
+    answered within 4 seconds, the device is told `pairing_failed`, the token
+    is held no longer, and the pairing is ended for this agent. A write that
+    has not begun by then does nothing when its turn comes; one that had begun
+    can still finish, and then the token is stored after all.
+  - Ended pairings: the agent remembers the last 4 it ended (declined or
+    failed) and makes no more offers in them, whether or not their file is
+    still there. In memory only: not across a restart of the agent or of its
+    listener.
+  - Trusting: after the proof, and after storing, the token is read once more
+    and has to be the one that was proved. So no new login succeeds once
+    `unpair` has returned; a login that had passed that read at that instant
+    still gets its `hello`, and is closed by the check on trusted links.
+  - `side-agent-setup.exe unpair` takes the token out of the config and then
+    removes the pairing file. If the file cannot be removed it fails with
+    "pairing may still be open", having removed the token.
 - Limits on links: the HTTP upgrade and each frame of a link that is not
   trusted must come within 3 seconds (2 minutes from the offer for its answer).
   At most 3 untrusted links, counted from the TCP accept; one more closes the
@@ -87,10 +99,11 @@ limit is not measured yet (guess). The programs are not code-signed.
   one out. A trusted link gets a ping every 15 seconds, whatever else is sent or
   heard, and is closed when one is due and nothing was heard since the one
   before; it is closed when a frame cannot be sent within 5 seconds, and
-  about 15 seconds at most after the stored token stops being the one it proved:
-  the token is read every 15 seconds whatever arrives in between (16 seconds
-  when that read fails and is tried once more a second later, plus the time the
-  read itself takes). Lines
+  when the stored token has stopped being the one it proved. The token is read
+  every 15 seconds for that, whatever arrives in between, so the link is closed
+  about 15 seconds after `unpair` at most; a read that fails is tried once more
+  a second later, and the two together get 15 seconds, so with a disk that
+  does not answer it can be 30. Lines
   about refused links, bad frames and unknown types are logged at most 10 times
   a minute between them.
 - Links from this PC: unless `listen` is a loopback address, a link whose
@@ -112,15 +125,24 @@ limit is not measured yet (guess). The programs are not code-signed.
   operating system's lock on a `local.toml.lock` file (`File::try_lock`, which
   needs Rust 1.89 or newer): it goes with its holder, so a crash leaves nothing
   to clean up, and nobody takes a lock that is held. A writer waits up to 2
-  seconds for it. The file stays, empty. `.new.<process>.<count>` files of the config
+  seconds for it. The file stays, empty. Writers need to be able to write in
+  the config's folder: the lock file, the pairing file and the new config are
+  all made there. Where the agent can read the folder and not write in it, it
+  still serves a device that is paired, reading the config without the lock,
+  and says so once in the log, naming the lock file; pairing and unpairing do
+  not work there. Any other trouble with the lock names the lock file too. `.new.<process>.<count>` files of the config
   and of the pairing file that are older than a minute are removed, and no
   other file. A config given by its bare name is in the current folder. Reads of the store for links are shared: one runs at a time and at
   most one more waits, however many links ask. A read takes the same lock,
   shared, so it never sees a writer half way; nothing depends on the agent
-  using a single thread for the disk. A link waits for the store 4 seconds in
-  all before trust, a second try included, which is inside the 5 seconds the
-  device waits, and 15 on a trusted link; a read that fails is tried once
-  more, and then the link is told `unavailable`, or closed if it was trusted. A pairing file that is there and
+  using a single thread for the disk. Before trust the store gets one stretch of time for each step of a
+  link, however often it is asked in that step and a second try included: 4
+  seconds from the hello to the challenge, the offer or an error; 4 seconds
+  from an accepting answer to the challenge; 9 seconds from the proof to the
+  agent's hello, of which a write of the token gets at most 4. That is inside
+  the 5, 5 and 10 seconds the device waits. On a trusted link a look gets 15
+  seconds. A read that fails is tried once more inside the same stretch, and
+  then the link is told `unavailable`, or closed if it was trusted. A pairing file that is there and
   cannot be read is such a failure, not a closed pairing; the token is written to a
   `local.toml.new.<pid>.<n>` file, flushed to disk and moved over the old
   config, on a thread of its own. Nothing sets or checks who may write these
@@ -145,8 +167,10 @@ program that can connect there, another user's included, unless it connects
 from one of the PC's own addresses to a `listen` that is not loopback. A program
 running as the same user can also open pairing itself and read the token from
 the config. Untrusted places can still be taken by a peer that connects from
-many source addresses, or forges the device's. The link is not encrypted, and
-whatever relays a trusted link can read and change its frames. A program that
+many source addresses, or forges the device's. The link is not encrypted. Whatever
+relays the link while the device pairs sees the token, because `pair.offer`
+carries it as plain text; it is only after pairing that a relay cannot learn
+it. And whatever relays a trusted link can read and change its frames. A program that
 takes the offer accepts it itself, so nobody is asked on the Car Thing: the
 press protects the device, not the PC.
 
@@ -154,10 +178,14 @@ The token is the key, and it is stored as plain text in the config. Anyone who
 can read that file can prove the token and be trusted by the agent, until the
 owner runs `unpair`. Nothing encrypts it and nothing sets who may read it.
 
-How old a pairing is, is judged by the PC's clock. `pair`, `unpair` and a
-finished pairing remove the pairing file; when one of them cannot, it says so
-and the file has to be removed by hand, because setting the PC's clock back
-can make a pairing file that was left behind look fresh again.
+How old a pairing is, is judged by the PC's clock, so setting that clock back
+can make a pairing file that was left behind look fresh again. A file is left
+only when it could not be removed, and then it has to be removed by hand:
+`unpair` says "pairing may still be open"; a pairing that finishes stores
+nothing, logs "could not store the token" and answers `pairing_failed`; a
+decline logs that the pairing file could not be removed. `pair` does not
+remove the file, it replaces it, and says "could not open pairing" when it
+cannot.
 
 What the config file does not get: replacing the config writes a new file and
 moves it over the old one, so an access list somebody set on the old file by

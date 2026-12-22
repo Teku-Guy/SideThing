@@ -177,10 +177,12 @@ pub fn unpair(config: &Path) -> Result<String, String> {
     let did = config::remove_token(config)
         .map_err(|error| format!("could not unpair {}: {error}", config.display()))?;
     Ok(match (did.had_token, did.closed_pairing) {
-        (true, _) => "unpaired: no new login succeeds from now on, until a device pairs again. \
+        (true, _) => {
+            "unpaired: no new login succeeds from now on, until a device pairs again. \
                       A link that is open right now, or was at the last step of its login, is \
-                      closed about 15 seconds from now at most"
-            .to_string(),
+                      closed within about 15 seconds (up to 30 if the agent's disk does not answer)"
+                .to_string()
+        }
         (false, true) => "pairing is closed again: nothing was paired, and an offer that was \
                           out is taken back"
             .to_string(),
@@ -264,7 +266,7 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
     let settings = Settings {
         rig: rig.clone(),
         version: VERSION.to_string(),
-        store: Arc::new(ConfigFile::new(path)),
+        store: Arc::new(ConfigFile::logging(path, Arc::clone(say))),
         clock: Box::new(SystemClock),
         log: Arc::clone(say),
         waits: Waits::default(),

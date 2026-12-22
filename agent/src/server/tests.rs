@@ -77,6 +77,11 @@ struct Memory {
     /// From this read on, counted from 1, this token is stored and pairing is
     /// closed: another link of the device's has just finished pairing.
     stored_from_read: Mutex<Option<(u32, String)>>,
+    /// From this read on, counted from 1, the open pairing is more than two
+    /// minutes old.
+    old_from_read: AtomicU32,
+    /// Every read takes this long, as on a slow disk.
+    read_takes_ms: AtomicU64,
     /// How many times the store was read.
     reads: AtomicU32,
     /// Reads wait here while this is set, as on a slow disk.
@@ -110,7 +115,7 @@ impl Memory {
     }
 }
 
-impl Store for Memory {
+impl Memory {
     fn token(&self) -> io::Result<Option<Token>> {
         let read = self.reads.fetch_add(1, Ordering::SeqCst) + 1;
         while self.reads_wait.load(Ordering::SeqCst) {
@@ -138,6 +143,32 @@ impl Store for Memory {
         }
         let token = self.token.lock().unwrap().clone();
         Ok(token.map(|text| Token::new(text).unwrap()))
+    }
+
+    /// Just opened, unless a test says it is old by now. How old a pairing
+    /// may be at the hello is tested on the files.
+    fn opening(&self) -> io::Result<Option<Opening>> {
+        let left = self.openings_to_fail.load(Ordering::SeqCst);
+        if left > 0 {
+            self.openings_to_fail.store(left - 1, Ordering::SeqCst);
+            return Err(io::Error::other("the pairing file is locked"));
+        }
+        let id = self.window.lock().unwrap().clone();
+        let old_from = self.old_from_read.load(Ordering::SeqCst);
+        let is_old = old_from != 0 && self.reads.load(Ordering::SeqCst) >= old_from;
+        let opened_ms = match is_old {
+            true => NOW_MS - super::PAIRING_OPEN_MS - 1,
+            false => NOW_MS,
+        };
+        Ok(id.map(|id| Opening { opened_ms, id }))
+    }
+}
+
+impl Store for Memory {
+    fn read(&self) -> (io::Result<Option<Token>>, io::Result<Option<Opening>>) {
+        let slow = self.read_takes_ms.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(slow));
+        (self.token(), self.opening())
     }
 
     /// In the order of the real store: the token, the pairing, closing the
@@ -175,20 +206,6 @@ impl Store for Memory {
         self.kept.lock().unwrap().push(text.clone());
         *stored = Some(text);
         Ok(())
-    }
-
-    /// Always just opened: how old a pairing may be is tested on the files.
-    fn opening(&self) -> io::Result<Option<Opening>> {
-        let left = self.openings_to_fail.load(Ordering::SeqCst);
-        if left > 0 {
-            self.openings_to_fail.store(left - 1, Ordering::SeqCst);
-            return Err(io::Error::other("the pairing file is locked"));
-        }
-        let id = self.window.lock().unwrap().clone();
-        Ok(id.map(|id| Opening {
-            opened_ms: NOW_MS,
-            id,
-        }))
     }
 
     fn close_pairing(&self, window: &str) -> io::Result<()> {
@@ -2023,6 +2040,10 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
         "link 3 still has the offer"
     );
 
+    // More than one ended pairing is remembered: an older one that fails
+    // late does not push out the one that was just declined.
+    shared.end("w0");
+    assert!(shared.has_ended("w0") && !shared.has_ended("w1"));
     // A yes on the link that has the offer is held, and then nobody is offered.
     assert!(shared.accept(3, held("w1")));
     assert!(shared.accepted().is_some());
@@ -2036,6 +2057,18 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
     // A no on the link that has the offer ends that pairing, and only that one.
     assert!(shared.decline(6, "w3"));
     assert!(shared.has_ended("w3") && !shared.has_ended("w2"));
+    shared.end("w-older");
+    assert!(
+        shared.has_ended("w3"),
+        "a later failure pushed out the decline"
+    );
+    assert!(shared.has_ended("w0") && shared.has_ended("w-older"));
+    // Only so many, and the oldest goes first.
+    for more in ["w5", "w6"] {
+        shared.end(more);
+    }
+    assert_eq!(super::ENDED_REMEMBERED, 4);
+    assert!(!shared.has_ended("w0") && shared.has_ended("w3") && shared.has_ended("w6"));
 }
 
 /// The token is read again every 15 seconds on the clock, and a frame
@@ -2507,4 +2540,101 @@ async fn a_write_that_does_not_come_back_is_pairing_failed_and_stores_nothing_la
     let mut again = agent.connect().await;
     again.hello().await;
     again.expect_refusal("not_paired", Some("h1")).await;
+}
+
+/// A pairing that has failed is over for every link, also for a second one
+/// that holds the token the device accepted in it.
+#[tokio::test]
+async fn a_pairing_that_failed_on_one_link_is_not_stored_by_another() {
+    let agent = Agent::pairing().await;
+    let mut first = agent.connect().await;
+    let (offer_id, token) = first.offered().await;
+    first.answer(&offer_id, true).await;
+    let first_challenge = first.expect("auth.challenge").await;
+    let mut second = agent.connect().await;
+    second.hello().await;
+    let second_challenge = second.expect("auth.challenge").await;
+
+    agent.memory.keep_fails_early.store(true, Ordering::SeqCst);
+    first.answer_challenge(&first_challenge, &token).await;
+    first.expect_refusal("pairing_failed", Some("x1")).await;
+
+    // The config works again, and the second link's proof is right.
+    agent.memory.keep_fails_early.store(false, Ordering::SeqCst);
+    second.answer_challenge(&second_challenge, &token).await;
+    second.expect_refusal("not_paired", Some("x1")).await;
+    assert!(agent.kept().is_empty());
+    assert!(agent.memory.token.lock().unwrap().is_none());
+}
+
+/// The two minutes can run out between the hello and the offer. The look
+/// before the offer judges the pairing's age again, by the same clock.
+#[tokio::test]
+async fn no_offer_goes_out_once_the_pairing_is_too_old() {
+    // Read 1 is the one at the hello, read 2 the look before the offer.
+    let agent = Agent::pairing().await;
+    agent.memory.old_from_read.store(2, Ordering::SeqCst);
+    let mut late = agent.connect().await;
+    late.hello().await;
+    late.expect_refusal("not_paired", Some("h1")).await;
+    assert!(!late.seen.contains("pair.offer"), "{}", late.seen);
+    assert!(agent.memory.is_open(), "same pairing, only older");
+}
+
+/// Not knowing whether the token is stored is not "not paired", also after
+/// the offer's two minutes.
+#[tokio::test]
+async fn a_failed_read_at_a_late_proof_is_unavailable_and_not_not_paired() {
+    let waits = Waits {
+        pairing: Duration::from_millis(300),
+        recheck: Duration::from_millis(10),
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    agent.memory.open();
+    let mut device = agent.connect().await;
+    let (offer_id, token) = device.offered().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    device.answer(&offer_id, true).await;
+    let challenge = device.expect("auth.challenge").await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    agent.memory.read_fails.store(true, Ordering::SeqCst);
+    device.answer_challenge(&challenge, &token).await;
+    device.expect_refusal("unavailable", Some("x1")).await;
+    assert!(agent.kept().is_empty());
+}
+
+/// The store gets one stretch of time for everything it is asked between
+/// the hello and the answer to it, not that long for each look: the device
+/// waits 5 seconds, and two slow looks must not add up to more.
+#[tokio::test]
+async fn the_looks_of_one_step_share_one_deadline() {
+    let agent = Agent::start(
+        None,
+        Waits {
+            hello: TOO_LONG * 6,
+            store: Duration::from_millis(300),
+            ..Waits::default()
+        },
+    )
+    .await;
+    agent.memory.open();
+    // A device has accepted and not proved: a second link is looked at twice
+    // before its challenge, at the hello and for the pairing.
+    let mut first = agent.connect().await;
+    let (offer_id, _) = first.offered().await;
+    first.answer(&offer_id, true).await;
+    first.expect("auth.challenge").await;
+
+    // Each look alone fits in the time, the two together do not.
+    agent.memory.read_takes_ms.store(200, Ordering::SeqCst);
+    let mut second = agent.connect().await;
+    let started = tokio::time::Instant::now();
+    second.hello().await;
+    second.expect_refusal("unavailable", Some("h1")).await;
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(390), "answered after {took:?}");
+    assert!(agent.log().contains("the disk did not answer in time"));
+    agent.memory.read_takes_ms.store(0, Ordering::SeqCst);
 }

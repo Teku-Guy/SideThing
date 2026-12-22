@@ -152,19 +152,28 @@ impl Lock {
     }
 
     fn wait(config: &Path, lock: fn(&File) -> Result<(), TryLockError>) -> io::Result<Lock> {
-        fs::create_dir_all(folder_of(config))?;
+        // Every failure names the lock file: it is not the file the person
+        // thinks of when the config "cannot be read".
+        let path = beside(config, ".lock");
+        let named = |error: io::Error| {
+            let problem = format!("the lock file {}: {error}", path.display());
+            io::Error::new(error.kind(), problem)
+        };
+        fs::create_dir_all(folder_of(config)).map_err(named)?;
         let file = File::options()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(beside(config, ".lock"))?;
+            .open(&path)
+            .map_err(named)?;
         let mut waited = Duration::ZERO;
         loop {
             match lock(&file) {
                 Ok(()) => break,
-                Err(TryLockError::Error(error)) => return Err(error),
+                Err(TryLockError::Error(error)) => return Err(named(error)),
                 Err(TryLockError::WouldBlock) if waited >= LOCK_WAIT => {
-                    let problem = "another program is changing the config";
+                    let busy = io::Error::other("another program is changing the config");
+                    let problem = format!("the lock file {}: {busy}", path.display());
                     return Err(io::Error::new(io::ErrorKind::WouldBlock, problem));
                 }
                 Err(TryLockError::WouldBlock) => {}
@@ -281,8 +290,18 @@ pub fn keep_token(
     window: &str,
     until: Instant,
 ) -> Result<(), KeepError> {
+    keep_token_unless(path, token, window, || Instant::now() > until)
+}
+
+/// [`keep_token`], with "is it too late?" as a question a test can answer.
+fn keep_token_unless(
+    path: &Path,
+    token: &Token,
+    window: &str,
+    too_late: impl Fn() -> bool,
+) -> Result<(), KeepError> {
     let _lock = Lock::take(path).map_err(KeepError::Failed)?;
-    if Instant::now() > until {
+    if too_late() {
         return Err(KeepError::TooLate);
     }
     let before = text_at(path).map_err(KeepError::Failed)?;
@@ -295,8 +314,15 @@ pub fn keep_token(
     if !window_exists(path, window).map_err(KeepError::Failed)? {
         return Err(KeepError::WindowClosed);
     }
-    close_pairing(path).map_err(KeepError::Failed)?;
     let after = with_token(&before, token).map_err(failed)?;
+    // Asked again here, right before anything is changed: the reads above
+    // may have stalled. This narrows the gap and cannot close it. Once the
+    // pairing file is being removed and the new config moved into place,
+    // that finishes, however long the disk takes over it.
+    if too_late() {
+        return Err(KeepError::TooLate);
+    }
+    close_pairing(path).map_err(KeepError::Failed)?;
     replace(path, &after).map_err(KeepError::Failed)
 }
 
@@ -461,28 +487,53 @@ pub fn in_git_work_tree(config: &Path) -> bool {
 }
 
 /// The agent's store: the config file it was started from.
-pub struct ConfigFile(PathBuf);
+pub struct ConfigFile {
+    path: PathBuf,
+    /// Where it says, once, that it reads without the lock.
+    log: Option<crate::server::Log>,
+    said_unlocked: std::sync::atomic::AtomicBool,
+}
 
 impl ConfigFile {
     pub fn new(path: impl Into<PathBuf>) -> ConfigFile {
-        ConfigFile(path.into())
+        ConfigFile {
+            path: path.into(),
+            log: None,
+            said_unlocked: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// The same, with a log to say things in.
+    pub fn logging(path: impl Into<PathBuf>, log: crate::server::Log) -> ConfigFile {
+        ConfigFile {
+            log: Some(log),
+            ..ConfigFile::new(path)
+        }
     }
 }
 
 impl Store for ConfigFile {
-    fn token(&self) -> io::Result<Option<Token>> {
-        token_at(&self.0)
-    }
-
-    fn keep(&self, token: &Token, window: &str, until: Instant) -> Result<(), KeepError> {
-        keep_token(&self.0, token, window, until)
-    }
-
     /// Both under the readers' lock, so they are from the same moment and
     /// never from the middle of a writer's change.
+    ///
+    /// The lock is a file that has to be opened for writing. Where the agent
+    /// may read the config's folder and not write in it, that cannot be
+    /// done, and nothing of the agent's can write the config there either:
+    /// the config is read without the lock then, and the log says so once.
     fn read(&self) -> (io::Result<Option<Token>>, io::Result<Option<Opening>>) {
-        match Lock::shared(&self.0) {
-            Ok(_lock) => (token_at(&self.0), opening(&self.0)),
+        match Lock::shared(&self.path) {
+            Ok(_lock) => (token_at(&self.path), opening(&self.path)),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                if !self.said_unlocked.swap(true, Ordering::Relaxed) {
+                    if let Some(log) = &self.log {
+                        log(&format!(
+                            "reading the config without its lock, which cannot be opened for \
+                             writing ({error}); pairing and unpairing will not work here"
+                        ));
+                    }
+                }
+                (token_at(&self.path), opening(&self.path))
+            }
             Err(error) => {
                 let again = io::Error::new(error.kind(), error.to_string());
                 (Err(error), Err(again))
@@ -490,21 +541,22 @@ impl Store for ConfigFile {
         }
     }
 
-    fn opening(&self) -> io::Result<Option<Opening>> {
-        opening(&self.0)
+    fn keep(&self, token: &Token, window: &str, until: Instant) -> Result<(), KeepError> {
+        keep_token(&self.path, token, window, until)
     }
 
     fn close_pairing(&self, window: &str) -> io::Result<()> {
-        close_window(&self.0, window)
+        close_window(&self.path, window)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        close_pairing, close_window, folder_of, in_git_work_tree, keep_token, load, open_pairing,
-        opening, pairing_file, pairing_is_open, pairing_window, parse, remove_token, store_token,
-        token_at, with_token, AgentConfig, ConfigFile, Lock, OpenError, PAIRING_OPEN_MS,
+        close_pairing, close_window, folder_of, in_git_work_tree, keep_token, keep_token_unless,
+        load, open_pairing, opening, pairing_file, pairing_is_open, pairing_window, parse,
+        remove_token, store_token, token_at, with_token, AgentConfig, ConfigFile, Lock, OpenError,
+        PAIRING_OPEN_MS,
     };
 
     /// Whether this pairing is the open one, in a test where the file reads.
@@ -1159,5 +1211,70 @@ mod tests {
         store_token(&path, &token(TOKEN)).unwrap();
         let refused = open_pairing(&path, 5).unwrap_err();
         assert!(matches!(refused, OpenError::AlreadyPaired), "{refused:?}");
+    }
+
+    /// A write that stalls between its first look at the clock and the
+    /// moment it would change something is refused when it goes on, and has
+    /// changed nothing by then.
+    #[test]
+    fn a_write_that_stalls_before_it_changes_anything_is_too_late_when_it_resumes() {
+        let dir = TempDir::new("config-stall");
+        let path = dir.join("local.toml");
+        let window = open_pairing(&path, 5).unwrap();
+        // In time when it starts, late when it is about to write.
+        let asked = std::cell::Cell::new(0);
+        let too_late = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 1
+        };
+        let kept = keep_token_unless(&path, &token(TOKEN), &window, too_late);
+        assert!(matches!(kept, Err(KeepError::TooLate)), "{kept:?}");
+        assert_eq!(asked.get(), 2, "asked at the start and before the write");
+        assert_eq!(token_at(&path).unwrap(), None);
+        assert!(
+            window_exists(&path, &window),
+            "the pairing was closed all the same"
+        );
+    }
+
+    /// A config the agent may read and not write beside: the lock file cannot
+    /// be opened for writing. A paired device is still served from it, and
+    /// the log says once which file is in the way.
+    #[test]
+    fn a_config_whose_lock_cannot_be_opened_is_still_read_and_the_log_names_the_lock() {
+        use crate::server::Store;
+        let dir = TempDir::new("config-read-only");
+        let path = dir.join("local.toml");
+        store_token(&path, &token(TOKEN)).unwrap();
+        let lock = dir.join("local.toml.lock");
+        let mut closed = fs::metadata(&lock).unwrap().permissions();
+        closed.set_readonly(true);
+        fs::set_permissions(&lock, closed).unwrap();
+
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let keep = std::sync::Arc::clone(&lines);
+        let log: crate::server::Log =
+            std::sync::Arc::new(move |line: &str| keep.lock().unwrap().push(line.to_string()));
+        let store = ConfigFile::logging(&path, log);
+        for _ in 0..3 {
+            let (stored, open) = store.read();
+            assert_eq!(stored.unwrap(), Some(token(TOKEN)));
+            assert_eq!(open.unwrap(), None);
+        }
+        let lines = lines.lock().unwrap().clone();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("local.toml.lock"), "{lines:?}");
+        assert!(lines[0].contains("without its lock"), "{lines:?}");
+
+        // A writer cannot go on without the lock, and says which file it is.
+        let failed = remove_token(&path).unwrap_err().to_string();
+        assert!(failed.contains("local.toml.lock"), "{failed}");
+        assert_eq!(token_at(&path).unwrap(), Some(token(TOKEN)));
+
+        // So that the folder can be cleaned up afterwards.
+        let mut open = fs::metadata(&lock).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        open.set_readonly(false);
+        fs::set_permissions(&lock, open).unwrap();
     }
 }
