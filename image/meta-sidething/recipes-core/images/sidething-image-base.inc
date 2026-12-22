@@ -4,11 +4,13 @@
 #   superbird-headroom-check  fails the build if the partition sizes leave no
 #                             room for an A/B update
 #   mainline-flashthing       packs the full flashthing zip
+# and ours adds a second zip that leaves the data partition alone.
 
 LICENSE = "GPL-3.0-only"
 
 inherit core-image
 inherit superbird-headroom-check superbird-image mainline-flashthing
+inherit sidething-system-flashthing
 
 IMAGE_INSTALL = " \
     packagegroup-core-boot \
