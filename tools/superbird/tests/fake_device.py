@@ -77,11 +77,12 @@ class FakeCarThing:
     def commands(self):
         return [entry[1] for entry in self.log if entry[0] == 'bulk']
 
-    def add_fault(self, kind, starts_with=None, nth=1, forever=False, memory=False):
+    def add_fault(self, kind, starts_with=None, nth=1, forever=False, memory=False, ends_with=''):
         if memory:
             fault = Fault(kind, lambda what, *rest: what == 'mem', nth, forever)
         else:
-            fault = Fault(kind, lambda what, text, *rest: what == 'bulk' and text.startswith(starts_with), nth, forever)
+            fault = Fault(kind, lambda what, text, *rest: what == 'bulk' and text.startswith(starts_with)
+                          and text.endswith(ends_with), nth, forever)
         self.faults.append(fault)
 
     def _fault(self, *call):

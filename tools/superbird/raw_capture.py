@@ -12,10 +12,17 @@ through exactly three forms and refuses anything else:
     mmc dev 1 <0|1|2>                 select the user area, boot0 or boot1
     amlmmc key                        RAM flag that lets `mmc read` cross the key area
     mmc read <address> <lba> <count>  sectors into the RAM buffer, every number range-checked
+                                      (and the one sector just past a boot partition's stated end,
+                                      sent only to see the device refuse it)
 
 and one USB request, "read memory" (pyamlboot's readSimpleMemory), limited to that RAM buffer.
-What that does not cover (the handshake that loads the vendor program, and what that program does
-by itself when it starts) is in tools/superbird/README.md. Read it before running this.
+
+NOT STRICTLY READ-ONLY ALL THE SAME: none of these is a write command, but every `mmc dev` makes
+the vendor program run its eMMC start-up code again. That sets the eMMC's volatile timing,
+bus-width and partition-access registers, and, if its partition check did not pass when it
+started, it can repeat its own repair of the partition table and test patterns in `reserved`.
+That, the handshake that loads the vendor program, and what else this script cannot guarantee are
+in tools/superbird/README.md. Read it before running this, and take method B first.
 
 NEVER RUN ON A DEVICE YET (guess): everything here was tested against a fake device only.
 
@@ -108,6 +115,10 @@ class DeviceError(Exception):
     """The device failed, answered something unexpected, or sent less than asked."""
 
 
+class WrongPartition(DeviceError):
+    """The selected hardware partition is not the size the person stated."""
+
+
 class StaleRead(DeviceError):
     """A read could not be shown to have changed the RAM buffer."""
 
@@ -177,15 +188,29 @@ def cmd_read(address, lba, count):
 
 
 def plan(areas):
-    """The steps of a capture: ('select', hwpart), ('key',), ('read', area, lba, count)."""
+    """The steps of a capture: ('select', hwpart), ('key',), ('read', area, lba, count), and around
+    every boot partition ('inside', sectors) and ('end', sectors).
+
+    Both of those ask for the same single sector, the one just past the stated end of a boot
+    partition. With the user area selected ('inside') the device must read it; after the select of
+    the boot partition ('end') it must refuse it. So each boot partition is entered from the user
+    area, and a select that answers success without switching, or a --boot that is too small, stops
+    the run instead of saving the wrong bytes.
+    """
     steps = []
     selected = None
     for area in areas:
         if area.hwpart != selected:
+            if area.hwpart != USER:
+                if selected != USER:
+                    steps.append(('select', USER))
+                steps.append(('inside', area.sectors))
             steps.append(('select', area.hwpart))
             selected = area.hwpart
             if selected == USER and any(a.hwpart == USER and touches_key_area(a.first, a.sectors) for a in areas):
                 steps.append(('key',))
+            if selected != USER:
+                steps.append(('end', area.sectors))
         done = 0
         while done < area.sectors:
             count = min(CHUNK_SECTORS, area.sectors - done)
@@ -200,6 +225,8 @@ def step_command(step):
         return cmd_select(step[1])
     if step[0] == 'key':
         return cmd_key()
+    if step[0] in ('inside', 'end'):
+        return cmd_read(RAM_BUFFER, step[1], 1)
     return cmd_read(RAM_BUFFER, step[2], step[3])
 
 
@@ -242,6 +269,8 @@ class ReadOnlyLink:
             if not 1 <= count <= CHUNK_SECTORS:
                 raise Refused(f'sector count out of range: {text!r}')
             if lba + count > self._limit[self.selected]:
+                if self.selected != USER and (address, lba, count) == (RAM_BUFFER, self._limit[self.selected], 1):
+                    return ('end', address, lba, count)    # only expect_refusal() sends this one
                 raise Refused(f'read past the end of hardware partition {self.selected}: {text!r}')
             if address % SECTOR or address < RAM_BUFFER or address + count * SECTOR > RAM_BUFFER + CHUNK_BYTES:
                 raise Refused(f'RAM address outside the buffer: {text!r}')
@@ -257,17 +286,39 @@ class ReadOnlyLink:
     def send(self, text):
         """Send one allowed command. Anything but a clean `success` raises DeviceError."""
         parsed = self.check(text)
+        if parsed[0] == 'end':
+            raise Refused(f'a read past the end is only sent to see it refused: {text!r}')
         if parsed[0] == 'select':
             self.selected = None          # unknown until the device confirms
             self.key_sent = False
+        shown = self._exchange(text)
+        if not shown.startswith(b'success') or b'fail' in shown.lower():
+            raise DeviceError(f'`{text}` was not answered with success but with {shown[:60]!r}')
+        self._track(parsed)
+
+    def expect_refusal(self, text):
+        """Ask for the one sector just past the end of the selected boot partition. It must be refused.
+
+        In the vendor source that read is turned down before anything is sent to the eMMC
+        (mmc_bread, "block number exceeds max"), so it has no effect. `success` means the selected
+        partition is larger than stated: the wrong --boot, or a select that did not switch.
+        """
+        if self.check(text)[0] != 'end':
+            raise Refused(f'not the read just past the end of a boot partition: {text!r}')
+        shown = self._exchange(text)
+        if shown.startswith(b'success'):
+            raise WrongPartition(f'`{text}` should have been refused, and was answered with success. Hardware '
+                                 f'partition {self.selected} is larger than {self._limit[self.selected]} sectors: '
+                                 f'--boot is wrong, or the device did not switch to the boot partition')
+        if not shown.startswith(b'failed'):
+            raise DeviceError(f'`{text}` was answered with neither failed nor success but with {shown[:60]!r}')
+
+    def _exchange(self, text):
         try:
             reply = bytes(self._transport.bulk_cmd(text))
         except Exception as ex:
             raise DeviceError(f'`{text}` failed on USB: {ex.__class__.__name__}: {ex}') from ex
-        shown = reply.rstrip(b'\0')
-        if not shown.startswith(b'success') or b'fail' in shown.lower():
-            raise DeviceError(f'`{text}` was not answered with success but with {shown[:60]!r}')
-        self._track(parsed)
+        return reply.rstrip(b'\0')
 
     def _track(self, parsed):
         if parsed[0] == 'select':
@@ -321,10 +372,15 @@ class Capture:
         handle = None
         try:
             for step in plan(areas)[:-1]:
+                if step[0] == 'end':
+                    self.link.expect_refusal(step_command(step))
+                    continue
                 if step[0] != 'read':
                     self.link.send(step_command(step))
                     if step[0] == 'select':
                         self._see_buffer()
+                    elif step[0] == 'inside':      # that read put one sector at the start of the buffer
+                        self._remember(0, self.link.read_ram(RAM_BUFFER, SECTOR))
                     continue
                 _, area, lba, count = step
                 if lba == area.first:
@@ -452,8 +508,38 @@ def open_car_thing():
     return UsbTransport(device.device)
 
 
-AFTER = ('Now unplug the Car Thing for ten seconds before doing anything else with it: the key-area guard may '
-         'still be off, and only cutting power is certain to put everything back.')
+def notes(folder, hashes, boot):
+    """Things worth a look in a finished capture. They do not stop it: see the README."""
+    lines = []
+
+    def head(name, length):
+        with open(os.path.join(folder, name), 'rb') as handle:
+            return handle.read(length)
+    try:
+        if 'reserved.raw' in hashes:
+            start = head('reserved.raw', 16)
+            if not (start.startswith(b'MPT') and b'01.00.00' in start):
+                lines.append('NOTE: reserved.raw does not start with MPT and 01.00.00, as the stock partition '
+                             'table does.')
+        for name in ('boot0.raw', 'boot1.raw'):
+            if name in hashes and 'user-start.raw' in hashes and \
+                    head(name, boot * SECTOR) == head('user-start.raw', boot * SECTOR):
+                lines.append(f'NOTE: {name} holds the same bytes as the start of user-start.raw. The vendor writes '
+                             f'the same image to all three places, so this can be genuine, and the device refused '
+                             f'the sector past the end of the boot partition. Only the comparison with method B '
+                             f'settles it.')
+        if 'boot0.raw' in hashes and hashes['boot0.raw'] == hashes.get('boot1.raw'):
+            lines.append('NOTE: boot0.raw and boot1.raw are identical. The vendor writes the same image to both, so '
+                         'this is expected on a stock device. It is also what a device that switched to boot0 '
+                         'twice would give: only the comparison with method B settles it.')
+    except OSError as ex:
+        lines.append(f'NOTE: could not look into the finished files ({ex}).')
+    return lines
+
+
+AFTER = ('Now unplug the Car Thing for ten seconds before doing anything else with it, whatever was printed above: '
+         'the key-area guard may still be off, a boot partition may still be selected, and only cutting power is '
+         'certain to put everything back.')
 
 
 _dots = [False]
@@ -499,7 +585,9 @@ def main(argv=None, open_device=open_car_thing, say=_say):
     if args.dry_run:
         say('Dry run: nothing is sent. Commands, in order (every `mmc read` is followed by reading that RAM):')
         for step in steps:
-            note = f'   -> {step[1].name}' if step[0] == 'read' else ''
+            note = {'read': lambda: f'   -> {step[1].name}',
+                    'inside': lambda: '   (the user area must have this sector)',
+                    'end': lambda: '   (one sector past the end: the device must refuse it)'}.get(step[0], str)()
             say(f'{step_command(step)}{note}')
         say('A real run adds single-sector `mmc read`s where it has to prove a read (see the README).')
         return 0
@@ -517,21 +605,20 @@ def main(argv=None, open_device=open_car_thing, say=_say):
         if link is not None:
             try:
                 link.send(cmd_select(USER))
-                say('The user area is selected again.')
+                say('`mmc dev 1 0` was sent once more and an answer of success came back. After an error that '
+                    'answer may belong to an earlier command, so it does not show which area is selected.')
             except BaseException as again:  # noqa: B902
-                say(f'Could not select the user area again ({again}). Unplug the device now.')
+                say(f'`mmc dev 1 0` was sent once more and did not get through ({again}).')
         if os.path.isdir(args.folder):
-            say(f'This run finished no file in {args.folder}. Use a new folder for the next try.')
+            say(f'{args.folder} is not a capture: it has no SHA256SUMS. Without that file a folder is incomplete, '
+                f'whatever its files are called. Use a new folder for the next try.')
         if link is not None:
             say(AFTER)
         return 1
     for name in sorted(hashes):
         say(f'{hashes[name]}  {name}')
-    if 'reserved.raw' in hashes:
-        with open(os.path.join(args.folder, 'reserved.raw'), 'rb') as handle:
-            head = handle.read(16)
-        if not (head.startswith(b'MPT') and b'01.00.00' in head):
-            say('NOTE: reserved.raw does not start with MPT and 01.00.00, as the stock partition table does.')
+    for line in notes(args.folder, hashes, args.boot):
+        say(line)
     say(f'ALL OK: {len(hashes)} files and SHA256SUMS in {args.folder}')
     say(AFTER)
     return 0
