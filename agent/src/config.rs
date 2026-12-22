@@ -172,18 +172,25 @@ impl Lock {
             return;
         };
         let left_behind = format!("{name}.new.");
+        // Only the names this program writes: `.new.<process>.<count>`. A
+        // file somebody else keeps under a name that merely starts the same
+        // is theirs.
+        let is_ours = |file: &str| {
+            let numbers = file
+                .strip_prefix(&left_behind)
+                .and_then(|rest| rest.split_once('.'));
+            let digits =
+                |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+            numbers.is_some_and(|(process, count)| digits(process) && digits(count))
+        };
         let folder = config.parent().unwrap_or(Path::new("."));
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-            let is_ours = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|file| file.starts_with(&left_behind));
             let made = entry.metadata().and_then(|file| file.modified());
             let is_old = made.is_ok_and(|made| {
                 made.elapsed()
                     .is_ok_and(|age| age > Duration::from_secs(60))
             });
-            if is_ours && is_old {
+            if is_old && entry.file_name().to_str().is_some_and(is_ours) {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -237,7 +244,9 @@ fn store_token(path: &Path, token: &Token) -> io::Result<()> {
 ///
 /// The same token being there already is success: the device proved it on two
 /// links, and the first of them stored it. The pairing is closed before the
-/// token is written, so a pairing that cannot be closed stores nothing.
+/// token is written, so a pairing that cannot be closed stores nothing. When
+/// the write then fails, the pairing stays closed and nothing is paired: the
+/// person opens pairing again.
 pub fn keep_token(path: &Path, token: &Token, window: &str) -> Result<(), KeepError> {
     let _lock = Lock::take(path).map_err(KeepError::Failed)?;
     let before = text_at(path).map_err(KeepError::Failed)?;
@@ -247,7 +256,7 @@ pub fn keep_token(path: &Path, token: &Token, window: &str) -> Result<(), KeepEr
         Some(_) => return Err(KeepError::AlreadyPaired),
         None => {}
     }
-    if !window_exists(path, window) {
+    if !window_exists(path, window).map_err(KeepError::Failed)? {
         return Err(KeepError::WindowClosed);
     }
     close_pairing(path).map_err(KeepError::Failed)?;
@@ -314,8 +323,16 @@ pub fn pairing_file(config: &Path) -> PathBuf {
 /// Nothing here checks who may write the file. Under `%LOCALAPPDATA%`, the
 /// default, Windows lets only this person's programs do so. A config named by
 /// `SIDETHING_CONFIG` is only as closed as the folder it is put in.
+///
+/// A config that holds a token is not opened: the error is of the kind
+/// `AlreadyExists`. That is looked at here, under the lock, so a device that
+/// finishes pairing at this moment is seen.
 pub fn open_pairing(config: &Path, now_ms: u64) -> io::Result<String> {
     let _lock = Lock::take(config)?;
+    if token_at(config)?.is_some() {
+        let problem = "a device is paired already";
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, problem));
+    }
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
     let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -323,22 +340,31 @@ pub fn open_pairing(config: &Path, now_ms: u64) -> io::Result<String> {
     Ok(id)
 }
 
-/// The time and the id in the pairing file, whatever its age.
-pub fn opening(config: &Path) -> Option<Opening> {
-    let text = fs::read_to_string(pairing_file(config)).ok()?;
-    let (opened, id) = text.trim().split_once(' ')?;
-    let id_is_hex = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
-    let opened_ms = opened.parse().ok()?;
-    id_is_hex.then(|| Opening {
-        opened_ms,
-        id: id.to_string(),
-    })
+/// The time and the id in the pairing file, whatever its age. None when there
+/// is no file, or it does not hold a pairing. A file that is there and cannot
+/// be read is an error: that is not the same as "pairing is closed".
+pub fn opening(config: &Path) -> io::Result<Option<Opening>> {
+    let text = match fs::read_to_string(pairing_file(config)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let parsed = text.trim().split_once(' ').and_then(|(opened, id)| {
+        let id_is_hex = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let opened_ms = opened.parse().ok()?;
+        id_is_hex.then(|| Opening {
+            opened_ms,
+            id: id.to_string(),
+        })
+    });
+    Ok(parsed)
 }
 
 /// The id of the pairing that was opened no more than [`PAIRING_OPEN_MS`] ago.
 /// A time in the future is not believed, so a bad file cannot hold pairing open.
-pub fn pairing_window(config: &Path, now_ms: u64) -> Option<String> {
-    opening(config)?.fresh_at(now_ms)
+#[cfg(test)]
+pub(crate) fn pairing_window(config: &Path, now_ms: u64) -> Option<String> {
+    opening(config).ok()??.fresh_at(now_ms)
 }
 
 #[cfg(test)]
@@ -349,8 +375,8 @@ pub(crate) fn pairing_is_open(config: &Path, now_ms: u64) -> bool {
 /// Whether the pairing with this id is still there, whatever its age: it was
 /// fresh when the offer was made, and a slow press must not undo it. `unpair`
 /// and a new `pair` both make this false.
-pub fn window_exists(config: &Path, window: &str) -> bool {
-    opening(config).is_some_and(|open| open.id == window)
+pub fn window_exists(config: &Path, window: &str) -> io::Result<bool> {
+    Ok(opening(config)?.is_some_and(|open| open.id == window))
 }
 
 /// Remove the pairing file. True when there was one. A file that is not there
@@ -369,7 +395,7 @@ fn close_pairing(config: &Path) -> io::Result<bool> {
 /// a new pairing between them.
 pub fn close_window(config: &Path, window: &str) -> io::Result<()> {
     let _lock = Lock::take(config)?;
-    if window_exists(config, window) {
+    if window_exists(config, window)? {
         close_pairing(config)?;
     }
     Ok(())
@@ -403,7 +429,7 @@ impl Store for ConfigFile {
         keep_token(&self.0, token, window)
     }
 
-    fn opening(&self) -> Option<Opening> {
+    fn opening(&self) -> io::Result<Option<Opening>> {
         opening(&self.0)
     }
 
@@ -415,10 +441,15 @@ impl Store for ConfigFile {
 #[cfg(test)]
 mod tests {
     use super::{
-        close_pairing, close_window, in_git_work_tree, keep_token, load, open_pairing,
-        pairing_is_open, pairing_window, parse, remove_token, store_token, token_at, window_exists,
+        close_pairing, close_window, in_git_work_tree, keep_token, load, open_pairing, opening,
+        pairing_file, pairing_is_open, pairing_window, parse, remove_token, store_token, token_at,
         with_token, AgentConfig, Lock, PAIRING_OPEN_MS,
     };
+
+    /// Whether this pairing is the open one, in a test where the file reads.
+    fn window_exists(config: &std::path::Path, window: &str) -> bool {
+        super::window_exists(config, window).unwrap()
+    }
     use crate::server::KeepError;
     use crate::testutil::TempDir;
     use sidething_protocol::Token;
@@ -665,9 +696,16 @@ mod tests {
         assert_eq!(token_at(&path).unwrap(), Some(token(TOKEN)));
         assert!(!window_exists(&path, &new));
 
-        // A second device in a pairing opened by hand does not replace the first.
-        let window = open_pairing(&path, 7).unwrap();
-        let kept = keep_token(&path, &other, &window);
+        // A second device does not replace the first, even with a pairing
+        // file that somebody put there by hand. `pair` itself refuses.
+        let refused = open_pairing(&path, 7).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(
+            !pairing_is_open(&path, 7),
+            "pairing was opened on a paired config"
+        );
+        fs::write(pairing_file(&path), "7 abcd").unwrap();
+        let kept = keep_token(&path, &other, "abcd");
         assert!(matches!(kept, Err(KeepError::AlreadyPaired)), "{kept:?}");
         assert_eq!(token_at(&path).unwrap(), Some(token(TOKEN)));
     }
@@ -775,19 +813,31 @@ mod tests {
         // What a crashed writer left next to the config goes with the next write.
         let old = dir.join("local.toml.new.1.1");
         let fresh = dir.join("local.toml.new.1.2");
-        let other = dir.join("notes.toml.new.1.1");
-        for file in [&old, &fresh, &other] {
-            fs::write(file, "token").unwrap();
-        }
+        // Old as well, and not the agent's: they only start the same way.
+        let kept = [
+            "notes.toml.new.1.1",
+            "local.toml.new.backup",
+            "local.toml.new.1",
+            "local.toml.new.1.x",
+            "local.toml.new..2",
+            "local.toml.new.1.2.3",
+        ];
+        fs::write(&old, "token").unwrap();
+        fs::write(&fresh, "token").unwrap();
         dated(&old, -120);
-        dated(&other, -120);
+        for name in kept {
+            fs::write(dir.join(name), "mine").unwrap();
+            dated(&dir.join(name), -120);
+        }
         assert!(remove_token(&path).unwrap().had_token);
         assert!(!old.exists(), "an old half-written config was left");
         assert!(fresh.exists(), "a write that may be under way was removed");
-        assert!(
-            other.exists(),
-            "a file that is not the config's was removed"
-        );
+        for name in kept {
+            assert!(
+                dir.join(name).exists(),
+                "{name} is not the agent's to remove"
+            );
+        }
     }
 
     /// Many writers at once, each reading the file and writing it back.
@@ -944,5 +994,24 @@ mod tests {
         let kept = keep_token(&path, &other, &window);
         assert!(matches!(kept, Err(KeepError::AlreadyPaired)), "{kept:?}");
         assert_eq!(token_at(&path).unwrap(), Some(token(TOKEN)));
+    }
+
+    /// A pairing file that is there and cannot be read is an error, not a
+    /// closed pairing. A folder under its name stands in for such a file.
+    #[test]
+    fn a_pairing_file_that_cannot_be_read_is_not_a_closed_pairing() {
+        let dir = TempDir::new("config-unreadable");
+        let path = dir.join("local.toml");
+        assert_eq!(opening(&path).unwrap(), None, "no file: closed");
+        fs::write(pairing_file(&path), "not a pairing").unwrap();
+        assert_eq!(opening(&path).unwrap(), None, "junk: closed");
+        fs::remove_file(pairing_file(&path)).unwrap();
+
+        fs::create_dir(pairing_file(&path)).unwrap();
+        assert!(opening(&path).is_err());
+        assert!(super::window_exists(&path, "abcd").is_err());
+        let kept = keep_token(&path, &token(TOKEN), "abcd");
+        assert!(matches!(kept, Err(KeepError::Failed(_))), "{kept:?}");
+        assert!(close_window(&path, "abcd").is_err());
     }
 }

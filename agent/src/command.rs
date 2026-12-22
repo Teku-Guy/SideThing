@@ -152,15 +152,13 @@ fn git_warning(config: &Path) -> Option<String> {
 /// Open pairing for two minutes. Only this command does: the running agent
 /// offers a token to nobody until the person at the PC has asked for it.
 pub fn pair(config: &Path, now_ms: u64) -> Result<String, String> {
-    let paired = config::token_at(config)
-        .map_err(|error| format!("could not read {}: {error}", config.display()))?;
-    if paired.is_some() {
-        return Err(
-            "already paired: run side-agent-setup.exe unpair first, then pair again".to_string(),
-        );
-    }
-    config::open_pairing(config, now_ms)
-        .map_err(|error| format!("could not open pairing: {error}"))?;
+    // Whether a device is paired already is looked at inside, under the lock.
+    config::open_pairing(config, now_ms).map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => {
+            "already paired: run side-agent-setup.exe unpair first, then pair again".to_string()
+        }
+        _ => format!("could not open pairing for {}: {error}", config.display()),
+    })?;
     let mut said = "pairing is open for 2 minutes: connect the Car Thing and press its button \
                     when it asks to pair with this PC"
         .to_string();
@@ -177,8 +175,9 @@ pub fn unpair(config: &Path) -> Result<String, String> {
     let did = config::remove_token(config)
         .map_err(|error| format!("could not unpair {}: {error}", config.display()))?;
     Ok(match (did.had_token, did.closed_pairing) {
-        (true, _) => "unpaired: no new link is trusted from now on, until a device pairs again. \
-                      A link that is open right now is closed about 15 seconds from now at most"
+        (true, _) => "unpaired: no new login succeeds from now on, until a device pairs again. \
+                      A link that is open right now, or was at the last step of its login, is \
+                      closed about 15 seconds from now at most"
             .to_string(),
         (false, true) => "pairing is closed again: nothing was paired, and an offer that was \
                           out is taken back"
@@ -449,7 +448,9 @@ mod tests {
         assert!(!config::pairing_is_open(&path, now));
 
         fs::write(&path, "[agent\n").unwrap();
-        assert!(pair(&path, now).unwrap_err().contains("could not read"));
+        assert!(pair(&path, now)
+            .unwrap_err()
+            .contains("could not open pairing"));
         assert!(!config::pairing_is_open(&path, now));
     }
 
@@ -461,7 +462,7 @@ mod tests {
 
         let text = format!("[agent]\nrig = \"desktop\" # mine\ntoken = \"{TOKEN}\"\n");
         fs::write(&path, text).unwrap();
-        config::open_pairing(&path, 5).unwrap();
+        fs::write(config::pairing_file(&path), "5 abcd").unwrap();
         let said = unpair(&path).unwrap();
         assert!(said.starts_with("unpaired"), "{said}");
         assert!(!said.contains(TOKEN));

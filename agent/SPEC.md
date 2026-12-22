@@ -56,12 +56,19 @@ limit is not measured yet (guess). The programs are not code-signed.
   the config only after the device has accepted and proved it, only within 2
   minutes of the offer, only if the pairing it was offered in is still the open
   one, and never over another token; the same token proved on a second link
-  counts as stored. A link is trusted only if the token it proved is still the
-  stored one after the proof, so nothing becomes trusted once `unpair` has
-  returned. A pairing file that cannot be removed is an error, for `unpair` too
-  ("pairing may still be open"), and then no token is stored. Until then it is held in memory, until 2
-  minutes after the offer was sent, so a link lost in between is made good by
-  the device's next link. `side-agent-setup.exe unpair` removes the token and
+  counts as stored. An accepted token that is not stored yet is held in memory,
+  until 2 minutes after the offer was sent, so a link lost in between is made
+  good by the device's next link. A link is trusted only if the token it proved
+  is still the stored one after the proof, so no new login succeeds once
+  `unpair` has returned; a login that is at that last step at that instant can
+  still finish, and is closed by the 15-second check like any trusted link. A
+  pairing file that cannot be removed is an error, for `unpair` too ("pairing
+  may still be open"), and then no token is stored. When the token cannot be
+  written, the pairing is closed already and the accepted token is dropped:
+  the device is told `pairing_failed` and the person runs `pair` again. `pair`
+  refuses a config that holds a token, and looks under the lock. After a "no"
+  on the device no more offers are made in that pairing, also when its file
+  could not be removed. `side-agent-setup.exe unpair` removes the token and
   ends a pairing that is under way; so does running `pair` again. A link with
   an offer out is closed with `not_paired` within about a second of either (it
   looks once a second), an offer from a pairing that is no longer the open one
@@ -100,9 +107,13 @@ limit is not measured yet (guess). The programs are not code-signed.
   operating system's lock on a `local.toml.lock` file (`File::try_lock`, which
   needs Rust 1.89 or newer): it goes with its holder, so a crash leaves nothing
   to clean up, and nobody takes a lock that is held. A writer waits up to 2
-  seconds for it. The file stays, empty. `.new.` files older than a minute are
-  removed. Reads of the store for links are shared: one runs at a time and at
-  most one more waits, however many links ask; the token is written to a
+  seconds for it. The file stays, empty. `.new.<process>.<count>` files older than a
+  minute are removed, and no other file. Reads of the store for links are shared: one runs at a time and at
+  most one more waits, however many links ask. A link waits for one no longer
+  than for a frame (3 seconds before trust, 15 on a trusted link); a read that
+  fails or does not come back is tried once more, and then the link is told
+  `unavailable`, or closed if it was trusted. A pairing file that is there and
+  cannot be read is such a failure, not a closed pairing; the token is written to a
   `local.toml.new.<pid>.<n>` file, flushed to disk and moved over the old
   config, on a thread of its own. Nothing sets or checks who may write these
   files: under `%LOCALAPPDATA%` Windows lets only this person's programs, and a
@@ -127,7 +138,15 @@ from one of the PC's own addresses to a `listen` that is not loopback. A program
 running as the same user can also open pairing itself and read the token from
 the config. Untrusted places can still be taken by a peer that connects from
 many source addresses, or forges the device's. The link is not encrypted, and
-whatever relays a trusted link can read and change its frames.
+whatever relays a trusted link can read and change its frames. A program that
+takes the offer accepts it itself, so nobody is asked on the Car Thing: the
+press protects the device, not the PC.
+
+What the config file does not get: replacing the config writes a new file and
+moves it over the old one, so an access list somebody set on the old file by
+hand is not kept; the new file has the folder's. The lock is between the
+agent's own programs only: an editor that saves the config at the same moment
+as the agent writes a token can lose one of the two changes.
 
 - Media: Windows media sessions (GSMTC, `Windows.Media.Control`) for title, timeline, play/pause, skip, seek. Per-app volume via Core Audio.
 - Stats: CPU/RAM (Win32), GPUs via NVML (all rigs are NVIDIA), CPU package power (may need elevation, guess).
