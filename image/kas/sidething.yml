@@ -1,30 +1,24 @@
-# Side Thing image, first boot (#25).
+# Side Thing image (#25, #26).
 #
-# The board support (kernel, U-Boot, partition layout, USB gadget, flashthing
-# zip) comes from yocto-superbird's meta-superbird layer, pinned to the same
-# commit Nocturne pins. It is referenced, never copied: see
-# docs/research/flash-licences.md. The includes/repos layout follows Nocturne's
-# image/kas/nocturne.yml. Run kas from image/: paths resolve against it.
+# The board support (kernel, U-Boot, partition layout, USB gadget, Chromium
+# kiosk launcher, flashthing zip) comes from yocto-superbird's meta-superbird
+# layer, pinned to the same commit Nocturne pins. It is referenced, never
+# copied: see docs/research/flash-licences.md. The includes/repos layout
+# follows Nocturne's image/kas/nocturne.yml. Run kas from image/: paths
+# resolve against it.
+#
+# Our distro, images and recipes live in meta-sidething.
 header:
   version: 18
   includes:
     - repo: yocto-superbird
       file: kas/superbird.yml
 
-distro: superbird
+distro: sidething
 machine: superbird
 
 target:
   - superbird-bsp-image
-
-local_conf_header:
-  sidething-identity: |
-    SUPERBIRD_HOSTNAME = "sidething"
-    SUPERBIRD_MDNS_SERVICE_NAME = "Side Thing"
-    # A configfs directory name, used unquoted by the board layer: no spaces.
-    SUPERBIRD_USB_GADGET_NAME = "sidething"
-    SUPERBIRD_USB_GADGET_PRODUCT = "Side Thing"
-    SUPERBIRD_USB_GADGET_MANUFACTURER = "Side Thing"
 
 repos:
   yocto-superbird:
