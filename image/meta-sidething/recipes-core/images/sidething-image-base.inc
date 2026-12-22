@@ -29,12 +29,33 @@ BAD_RECOMMENDATIONS += " \
     weston-init \
 "
 
-# Root is a read-only ext4 that wic builds straight into both A/B slots.
-# The slot size is fixed, so wic fails the build if the root filesystem
-# outgrows SUPERBIRD_ROOT_PART_SIZE.
-IMAGE_FSTYPES = "wic"
+# Root is a read-only ext4. It is built twice from the same files: wic builds
+# it into both A/B slots of the disk image, and the plain .ext4 is what an
+# update bundle writes into one slot (see recipes-sidething/sidething-update).
+IMAGE_FSTYPES = "wic ext4"
 WKS_FILE = "superbird-mainline.wks.in"
+
+# A filesystem that is never written needs no journal and no blocks held back
+# for root, and 16 KiB per inode still leaves about four times the inodes the
+# image uses. That gives roughly 24 MiB of the fixed slot back to files.
+SIDETHING_ROOT_MKFS_OPTS = "-i 16384 -m 0 -O ^has_journal"
+EXTRA_IMAGECMD:ext4 = "${SIDETHING_ROOT_MKFS_OPTS}"
+
+# The board layer's partition layout puts this variable straight after
+# "--fstype=" on the two root lines and has no setting for mkfs options, so
+# the options ride in behind the type. wic passes them to mkfs.ext4 in place
+# of its own defaults, which is why -F is repeated here. If the board layer
+# ever uses the variable anywhere else, this needs our own layout file.
+SUPERBIRD_WKS_ROOTFS_FSTYPE = "ext4 --mkfs-extraopts='-F ${SIDETHING_ROOT_MKFS_OPTS}'"
+
+# The plain .ext4 is exactly one slot big, so an update lays down the same
+# size of filesystem a full flash does, and the build stops if the files no
+# longer fit. (wic makes the same check for the disk image.)
+SIDETHING_ROOT_SLOT_KIB = "${@int(d.getVar('SUPERBIRD_ROOT_PART_SIZE')) * 1024}"
 IMAGE_OVERHEAD_FACTOR = "1.0"
+IMAGE_ROOTFS_EXTRA_SPACE = "0"
+IMAGE_ROOTFS_SIZE = "${SIDETHING_ROOT_SLOT_KIB}"
+IMAGE_ROOTFS_MAXSIZE = "${SIDETHING_ROOT_SLOT_KIB}"
 
 # The partition layout pulls these in from the deploy folder.
 do_image_wic[depends] += " \
