@@ -1,43 +1,63 @@
 #!/bin/sh
-# Finish the USB gadget on an image that has no adbd.
+# Finish the USB gadget when ADB is switched off.
 #
 # superbird-usb-gadget has already built the gadget in configfs with two
 # functions, ncm.usb0 and ffs.adb, linked into config c.1, and has left it
 # unbound: a FunctionFS function cannot be bound until its daemon has opened
-# it, and no daemon will. So unlink and remove the ADB function, then bind
-# what is left (the network link) to the USB controller.
+# it, and adbd's unit normally does the bind once it has. With ADB off no
+# daemon will, so take the ADB function out and bind what is left (the
+# network link) to the USB controller.
 #
 # The names c.1, ffs.adb and /dev/usb-ffs/adb are the board layer's. If it
-# renames them this script fails, and the device has no USB link until it is
-# fixed and reflashed.
+# renames them this script fails and the unit gives up after a few tries;
+# image/README.md says what that means on each image.
 set -eu
 
 gadget=/sys/kernel/config/usb_gadget/@GADGET@
-ffs_mount=/dev/usb-ffs/adb
+adb_function=$gadget/functions/ffs.adb
+adb_link=$gadget/configs/c.1/ffs.adb
+adb_ffs=/dev/usb-ffs/adb
 
-if [ ! -d "$gadget" ]; then
-    echo "sidething-usb-ncm: no gadget at $gadget" >&2
+log() {
+    echo "sidething-usb-ncm: $*"
+}
+
+if ! [ -d "$gadget" ]; then
+    log "no gadget at $gadget" >&2
     exit 1
 fi
 
-if [ -n "$(cat "$gadget/UDC")" ]; then
-    echo "sidething-usb-ncm: gadget is already bound"
+bound=
+IFS= read -r bound < "$gadget/UDC" || true
+if [ -n "$bound" ]; then
+    log "gadget is already bound to $bound"
     exit 0
 fi
 
-if mountpoint -q "$ffs_mount"; then
-    umount "$ffs_mount"
+# Each step is skipped if an earlier run already did it, so a restart after
+# a failed bind starts cleanly.
+if mountpoint -q "$adb_ffs"; then
+    umount "$adb_ffs"
 fi
-rm -f "$gadget/configs/c.1/ffs.adb"
-if [ -d "$gadget/functions/ffs.adb" ]; then
-    rmdir "$gadget/functions/ffs.adb"
+if [ -L "$adb_link" ]; then
+    rm "$adb_link"
+fi
+if [ -d "$adb_function" ]; then
+    rmdir "$adb_function"
 fi
 
-udc=$(ls /sys/class/udc | head -n 1)
-if [ -z "$udc" ]; then
-    echo "sidething-usb-ncm: no USB device controller" >&2
+# The Car Thing has one USB device controller: take the first one there is.
+controller=
+for path in /sys/class/udc/*; do
+    if [ -e "$path" ]; then
+        controller=${path##*/}
+        break
+    fi
+done
+if [ -z "$controller" ]; then
+    log "no USB device controller" >&2
     exit 1
 fi
 
-printf '%s' "$udc" > "$gadget/UDC"
-echo "sidething-usb-ncm: bound $udc with the network function only"
+printf '%s' "$controller" > "$gadget/UDC"
+log "bound $controller with the network function only"

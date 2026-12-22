@@ -1,7 +1,7 @@
 SUMMARY = "Side Thing runtime"
 DESCRIPTION = "What every Side Thing image carries: the board runtime, the \
-Wayland compositor, the Chromium kiosk, the page it opens and our state \
-directory. device-core joins this group with #28."
+Wayland compositor, the Chromium kiosk, the page it opens, our state \
+directory and the USB link without ADB. device-core joins this group with #28."
 LICENSE = "GPL-3.0-only"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 
@@ -29,17 +29,14 @@ RDEPENDS:${PN} += " \
     chromium-kiosk \
 "
 
-# Updates: the board layer's script that installs a .swu into the slot that
-# is not running. It brings in swupdate-client. The runtime group above
-# already carries SWUpdate itself; our drop-in closes its sockets to
-# everyone but root.
-RDEPENDS:${PN} += " \
-    superbird-ota \
-    sidething-swupdate-socket \
-"
+# SWUpdate comes with the runtime group above. v1 ships no update path
+# (image/README.md, "Updates that keep data"), but the daemon is there, so
+# our drop-in keeps its control sockets to root.
+RDEPENDS:${PN} += "sidething-swupdate-socket"
 
 # Ours.
 RDEPENDS:${PN} += " \
     sidething-placeholder-ui \
     sidething-state-dirs \
+    sidething-usb-ncm \
 "

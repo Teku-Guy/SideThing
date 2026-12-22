@@ -1,10 +1,11 @@
-SUMMARY = "Bring the USB link up without ADB"
+SUMMARY = "Bring the USB network link up when ADB is switched off"
 DESCRIPTION = "The board layer's USB gadget has two functions, the CDC-NCM \
 network link and ADB, and it leaves the last step (binding the gadget to the \
-USB controller) to adbd's unit. An image without adbd would have no USB link \
-at all. This unit takes the ADB function out of the gadget and does the bind \
-itself. Only for images that ship without adbd; it does nothing where \
-/etc/usb-debugging-enabled exists."
+USB controller) to adbd's unit. With ADB switched off there would be no USB \
+link at all. This unit takes the ADB function out of the gadget and does the \
+bind itself. It is in both images and does nothing while \
+/etc/usb-debugging-enabled exists, so the dev image as built still binds \
+through adbd; on the dev image it can be rehearsed (see image/README.md)."
 LICENSE = "GPL-3.0-only"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 

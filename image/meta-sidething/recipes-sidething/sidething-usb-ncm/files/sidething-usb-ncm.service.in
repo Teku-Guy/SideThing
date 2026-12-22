@@ -1,14 +1,24 @@
 [Unit]
-Description=Bring the USB link up without ADB
+Description=Bring the USB network link up with ADB switched off
 Requires=superbird-usb-gadget.service
 After=superbird-usb-gadget.service
-# Where ADB is switched on, its unit binds the gadget. Stay out of the way.
+# Where ADB is switched on (the dev image as built), adbd's unit binds the
+# gadget, exactly as on the board layer's own images. Stay out of the way.
 ConditionPathExists=!/etc/usb-debugging-enabled
+# Up to five tries, two seconds apart (see Restart= below).
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
+# oneshot with RemainAfterExit, like superbird-usb-gadget.service: the unit
+# stays active once the link is bound. systemd allows Restart=on-failure for
+# oneshot units (only always and on-success are refused), and the script
+# skips any step an earlier try already did.
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=@LIBEXECDIR@/sidething-usb-ncm
+Restart=on-failure
+RestartSec=2s
 
 [Install]
 WantedBy=multi-user.target
