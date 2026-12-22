@@ -4,6 +4,7 @@ Run from the repo root:  python -m unittest discover -s tools/superbird/tests
 """
 import hashlib
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 import raw_capture as rc  # noqa: E402
-from fake_device import FakeCarThing, FakeEmmc  # noqa: E402
+from fake_device import FakeCarThing, FakeEmmc, FakeSoc  # noqa: E402
 
 # The expected-file list of docs/research/yocto-way-back.md, section 1: the table under "What to
 # save, and where to put it", which is also the list of `grab` lines in method B and of `check`
@@ -114,16 +115,37 @@ class Base(unittest.TestCase):
         with open(os.path.join(self.folder, 'SHA256SUMS'), 'rb') as handle:
             self.assertEqual(handle.read(), ''.join(sorted(sums, key=lambda line: line.split('  ')[1])).encode())
 
-    def assert_failed_safely(self, fake, code, alive=True):
+    def ledger(self):
+        return rc.Ledger.load(rc.ledger_path(self.folder))
+
+    def assert_failed_safely(self, fake, code, alive=True, go_on=None, changed=()):
+        """A stopped run: no SHA256SUMS, every file is unfinished or in the ledger with its hash, the
+        ledger says how the session ended, and the person is told the truth about going on."""
         self.assertEqual(code, 1, self.text())
         self.assertIn('STOPPED: this capture is not usable', self.text())
         self.assertIn('unplug the Car Thing for ten seconds', self.text())
         self.assertNotIn('selected again', self.text())      # never claimed after an error
+        self.assertNotIn('ALL OK', self.text())
         self.assertIn('whatever was printed above', self.text())
         if os.path.isdir(self.folder):
             self.assertIn('no SHA256SUMS', self.text())
+            recorded = {r['name']: r['sha256'] for r in self.ledger().of('file')}
             for name in os.listdir(self.folder):
-                self.assertTrue(name.endswith('.partial'), f'{name} looks complete after a failure')
+                if name.endswith('.partial'):
+                    self.assertNotIn(name[:-8], recorded)
+                    continue
+                self.assertIn(name, recorded, f'{name} looks complete after a failure and no ledger line says so')
+                if name in changed:
+                    continue
+                with open(os.path.join(self.folder, name), 'rb') as handle:
+                    self.assertEqual(hashlib.sha256(handle.read()).hexdigest(), recorded[name])
+            ends = self.ledger().of('session-end')
+            self.assertEqual(len(ends), len(self.ledger().of('session')))
+            can_go_on = ends[-1]['outcome'] != 'stopped'
+            self.assertEqual('TO GO ON' in self.text(), can_go_on, self.text())
+            self.assertEqual('cannot be gone on with' in self.text(), not can_go_on, self.text())
+            if go_on is not None:
+                self.assertEqual(can_go_on, go_on, ends[-1])
         self.assertEqual(fake.commands()[-1], 'mmc dev 1 0', 'the last command must select the user area')
         if alive:
             self.assertEqual(fake.selected, 0)
@@ -182,7 +204,7 @@ class Geometry(unittest.TestCase):
 class AllowList(unittest.TestCase):
     def link(self, boot=4096, size=END):
         self.fake = FakeCarThing(FakeEmmc(size, boot))
-        return rc.ReadOnlyLink(self.fake, boot, size)
+        return rc.ReadOnlyLink(self.fake, boot, size, 'control')
 
     FORBIDDEN = (
         'mmc write 0x13000000 0x0 0x1000', 'mmc write 0x13000000 0 0x1000', 'mmc erase 0x0 0x1000', 'mmc erase',
@@ -380,7 +402,7 @@ class AllowList(unittest.TestCase):
 
     def test_ram_is_read_in_pieces_of_at_most_64_bytes(self):
         fake = FakeCarThing(FakeEmmc(END, 4096), mem_block=64)
-        link = rc.ReadOnlyLink(fake, 4096, END)
+        link = rc.ReadOnlyLink(fake, 4096, END, 'control')
         data = link.read_ram(0x13000040, 1000)
         self.assertEqual(data, bytes(fake.ram[0x40:0x40 + 1000]))
         self.assertEqual(fake.log, [('mem', 0x13000040 + at, min(64, 1000 - at)) for at in range(0, 1000, 64)])
@@ -516,8 +538,11 @@ class FullCapture(Base):
                  and not entry[1].endswith(' 0x1')]      # the reads around the boot selects are not saved
         for index in reads:
             count = int(fake.log[index][1].split(' ')[4], 16)
-            self.assertEqual(fake.log[index + 1], ('mem', 0x13000000, count * 512))
-        self.assertEqual(sum(1 for entry in fake.log if entry[0] == 'mem'), len(reads) + 2 + 2)
+            pieces = [('large', 0x13000000 + at, min(0x10000, count * 512 - at)) for at in range(0, count * 512, 0x10000)]
+            self.assertEqual(fake.log[index + 1:index + 1 + len(pieces)], pieces)
+        self.assertEqual(sum(length for what, _, length in (e for e in fake.log if e[0] != 'bulk')),
+                         sum(sectors for _, _, _, sectors in files) * 512 + (2 + 2) * 512)
+        self.assertFalse([entry for entry in fake.log if entry[0] == 'mem'])      # bulk is the default
 
     def test_realistic_contents_zeros_and_identical_boot_partitions(self):
         # Gaps and most of the first 36 MiB are zeros, as on a stock device (guess), and both boot
@@ -620,52 +645,134 @@ class Notes(Base):
 
 
 class RealTransport(unittest.TestCase):
-    """UsbTransport against a stub of pyamlboot's AmlogicSoC: what is passed on, and nothing else."""
-
-    class Soc:
-        def __init__(self):
-            self.calls = []
-
-        def bulkCmd(self, command, read_status=True, timeout=None):
-            self.calls.append(('bulkCmd', command, read_status, timeout))
-            import array
-            return array.array('B', b'success' + bytes(505))
-
-        def readSimpleMemory(self, address, length):
-            self.calls.append(('readSimpleMemory', address, length))
-            import array
-            return array.array('B', bytes(range(length)))
-
-        def __getattr__(self, name):
-            raise AssertionError(f'UsbTransport used AmlogicSoC.{name}')
+    """UsbTransport against the fake's USB requests (FakeSoc, FakeUsbDev): what goes on the wire."""
 
     def setUp(self):
         self.pause, rc.BULK_PAUSE_S = rc.BULK_PAUSE_S, 0
         self.addCleanup(setattr, rc, 'BULK_PAUSE_S', self.pause)
+        self.thing = FakeCarThing(FakeEmmc(END, 4096))
+        self.soc = FakeSoc(self.thing)
+        self.usb = rc.UsbTransport(self.soc)
 
-    def test_bulk_command_and_memory_read_are_passed_on_unchanged(self):
-        soc = self.Soc()
-        usb = rc.UsbTransport(soc)
-        self.assertEqual(usb.mem_block, 64)
-        reply = usb.bulk_cmd('mmc dev 1 0')
+    def test_constants(self):
+        self.assertEqual((self.pause, rc.BULK_REPLY_TIMEOUT_MS, rc.CONTROL_TIMEOUT_MS, rc.BULK_READ_TIMEOUT_MS),
+                         (0.2, 5000, 5000, 10000))
+        self.assertEqual((self.usb.mem_block, self.usb.large_block, rc.LARGE_PIECE_BYTES), (64, 0x10000, 0x4000))
+        self.assertEqual(rc.READ_REQUESTS, ((0xc0, 0x02), (0x40, 0x12)))
+        self.assertEqual(rc.BULK_IN_ENDPOINT, 0x81)
+
+    def test_bulk_command_goes_through_pyamlboot_with_a_timeout(self):
+        reply = self.usb.bulk_cmd('mmc dev 1 0')
         self.assertEqual((type(reply), reply), (bytes, b'success' + bytes(505)))
-        data = usb.read_mem(0x13000040, 64)
+        self.assertEqual(self.soc.dev.requests, [(0x40, 0x34, 0, 2, 'mmc dev 1 0\0', None)])
+        self.assertEqual(self.soc.dev.reads, [(0x81, 512, 5000)])
+
+    def test_control_read_is_request_2_with_a_timeout(self):
+        self.thing.ram[0x40:0x80] = bytes(range(64))
+        data = self.usb.read_mem(0x13000040, 64)
         self.assertEqual((type(data), data), (bytes, bytes(range(64))))
-        self.assertEqual(usb.read_mem(0x131fffe0, 32), bytes(range(32)))
-        self.assertEqual(soc.calls, [('bulkCmd', 'mmc dev 1 0', True, 5000), ('readSimpleMemory', 0x13000040, 64),
-                                     ('readSimpleMemory', 0x131fffe0, 32)])
-        self.assertEqual((self.pause, rc.BULK_REPLY_TIMEOUT_MS), (0.2, 5000))
+        self.assertEqual(self.usb.read_mem(0x131fffe0, 32), bytes(self.thing.ram[-32:]))
+        self.assertEqual(self.soc.dev.requests, [(0xc0, 0x02, 0x1300, 0x0040, 64, 5000),
+                                                 (0xc0, 0x02, 0x131f, 0xffe0, 32, 5000)])
+        self.assertEqual(self.soc.dev.reads, [])
+        for length in (0, 65, 512, -1):
+            with self.assertRaises(rc.Refused):
+                self.usb.read_mem(0x13000000, length)
+        self.assertEqual(len(self.soc.dev.requests), 2)
+
+    def test_bulk_read_is_request_0x12_and_reads_from_the_bulk_endpoint(self):
+        self.thing.bulk_cmd('mmc dev 1 0')
+        self.thing.bulk_cmd('mmc read 0x13000000 0x100 0x1000')
+        data = self.usb.read_large(0x13008000, 0x10000)
+        self.assertEqual((type(data), data), (bytes, self.thing.emmc.read(0, 0x100 + 64, 128)))
+        self.assertEqual(self.soc.dev.requests, [
+            (0x40, 0x12, 512, 128, struct.pack('<IIII', 0x13008000, 0x10000, 0, 0), 5000)])
+        self.assertEqual(self.soc.dev.reads, [(0x81, 0x4000, 10000)] * 4)
+        self.assertEqual(self.usb.read_large(0x131ffe00, 512), self.thing.emmc.read(0, 0x100 + 4095, 1))
+        self.assertEqual(self.soc.dev.reads[-1], (0x81, 512, 10000))
+        self.assertEqual(self.usb.read_large(0x13000000, 0x4200), self.thing.emmc.read(0, 0x100, 33))
+        self.assertEqual(self.soc.dev.reads[-2:], [(0x81, 0x4000, 10000), (0x81, 512, 10000)])
+        for length in (0, 1, 511, 513, 0x10200, -512):
+            with self.assertRaises(rc.Refused):
+                self.usb.read_large(0x13000000, length)
+        self.assertEqual(len(self.soc.dev.requests), 3)
+        self.assertEqual(self.thing.forbidden, [])
+
+    def test_no_other_usb_request_can_be_sent(self):
+        # Every request number the vendor program knows (usb_pcd.c), in both directions. Only the
+        # two that read RAM get past _control(); 0x11, write large memory, is the neighbour of 0x12.
+        known = (0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x11, 0x12, 0x20, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
+                 0x50, 0x60)
+        sent = []
+        for request_type in (0x40, 0xc0, 0x41, 0x21, 0x00, 0x80):
+            for request in known:
+                try:
+                    self.usb._control(request_type, request, 0x1300, 0,
+                                      16 if request_type & 0x80 else struct.pack('<IIII', 0x13000000, 512, 0, 0))
+                    sent.append((request_type, request))
+                except rc.Refused:
+                    pass
+        self.assertEqual(sent, [(0x40, 0x12), (0xc0, 0x02)])
+        self.assertEqual([r[:2] for r in self.soc.dev.requests], sent)
+        self.assertEqual(self.thing.forbidden, [])
+
+    def test_the_fake_would_notice_a_write_request(self):
+        before = bytes(self.thing.ram)
+        self.soc.dev.ctrl_transfer(0x40, 0x11, 512, 1, struct.pack('<IIII', 0x13000000, 512, 0, 0))
+        self.soc.dev.write(0x02, b'X' * 512)
+        self.soc.dev.ctrl_transfer(0x40, 0x01, 0x1300, 0x0200, b'Y' * 64)
+        self.soc.dev.ctrl_transfer(0x40, 0x05, 0x1300, 0, b'')
+        self.assertEqual(len(self.thing.forbidden), 4)
+        self.assertEqual(bytes(self.thing.ram), b'X' * 512 + b'Y' * 64 + before[576:])
+
+    def test_a_short_bulk_read_is_a_short_total_and_stops(self):
+        link = rc.ReadOnlyLink(self.usb, 4096, END)
+        self.soc.dev.short_at = 3
+        with self.assertRaises(rc.DeviceError) as caught:
+            link.read_ram(0x13000000, 0x20000)
+        self.assertNotIsInstance(caught.exception, rc.UsbFailure)
+        self.assertIn('short read of RAM at 0x13000000: 49151 bytes, not 65536', str(caught.exception))
+        self.assertEqual(len(self.soc.dev.reads), 3)             # nothing more was asked for
+        self.assertEqual(len(self.soc.dev.requests), 1)
+
+    def test_a_timeout_ends_everything_and_nothing_is_sent_twice(self):
+        for where in (('control', 2), ('read', 6)):
+            with self.subTest(where=where):
+                self.setUp()
+                link = rc.ReadOnlyLink(self.usb, 4096, END)
+                self.soc.dev.timeout_at = where
+                with self.assertRaises(rc.UsbFailure):
+                    link.read_ram(0x13000000, 0x20000)
+                self.assertEqual((len(self.soc.dev.requests), len(self.soc.dev.reads)), (2, 4 if where[0] == 'control' else 6))
+                with self.assertRaises(rc.UsbFailure):
+                    link.send('mmc dev 1 0')                     # dead, as after the real timeout
+                with self.assertRaises(rc.UsbFailure):
+                    link.read_ram(0x13000000, 512)
+
+    def test_a_timeout_in_a_control_read_too(self):
+        link = rc.ReadOnlyLink(self.usb, 4096, END, 'control')
+        self.soc.dev.timeout_at = ('control', 5)
+        with self.assertRaises(rc.UsbFailure) as caught:
+            link.read_ram(0x13000000, 512)
+        self.assertIn('reading RAM at 0x13000100 failed on USB', str(caught.exception))
+        self.assertEqual(len(self.soc.dev.requests), 5)
 
     def test_a_capture_through_the_real_transport_class(self):
-        soc = self.Soc()
-        fake = FakeCarThing(FakeEmmc(END, 4096), mem_block=64)
-        soc.bulkCmd = lambda command, read_status=True, timeout=None: fake.bulk_cmd(command)
-        soc.readSimpleMemory = fake.read_mem
-        link = rc.ReadOnlyLink(rc.UsbTransport(soc), 4096, END)
-        link.send('mmc dev 1 2')
-        link.send('mmc read 0x13000000 0x10 0x2')
-        self.assertEqual(link.read_ram(0x13000000, 1024), fake.emmc.read(2, 16, 2))
-        self.assertEqual(fake.log[2:], [('mem', 0x13000000 + at, 64) for at in range(0, 1024, 64)])
+        for ram_read, requests in (('bulk', {(0x40, 0x34), (0x40, 0x12)}), ('control', {(0x40, 0x34), (0xc0, 0x02)})):
+            with self.subTest(ram_read=ram_read), tempfile.TemporaryDirectory() as tmp:
+                self.setUp()
+                folder = os.path.join(tmp, 'capture')
+                lines = []
+                code = rc.main(['--boot', '4096', '--end', str(END), '--size', str(END), '--ram-read', ram_read,
+                                '--only', 'boot0.raw,boot1.raw', folder],
+                               open_device=lambda: self.usb, say=lines.append)
+                self.assertEqual(code, 0, lines)
+                for name, hwpart in (('boot0.raw', 1), ('boot1.raw', 2)):
+                    with open(os.path.join(folder, name), 'rb') as handle:
+                        self.assertEqual(handle.read(), self.thing.emmc.read(hwpart, 0, 4096))
+                self.assertEqual({r[:2] for r in self.soc.dev.requests}, requests)
+                self.assertEqual({r[0] for r in self.soc.dev.reads}, {0x81})
+                self.assertEqual((self.thing.forbidden, self.thing.emmc.writes), ([], []))
 
 
 class OnlyMode(Base):
@@ -682,7 +789,7 @@ class OnlyMode(Base):
     def test_boot_only_enters_from_the_user_area_and_sends_no_key(self):
         emmc = FakeEmmc(END, 8192)
         fake = FakeCarThing(emmc, mem_block=64)
-        self.assertEqual(self.run_main(fake, '--only', 'boot1.raw', boot=8192), 0, self.text())
+        self.assertEqual(self.run_main(fake, '--only', 'boot1.raw', '--ram-read', 'control', boot=8192), 0, self.text())
         self.assert_files_equal_emmc(emmc, [('boot1.raw', 2, 0, 8192)])
         self.assertEqual(fake.commands(), ['mmc dev 1 0', 'mmc read 0x13000000 0x2000 0x1',
                                            'mmc dev 1 2', 'mmc read 0x13000000 0x2000 0x1',
@@ -941,8 +1048,10 @@ class FailClosed(Base):
                     fake = FakeCarThing(FakeEmmc(END, 4096))
                     fake.add_fault(kind, starts_with, nth=nth)
                     code = self.run_main(fake, '--only', self.ONLY)
-                    self.assert_failed_safely(fake, code, alive=kind != 'usb')
+                    self.assert_failed_safely(fake, code, alive=kind != 'usb', go_on=kind in ('usb', 'interrupt'))
                     self.assertFalse(os.path.exists(os.path.join(self.folder, 'SHA256SUMS')))
+                    self.assertEqual(self.ledger().of('session-end')[0]['outcome'],
+                                     {'usb': 'usb-lost', 'interrupt': 'interrupted'}.get(kind, 'stopped'))
 
     def test_memory_read_failures(self):
         for kind in ('short', 'usb', 'interrupt'):
@@ -951,9 +1060,29 @@ class FailClosed(Base):
                     self.setUp()
                     fake = FakeCarThing(FakeEmmc(END, 4096), mem_block=64)
                     fake.add_fault(kind, memory=True, nth=nth)
-                    code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw')
-                    self.assert_failed_safely(fake, code, alive=kind != 'usb')
+                    code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw', '--ram-read', 'control')
+                    self.assert_failed_safely(fake, code, alive=kind != 'usb', go_on=kind != 'short')
                     self.assertEqual(sum(1 for entry in fake.log if entry[0] == 'mem'), nth)
+
+    def test_bulk_memory_read_failures(self):
+        # 1 and 2 look at the buffer, 3 reads the sector the user area must have, 4 to 35 are boot0,
+        # 37 to 68 boot1: a timeout, a short count and Ctrl+C at the first, a middle and the last piece.
+        for kind in ('short', 'usb', 'interrupt'):
+            for nth in (1, 2, 3, 4, 20, 35, 36, 37, 68):
+                with self.subTest(kind=kind, nth=nth):
+                    self.setUp()
+                    fake = FakeCarThing(FakeEmmc(END, 4096))
+                    fake.add_fault(kind, memory=True, nth=nth)
+                    code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw')
+                    self.assert_failed_safely(fake, code, alive=kind != 'usb', go_on=kind != 'short')
+                    memory = [entry for entry in fake.log if entry[0] != 'bulk']
+                    self.assertEqual((len(memory), {entry[0] for entry in memory}), (nth, {'large'}))
+                    self.assertEqual(sorted(os.listdir(self.folder)),
+                                     [] if nth <= 3 else ['boot0.raw.partial'] if nth <= 35 else
+                                     ['boot0.raw'] if nth == 36 else ['boot0.raw', 'boot1.raw.partial'])
+                    if kind == 'usb':       # the device is dead: nothing was tried again but the last select
+                        self.assertEqual(fake.log[-2][0], 'large')
+                        self.assertIn('did not get through', self.text())
 
     def test_select_that_fails_is_never_followed_by_a_read(self):
         fake = FakeCarThing(FakeEmmc(END, 4096))
@@ -966,7 +1095,9 @@ class FailClosed(Base):
         fake.add_fault('failed', 'mmc dev 1 0', nth=2, forever=True)      # the first one starts the run
         code = self.run_main(fake, '--only', 'boot0.raw')
         self.assertEqual(code, 1)
-        self.assertEqual(os.listdir(self.folder), ['boot0.raw.partial'])
+        self.assertEqual(os.listdir(self.folder), ['boot0.raw'])      # read and recorded, and still no capture
+        self.assertEqual([r['outcome'] for r in self.ledger().of('session-end')], ['stopped'])
+        self.assertFalse(self.ledger().of('complete'))
         self.assertEqual(fake.commands()[-2:], ['mmc dev 1 0', 'mmc dev 1 0'])
         self.assertIn('did not get through', self.text())
         self.assertNotIn('ALL OK', self.text())
@@ -978,7 +1109,7 @@ class FailClosed(Base):
 
         def send(link, text):
             if text == 'mmc dev 1 2':
-                with open(os.path.join(folder, 'boot0.raw.partial'), 'r+b') as handle:
+                with open(os.path.join(folder, 'boot0.raw'), 'r+b') as handle:
                     handle.write(b'X')
             real_send(link, text)
         rc.ReadOnlyLink.send = send
@@ -986,7 +1117,7 @@ class FailClosed(Base):
             code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw')
         finally:
             rc.ReadOnlyLink.send = real_send
-        self.assert_failed_safely(fake, code)
+        self.assert_failed_safely(fake, code, go_on=False, changed=('boot0.raw',))
         self.assertIn('different hash', self.text())
 
     def test_a_rename_that_fails_midway_is_reported_truthfully(self):
@@ -1006,6 +1137,8 @@ class FailClosed(Base):
             os.rename = real_rename
         self.assertEqual(code, 1)
         self.assertEqual(sorted(os.listdir(self.folder)), ['boot0.raw', 'boot1.raw.partial'])
+        self.assertEqual([r['name'] for r in self.ledger().of('file')], ['boot0.raw'])   # nothing claims boot1
+        self.assertEqual(self.ledger().of('session-end')[0]['outcome'], 'pc-error')
         self.assertIn('is not a capture: it has no SHA256SUMS', self.text())
         self.assertIn('whatever its files are called', self.text())
         self.assertNotIn('ALL OK', self.text())
