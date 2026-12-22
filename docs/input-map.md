@@ -24,16 +24,18 @@ There is also `event2`, name `aml_vkeypad`, with one key (`KEY_POWER`, 116). Not
 ## What Chromium receives
 
 The UI from the screens PR was loaded in the kiosk's Chromium 120 (under Xorg) while the owner used the controls.
-Only the core's log was kept, so this is what it shows:
+Two sources: the core's log, and what the owner saw on the screen and reported afterwards.
 
+- Buttons 1 to 4 arrive as keys: the owner saw each one switch to its tab, 1 to 4. The UI does that on the keys `1` to `4`.
+- A hold works: the owner saw holding button 2 start the timer, and the log has Pomodoro Start.
+- The dial turn arrives as wheel events with the sign the UI expects: the owner saw the volume go up turning right and
+  down turning left, and the log has `media.command`. Which wheel axis Chromium uses was not recorded
+  (guess: horizontal, from `REL_HWHEEL`).
 - Touch works: the log has Pomodoro Skip and Reset, which the UI sends only when its on-screen buttons are tapped.
-- The dial reaches the page: the log has `media.command`, which the UI sends only for a dial turn (a wheel event) or a
-  dial press (`Enter`). The log does not say which, so each one alone is a (guess).
-- Buttons 1 to 4 arriving as the keys `1` to `4`, `m` for settings and `Escape` for back: (guess), from the kernel codes.
-  The log has Pomodoro Start and Pause, but the on-screen buttons send those too. The owner reported that every control
-  did something on screen; which screen action each one caused was not written down.
-- Wheel axis and sign for a turn to the right: not recorded (guess: horizontal, positive to the right).
+- The settings button does something: the owner saw "the 5th button" go "to the last tab". The UI maps both `m` and
+  `Escape` to "back", so that fits going back to the tab shown before, but whether it was that or the fourth tab was not checked (guess).
+- The dial press was seen by the kernel (`KEY_ENTER`); that the page gets it as `Enter` is a (guess). Its action,
+  play/pause, shows nothing on screen yet.
+- The back button by the dial was not checked on its own (guess: `Escape`).
 
-The UI loads and takes touch on the device. Whether its desktop key handling covers every control still needs a check:
-the UI's footer shows the last input it saw (`key 1`, `dial right`, `touch x,y`), so pressing each control once and
-noting the footer and the screen would settle it.
+So the UI runs on the device with its desktop key handling, before `device-core` reads `/dev/input` itself.
