@@ -18,8 +18,9 @@ flash writes. Our own archive can be flashed again from it. And the owner's own 
 flash overwrites that matters, so this unit can be put back as it was backed up without
 any third-party file. That way back has not been run: the raw copies and a small
 restore folder have to be made and checked first. Terbium's factory archive is
-optional, and for this unit it is blocked by an open question. Nothing here has been
-proven on this device.**
+an optional second route: this unit already runs that archive's first stage when it is sent
+over USB, but nobody has started it from the eMMC here, or run the archive over burn mode.
+No flash or restore of our image has been run on this device.**
 
 ### State of the routes
 
@@ -28,7 +29,7 @@ proven on this device.**
 | Flash our image again after a failed flash | proven by upstream on hardware (fip-tools wiped the user area and re-flashed from USB; one flashthing user did exactly this after a failed flash). Not on this unit, not from Windows | check D: `flashthing-cli` answers from the flashing PC |
 | **Back to the owner's backup (the main way back)** | inferred, from parts that are each documented or done. A flashthing restore folder puts back `reserved` (partition table and key area included), the user-area bootloader and both boot partitions from the owner's own files, using the same two step types our flash uses; then `superbird-tool --restore_device`, which this project already ran on this device, puts back the rest. Uses only the owner's bytes, so it does **not** depend on the first-stage mismatch. Untested as a whole | raw copies that read back identical by two methods (checklist step 4), and the restore folder prepared and reviewed (checklist step 9) |
 | Back to the Debian kiosk | from the owner's backup state, `docs/setup-device.md` step 7: done by this project | the route above |
-| Back to factory 8.2.5 with Terbium's archive (optional) | **blocked by an open question.** The archive carries a first stage that is not the one this unit runs (see 1 below). Past that, it is tested upstream only over fastboot; over burn mode it is inferred | explain the first-stage mismatch on the PC (checklist step 2) |
+| Back to factory 8.2.5 with Terbium's archive (optional) | inferred. The archive's first stage differs from the one on this unit's eMMC, but it is byte-identical to the one this unit accepts and runs over USB in every backup session (check O, see 2 below). The archive itself is tested upstream only over fastboot; over burn mode it is inferred | nothing on the PC; keep it as the second route, behind the owner's copies |
 | Back to our image | proven by upstream on hardware as the normal install; upstream's own flash recipes re-flash with `flashthing-cli` and no flags, which is burn mode. Not on this unit | the first flash itself |
 
 ### What is solid
@@ -63,17 +64,14 @@ proven on this device.**
    done by this project, but the whole sequence is ours (section 6), and two of its
    inputs do not exist yet: the raw copies (checklist step 4) and the restore folder
    (checklist step 9).
-2. **Terbium's factory archive carries a first stage that is not this unit's.** This
-   blocks only the optional factory route; the owner's way back writes the owner's own
-   bytes. Terbium's build script refuses to build unless its first stage (BL2, 64 KiB)
-   hashes to a pinned value. The first 64 KiB of the owner's `bootloader.dump` do
-   **not** hash to that value (check B). So the archive's last two steps would write,
-   into `boot0` and `boot1`, a first stage that is not the one this unit runs. The ROM
-   only starts a first stage it can verify against a fused key, and a first stage also
-   has this board's memory timings built in. Nobody has shown that Terbium's bytes pass
-   either test on this unit. The most likely cause is that the owner's backup is a
-   different stock firmware version from Terbium's 8.2.5 capture `(guess)`. Two PC-only
-   checks narrow it down (checklist step 2, section 2).
+2. **Terbium's factory archive would change this unit's first stage.** This concerns only
+   the optional factory route; the owner's way back writes the owner's own bytes. The
+   first 64 KiB of the owner's `bootloader.dump` differ from the archive's first stage
+   (check B). Check O answered most of the worry: `superbird-tool` starts burn mode by
+   sending exactly the archive's first stage over USB, and this unit accepted and ran it
+   in every backup session, memory start-up included. The chip should apply the same
+   signature check when it starts from the eMMC `(guess)`. Not shown: that it starts
+   from the eMMC here, and that the rest of the archive works over burn mode.
 3. **Burn mode is never strictly read-only.** Every burn-mode step, even one that only
    asks a question, first loads the vendor program into RAM. That program may itself
    rewrite parts of `reserved` or its environment while it starts `(guess)`. On the
@@ -108,12 +106,10 @@ proven on this device.**
    the first 64 KiB of the owner's `bootloader.dump` (checks A and B). Repeat this
    comparison after every rebuild. Any route that builds a boot image must take its
    first stage from the owner's own `bootloader.dump`, never from a third-party file.
-2. Two PC-only checks on the first-stage mismatch (section 2): hash the 64 KiB first
-   stage that `superbird-tool` itself sends over USB to start burn mode (this unit has
-   accepted it in every backup session) and compare it with Terbium's value and with
-   the owner's dump; and record which stock firmware version the owner's backup holds.
-   Until the mismatch is explained, treat Terbium's archive as not available and do not
-   run its `boot0`/`boot1` steps as shipped. This does not hold up the owner's way back.
+2. Done, PC only: the first stage `superbird-tool` sends over USB is the one in Terbium's
+   archive (check O). Still open, and only useful for the optional factory route: record
+   which stock firmware version the owner's backup holds (check P). Use the owner's copies
+   as the first way back and Terbium's archive only if they fail.
 3. From the running Debian system, over SSH, list `/dev/mmcblk*` and record the boot
    partition size, the user-area size and the eMMC part name (section 1). These are
    reads of Linux files.
@@ -490,7 +486,7 @@ Details:
   Community guides point to thingify.tools for full stock dump folders to use with
   `--restore_device` (web search results only, pages not opened).
 
-### The first-stage mismatch (open, and it blocks Terbium's archive only)
+### The first-stage mismatch (mostly answered; it concerns Terbium's archive only)
 
 What the build script does. It reads Terbium's own `firmware/stock/bootloader.dump`,
 builds a 2 MiB image as "512-byte info sector, then the first 2 MiB minus 512 bytes of
@@ -542,11 +538,10 @@ What is not known:
   than one key. Our mismatch is the first concrete sign of two different 64 KiB blobs,
   and we do not know whether they differ by a few bytes outside the signed code, by
   build, or by key.
-- **Whether this unit's ROM accepts Terbium's first stage.** That is decided by the
-  fused key hash, which we cannot read from the PC. The pull request reports the 8.2.5
+- **Whether this unit's ROM accepts Terbium's first stage from the eMMC.** Over USB it
+  does (check O). The eMMC path should check the same fused key hash `(guess)`. The pull request reports the 8.2.5
   restore booting on its author's hardware, not on a unit known to carry our first
   stage.
-- **Whether an accepted but different first stage starts this unit's memory.**
 - **What happens with a refused first stage sitting in both boot partitions.**
   Upstream's table says the ROM drops to USB mode
   ([FT: docs/emmc-layout.md#L144-L157](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L144-L157));
@@ -564,6 +559,8 @@ How to explain it, PC only (checklist step 2):
    64 KiB. Then `head -c 65536 bootloader.dump | git hash-object --stdin` on the owner's
    dump and compare with `0c5d489f...`. Reading the answers assumes the USB file has
    the same form as a first stage on the eMMC, not a USB-only variant `(guess)`.
+   **Result (2026-12-21): the USB file equals Terbium's value and not the owner's dump**,
+   and its git object is `0c5d489f...`. What each outcome would mean:
    - If the USB file equals Terbium's value, this unit's ROM has already accepted
      Terbium's first stage over USB; the eMMC path checks the same key `(guess)`. The
      owner's dump then holds a different, also accepted, first stage.
@@ -1067,8 +1064,7 @@ than it seems. `(guess)`, untested, and not recommended before the simpler check
 
 Statuses: **tested** means upstream reports a hardware test of that exact route;
 **documented** means upstream describes it but reports no test of this exact
-combination; **inferred** means we put it together from documented parts; **blocked**
-means an open question has to be answered before it should be tried.
+combination; **inferred** means we put it together from documented parts.
 
 Every `flashthing-cli` line below means: full path to a folder or zip whose hash was
 checked, no flags, and success only on a final `done!`.
@@ -1079,7 +1075,7 @@ checked, no flags, and success only on a final `done!`.
 | **(e1) Yocto → owner's raw areas** (main way back, part 1) | USB mode, then `flashthing-cli <full path to the restore folder>` | flashthing-cli | the restore folder below: the owner's `reserved.raw`, `bootloader.dump`, `boot0.raw`, `boot1.raw` | inferred, untested. Same step types and the same device commands as our own flash |
 | **(e2) → owner's backup** (main way back, part 2) | unplug, USB mode again, then `docs/setup-device.md` step 6: the small read, then `superbird-tool --restore_device` with the copy of the backup that leaves out `bootloader.dump` | superbird-tool | the owner's hash-matched backup | done once by this project on this device (restore read back identical). After (e1): inferred, because (e1) puts back the stock table the restore needs |
 | (c) owner's backup → Debian kiosk | `docs/setup-device.md` step 7 | superbird-tool | the kiosk release folder | done by this project |
-| (b) Yocto → factory 8.2.5 (optional) | USB mode, then `flashthing-cli <full path to the archive copy>` with both `sparse` flags off | flashthing-cli | Terbium's factory reset archive, from the address and SHA-256 in its manifest (section 2) | **blocked** by the first-stage mismatch. The same archive is tested over fastboot (PR #4). Over burn mode: inferred |
+| (b) Yocto → factory 8.2.5 (optional) | USB mode, then `flashthing-cli <full path to the archive copy>` with both `sparse` flags off | flashthing-cli | Terbium's factory reset archive, from the address and SHA-256 in its manifest (section 2) | inferred. Its first stage differs from this unit's eMMC copy, but this unit runs it over USB (check O). The same archive is tested over fastboot (PR #4). Over burn mode: inferred |
 | (b2) the same with this unit's own first stage | as (b), with `stock-boot-partition.bin` in the copy replaced by an image built from the owner's `bootloader.dump`, or with the last three steps removed and `flash_boot_partition.py stock --stock-bootloader <owner's dump>` run afterwards | flashthing-cli, fip-tools | the archive; the owner's `bootloader.dump` | inferred. Nobody reports this combination |
 | (b1) if (b) or (b2) fails partway | (e1), then (e2) | flashthing-cli, superbird-tool | as (e1) and (e2) | inferred |
 | (c') after (b): factory 8.2.5 → owner's backup | (e2) without (e1); the archive already put the stock table back | superbird-tool | the owner's backup | inferred, but the layout is the same stock layout |
@@ -1178,8 +1174,8 @@ Linux reads and PC-only checks first.
 | --- | --- | --- | --- |
 | A | Is the owner's `bootloader.dump` the common stock image? | done in part (see the end). Still to do: compare it with the first 2 MiB of fip-tools' `stock.bootloader.bin`. Either way, keep the owner's copy as the one to restore | no |
 | B | Is our `superbird-boot.bin` well formed? | done (see the end): size, first stage identical to the owner's, partition list. Repeat after every rebuild, comparing with the owner's first stage | no |
-| M | Why does Terbium's stock first stage differ from this unit's, and would this unit accept it? Matters only for the optional factory route | section 2: repeat the hash; checks O and P; after check C, a byte comparison against the archive's boot image, including shifted positions. If O does not settle it, the second half has no PC-only answer | no |
-| O | Is the first stage `superbird-tool` sends over USB (accepted by this unit in every backup session) Terbium's, the owner's, or neither? | SHA-256 and `git hash-object` of `images/superbird.bl2.encrypted.bin` in the owner's `superbird-tool` folder, compared with Terbium's `d6aad144...3049`, with `0c5d489f...` and with the owner's first 64 KiB (section 2, step 2) | no |
+| M | Why does Terbium's stock first stage differ from this unit's, and would this unit start it from the eMMC? Matters only for the optional factory route | acceptance over USB is settled by O. Why they differ: check P, then a byte comparison after check C. Starting from the eMMC has no PC-only answer | no |
+| O | Is the first stage `superbird-tool` sends over USB Terbium's, the owner's, or neither? | done: Terbium's, byte for byte (see the end) | no |
 | P | Which stock firmware version is the owner's backup? Different from 8.2.5 is the likeliest cause of M `(guess)` | read it from the backup's files and write it next to the backup | no |
 | R | Is the restore folder for (e1) right? | compare it with section 6 line by line: four steps, the owner's four files, sizes and hashes as recorded. A second person reads it | no |
 | C | Is the factory reset archive what the manifest says? (optional) | SHA-256 of the download against `e7496a7f...ec99`; test the zip; read `meta.json` against the step list in section 2; size of `zero-data.bin` against the device | no |
@@ -1206,9 +1202,8 @@ Closed by source reading (section 4):
 
 - Nothing here was run on a device or built. No command in this file has been tried by
   this project unless a row in section 6 says so.
-- **That this unit's ROM accepts the factory archive's first stage, or that the unit
-  starts with it.** Unknown M. Until settled, leg (b) as shipped is not a known way
-  back. The owner's way back, (e1) then (e2), does not depend on it.
+- **That this unit starts the factory archive's first stage from the eMMC.** It does over
+  USB (check O); the rest is unknown M. Leg (b) stays the second choice. The owner's way back, (e1) then (e2), does not depend on it.
 - The vendor program in the device's RAM matching `spsgsb/uboot` at the cited commit.
   Everything marked `UB:` depends on it. `(guess)`
 - Whether the vendor program writes to the eMMC by itself when loaded, on the device as
@@ -1250,9 +1245,6 @@ Closed by source reading (section 4):
   the driver script that README suggests was not read.
 - Whether this device's eMMC completes a large erase inside flashthing's 10 seconds.
   Issue #5 is one report.
-- The git object ID quoted in section 2 for the first-stage file the tools send over
-  USB. Re-read from the GitHub tree listings of the three pinned commits; the file
-  itself was not downloaded, so its SHA-256 is still to be computed on the PC (check O).
 - The restore folder for leg (e1) and the whole owner's way back, (e1) then (e2). Built
   from flashthing's source and our own flash's steps; never run. That flashthing reads
   a folder's file paths relative to the folder is assumed from how our own archive is
@@ -1276,8 +1268,16 @@ Closed by source reading (section 4):
   carries the same first stage this device already runs. **Neither hashes to the value
   Terbium pins (`d6aad144...3049`). This is a failed check, not a footnote:** Terbium's
   script computes that value over the same byte range of its own 8.2.5 dump (section 2),
-  so its stock first stage is not this unit's. The `.wic` partition table lists `env`,
+  so its stock first stage is not the one on this unit's eMMC. Check O explains why that
+  is less worrying than it looks. The `.wic` partition table lists `env`,
   `boot_a`, `root_a`, `boot_b`, `root_b` and `bandaid` at the expected blocks.
+- **O, on the owner's `superbird-tool` folder.** `images/superbird.bl2.encrypted.bin` is
+  65,536 bytes, SHA-256 `d6aad144...3049`: exactly the value Terbium pins. It is the file
+  the tool sends first to start burn mode, so this unit's ROM has accepted Terbium's first
+  stage, and that first stage has started this unit's memory and loaded the vendor
+  program, in every backup and restore session. It is not the owner's: 65,267 of the
+  65,536 bytes differ from the first 64 KiB of the owner's `bootloader.dump`. So this unit
+  runs at least two different first stages.
 - **Our archive's step list.** The `meta.json` inside our last built flashthing zip,
   read on the PC: four steps, `bulkcmd` `amlmmc key`, `writeBootPartition` hwpart 1 and
   hwpart 2 with `superbird-boot.bin`, and `writeUserArea` lba 0 with `superbird.wic` and
