@@ -32,7 +32,7 @@ class TablesAndFileLists(unittest.TestCase):
     def test_the_two_stock_tables_are_equal_entry_by_entry(self):
         self.assertEqual(len(rc.STOCK_PARTITIONS), len(layout.STOCK_PARTITIONS))
         for ours, theirs in zip(rc.STOCK_PARTITIONS, layout.STOCK_PARTITIONS):
-            self.assertEqual(tuple(ours), tuple(theirs))
+            self.assertEqual(tuple(ours), tuple(theirs)[:4])      # the PC tools also know each entry's flags
         self.assertEqual(rc.DATA_ENDS, layout.stock_ends())
         self.assertEqual(rc.BOOT_SIZES, layout.BOOT_SECTOR_CHOICES)
         self.assertEqual(rc.SECTOR, layout.SECTOR_BYTES)

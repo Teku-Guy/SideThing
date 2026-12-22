@@ -19,30 +19,38 @@ from collections import namedtuple
 # small while every sector number stays the real one. Never change it for real files.
 SECTOR_BYTES = 512
 
-Partition = namedtuple("Partition", "name offset size size_alt")  # all in sectors
+Partition = namedtuple("Partition", "name offset size size_alt flags")  # sectors; flags as the table stores them
 
 # F: lib/src/partitions.rs#L21-L111. Its `offset` field is commented "in bytes" there,
 # but the numbers are 512-byte sectors: reserved is at 73728 sectors = 36 MiB, which is
 # MMC_RESERVED_OFFSET in UB: include/emmc_partitions.h#L61.
+#
+# The last column is the entry's flags word (`mask_flags`), which flashthing does not have.
+# It was read from a device on 2026-12-22 (the partition table at the start of a method B
+# `reserved.raw`: 18 entries, version 01.00.00, checksum 0x4337b596). Sources that agree:
+# the vendor program's built-in entries `bootloader`, `reserved`, `cache`, `env`, `fip_a`
+# and `fip_b` carry 0 (UB: drivers/mmc/aml_emmc_partition.c#L104-L112), and 1 and 4 are
+# STORE_CODE and STORE_DATA (UB: include/storage.h#L19-L21). One device is the only
+# evidence for the twelve entries that are not built in.
 STOCK_PARTITIONS = (
-    Partition("bootloader", 0, 4096, None),
-    Partition("reserved", 73728, 131072, None),
-    Partition("cache", 221184, 0, None),
-    Partition("env", 237568, 16384, None),
-    Partition("fip_a", 270336, 8192, None),
-    Partition("fip_b", 294912, 8192, None),
-    Partition("logo", 319488, 16384, None),
-    Partition("dtbo_a", 352256, 8192, None),
-    Partition("dtbo_b", 376832, 8192, None),
-    Partition("vbmeta_a", 401408, 2048, None),
-    Partition("vbmeta_b", 419840, 2048, None),
-    Partition("boot_a", 438272, 32768, None),
-    Partition("boot_b", 487424, 32768, None),
-    Partition("system_a", 536576, 1056856, None),
-    Partition("system_b", 1609816, 1056856, None),
-    Partition("misc", 2683056, 16384, None),
-    Partition("settings", 2715824, 524288, None),
-    Partition("data", 3256496, 4476752, 4378448),  # some devices have a smaller data partition
+    Partition("bootloader", 0, 4096, None, 0),
+    Partition("reserved", 73728, 131072, None, 0),
+    Partition("cache", 221184, 0, None, 0),
+    Partition("env", 237568, 16384, None, 0),
+    Partition("fip_a", 270336, 8192, None, 0),
+    Partition("fip_b", 294912, 8192, None, 0),
+    Partition("logo", 319488, 16384, None, 1),
+    Partition("dtbo_a", 352256, 8192, None, 1),
+    Partition("dtbo_b", 376832, 8192, None, 1),
+    Partition("vbmeta_a", 401408, 2048, None, 1),
+    Partition("vbmeta_b", 419840, 2048, None, 1),
+    Partition("boot_a", 438272, 32768, None, 1),
+    Partition("boot_b", 487424, 32768, None, 1),
+    Partition("system_a", 536576, 1056856, None, 1),
+    Partition("system_b", 1609816, 1056856, None, 1),
+    Partition("misc", 2683056, 16384, None, 1),
+    Partition("settings", 2715824, 524288, None, 1),
+    Partition("data", 3256496, 4476752, 4378448, 4),  # some devices have a smaller data partition
 )
 
 # What the device's own table stores for `bootloader` is NOT flashthing's 4096. The raw
@@ -52,8 +60,9 @@ STOCK_PARTITIONS = (
 # 4 MiB plus the 32 MiB MMC_BOOT_PARTITION_RESERVED puts `reserved` at 36 MiB. The 4096
 # above is the 2 MiB a tool reads or writes there, and stays in use for that arithmetic.
 # Every other entry of that output equals the table above. `data` has the two sizes above;
-# nothing else in the stored table is known to differ between units (the flags are not
-# in either output, so they are compared between captures only).
+# nothing else in the stored table is known to differ between units. The table read from a
+# device on 2026-12-22 has 8192 here too, and build_mpt(stock_mpt_entries(end)) is byte for
+# byte its 1304 bytes.
 STORED_BOOTLOADER_SECTORS = 8192
 
 BOOT_SECTOR_CHOICES = (4096, 8192)  # 2 MiB or 4 MiB boot partitions
@@ -325,7 +334,7 @@ def stock_mpt_entries(end_sectors):
             size = end_sectors - part.offset
         elif part.name == "bootloader":
             size = STORED_BOOTLOADER_SECTORS
-        entries.append(MptEntry(part.name, size * SECTOR_BYTES, part.offset * SECTOR_BYTES, 0))
+        entries.append(MptEntry(part.name, size * SECTOR_BYTES, part.offset * SECTOR_BYTES, part.flags))
     return entries
 
 
@@ -353,6 +362,8 @@ def mpt_against_stock(mpt, end_sectors):
                 "entry %s is %d bytes long, stock is %d (%d sectors)"
                 % (entry.name, entry.size_bytes, want.size_bytes, want.size_bytes // SECTOR_BYTES)
             )
+        if entry.mask_flags != want.mask_flags:
+            problems.append("entry %s has flags 0x%x, stock is 0x%x" % (entry.name, entry.mask_flags, want.mask_flags))
     for name in stock:
         if name not in seen:
             problems.append("stock entry %s is missing" % name)

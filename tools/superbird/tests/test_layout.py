@@ -1,5 +1,6 @@
 """The shared layout: every range is derived from the stock table and must equal the specification."""
 
+import hashlib
 import os
 import re
 import struct
@@ -80,10 +81,20 @@ UPSTREAM_AMLMMC_PART = [
 UPSTREAM_KERNEL_LOG = {"bootloader": (0x0, 0x400000), "reserved": (0x2400000, 0x4000000), "data": (0x63616000, 0x859EA000)}
 
 
+# The flags word of each entry, in table order, as read from a device on 2026-12-22 (the
+# partition table of a method B reserved.raw). Neither upstream output above shows flags.
+# Written out here on its own, so that a slip in superbird_layout.STOCK_PARTITIONS shows.
+DEVICE_FLAGS = (0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4)
+# SHA-256 of the 1304 bytes of that table (data ends at sector 7733248). The table is the
+# stock one and holds nothing of the unit: names, offsets, sizes, flags.
+DEVICE_TABLE_SHA256 = "b90843904c31422637649f01fe5c93f06b3794115659488f4fb1dfbc71a79358"
+DEVICE_TABLE_CHECKSUM = 0x4337B596  # also in upstream's serial log of a stock unit (fip-tools, docs/boot-chain.md)
+
+
 def upstream_entries(data_sectors=None, sector_bytes=512):
-    """MPT entries built from the upstream rows alone."""
+    """MPT entries built from the upstream rows, with the flags read from a device."""
     rows = [(n, f, data_sectors if n == "data" and data_sectors else s) for n, f, s in UPSTREAM_AMLMMC_PART]
-    return [layout.MptEntry(n, s * sector_bytes, f * sector_bytes, 0) for n, f, s in rows]
+    return [layout.MptEntry(n, s * sector_bytes, f * sector_bytes, g) for (n, f, s), g in zip(rows, DEVICE_FLAGS)]
 
 
 def names_firsts_sectors(specs):
@@ -167,6 +178,20 @@ class StockLayoutTest(unittest.TestCase):
         self.assertEqual(env, [(0, 65536), (65536, 8388608 - 65536)])
         user = [(r.first, r.sectors) for r in layout.user_start_regions()]
         self.assertEqual(user, [(0, 1), (1, 4096), (4097, 4095), (8192, 73728 - 8192)])
+
+    def test_the_builder_gives_the_table_read_from_a_device_byte_for_byte(self):
+        self.assertEqual(layout.SECTOR_BYTES, 512)
+        self.assertEqual([p.flags for p in layout.STOCK_PARTITIONS], list(DEVICE_FLAGS))
+        table = layout.build_mpt(layout.stock_mpt_entries(fixtures.STOCK_END))
+        self.assertEqual(len(table), 1304)
+        self.assertEqual(hashlib.sha256(table).hexdigest(), DEVICE_TABLE_SHA256)
+        parsed = layout.parse_mpt(table)
+        self.assertEqual((parsed.version, parsed.count, parsed.checksum), (1, 18, DEVICE_TABLE_CHECKSUM))
+        self.assertEqual([e.mask_flags for e in parsed.entries], list(DEVICE_FLAGS))
+        # the version 1 checksum does not cover the flags of entries after the first: only the bytes do
+        blind = layout.build_mpt([e._replace(mask_flags=0) for e in layout.stock_mpt_entries(fixtures.STOCK_END)])
+        self.assertEqual(layout.parse_mpt(blind).checksum, DEVICE_TABLE_CHECKSUM)
+        self.assertNotEqual(hashlib.sha256(blind).hexdigest(), DEVICE_TABLE_SHA256)
 
     def test_hwpart_numbers(self):
         self.assertEqual(layout.BOOT_HWPART, {"boot0.raw": 1, "boot1.raw": 2})
@@ -280,11 +305,20 @@ class MptTest(ToolTestCase):
         def rename(entries):
             entries[4] = entries[4]._replace(name="fip_c")
 
+        def flag(index, value):
+            def change(entries):
+                entries[index] = entries[index]._replace(mask_flags=value)
+
+            return change
+
         self.assertEqual(problems(lambda e: None), [])
         self.assertEqual(len(problems(move_env)), 1)
         self.assertIn("env starts at byte", problems(move_env)[0])
         self.assertIn("env is", problems(grow_env)[0])
         self.assertEqual(len(problems(rename)), 2)  # one unknown, one missing
+        self.assertEqual(problems(flag(17, 1)), ["entry data has flags 0x1, stock is 0x4"])
+        self.assertEqual(problems(flag(5, 1)), ["entry fip_b has flags 0x1, stock is 0x0"])
+        self.assertEqual(problems(flag(6, 0)), ["entry logo has flags 0x0, stock is 0x1"])
         self.assertIn("missing", problems(lambda e: e.pop())[0])
         self.assertIn("twice", problems(lambda e: e.append(e[0]))[0])
         self.assertIn("not in the stock table", problems(lambda e: e.append(layout.MptEntry("extra", 1, 1, 0)))[0])
