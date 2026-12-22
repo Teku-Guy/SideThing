@@ -22,11 +22,10 @@ Working on this with a coding model? Read [AGENTS.md](AGENTS.md) first.
 
 You do not need Rust. All commands are for PowerShell.
 
-1. Open the [releases page](https://github.com/Teku-Guy/SideThing/releases) and pick the newest release whose tag starts with `agent-v`. From it, download `side-agent.exe`, `side-agent-setup.exe` and `SHA256SUMS.txt` into one folder, and open PowerShell there.
-2. Check the downloads. Each hash this prints must match the line for that file in `SHA256SUMS.txt` (capital or small letters make no difference):
+1. Open the [releases page](https://github.com/Teku-Guy/SideThing/releases) and pick the newest release whose tag starts with `agent-v`. From it, download `side-agent.exe`, `side-agent-setup.exe` and `SHA256SUMS.txt` into one folder, and open PowerShell there. If there is no such release yet, build from source (below) instead.
+2. Check the downloads. This must print `OK` for both programs. If it prints `MISMATCH`, delete the files and download them again:
    ```powershell
-   Get-FileHash -Algorithm SHA256 side-agent.exe, side-agent-setup.exe
-   Get-Content SHA256SUMS.txt
+   Get-Content SHA256SUMS.txt | ForEach-Object { $hash, $file = $_ -split '\s+\*?', 2; if ((Get-FileHash -Algorithm SHA256 $file).Hash -eq $hash) { "OK $file" } else { "MISMATCH $file" } }
    ```
 3. Copy both programs to a folder that stays put. The task runs them from there:
    ```powershell
@@ -65,7 +64,7 @@ The two programs are then in `target\release`. Carry on from step 3 above, copyi
 
 ### Publishing an agent release (owner)
 
-Set the version in `agent/Cargo.toml`, merge that, then tag the merged commit `agent-v<version>` (for example `agent-v0.1.0`) and push the tag. The [Agent release](.github/workflows/agent-release.yml) workflow builds both programs for Windows x64 and publishes them with `SHA256SUMS.txt`; it stops if the tag and the version differ. Running the workflow by hand from the Actions tab is a dry run: it builds and keeps the files as a workflow artifact, and publishes nothing.
+Set the version in `agent/Cargo.toml`, run `cargo build -p sidething-agent` so `Cargo.lock` picks it up, commit both files and merge them. Then tag the merged commit `agent-v<version>` (for example `agent-v0.1.0`) and push the tag. The [Agent release](.github/workflows/agent-release.yml) workflow builds both programs for Windows x64 and publishes them with `SHA256SUMS.txt`; it stops if the tag and the version differ. Running the workflow by hand from the Actions tab is a dry run: it builds and keeps the files as a workflow artifact, and publishes nothing.
 
 If a run fails and you run it again, first delete the release for that tag if there is one, including a draft a failed run left behind: the workflow does not overwrite a release.
 
