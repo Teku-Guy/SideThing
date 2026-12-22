@@ -189,7 +189,7 @@ PC-only helpers for the way back from our own image. The steps they belong to ar
   `8014613`). Every file name, sector and size the two tools use is derived from it.
 
 ```
-python compare_captures.py raw-method-a raw-method-b --boot-sectors <4096 or 8192> --user-sectors <size> --end-sectors <end> --bootloader-dump <backup>/bootloader.dump --boot-bin <build>/superbird-boot.bin --boot-selection <boot1 or unread>
+python compare_captures.py raw-method-a raw-method-b --boot-sectors <4096 or 8192> --user-sectors <size> --end-sectors <end> --bootloader-dump <backup>/bootloader.dump --boot-bin <build>/superbird-boot.bin --ext-csd-179 <byte 179 in hex>
 python make_restore_folder.py raw-method-b <new folder> --cross-check raw-method-a --env-dump <backup>/env.dump --env-dump-sha256 <hash> --boot-sectors <4096 or 8192> --user-sectors <size> --end-sectors <end> [--gaps-out <new folder>]
 python make_restore_folder.py --check <restore folder> --boot-sectors <4096 or 8192> --capture raw-method-b --env-dump-sha256 <hash>
 python make_restore_folder.py --check-gaps <gaps folder> --user-sectors <size> --end-sectors <end>
@@ -202,12 +202,46 @@ read-back folder included, needs a `SHA256SUMS` made with `sha256sum *.raw > SHA
 
 Exit status of `compare_captures.py`: `0` only if every check ran and everything matched (the last line then starts
 with `OK:`); `1` for a hard stop (a key-area or partition-table difference, any difference the document does not
-explain, a folder that does not verify); `3` if the only findings are ones the document explains, such as a rewritten
-test pattern or a key area that is one repeated byte, or if the first-stage check was left out. `3` is not a pass: a person decides. `2` is a mistake on the
+explain, a folder that does not verify, a first stage in the user area or in `boot0` that is not the boot file's);
+`3` if the only findings are ones the document explains, such as a rewritten test pattern or a key area that is one
+repeated byte, or if the first-stage check was left out. `3` is not a pass: a person decides. `2` is a mistake on the
 command line. `make_restore_folder.py` exits `0` only if it built the folders, or checked one and found it right.
 
+Lines that start with `RECORDED:` are facts to write down. They change no exit status. A `boot1` that differs from
+`boot0` is one: see the next section.
+
+### The first-stage check, and what was read from a device
+
+The first real capture (method B, over SSH, 2026-12-22) changed what this check has to ask. On that device:
+
+- the first stage at sector 1 of the user area and the one in `boot0` are the same 64 KiB, and they are the first 64 KiB
+  of the backup's `bootloader.dump`. `bootloader.dump` equals the user area, sectors 1 to 4096, and `boot0` from byte
+  512 holds the same image;
+- `boot1` holds the same info sector, **another first stage and another bundle**;
+- EXT_CSD byte 179 reads `0x00`: no boot partition is enabled, and the device starts all the same;
+- the key area is all zeros, and so are the gaps and the user area after the bootloader. Data ends where the device
+  ends, so there is no `gap-tail.raw`.
+
+Which copy the ROM starts was **not observed** on that device. Mainline U-Boot's Amlogic boot-flow document (u-boot at
+`9caa9de`, `doc/board/amlogic/boot-flow.rst`, "eMMC") says the ROM of GXL and newer chips looks for the first stage at
+sector 1 of the user area, then in `boot0`, then in `boot1` `(guess: for the Car Thing)`. An earlier version of this
+tool took the copy from byte 179 and expected `boot1`; that rule stopped on this healthy device and is gone. Now:
+
+- **stop:** the first stage in the user area (sector 1) or in `boot0` is not the first 64 KiB of `bootloader.dump`, or
+  not the 64 KiB at byte 512 of the boot file; `bootloader.dump` matches neither the user area from sector 1 nor a
+  boot partition; either file is not 2 MiB;
+- **recorded, no stop:** `boot1`'s first stage differs from `boot0`'s; the bundle after it differs; `boot0` and
+  `boot1` differ in their first 2 MiB. Nothing requires `boot0` to equal `boot1`. A `boot1` like that is not known to
+  be able to start the device, and `boot1.raw` is its only copy: restore it to `boot1` only;
+- **decision (`3`):** the key area is one repeated byte in both captures. Read from the running system that means
+  empty: the published kernel source has no guard on that area `(guess: that the device runs that source)`. Read in
+  burn mode a refused read can look the same, which is why both captures must show it;
+- `--ext-csd-179` takes the byte as read from the device (`0x00` on that device). It is printed with what its bits
+  mean and decides nothing. It can be left out.
+
 `make_restore_folder.py` refuses a capture that is incomplete, has a wrong size or does not match its own hashes; a
-capture that does not agree with the second one (an explained finding needs `--accept <kind>` from the owner); an
+capture that does not agree with the second one (a finding that needs a decision needs `--accept <kind>` from the
+owner: `test-pattern`, `blank-key-area` or `equal-files`; a `RECORDED` line needs none); an
 `env.dump` of the wrong size or hash; an output path that exists; and steps that overlap or are out of order. The
 restore folder holds the five files, `meta.json` exactly as the document prints it, and a `SHA256SUMS` that also covers
 `meta.json`. `--check` prints what each step writes where, in sectors and MiB: read that before running anything.
@@ -218,7 +252,7 @@ What they prove:
 - the two captures are the same bytes, or exactly where they are not (which area of `reserved`, which bytes);
 - both partition tables parse, have a right checksum, match each other entry by entry and match the stock table as a
   device stores it (its `bootloader` entry is 8192 sectors, not the 4096 that tools write there; `data` has two sizes);
-- the first stage in `boot1.raw` (and `boot0.raw`) is the one in the dump and in the boot file given;
+- the first stage at sector 1 of `user-start.raw` and in `boot0.raw` is the one in the dump and in the boot file given;
 - `meta.json` has the document's steps, order and sectors and nothing else, and the files are the ones hashed.
 
 What they do not prove:
@@ -228,13 +262,17 @@ What they do not prove:
 - that the two folders came from two methods. **A plain copy of capture A passes as capture B.** The tool refuses the
   same folder given twice, under any spelling, and files that are hard links of each other, but it cannot tell two
   honest captures from one folder copied;
+- which copy of the first stage the ROM starts. The check takes the order from documentation (above). The tool says
+  what each of the three places holds; only a serial log of one power-on shows which one was used;
 - that the whole device was captured. `--user-sectors` is what the person read from the device: **a number that is
   too small hides a tail that was never captured**, and the tool then expects no `gap-tail.raw`;
-- that the right files were given. Which folder is method B's, which `env.dump` is the backup's and which boot
-  partition the ROM uses are things the person tells the tool;
-- that the device's partition table is stored the way the vendor source says `(guess)`: the table format comes from
-  `spsgsb/uboot` at `fd61b37` and has not been tried on a real `reserved.raw`. If a real table is refused, stop and
-  ask; do not work around it;
+- that the right files were given. Which folder is method B's, which `env.dump` is the backup's and which boot file
+  is the build's are things the person tells the tool;
+- that every device stores the table one device did. The table format comes from `spsgsb/uboot` at `fd61b37`, and the
+  parser read a real `reserved.raw` on 2026-12-22: 18 entries, version `01.00.00`, checksum `0x4337b596`, and the stock
+  table this tool builds is that table byte for byte, flags included (0 for `bootloader` to `fip_b`, 1 for `logo` to
+  `settings`, 4 for `data`). One device is the evidence for the flags of the twelve entries the vendor program does
+  not build in. If another device's table is refused, stop and ask; do not work around it;
 - that flashthing reads the folder as intended, that a restore works, or that the device starts afterwards. Leg (e1)
   is untested;
 - without `--capture` and `--env-dump-sha256`, `--check` cannot tell a file that was replaced together with its line

@@ -102,7 +102,7 @@ class EndToEnd(unittest.TestCase):
         cls.env_bytes = cls.emmc.read(0, 237568, 16384)
         cls.env = cls.write('env.dump', cls.env_bytes)
         cls.sizes = ['--boot-sectors', BOOT, '--user-sectors', END, '--end-sectors', END]
-        cls.stage = ['--bootloader-dump', cls.dump, '--boot-bin', cls.boot_bin, '--boot-selection', 'boot1']
+        cls.stage = ['--bootloader-dump', cls.dump, '--boot-bin', cls.boot_bin]
 
     @classmethod
     def write(cls, name, data):

@@ -16,11 +16,11 @@ PATTERN_SECTORS = 256
 
 
 class CompareCase(ToolTestCase):
-    def first_stage_args(self, source=None, selection="boot1"):
+    def first_stage_args(self, source=None):
         source = source or world()
         dump = self.write("bootloader.dump", source.dump)
         boot_bin = self.write("superbird-boot.bin", source.boot_bin)
-        return ["--bootloader-dump", dump, "--boot-bin", boot_bin, "--boot-selection", selection]
+        return ["--bootloader-dump", dump, "--boot-bin", boot_bin]
 
     def compare(self, a, b, source=None, extra=None):
         source = source or world()
@@ -48,8 +48,11 @@ class AgreementTest(CompareCase):
             "partition table: version 1, 18 entries",
             " 3 env        first sector   237568,    16384 sectors",
             "boot0 and boot1 are identical in their first 2 MiB",
-            "first stage in boot1: same as bootloader.dump and the boot file",
-            "first stage in boot0: the same",
+            "first stage in the user area (sector 1): same as bootloader.dump and the boot file",
+            "first stage in boot0: same as bootloader.dump and the boot file",
+            "first stage in boot1: the same as in boot0",
+            "bundle after the first stage in boot1: the same as in boot0",
+            "EXT_CSD byte 179 was not given",
         )
 
     def test_four_mib_boot_partitions_and_a_tail(self):
@@ -193,20 +196,81 @@ class OtherFileDifferenceTest(CompareCase):
         result = self.compare(a, b)
         self.assertDecision(result, "gap-before-misc.raw, gap-before-settings.raw hold the same bytes", "stale read")
 
-    def test_boot0_and_boot1_that_differ_need_a_decision(self):
+    def test_boot0_and_boot1_that_differ_are_recorded_and_change_no_exit_status(self):
         a, b = self.pair()
-        self.change([a, b], "boot0.raw", B(4096) - 1)
+        self.change([a, b], "boot1.raw", B(4096) - 1)
         result = self.compare(a, b)
-        self.assertDecision(result, "boot0 and boot1 DIFFER in their first 2 MiB", "first stage in boot0: the same")
-        self.assertNotIn("STOP", result[1])
+        self.assertMatch(
+            result,
+            "RECORDED: %s: boot0 and boot1 DIFFER in their first 2 MiB (1 bytes, first at byte %d)" % (a, B(4096) - 1),
+            "RECORDED: %s: boot0 and boot1 DIFFER" % b,
+            "Restore them one file each, never one image to both.",
+            "first stage in boot1: the same as in boot0",
+            "RECORDED: bundle after the first stage in boot1: DIFFERENT from boot0's (1 byte(s) differ, first at byte %d of the partition, last at byte %d)" % (B(4096) - 1, B(4096) - 1),
+        )
 
     def test_boot_copies_are_compared_over_2_mib_only(self):
         source = world(boot=8192)
         a, b = self.pair(source)
-        self.change([a, b], "boot0.raw", B(4096))
-        self.assertMatch(self.compare(a, b, source))
-        self.change([a, b], "boot0.raw", B(4096) - 1)
-        self.assertDecision(self.compare(a, b, source), "boot0 and boot1 DIFFER")
+        self.change([a, b], "boot1.raw", B(4097))
+        result = self.compare(a, b, source)
+        self.assertMatch(result, "boot0 and boot1 are identical in their first 2 MiB", "bundle after the first stage in boot1: the same")
+        self.assertNotIn("RECORDED", result[1])
+        self.change([a, b], "boot0.raw", B(4096) - 1)  # boot1 still holds the dump, as on a 4 MiB part it should
+        self.assertMatch(self.compare(a, b, source), "RECORDED: %s: boot0 and boot1 DIFFER" % a)
+
+    def test_the_bundle_is_compared_up_to_the_last_sector_of_the_image(self):
+        # on a 4 MiB part the 2 MiB image sits in sectors 1 to 4096: one sector past "the first 2 MiB"
+        source = world(boot=8192)
+        a, b = self.pair(source)
+        self.change([a, b], "boot1.raw", B(4097) - 1)
+        result = self.compare(a, b, source)
+        self.assertDecision(result, "boot0 and boot1 are identical in their first 2 MiB", "RECORDED: bundle after the first stage in boot1: DIFFERENT",
+                            "bootloader.dump matches boot0", "4 MiB part's bootloader.dump is a copy of boot1; here it is not")
+
+
+class DeviceShapedTest(CompareCase):
+    """A unit shaped like the one device read so far: see fixtures.World, shape "read"."""
+
+    def test_it_is_not_stopped_and_only_the_empty_key_area_needs_a_decision(self):
+        source = fixtures.read_world()
+        self.assertIsNone(source.spec.tail_spec())
+        self.assertNotIn("gap-tail.raw", source.files)
+        a, b = self.pair(source)
+        result = self.compare(a, b, source, self.first_stage_args(source) + ["--ext-csd-179", "0x00"])
+        self.assertDecision(
+            result,
+            "EXT_CSD byte 179 as given: 0x00. Boot-enable bits: 0 (none)",
+            "DECISION NEEDED: the key area is one repeated byte value (0x00 in %s, 0x00 in %s)" % (a, b),
+            "RECORDED: %s: boot0 and boot1 DIFFER in their first 2 MiB" % a,
+            "first stage in the user area (sector 1): same as bootloader.dump and the boot file",
+            "first stage in boot0: same as bootloader.dump and the boot file",
+            "RECORDED: first stage in boot1: DIFFERENT from boot0's",
+            "RECORDED: bundle after the first stage in boot1: DIFFERENT from boot0's",
+            "bootloader.dump matches the user area",
+            "bootloader.dump matches boot0",
+            "gap-before-data.raw are all zeros",
+            "NOT A PASS: 1 finding(s) above need a person's decision.",
+        )
+        self.assertNotIn("STOP", result[1])
+        self.assertNotIn("bootloader.dump matches boot1", result[1])
+        self.assertEqual(result[1].count("DECISION NEEDED"), 1)
+
+    def test_with_a_key_area_that_holds_something_it_is_a_match(self):
+        # so the only thing between this shape and exit status 0 is the empty key area
+        source = fixtures.read_world()
+        a, b = self.pair(source)
+        for folder in (a, b):
+            fixtures.put(os.path.join(folder, "reserved.raw"), B(KEY_FIRST) + 5, b"k")
+            fixtures.rehash(folder)
+        self.assertMatch(self.compare(a, b, source), "RECORDED: first stage in boot1: DIFFERENT")
+
+    def test_another_first_stage_in_the_user_area_or_boot0_still_stops(self):
+        source = fixtures.read_world()
+        for name, label in (("user-start.raw", "the user area (sector 1)"), ("boot0.raw", "boot0")):
+            a, b = self.pair(source)
+            self.change([a, b], name, B(1) + 9)
+            self.assertStop(self.compare(a, b, source), "first stage in %s is not the one in the boot file" % label)
 
 
 class FolderRefusalTest(CompareCase):
@@ -326,12 +390,15 @@ class FolderRefusalTest(CompareCase):
         sizes = world().size_args()
         for argv in (
             [a, b] + sizes,  # neither the first-stage files nor --no-first-stage
-            [a, b] + sizes + self.first_stage_args()[:4],
+            [a, b] + sizes + self.first_stage_args()[:2],  # the dump without the boot file
+            [a, b] + sizes + self.first_stage_args()[2:],
+            [a, b] + sizes + self.first_stage_args()[:2] + ["--no-first-stage"],
             [a, b] + sizes + self.first_stage_args() + ["--no-first-stage"],
             [a, b] + sizes[:2] + self.first_stage_args(),
             [a, b, "--boot-sectors", "4096"] + sizes[2:4] + self.first_stage_args(),
             [a] + sizes + self.first_stage_args(),
-            [a, b] + sizes + self.first_stage_args()[:5] + ["boot0"],
+            [a, b] + sizes + self.first_stage_args() + ["--boot-selection", "boot1"],
+            [a, b] + sizes + self.first_stage_args() + ["--ext-csd-179"],
         ):
             status, out = run(compare_captures, argv)
             self.assertEqual(status, 2, out)
@@ -424,15 +491,14 @@ class FirstStageTest(CompareCase):
     STAGE_FIRST = 1
     STAGE_LAST = 128
 
-    def run_with(self, source=None, dump=None, boot_bin=None, selection="boot1", change=None, both=True):
+    def run_with(self, source=None, dump=None, boot_bin=None, change=None, both=True, extra=()):
         source = source or world()
         a, b = self.pair(source)
         for name, offset in change or ():
             self.change([a, b] if both else a, name, offset)
         dump_path = self.write("bootloader.dump", source.dump if dump is None else dump)
         bin_path = self.write("superbird-boot.bin", source.boot_bin if boot_bin is None else boot_bin)
-        extra = ["--bootloader-dump", dump_path, "--boot-bin", bin_path, "--boot-selection", selection]
-        return self.compare(a, b, source, extra)
+        return self.compare(a, b, source, ["--bootloader-dump", dump_path, "--boot-bin", bin_path] + list(extra))
 
     def flipped(self, data, offset):
         data = bytearray(data)
@@ -442,12 +508,24 @@ class FirstStageTest(CompareCase):
     def test_dump_first_stage_differs_at_either_end(self):
         for offset in (0, B(128) - 1):
             result = self.run_with(dump=self.flipped(world().dump, offset))
-            self.assertStop(result, "first stage in boot1 is not the start of bootloader.dump", "first at byte %d of the 64 KiB" % offset)
+            self.assertStop(
+                result,
+                "first stage in the user area (sector 1) is not the start of bootloader.dump",
+                "first stage in boot0 is not the start of bootloader.dump",
+                "first at byte %d of the 64 KiB" % offset,
+            )
+            self.assertNotIn("is not the one in the boot file", result[1])
 
     def test_boot_file_first_stage_differs_at_either_end(self):
         for offset in (B(1), B(129) - 1):
             result = self.run_with(boot_bin=self.flipped(world().boot_bin, offset))
-            self.assertStop(result, "first stage in boot1 is not the one in the boot file", "first at byte %d of the 64 KiB" % (offset - B(1)))
+            self.assertStop(
+                result,
+                "first stage in the user area (sector 1) is not the one in the boot file",
+                "first stage in boot0 is not the one in the boot file",
+                "first at byte %d of the 64 KiB" % (offset - B(1)),
+            )
+            self.assertNotIn("is not the start of bootloader.dump", result[1])
             self.assertIn("raw-method-a: boot0 and boot1 are identical", result[1])
 
     def test_boot_file_may_differ_outside_the_first_stage(self):
@@ -461,54 +539,154 @@ class FirstStageTest(CompareCase):
 
     def test_missing_dump(self):
         a, b = self.pair()
-        extra = ["--bootloader-dump", self.path("none"), "--boot-bin", self.write("bin", world().boot_bin), "--boot-selection", "boot1"]
+        extra = ["--bootloader-dump", self.path("none"), "--boot-bin", self.write("bin", world().boot_bin)]
         self.assertStop(self.compare(a, b, extra=extra), "is not a file")
 
-    def test_boot0_first_stage_differs_with_the_selection_read_as_boot1(self):
-        result = self.run_with(change=[("boot0.raw", B(1) + 7)])
-        self.assertDecision(result, "first stage in boot0: DIFFERENT", "first at byte 7 of the 64 KiB", "boot0 and boot1 DIFFER")
-        self.assertNotIn("STOP", result[1])
+    def test_user_area_first_stage_differs_at_either_end(self):
+        for sector_offset in (B(1), B(129) - 1):
+            result = self.run_with(change=[("user-start.raw", sector_offset)])
+            self.assertStop(
+                result,
+                "first stage in the user area (sector 1) is not the start of bootloader.dump",
+                "first stage in the user area (sector 1) is not the one in the boot file",
+                "first at byte %d of the 64 KiB" % (sector_offset - B(1)),
+                "first stage in boot0: same as bootloader.dump and the boot file",
+            )
+            self.assertNotIn("first stage in boot0 is not", result[1])
 
-    def test_boot0_first_stage_differs_with_the_selection_not_read(self):
-        result = self.run_with(change=[("boot0.raw", B(1) + 7)], selection="unread")
-        self.assertStop(result, "first stage in boot0 is not the start of bootloader.dump", "first stage in boot0 is not the one in the boot file")
+    def test_user_area_may_differ_just_outside_the_first_stage(self):
+        for offset in (B(1) - 1, B(129)):
+            result = self.run_with(change=[("user-start.raw", offset)])
+            self.assertNotIn("first stage in the user area (sector 1) is not", result[1])
+            self.assertIn("first stage in the user area (sector 1): same", result[1])
 
-    def test_selection_not_read_and_both_the_same(self):
-        result = self.run_with(selection="unread")
-        self.assertMatch(result, "boot0 has to pass the same test", "first stage in boot0: same as bootloader.dump")
+    def test_boot0_first_stage_differs_at_either_end(self):
+        for offset in (B(1), B(129) - 1):
+            result = self.run_with(change=[("boot0.raw", offset)])
+            self.assertStop(
+                result,
+                "first stage in boot0 is not the start of bootloader.dump",
+                "first stage in boot0 is not the one in the boot file",
+                "first at byte %d of the 64 KiB" % (offset - B(1)),
+                "first stage in the user area (sector 1): same as bootloader.dump and the boot file",
+            )
+            self.assertNotIn("first stage in the user area (sector 1) is not", result[1])
+
+    def test_boot1_first_stage_differs_and_nothing_stops(self):
+        for offset in (B(1), B(1) + 7, B(129) - 1):
+            result = self.run_with(change=[("boot1.raw", offset)])
+            self.assertMatch(
+                result,
+                "RECORDED: first stage in boot1: DIFFERENT from boot0's (1 byte(s) differ, first at byte %d of the 64 KiB" % (offset - B(1)),
+                "Not a stop: the ROM is documented to try the user area, then boot0, then boot1 (guess",
+                "bundle after the first stage in boot1: the same as in boot0",
+                "first stage in boot0: same as bootloader.dump and the boot file",
+            )
+
+    def test_boot1_bundle_differs_at_either_end_and_nothing_stops(self):
+        for offset in (B(129), B(4096) - 1):
+            result = self.run_with(change=[("boot1.raw", offset)])
+            self.assertMatch(
+                result,
+                "first stage in boot1: the same as in boot0",
+                "RECORDED: bundle after the first stage in boot1: DIFFERENT from boot0's (1 byte(s) differ, first at byte %d of the partition" % offset,
+            )
+
+    def test_boot1_that_is_another_bootloader_altogether(self):
+        source = world()
+        a, b = self.pair(source)
+        for folder in (a, b):
+            fixtures.put(os.path.join(folder, "boot1.raw"), B(1), b"\x11" * B(3000))
+            fixtures.rehash(folder)
+        result = self.compare(a, b, source)
+        self.assertMatch(result, "RECORDED: first stage in boot1: DIFFERENT", "RECORDED: bundle after the first stage in boot1: DIFFERENT",
+                         "bootloader.dump matches the user area", "bootloader.dump matches boot0")
+        self.assertNotIn("bootloader.dump matches boot1", result[1])
+        self.assertEqual(result[1].count("RECORDED"), 4)
+
+    def test_the_spacer_sector_of_boot1_is_not_part_of_the_first_stage_or_the_bundle(self):
+        result = self.run_with(change=[("boot1.raw", B(1) - 1)])
+        self.assertMatch(result, "first stage in boot1: the same as in boot0", "bundle after the first stage in boot1: the same")
+        self.assertIn("boot0 and boot1 DIFFER", result[1])
+
+    def test_ext_csd_byte_179_is_printed_and_decides_nothing(self):
+        texts = {
+            "0x00": "EXT_CSD byte 179 as given: 0x00. Boot-enable bits: 0 (none). Area selected when it was read: 0.",
+            "0": "EXT_CSD byte 179 as given: 0x00. Boot-enable bits: 0 (none)",
+            "0x11": "EXT_CSD byte 179 as given: 0x11. Boot-enable bits: 2 (boot1). Area selected when it was read: 1.",
+            "0A": "EXT_CSD byte 179 as given: 0x0a. Boot-enable bits: 1 (boot0). Area selected when it was read: 2.",
+            "0x38": "EXT_CSD byte 179 as given: 0x38. Boot-enable bits: 7 (the user area). Area selected when it was read: 0.",
+            "0x18": "Boot-enable bits: 3 (a reserved value)",
+            "ff": "EXT_CSD byte 179 as given: 0xff. Boot-enable bits: 7 (the user area). Area selected when it was read: 7.",
+        }
+        for value, text in texts.items():
+            with self.subTest(value=value):
+                result = self.run_with(extra=["--ext-csd-179", value])
+                self.assertMatch(result, text, "Information only: the checks below do not depend on it.")
+                self.assertNotIn("was not given", result[1])
+                # and a boot1 that differs is still only recorded, whatever the byte says
+                result = self.run_with(change=[("boot1.raw", B(1) + 7)], extra=["--ext-csd-179", value])
+                self.assertMatch(result, "RECORDED: first stage in boot1: DIFFERENT")
+                result = self.run_with(change=[("boot0.raw", B(1) + 7)], extra=["--ext-csd-179", value])
+                self.assertStop(result, "first stage in boot0 is not")
+
+    def test_ext_csd_byte_179_that_is_not_one_hex_byte(self):
+        for value in ("", "0x", "100", "0x100", "zz", "-1", "1 1", "boot1", "0x0x1"):
+            with self.subTest(value=value):
+                status, out = self.run_with(extra=["--ext-csd-179=" + value])
+                self.assertEqual(status, 2, out)
+                self.assertNotIn("OK", out)
+
+    def test_the_old_boot_selection_option_is_gone(self):
+        for selection in ("boot1", "unread"):
+            status, out = self.run_with(extra=["--boot-selection", selection])
+            self.assertEqual(status, 2, out)
+            self.assertNotIn("OK", out)
 
     def test_two_mib_part_dump_is_the_user_area(self):
-        # boot1 differs after its first stage: the dump can then only be the user area's copy
+        # both boot partitions differ after their first stage: the dump can then only be the user area's copy
         result = self.run_with(change=[("boot0.raw", B(200)), ("boot1.raw", B(200))])
         self.assertMatch(result, "bootloader.dump matches the user area")
-        self.assertNotIn("bootloader.dump matches boot1", result[1])
+        self.assertNotIn("bootloader.dump matches boot", result[1])
 
-    def test_two_mib_part_boot1_is_compared_up_to_its_last_sector(self):
-        # the last sector of boot1 holds the dump's last sector but one
+    def test_two_mib_part_boot_partitions_are_compared_up_to_their_last_sector(self):
+        # the last sector of a boot partition holds the dump's last sector but one
         result = self.run_with(change=[("boot0.raw", B(4096) - 1), ("boot1.raw", B(4096) - 1)])
         self.assertMatch(result, "bootloader.dump matches the user area")
+        self.assertNotIn("bootloader.dump matches boot", result[1])
+
+    def test_two_mib_part_dump_only_matches_the_boot_partitions(self):
+        result = self.run_with(change=[("user-start.raw", B(200))])
+        self.assertDecision(result, "bootloader.dump matches boot0", "bootloader.dump matches boot1",
+                            "2 MiB part's bootloader.dump is a copy of the user area; here it is not")
+
+    def test_two_mib_part_dump_only_matches_boot0(self):
+        result = self.run_with(change=[("user-start.raw", B(200)), ("boot1.raw", B(300))])
+        self.assertDecision(result, "bootloader.dump matches boot0", "2 MiB part's bootloader.dump is a copy of the user area; here it is not")
         self.assertNotIn("bootloader.dump matches boot1", result[1])
+        self.assertNotIn("matches the user area", result[1])
 
     def test_two_mib_part_dump_only_matches_boot1(self):
-        result = self.run_with(change=[("user-start.raw", B(200))])
-        self.assertDecision(result, "bootloader.dump matches boot1", "2 MiB part's bootloader.dump is a copy of the user area; here it is not")
+        result = self.run_with(change=[("user-start.raw", B(200)), ("boot0.raw", B(300))])
+        self.assertDecision(result, "bootloader.dump matches boot1", "here it is not")
+        self.assertNotIn("bootloader.dump matches boot0", result[1])
 
     def test_two_mib_part_last_sector_of_the_dump_is_only_in_the_user_area(self):
         result = self.run_with(dump=self.flipped(world().dump, B(4096) - 1))
         status, out = result
-        self.assertDecision(result, "bootloader.dump matches boot1")
+        self.assertDecision(result, "bootloader.dump matches boot1", "bootloader.dump matches boot0")
         self.assertNotIn("matches the user area", out)
 
     def test_four_mib_part_dump_is_boot1(self):
         source = world(boot=8192)
         result = self.run_with(source, change=[("user-start.raw", B(4097) - 1)])
-        self.assertMatch(result, "bootloader.dump matches boot1")
+        self.assertMatch(result, "bootloader.dump matches boot1", "bootloader.dump matches boot0")
         self.assertNotIn("matches the user area", result[1])
 
-    def test_four_mib_part_last_sector_of_the_dump_counts_for_boot1(self):
+    def test_four_mib_part_last_sector_of_the_dump_counts_for_the_boot_partitions(self):
         source = world(boot=8192)
         result = self.run_with(source, dump=self.flipped(source.dump, B(4096) - 1))
-        self.assertStop(result, "bootloader.dump matches neither boot1 nor the user area")
+        self.assertStop(result, "bootloader.dump matches neither the user area from sector 1 nor a boot partition")
 
     def test_four_mib_part_dump_only_matches_the_user_area(self):
         source = world(boot=8192)
@@ -517,12 +695,15 @@ class FirstStageTest(CompareCase):
 
     def test_dump_that_matches_nothing(self):
         result = self.run_with(change=[("user-start.raw", B(200)), ("boot0.raw", B(300)), ("boot1.raw", B(300))])
-        self.assertStop(result, "bootloader.dump matches neither boot1 nor the user area")
+        self.assertStop(result, "bootloader.dump matches neither the user area from sector 1 nor a boot partition")
+        for offset in (B(129), B(4096) - 1):  # each of the three is compared from its second sector to its end
+            result = self.run_with(change=[("user-start.raw", offset + B(1)), ("boot0.raw", offset), ("boot1.raw", offset)])
+            self.assertStop(result, "bootloader.dump matches neither")
 
     def test_first_stage_is_not_checked_when_the_captures_disagree(self):
         result = self.run_with(change=[("gap-before-env.raw", 0)], both=False)
         self.assertStop(result)
-        self.assertNotIn("first stage in boot1", result[1])
+        self.assertNotIn("first stage in", result[1])
 
     def test_leaving_the_first_stage_out_is_never_a_pass(self):
         a, b = self.pair()
@@ -541,6 +722,17 @@ class ReportTest(unittest.TestCase):
         report.stop("y")
         self.assertEqual(report.status(), 1)
         self.assertEqual(report.out.getvalue(), "DECISION NEEDED: x\nSTOP: y\n")
+
+    def test_a_recorded_fact_changes_no_exit_status(self):
+        import io
+
+        report = compare_captures.Report(io.StringIO())
+        report.record("z")
+        self.assertEqual((report.status(), report.records, report.stops, report.decisions), (0, ["z"], [], []))
+        self.assertEqual(report.out.getvalue(), "RECORDED: z\n")
+        report.decide("x", "kind")
+        report.record("z")
+        self.assertEqual(report.status(), 3)
         self.assertEqual((compare_captures.EXIT_MATCH, compare_captures.EXIT_STOP, compare_captures.EXIT_DECISION), (0, 1, 3))
 
 

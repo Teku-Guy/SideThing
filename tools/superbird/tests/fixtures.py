@@ -77,25 +77,46 @@ def put(path, offset, new):
 
 
 class World:
-    """One imaginary unit: its capture files, its backup's dumps and a build's boot file."""
+    """One imaginary unit: its capture files, its backup's dumps and a build's boot file.
 
-    def __init__(self, boot=4096, tail=0, end=STOCK_END):
+    `shape` is "twin" (boot0 and boot1 hold the same image, random bytes everywhere else) or
+    "read": shaped like the one device read so far (2026-12-22), with made-up bytes. There the
+    user area holds the bootloader at sector 1 and zeros after it; boot0 holds an info sector
+    and the same bootloader; boot1 holds the same info sector, another first stage and another,
+    longer bundle; the key area, the gaps and the unnamed parts of `reserved` are zeros; and
+    data ends where the device ends, so there is no gap-tail.raw.
+    """
+
+    def __init__(self, boot=4096, tail=0, end=STOCK_END, shape="twin"):
+        assert shape in ("twin", "read") and not (shape == "read" and tail)
         self.spec = layout.CaptureSpec(boot, end + tail, end)
+        self.shape = shape
         sector = layout.SECTOR_BYTES
-        rng = random.Random("unit-%d-%d-%d" % (boot, tail, end))
+        rng = random.Random("unit-%d-%d-%d-%s" % (boot, tail, end, shape))
         self.files = {}
         # The backup's bootloader.dump: the first stage, then the rest of 2 MiB.
         self.dump = rng.randbytes(layout.BOOT_IMAGE_SECTORS * sector)
+        if shape == "read":  # a bundle that ends well before the 2 MiB do
+            self.dump = self.dump[: 2551 * sector] + b"\0" * (len(self.dump) - 2551 * sector)
         stage = self.dump[: layout.FIRST_STAGE_SECTORS * sector]
+        info = b"\0" * sector if shape == "twin" else rng.randbytes(8) + b"\0" * (sector - 8)
+        other = rng.randbytes(2559 * sector)  # boot1's own first stage and bundle, 8 sectors longer
         for spec in self.spec.expected_files():
-            data = rng.randbytes(spec.sectors * sector)
+            data = rng.randbytes(spec.sectors * sector) if shape == "twin" else b"\0" * (spec.sectors * sector)
             if spec.name == "user-start.raw":
                 data = data[:sector] + self.dump + data[sector + len(self.dump) :]
             elif spec.name == "reserved.raw":
+                if shape == "read":  # the named areas that hold something on that device
+                    data = bytearray(data)
+                    for first, sectors in ((6144, 256), (8192, 1024), (12288, 256), (14336, 256)):
+                        data[first * sector : (first + sectors) * sector] = rng.randbytes(sectors * sector)
+                    data = bytes(data)
                 table = layout.build_mpt(layout.stock_mpt_entries(end))
                 data = table + data[len(table) :]
             elif spec.area in ("boot0", "boot1"):
-                data = (b"\0" * sector + self.dump + b"\xee" * (len(data) - len(self.dump)))[: len(data)]
+                image = other if (shape == "read" and spec.area == "boot1") else self.dump
+                fill = b"\xee" if shape == "twin" else b"\0"
+                data = (info + image + fill * len(data))[: len(data)]
             self.files[spec.name] = data
         self.env = rng.randbytes(layout.partition("env").size * sector)
         other = rng.randbytes(layout.BOOT_IMAGE_SECTORS * sector)
@@ -103,7 +124,7 @@ class World:
         # Two separate copies on disk: the tools refuse two captures that share a file.
         self.folders = []
         for twin in "ab":
-            folder = os.path.join(_root(), "t-%d-%d-%d-%d-%s" % (boot, tail, end, sector, twin))
+            folder = os.path.join(_root(), "t-%d-%d-%d-%d-%s-%s" % (boot, tail, end, sector, shape, twin))
             os.mkdir(folder)
             for name, data in self.files.items():
                 with open(os.path.join(folder, name), "wb") as handle:
@@ -120,11 +141,16 @@ class World:
         ]  # fmt: skip
 
 
-def world(boot=4096, tail=0, end=STOCK_END):
-    key = (boot, tail, end, layout.SECTOR_BYTES)
+def world(boot=4096, tail=0, end=STOCK_END, shape="twin"):
+    key = (boot, tail, end, layout.SECTOR_BYTES, shape)
     if key not in _templates:
-        _templates[key] = World(boot, tail, end)
+        _templates[key] = World(boot, tail, end, shape)
     return _templates[key]
+
+
+def read_world():
+    """The unit shaped like the one device read so far: see World."""
+    return world(shape="read")
 
 
 def run(module, argv):

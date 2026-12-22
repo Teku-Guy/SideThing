@@ -57,7 +57,7 @@ class RealSizeTest(ToolTestCase):
         dump = self.write("bootloader.dump", STAGE + b"\0" * (2097152 - len(STAGE)))
         boot_bin = self.write("superbird-boot.bin", b"\0" * 512 + STAGE + b"\x01" * (2097152 - 512 - len(STAGE)))
         sizes = ["--boot-sectors", 8192, "--user-sectors", spec.user_sectors, "--end-sectors", spec.end_sectors]
-        first_stage = ["--bootloader-dump", dump, "--boot-bin", boot_bin, "--boot-selection", "boot1"]
+        first_stage = ["--bootloader-dump", dump, "--boot-bin", boot_bin]
 
         status, out = run(compare_captures, [a, b] + sizes + first_stage)
         self.assertEqual(status, 0, out)

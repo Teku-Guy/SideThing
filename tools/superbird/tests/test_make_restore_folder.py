@@ -224,9 +224,19 @@ class RefusalTest(MakeCase):
 
     def test_one_acceptance_does_not_cover_another_finding(self):
         self.change(self.a, "reserved.raw", B(6144))
-        self.change([self.a, self.b], "boot0.raw", B(500))
-        self.assertRefused(self.build(**{"--accept": "test-pattern"}), "--accept boot-copies-differ was not given")
-        self.assertBuilt(self.build(**{"--accept": ["test-pattern", "boot-copies-differ"]}))
+        for folder in (self.a, self.b):
+            fixtures.put(os.path.join(folder, "reserved.raw"), B(32), b"\0" * B(512))
+            fixtures.rehash(folder)
+        self.assertRefused(self.build(**{"--accept": "test-pattern"}), "--accept blank-key-area was not given")
+        self.assertBuilt(self.build(**{"--accept": ["test-pattern", "blank-key-area"]}))
+
+    def test_boot_partitions_that_differ_need_no_acceptance(self):
+        self.change([self.a, self.b], "boot1.raw", B(500))
+        result = self.build()
+        self.assertBuilt(result)
+        self.assertIn("RECORDED: %s: boot0 and boot1 DIFFER" % self.b, result[1])
+        status, out = self.build(**{"--accept": "boot-copies-differ"})
+        self.assertEqual(status, 2, out)
 
     def test_env_dump_of_the_wrong_size(self):
         self.write("env.dump", self.source.env[:-1])

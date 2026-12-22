@@ -56,7 +56,6 @@ ACCEPT_KINDS = (
     compare_captures.DECISION_PATTERN,
     compare_captures.DECISION_BLANK_KEY,
     compare_captures.DECISION_EQUAL_FILES,
-    compare_captures.DECISION_BOOT_COPIES,
 )
 
 
@@ -469,7 +468,7 @@ def main(argv=None, out=None):
         return compare_captures.EXIT_STOP
     report.say(
         "The first-stage check (what the ROM starts, against bootloader.dump and the boot file) is a separate"
-        " step and was NOT run here: run compare_captures.py with --bootloader-dump, --boot-bin and --boot-selection."
+        " step and was NOT run here: run compare_captures.py with --bootloader-dump and --boot-bin."
     )
     report.say("Built. Read the steps above against the specification, then run --check before any use.")
     return compare_captures.EXIT_MATCH
