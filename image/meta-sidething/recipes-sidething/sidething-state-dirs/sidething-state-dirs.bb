@@ -10,6 +10,9 @@ S = "${UNPACKDIR}"
 
 inherit allarch
 
+# The sidething distro sets this; the default keeps the recipe valid elsewhere.
+SIDETHING_STATE_DIR ??= "${localstatedir}/lib/sidething"
+
 do_install() {
     install -d ${D}${nonarch_libdir}/tmpfiles.d
     sed -e 's|@STATE_DIR@|${SIDETHING_STATE_DIR}|g' \

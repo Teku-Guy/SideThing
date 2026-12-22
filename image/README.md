@@ -33,8 +33,8 @@ replace the page with #28.
 | `sidething-image` | nothing: this is the one that becomes the release image |
 | `sidething-dev-image` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`; states the SSH root login itself |
 
-What both carry: the board runtime (USB network gadget over CDC-NCM, which Windows 10 and
-11 should drive without an extra driver (guess); first-boot data partition; A/B slots), Mesa, Weston in
+What both carry: the board runtime (USB gadget with a CDC-NCM network function and an ADB
+function; Windows 10 and 11 should drive NCM without an extra driver (guess); first-boot data partition; A/B slots), Mesa, Weston in
 kiosk mode, the board layer's Chromium build (`cast_shell`) and its `chromium-kiosk`
 launcher. The root filesystem is ext4, mounted read-only; everything writable is under
 `/var`.
@@ -79,7 +79,6 @@ and the journal.
 | What you do | `/var/lib/sidething` | Why |
 | --- | --- | --- |
 | Reboot, power loss | kept | it is a normal ext4 partition |
-| Flash `…-flashthing-system-only.zip` | kept (guess) | writes only blocks 24576 to 2400255: `boot_a`, `root_a`, `boot_b`, `root_b`. The partition table, `env`, `bandaid` and `data` are not written |
 | Flash `…-flashthing-env-only.zip` | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
 | Flash the full `…-flashthing.zip` | **wiped** (guess) | see below |
 | Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** | the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
@@ -96,20 +95,17 @@ on the build PC with the built image: an ext4 filesystem is no longer recognised
 34 blocks are copied over its start, so `x-systemd.makefs` formats the partition. Not
 checked on a device. (guess)
 
-So: **the full zip is for the first flash and for changes to the partition layout; every
-later update uses the system-only zip.** Before a full flash of a paired device, copy
-`/var/lib/sidething` off it first.
-
-The system-only zip is ours
-([sidething-system-flashthing.bbclass](meta-sidething/classes/sidething-system-flashthing.bbclass)).
-It also does not write `boot0`/`boot1`. It is only valid on a device that already has this
-image's partition table: the write goes to fixed block numbers, and on any other layout
-(stock, Debian kiosk, an image built with other partition sizes) it lands on the wrong
-partitions. It has not been flashed yet. (guess)
+So today **no flash keeps `/var/lib/sidething`**: before a full flash of a paired device,
+copy it off first. An update path that keeps `data` is still to do for #26. The board layer
+already carries an A/B updater (`superbird-ota`, SWUpdate) that writes only the inactive
+slot from the running system (guess, from its README, not read line by line); that is the route to look at first, because it writes nothing
+over USB and leaves one bootable slot. A flashthing zip that writes only the system
+partitions at fixed block numbers was tried and dropped in review: on a device with any other
+partition layout it would land on the wrong partitions.
 
 `bandaid` (192 MiB, mounted at `/var/lib/bandaid`) is the board layer's place for app files
 that can be updated without a new root filesystem. We don't use it yet. The full zip
-overwrites it with an empty filesystem; the system-only zip leaves it.
+overwrites it with an empty filesystem.
 
 ## Build (Windows 11 with WSL2)
 
@@ -193,7 +189,6 @@ Both images, 2026-12-21, 4 threads, with the first build's cache already in plac
 | `sources/` | 450 MB |
 | Disk image (`.wic`) | 1.43 GB each (1,430,275,072 bytes), the same as the first image: the partition sizes are fixed |
 | Full zip | `sidething-image` 360 MB, `sidething-dev-image` 363 MB (the image without Chromium was 125 MB) |
-| System-only zip | 359 MB and 361 MB; `system.img` inside is 1.22 GB |
 | Root filesystem, `sidething-image` | 448.6 MiB used of the 516 MiB slot (87%), 67.4 MiB free |
 | Root filesystem, `sidething-dev-image` | 452.4 MiB used (88%), 63.6 MiB free |
 
@@ -219,9 +214,7 @@ In `build/tmp/deploy/images/superbird/`, for each image (`sidething-image`,
 
 - `<image>-superbird-flashthing.zip`: the full image for `flashthing-cli`. It holds
   `superbird-boot.bin` (2 MiB), `superbird.wic` (1.43 GB) and `meta.json`, the list of
-  flash steps. First flash only.
-- `<image>-superbird-flashthing-system-only.zip`: `system.img` (both boot and both root
-  slots) and a one-step `meta.json`. For every later update; keeps `data`.
+  flash steps.
 - `<image>-superbird-flashthing-env-only.zip`: rewrites only the `env` partition.
 
 The file names without a timestamp are links to the newest build.
@@ -249,11 +242,8 @@ stays recoverable (#25). AGENTS.md rule 2 still applies: the flash needs the own
 everything it overwrites must be restorable from checked copies. Steps 2 and 3 above are not
 done yet, so the full zip must not be flashed yet.
 
-The system-only zip has one step, a write to the user area at `boot_a`'s first block. It
-writes none of the areas brick-safety rule 2 names (bootloader, `boot0`, `boot1`, env,
-`reserved`). It still needs a known-good image to fall back to (rule 4) and a person to
-flash it (rule 5).
-
 Not verified on hardware yet: that these images boot, that the kiosk shows the page, that
-touch reaches it, that SSH answers over USB, that the system-only zip flashes and keeps
-`data`, and the way back. (guess)
+touch reaches it, that SSH answers over USB, the boot time, and the way back. (guess)
+
+Not done yet for #26: `device-core` in the image (waits on #28), the dev sync mode, locking
+down the root login, and an update that keeps `data`.

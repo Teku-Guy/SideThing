@@ -9,6 +9,9 @@ S = "${UNPACKDIR}"
 
 inherit allarch
 
+# The sidething distro sets this; the default keeps the recipe valid elsewhere.
+SIDETHING_PLACEHOLDER_DIR ??= "${datadir}/sidething/placeholder"
+
 do_install() {
     install -d ${D}${SIDETHING_PLACEHOLDER_DIR}
     install -m 0644 ${S}/index.html ${D}${SIDETHING_PLACEHOLDER_DIR}/index.html

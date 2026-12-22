@@ -7,7 +7,7 @@ inherit packagegroup
 
 PACKAGES = "${PN}"
 
-# rsync: push UI and core builds without reflashing (the dev sync mode of #26).
+# rsync: for the dev sync mode of #26, which is not written yet.
 # evtest: read the dial, buttons and touch events (#3).
 # htop, strace, iproute2: memory budgets and debugging.
 RDEPENDS:${PN} = " \
