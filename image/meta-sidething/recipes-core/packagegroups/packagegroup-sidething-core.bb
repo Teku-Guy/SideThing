@@ -29,6 +29,11 @@ RDEPENDS:${PN} += " \
     chromium-kiosk \
 "
 
+# Updates: the board layer's script that installs a .swu into the slot that
+# is not running. It brings in swupdate-client. The runtime group above
+# already carries SWUpdate itself.
+RDEPENDS:${PN} += "superbird-ota"
+
 # Ours.
 RDEPENDS:${PN} += " \
     sidething-placeholder-ui \

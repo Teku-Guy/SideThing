@@ -20,6 +20,8 @@ machine: superbird
 target:
   - sidething-image
   - sidething-dev-image
+  - sidething-update
+  - sidething-dev-update
 
 repos:
   yocto-superbird:
