@@ -42,6 +42,31 @@ Unknown `type` values are ignored and logged, so newer senders don't break older
 
 Optional fields (the ones with `?`) are left out, never sent as null.
 `pomodoro.state`'s `block_done` is present and `true` from the moment a block
-ends by itself until the device takes any input. The screen is the only way to
-say "that block ended" (the device has no speaker), so the UI holds a
-full-screen notice while it is set, and the core clears it on the first input.
+ends by itself until the device takes any input. It is never sent as `false`:
+when it is not `true` it is left out, and a frame with `false` is refused. The
+screen is the only way to say "that block ended" (the device has no speaker),
+so the UI holds a full-screen notice while it is set, and the core clears it on
+the first input.
+
+## Errors
+An `error` that answers a frame names that frame twice: the envelope's `re` and
+the payload's `re` both hold the frame's `id`. When the frame had no readable
+`id`, both are left out. Codes the device core sends on the UI link:
+
+| Code | When |
+| --- | --- |
+| `bad_frame` | The frame is not a valid envelope. |
+| `bad_payload` | The envelope is valid but the payload does not fit its `type`. |
+| `hello_required` | A frame other than `hello` arrived before a valid `hello`. The frame is not acted on. |
+| `bad_hello` | The `hello` has the wrong `role` for the link or an empty `version`. |
+
+## UI link (UI <-> core)
+- The UI's first frame is `hello` with `role: "ui"` and a `version` that is not
+  empty (the UI's own version, as text). Until the core has taken it, the core
+  sends the UI nothing but `error` frames, and acts on nothing the UI sends.
+  After it, the core sends the current `pomodoro.state`. A second `hello` is
+  ignored.
+- A frame the UI sends is at most 8 KiB (8192 bytes). The core closes the link
+  on a larger one.
+- `input.event` also goes ui -> core on this link (see the table), until the
+  core reads the input device itself.

@@ -61,7 +61,7 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 15] = [
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 56] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 57] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -225,6 +225,11 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 56] = [
         "payload-pomodoro-state-block-done-is-null",
         ErrorKind::InvalidPayload,
         Some("invalid type"),
+    ),
+    (
+        "payload-pomodoro-state-block-done-is-false",
+        ErrorKind::InvalidPayload,
+        Some("left out"),
     ),
     (
         "payload-pomodoro-command-unknown-command",

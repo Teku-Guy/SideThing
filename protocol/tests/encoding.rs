@@ -91,7 +91,7 @@ fn sample(kind: &MessageType) -> Payload {
             block_index: 1,
             blocks_total: 4,
             remaining_s: 1_500,
-            block_done: None,
+            block_done: false,
         }),
         MessageType::PomodoroCommand => Payload::PomodoroCommand(PomodoroCommandPayload {
             command: PomodoroCommandKind::Start,
