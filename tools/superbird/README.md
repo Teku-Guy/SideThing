@@ -197,6 +197,10 @@ listed and answers nothing until it loses power.
 - When the PC gives up on a control transfer half way, the vendor program's control-endpoint state stays where it
   was. `handle_ep0` (lines 212 to 262) only looks at a new request in its idle state, so the next request is dropped
   or answered wrongly. Nothing in the program times this out.
+- The vendor program also watches the bus: when it has seen no start-of-frame for 512 ms it resets its USB PHY
+  tuning and waits 150 ms (`usb_pcd.c`, lines 282 to 286, and `dwc_otg_power_off_phy` in `dwc_pcd.c`; the Car Thing's
+  board config switches this on, `superbird_production.h` line 425). A PC that suspends the port sends no
+  start-of-frame. That is the reason to turn USB selective suspend and sleep off for the session.
 - So a second try of the same read, however long it waits, meets a device that no longer answers. Reading RAM twice
   would be harmless; it would also be useless. That is why there are no retries, and why the only recovery is to cut
   power. (A USB reset from the PC might clear it, going by line 822. The script does not try: it is not proven, and
@@ -220,6 +224,8 @@ ever added. Keep the ledger with the folder.
   other than a lost USB link, Ctrl+C or a PC error** (a wrong answer, a short read, a stale read, a partition of the
   wrong size, a file that changed on disk). In that last case what the session read is not trusted and the folder is
   closed for good: use a new one.
+- A session with no end line in the ledger (the PC lost power, the script was killed) counts like a lost USB link:
+  the files it had recorded were each checked before they were recorded.
 - A finished file is never read again and never overwritten. An unfinished `.partial` file is deleted and that file
   is read again from its first sector: no file is ever put together from two sessions.
 - The new session is a full one: the select of the user area, `amlmmc key` if a file it reads touches the key area,
@@ -261,7 +267,7 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthin
   lists under "libusbK devices", and `windows_fix.py` in the folder. Turn off sleep for the session (Settings, System,
   Power: sleep "Never" while plugged in) and USB selective suspend (Control Panel, Power Options, Change plan
   settings, Change advanced power settings, USB settings, USB selective suspend setting: Disabled). Whether sleep or
-  selective suspend played a part is not known (guess); they are cheap to rule out. Do not use the PC's other USB
+  selective suspend played a part on 2026-12-22 is not known (guess); "What a timeout does" has why they could. Do not use the PC's other USB
   devices on that hub during the run.
 - The folder must not exist, and neither must `<folder>.ledger.jsonl`. Nothing is ever overwritten.
 - The run is good only if it ends with `ALL OK` and then the line telling you to unplug. A file is called

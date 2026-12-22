@@ -257,6 +257,27 @@ class TimeoutThenResume(ResumeBase):
         self.assertNotIn('SHA256SUMS', os.listdir(self.folder))
         self.assertFalse(self.ledger().of('complete'))
 
+    def test_sha256sums_that_cannot_be_written_is_completed_later_without_the_device(self):
+        real_rename = os.rename
+
+        def rename(old, new):
+            if new.endswith('SHA256SUMS'):
+                raise PermissionError('the file is in use')
+            real_rename(old, new)
+        os.rename = rename
+        try:
+            first, code = self.session()
+        finally:
+            os.rename = real_rename
+        self.assert_failed_safely(first, code, go_on=True)
+        self.assertEqual(first.selected, 0)
+        # The session had ended well before that, and the ledger keeps saying so: one end line.
+        self.assertEqual([r['outcome'] for r in self.ledger().of('session-end')], ['read-all'])
+        self.assertEqual(sorted(os.listdir(self.folder)), sorted([f[0] for f in FILES] + ['SHA256SUMS.partial']))
+        second, code = self.session('--resume')
+        self.assertEqual((code, self.opened, second.log), (0, 0, []), self.text())
+        self.assert_files_equal_emmc(self.emmc, FILES)
+
     def test_a_dry_run_of_a_resume_sends_and_deletes_nothing(self):
         self.stopped_run()
         before = self.snapshot()
@@ -297,6 +318,24 @@ class TimeoutThenResume(ResumeBase):
         self.assertEqual(len(self.ledger().of('session')), 1)
         _, code = self.session('--resume')
         self.assertEqual(code, 0, self.text())
+
+    def test_a_session_that_was_cut_off_without_an_end_line_can_be_gone_on_with(self):
+        # The PC lost power or the script was killed: the ledger has the session and its finished
+        # file, and no line for how it ended. Twice in a row, then a session that finishes.
+        self.stopped_run()
+        self.rewrite_ledger(lambda records: records.pop())
+        self.assertEqual([r['record'] for r in self.ledger().records], ['capture', 'session', 'file'])
+        second, code = self.session('--resume', fault=(('usb', 'mmc dev 1 2'), {}))
+        self.assertEqual(code, 1, self.text())
+        self.rewrite_ledger(lambda records: records.pop())
+        self.assertEqual([r['record'] for r in self.ledger().records],
+                         ['capture', 'session', 'file', 'session', 'file', 'file'])
+        third, code = self.session('--resume')
+        self.assertEqual(code, 0, self.text())
+        self.assertEqual(third.commands(), doc_commands(FILES[3:]))
+        self.assert_files_equal_emmc(self.emmc, FILES)
+        self.assertEqual([r['session'] for r in self.ledger().of('file')], [1, 2, 2, 3])
+        self.assertEqual([r['session'] for r in self.ledger().of('session-end')], [3])
 
     def test_a_session_that_stops_on_anything_else_closes_the_folder(self):
         for kind, starts_with in (('failed', 'mmc read 0x13000000 0x45000'), ('garbage', 'mmc dev 1 1'),
@@ -453,7 +492,10 @@ class ResumeRefused(ResumeBase):
             ('boot of the capture', set_field(0, 'boot', 8192), 'started with --boot 8192'),
             ('session number', set_field(1, 'session', 2), 'out of place'),
             ('session line dropped', drop(1), 'out of place'),
+            ('sessions numbered from 2', lambda r: [x.__setitem__('session', 2) for x in r[1:]], 'out of place'),
             ('session line twice', lambda r: r.insert(2, dict(r[1])), 'out of place'),
+            ('file line of a session that a later one replaced', lambda r: r.extend([dict(r[1], session=2), file_line]),
+             'out of place'),
             ('ram_read', set_field(1, 'ram_read', 'other'), 'out of place'),
             ('outcome', set_field(3, 'outcome', 'fine'), 'ended in an unknown way'),
             ('outcome stopped', set_field(3, 'outcome', 'stopped'), 'stopped on something that was not a lost USB link'),

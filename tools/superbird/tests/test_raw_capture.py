@@ -407,6 +407,44 @@ class AllowList(unittest.TestCase):
         self.assertEqual(data, bytes(fake.ram[0x40:0x40 + 1000]))
         self.assertEqual(fake.log, [('mem', 0x13000040 + at, min(64, 1000 - at)) for at in range(0, 1000, 64)])
 
+    def test_bulk_ram_reads_are_whole_sectors_inside_the_buffer_64_kib_a_request(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096), large_block=0x1000000)     # a transport that would give more
+        link = rc.ReadOnlyLink(fake, 4096, END)
+        self.assertEqual(link.ram_read, 'bulk')
+        for address, length in ((0x13000000, 0), (0x13000000, 1), (0x13000000, 511), (0x13000000, 513),
+                                (0x13000001, 512), (0x130001ff, 512), (0x12fffe00, 512), (0x13200000, 512),
+                                (0x131ffe00, 1024), (0x13000000, 0x200200), (0, 512), (0x13000000, -512)):
+            with self.assertRaises(rc.Refused, msg=(hex(address), length)):
+                link.read_ram(address, length)
+        self.assertEqual(fake.log, [])
+        self.assertEqual(link.read_ram(0x13000200, 0x28000), bytes(fake.ram[0x200:0x28200]))
+        self.assertEqual(fake.log, [('large', 0x13000200, 0x10000), ('large', 0x13010200, 0x10000),
+                                    ('large', 0x13020200, 0x8000)])
+        self.assertEqual(len(link.read_ram(0x13000000, 0x200000)), 0x200000)
+        self.assertEqual(len(link.read_ram(0x131ffe00, 512)), 512)
+
+    def test_a_transport_that_cannot_read_whole_sectors_is_refused(self):
+        for large_block in (0, 1, 511, 513, 1000, -512):
+            fake = FakeCarThing(FakeEmmc(END, 4096), large_block=large_block)
+            with self.assertRaises(rc.Refused, msg=large_block):
+                rc.ReadOnlyLink(fake, 4096, END).read_ram(0x13000000, 512)
+            self.assertEqual(fake.log, [])
+        fake = FakeCarThing(FakeEmmc(END, 4096), large_block=1024)
+        rc.ReadOnlyLink(fake, 4096, END).read_ram(0x13000000, 2048)
+        self.assertEqual(fake.log, [('large', 0x13000000, 1024), ('large', 0x13000400, 1024)])
+
+    def test_only_the_two_ways_of_reading_ram(self):
+        for ram_read in ('', 'both', 'BULK', None, 'write'):
+            with self.assertRaises(rc.UsageError):
+                rc.ReadOnlyLink(FakeCarThing(FakeEmmc(END, 4096)), 4096, END, ram_read)
+        self.assertEqual(rc.RAM_READS, ('bulk', 'control'))
+        self.lines = []
+        import contextlib
+        import io
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            rc.main(['--boot', '4096', '--end', str(END), '--size', str(END), '--ram-read', 'both', 'x'],
+                    open_device=lambda: self.fail('opened'), say=self.lines.append)
+
     def test_replies_other_than_success_stop(self):
         class Answers:
             mem_block = 64
@@ -906,7 +944,10 @@ class DryRunAndFolder(Base):
         code = self.run_main(rc.DeviceError('could not enter USB burn mode'))
         self.assertEqual(code, 1)
         self.assertFalse(os.path.exists(self.folder))
+        self.assertFalse(os.path.exists(rc.ledger_path(self.folder)))
         self.assertIn('STOPPED', self.text())
+        self.assertNotIn('TO GO ON', self.text())          # nothing was started, so there is nothing to go on with
+        self.assertNotIn('--resume', self.text())
 
 
 class StaleReads(Base):
@@ -1119,6 +1160,32 @@ class FailClosed(Base):
             rc.ReadOnlyLink.send = real_send
         self.assert_failed_safely(fake, code, go_on=False, changed=('boot0.raw',))
         self.assertIn('different hash', self.text())
+
+    def test_a_file_that_is_wrong_on_disk_when_it_is_finished_gets_no_name_and_no_ledger_line(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        real_fsync = os.fsync
+        folder = self.folder
+        calls = []
+
+        def fsync(fd):
+            real_fsync(fd)
+            partial = os.path.join(folder, 'boot0.raw.partial')
+            if os.path.exists(partial) and not calls:          # the disk gives back something else
+                calls.append(1)
+                with open(partial, 'r+b') as handle:
+                    handle.seek(1000000)
+                    handle.write(b'X')
+        os.fsync = fsync
+        try:
+            code = self.run_main(fake, '--only', 'boot0.raw,boot1.raw')
+        finally:
+            os.fsync = real_fsync
+        self.assert_failed_safely(fake, code, go_on=False)
+        self.assertEqual(calls, [1])
+        self.assertIn('boot0.raw reads back from disk with a different hash', self.text())
+        self.assertEqual(os.listdir(self.folder), ['boot0.raw.partial'])
+        self.assertEqual(self.ledger().of('file'), [])
+        self.assertNotIn('mmc dev 1 2', fake.commands())
 
     def test_a_rename_that_fails_midway_is_reported_truthfully(self):
         fake = FakeCarThing(FakeEmmc(END, 4096))

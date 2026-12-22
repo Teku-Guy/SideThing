@@ -510,8 +510,9 @@ def check_resume(folder, ledger, boot, end, size, areas):
         done, sessions, open_session = {}, 0, None
         for record in ledger.records[1:]:
             kind = record['record']
-            if kind == 'session' and open_session is None and record['session'] == sessions + 1 \
-                    and record['ram_read'] in RAM_READS:
+            if kind == 'session' and record['session'] == sessions + 1 and record['ram_read'] in RAM_READS:
+                # A session with no end line before this one was cut off (a crash, a power cut). Its
+                # finished files were each checked before they were recorded, so they count.
                 sessions = open_session = record['session']
             elif kind == 'session-end' and record['session'] == sessions and open_session is not None:
                 open_session = None
@@ -839,6 +840,13 @@ def _sessions_line(ledger):
     return 'Read in: ' + '; '.join(f'session {n}: {", ".join(names)}' for n, names in sorted(read.items()))
 
 
+def _delete_leftovers(leftovers, say):
+    """Remove the `.partial` files check_resume() found: unfinished, in no ledger line, never used."""
+    for path in leftovers:
+        os.remove(path)
+        say(f'{os.path.basename(path)} was left unfinished by an earlier session and is deleted.')
+
+
 def main(argv=None, open_device=open_car_thing, say=_say):
     parser = argparse.ArgumentParser(description='Copy raw eMMC areas of a Car Thing in USB burn mode. Read-only.')
     parser.add_argument('folder', help='a NEW folder for the files; an existing one is refused unless --resume is given')
@@ -897,6 +905,7 @@ def main(argv=None, open_device=open_car_thing, say=_say):
         # Every file was read and recorded by earlier sessions. Entering burn mode again would only
         # give the vendor program another chance to write, so this is finished without the device.
         try:
+            _delete_leftovers(leftovers, say)
             check_on_disk(args.folder, areas, done)
             seal(args.folder, done, ledger, None)
         except (OSError, DeviceError) as ex:
@@ -911,9 +920,7 @@ def main(argv=None, open_device=open_car_thing, say=_say):
         if ledger is None:
             os.mkdir(args.folder)
             ledger = Ledger.create(ledger_file, args.boot, args.end, args.size, areas)
-        for path in leftovers:
-            os.remove(path)
-            say(f'{os.path.basename(path)} was left unfinished by an earlier session and is deleted.')
+        _delete_leftovers(leftovers, say)
         session = ledger.start_session(args.ram_read)
         capture = Capture(link, args.folder, ledger, session, say, _dot if say is _say else None)
         hashes = dict(done, **capture.run(todo))
