@@ -59,7 +59,7 @@ Until the core reads `/dev/input`, the UI reports the browser's own events as `i
 | --- | --- |
 | `wheel` | `{control: "dial", action: "turn", delta: 1 or -1}` (guess) |
 | `keydown` `1` to `4` | `{control: "b1".."b4", action: "press"}` (guess) |
-| `keydown` `m` | `{control: "settings", action: "press"}` (guess) |
+| `keydown` `m` or `Escape` | `{control: "settings", action: "press"}` (guess) |
 | any other `keydown`, and `pointerdown` (touch) | `{control: "dial_press", action: "press"}` |
 
 When the core reads the input device itself, this rule and the ui -> core direction go away.
