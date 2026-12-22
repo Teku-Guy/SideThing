@@ -79,3 +79,4 @@ sidething_report_rootfs_size() {
     bbnote "sidething: root filesystem ${used_kib} KiB of ${slot_kib} KiB slot"
 }
 ROOTFS_POSTPROCESS_COMMAND:append = " sidething_report_rootfs_size; "
+do_rootfs[vardeps] += " sidething_report_rootfs_size "

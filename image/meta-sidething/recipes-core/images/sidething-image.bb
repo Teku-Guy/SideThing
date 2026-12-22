@@ -138,3 +138,14 @@ sidething_check_locked_down() {
 }
 
 ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_mask_usb_role; sidething_mask_swupdate; sidething_drop_adverts; sidething_check_locked_down; "
+
+# BitBake does not look inside the functions a command list names, so without
+# this an edit to one of them would not rebuild the root filesystem and the
+# check would silently keep its old form.
+do_rootfs[vardeps] += " \
+    sidething_drop_adbd \
+    sidething_mask_usb_role \
+    sidething_mask_swupdate \
+    sidething_drop_adverts \
+    sidething_check_locked_down \
+"
