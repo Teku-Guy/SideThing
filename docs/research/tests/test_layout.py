@@ -97,23 +97,30 @@ class CaptureAndCompareBlocks(unittest.TestCase):
         self.assertEqual(at, w.COUNT["reserved"] * w.SECTOR)
 
     def test_method_a_command_list(self):
-        body = w.block("method_a")
-        spans = {name: (int(a, 16), int(b, 16) + 1 - int(a, 16)) for a, b, name in
-                 re.findall(r"(0x[\dA-F]+) +to (0x[\dA-F]+) +-> (\S+)", body)}
+        """The whole block, labels included: they say which partition goes to which file."""
         ranges = w.expected_ranges()
-        self.assertEqual(spans, {n: ranges[n] for n in ("user-start.raw", "reserved.raw")})
         gaps = sum(c for n, (_, c) in ranges.items() if n.startswith("gap-"))
         self.assertEqual(gaps * w.SECTOR, 128 << 20)
-        self.assertIn("(128 MiB in all)", body)
-        self.assertIn("(36 MiB)", body)
-        self.assertIn("(64 MiB)", body)
-        self.assertIn("0x1000 sectors (2 MiB)", body)
-        self.assertIn("-> boot0.raw (2 MiB); then 0x1000 more from 0x1000 if the part is 4 MiB\n", body)
-        commands = [re.split(r"\s{2,}", x)[0] for x in body.splitlines() if not x.startswith(" ")]
-        self.assertEqual(commands, [
-            "mmc dev 1 0", "amlmmc key", "mmc read 0x13000000 <lba> <n>",
-            "mmc dev 1 1", "mmc read 0x13000000 0 0x1000",
-            "mmc dev 1 2", "mmc read 0x13000000 0 0x1000", "mmc dev 1 0"])
+
+        def span(name):
+            first, count = ranges[name]
+            return f"0x{first:X}".ljust(7) + f" to 0x{first + count - 1:X}   -> {name} ({count * 512 >> 20} MiB)"
+
+        pad = " " * 35
+        self.assertEqual(w.block("method_a").splitlines(), [
+            "mmc dev 1 0                      select the user area",
+            "amlmmc key                       RAM flag; without it the read across the key area is refused",
+            "mmc read 0x13000000 <lba> <n>    in chunks of at most 0x1000 sectors (2 MiB):",
+            pad + span("user-start.raw"),
+            pad + span("reserved.raw"),
+            pad + "each gap in the table -> its own file (128 MiB in all),",
+            pad + "and gap-tail.raw if there is a tail",
+            "mmc dev 1 1                      select boot0",
+            "mmc read 0x13000000 0 0x1000     -> boot0.raw (2 MiB); then 0x1000 more from 0x1000 if the part is 4 MiB",
+            "mmc dev 1 2                      select boot1",
+            "mmc read 0x13000000 0 0x1000     -> boot1.raw; same",
+            "mmc dev 1 0                      always end on the user area",
+        ])
 
 
 class Prose(unittest.TestCase):
@@ -151,6 +158,18 @@ class Prose(unittest.TestCase):
             "The 64 KiB from byte 512 of that partition's copy must be byte-identical to the first "
             "64 KiB of the owner's `bootloader.dump`, and to the 64 KiB from byte 512 of our "
             "`superbird-boot.bin`",
+            "bytes 0 to 65535 of Terbium's `bootloader.dump`",
+            "A difference in `env` after byte 65,536 is not explained.",
+            "cut it to its first 2 MiB (`head -c 2097152`)",
+            "`head -c 65536 bootloader.dump | git hash-object --stdin`",
+            "Which boot partition the ROM uses (EXT_CSD byte 179)",
+            "the middle row: it was read with `boot0` selected. Do not expect `0x11` as such.",
+            "third number writes that byte**, any byte from 0 to 191",
+            "The kernel can show all 512 bytes as hex digits",
+            "uses RAM at `0x13000000` as a staging area",
+            "our 2 MiB boot image is exactly 4096 sectors and fits both",
+            "that `unbrick.bin` is 64,000,000 bytes and `stock-boot-partition.bin` 2,097,152, "
+            f"that `mpt.bin` is at most {w.COUNT['reserved'] * 512:,}, and",
         ):
             with self.subTest(claim):
                 self.assertIn(claim, text)
@@ -165,6 +184,7 @@ class Prose(unittest.TestCase):
         self.assertEqual([w.number(value) for _, value in rows], [2 << 3 | access for access in (0, 1, 2)])
         for access, (what, _) in enumerate(rows):
             self.assertIn(f"`mmc dev 1 {access}`", what)
+        self.assertIn("Upstream's `0x11` (", w.flat())
         self.assertIn(f"byte 179 is characters {179 * 2 + 1} and {179 * 2 + 2} ", w.flat())
 
     def test_sector_and_byte_pairs(self):
@@ -181,7 +201,9 @@ class Prose(unittest.TestCase):
             real = w.number(sectors) * w.SECTOR / {"MiB": 1 << 20, "GiB": 1 << 30}[unit]
             digits = len(size.partition(".")[2])
             self.assertEqual(round(real, digits), float(size), (sectors, size, unit))
-        for sectors, size in re.findall(r"(\d+) = (\d+) MiB\b", text):
+        boots = re.findall(r"(\d+) = (\d+) MiB\b", text)
+        self.assertEqual([int(sectors) for sectors, _ in boots], list(w.BOOT_SIZES))
+        for sectors, size in boots:
             self.assertEqual(int(sectors) * w.SECTOR, int(size) << 20)
 
     def test_factory_archive_targets(self):
@@ -197,6 +219,11 @@ class Prose(unittest.TestCase):
         want = {{"settings": "zero-settings", "data": "zero-data"}.get(n, n): s for n, s in want.items()}
         want["mpt"] = w.START["reserved"]
         self.assertEqual(seen, want)
+        rows = {row[0]: row[1:4] for row in w.table("#", "Step", "File", "Target (user area unless said)", "Size")}
+        self.assertEqual(rows["1"], ["writeUserArea", "`unbrick.bin`", "sector 0"])
+        self.assertEqual(rows["18"], ["writeUserArea", "`stock-boot-partition.bin`", "sector 0"])
+        self.assertEqual(rows["19"], ["writeBootPartition", "`stock-boot-partition.bin`", "`boot0`, sector 0"])
+        self.assertEqual(rows["20"], ["writeBootPartition", "`stock-boot-partition.bin`", "`boot1`, sector 0"])
         rooms = 0
         for _, _, files, _, size in w.table("#", "Step", "File", "Target (user area unless said)", "Size"):
             room = re.match(r"room (\d+) MiB", size)

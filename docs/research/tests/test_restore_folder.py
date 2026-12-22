@@ -94,6 +94,42 @@ class RestoreFolder(unittest.TestCase):
             self.assertEqual(re.findall(r"`([\w.-]+)`", found[1]), files)
 
 
+class Statements(unittest.TestCase):
+    """Sentences a person acts on, word for word."""
+
+    def test_our_archive_has_exactly_these_four_steps(self):
+        self.assertIn(
+            "It must hold exactly these four steps and nothing else: `bulkcmd` `amlmmc key`; "
+            "`writeBootPartition` hwpart 1 `superbird-boot.bin`; `writeBootPartition` hwpart 2 "
+            "`superbird-boot.bin`; `writeUserArea` lba 0 `superbird.wic`. Set `\"sparse\": false` on the "
+            "`.wic` step. Any other step, such as a fifth `writeUserArea` for `bandaid.ext4`, means the "
+            "build changed: stop and re-read section 4.", w.flat())
+        self.assertIn(
+            "four steps, `bulkcmd` `amlmmc key`, `writeBootPartition` hwpart 1 and hwpart 2 with "
+            "`superbird-boot.bin`, and `writeUserArea` lba 0 with `superbird.wic` and `sparse` on.", w.flat())
+        self.assertNotRegex(w.flat(), r'`"sparse": true`')
+
+    def test_other_statements(self):
+        for claim in (
+            "If `bootloader.dump` is ever written to the user area by hand, it goes to sector 1, never 0:",
+            "which partition the ROM starts from. Expect 2, `boot1`;",
+            "`(value >> 3) & 7` must be 2 whatever is selected,",
+            "**If the boot selection is not 2, stop and do not flash.**",
+            "If they are equal there is no tail. If `<size>` is larger, save the rest as `gap-tail.raw` with "
+            "both methods. If `<size>` is smaller, something is wrong: stop.",
+            "`hwpart` (1 for `boot0`, 2 for `boot1`)",
+            "Do the read-back first, then (e2).",
+            "`env.dump` is the one from the backup; the other four are the ones in `raw-method-b`, once "
+            "method A has agreed with them (section 1).",
+        ):
+            with self.subTest(claim):
+                self.assertIn(claim, w.flat())
+
+    def test_a_failed_capture_is_never_a_source(self):
+        self.assertEqual(re.findall(r"`[^`]*raw-method-b-failed[^`]*`|raw-method-b-failed", w.flat()),
+                         ["`mv raw-method-b raw-method-b-failed`"])
+
+
 class GapsFolder(unittest.TestCase):
     """The document describes the optional second folder in words and gives no JSON. These
     check the words, and that a folder built by them fits beside the first one."""
