@@ -178,7 +178,7 @@ pub fn unpair(config: &Path) -> Result<String, String> {
         .map_err(|error| format!("could not change {}: {error}", config.display()))?;
     Ok(match had {
         true => "unpaired: no new link is trusted until a device pairs again, and a link that \
-                 is open right now is closed within 15 seconds"
+                 is open right now is closed at most 15 seconds from now"
             .to_string(),
         false => "not paired: there was no token to remove".to_string(),
     })

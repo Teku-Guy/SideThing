@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use toml_edit::{value, DocumentMut, Item, Table};
 
 /// How long pairing stays open after the person at the PC opens it.
@@ -141,18 +141,23 @@ impl Lock {
         let mut waited = Duration::ZERO;
         loop {
             match File::create_new(&path) {
-                Ok(_) => return Ok(Lock(path)),
+                Ok(_) => {
+                    Lock::sweep(config);
+                    return Ok(Lock(path));
+                }
                 Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
                 Err(_) => {}
             }
-            let age = fs::metadata(&path)
+            // A lock dated in the future was not made by a writer that is at
+            // work now, so it counts as left behind too.
+            let stale = fs::metadata(&path)
                 .and_then(|lock| lock.modified())
-                .ok()
-                .and_then(|made| SystemTime::now().duration_since(made).ok());
-            if age.is_some_and(|age| age > LOCK_STALE) {
-                let _ = fs::remove_file(&path);
+                .is_ok_and(|made| made.elapsed().map_or(true, |age| age > LOCK_STALE));
+            if stale && fs::remove_file(&path).is_ok() {
                 continue;
             }
+            // Also when a stale lock could not be removed: wait, and give up
+            // in the end, instead of trying again without a pause.
             if waited >= LOCK_WAIT {
                 let problem = "another program is changing the config";
                 return Err(io::Error::new(io::ErrorKind::WouldBlock, problem));
@@ -160,6 +165,30 @@ impl Lock {
             let step = Duration::from_millis(20);
             std::thread::sleep(step);
             waited += step;
+        }
+    }
+
+    /// Remove what a writer that crashed half way left next to the config:
+    /// `.new.` files older than a minute. They may hold a token.
+    fn sweep(config: &Path) {
+        let Some(name) = config.file_name().and_then(|name| name.to_str()) else {
+            return;
+        };
+        let left_behind = format!("{name}.new.");
+        let folder = config.parent().unwrap_or(Path::new("."));
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let is_ours = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|file| file.starts_with(&left_behind));
+            let made = entry.metadata().and_then(|file| file.modified());
+            let is_old = made.is_ok_and(|made| {
+                made.elapsed()
+                    .is_ok_and(|age| age > Duration::from_secs(60))
+            });
+            if is_ours && is_old {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
 }
@@ -297,6 +326,17 @@ pub fn close_pairing(config: &Path) {
     let _ = fs::remove_file(pairing_file(config));
 }
 
+/// Close the pairing with this id, and leave a newer one alone. Under the
+/// lock, so the look and the removal cannot have a new `pair` between them.
+pub fn close_window(config: &Path, window: &str) {
+    let Ok(_lock) = Lock::take(config) else {
+        return;
+    };
+    if window_exists(config, window) {
+        close_pairing(config);
+    }
+}
+
 /// Whether a folder above the file holds `.git`. The token is written into
 /// the config, so one in a repository has to be an ignored file.
 pub fn in_git_work_tree(config: &Path) -> bool {
@@ -333,17 +373,17 @@ impl Store for ConfigFile {
         window_exists(&self.0, window)
     }
 
-    fn close_pairing(&self) {
-        close_pairing(&self.0);
+    fn close_pairing(&self, window: &str) {
+        close_window(&self.0, window);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        close_pairing, in_git_work_tree, keep_token, load, open_pairing, pairing_is_open,
-        pairing_window, parse, remove_token, store_token, token_at, window_exists, with_token,
-        AgentConfig, Lock, PAIRING_OPEN_MS,
+        close_pairing, close_window, in_git_work_tree, keep_token, load, open_pairing,
+        pairing_is_open, pairing_window, parse, remove_token, store_token, token_at, window_exists,
+        with_token, AgentConfig, Lock, PAIRING_OPEN_MS,
     };
     use crate::server::KeepError;
     use crate::testutil::TempDir;
@@ -614,5 +654,89 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(left, ["local.toml"], "no lock and no half-written file");
+    }
+
+    /// L1: closing a pairing by its id leaves a newer one alone.
+    #[test]
+    fn a_pairing_is_closed_by_its_id_and_a_newer_one_is_left_open() {
+        let dir = TempDir::new("config-close");
+        let path = dir.join("local.toml");
+        let old = open_pairing(&path, 5).unwrap();
+        let new = open_pairing(&path, 6).unwrap();
+        close_window(&path, &old);
+        assert!(window_exists(&path, &new), "the newer pairing was closed");
+        close_window(&path, &new);
+        assert!(!pairing_is_open(&path, 6));
+        close_window(&path, &new); // Nothing left to close.
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "no lock left");
+    }
+
+    fn dated(path: &std::path::Path, seconds_from_now: i64) {
+        let now = std::time::SystemTime::now();
+        let shift = std::time::Duration::from_secs(seconds_from_now.unsigned_abs());
+        let when = if seconds_from_now < 0 {
+            now - shift
+        } else {
+            now + shift
+        };
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(when).unwrap();
+    }
+
+    /// L2: a lock a crash left behind is taken over, also one dated in the future.
+    #[test]
+    fn a_lock_left_behind_is_taken_over_and_old_half_written_files_are_removed() {
+        let dir = TempDir::new("config-stale");
+        let path = dir.join("local.toml");
+        let lock = dir.join("local.toml.lock");
+        for age in [-60, 3600] {
+            fs::write(&lock, "").unwrap();
+            dated(&lock, age);
+            let started = std::time::Instant::now();
+            store_token(&path, &token(TOKEN)).unwrap();
+            assert!(
+                started.elapsed() < super::LOCK_WAIT,
+                "it waited on a dead lock"
+            );
+            assert!(!lock.exists());
+        }
+
+        // A stale lock that cannot be removed is waited on and given up, not
+        // tried again and again without a pause. Windows refuses to delete a
+        // file somebody holds open without sharing that.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::write(&lock, "").unwrap();
+            dated(&lock, -60);
+            let held = fs::File::options()
+                .read(true)
+                .share_mode(1)
+                .open(&lock)
+                .unwrap();
+            let started = std::time::Instant::now();
+            let blocked = remove_token(&path).unwrap_err();
+            assert_eq!(blocked.kind(), std::io::ErrorKind::WouldBlock);
+            assert!(started.elapsed() >= super::LOCK_WAIT);
+            drop(held);
+            fs::remove_file(&lock).unwrap();
+        }
+
+        // L8: what a crashed writer left next to the config goes with the next write.
+        let old = dir.join("local.toml.new.1.1");
+        let fresh = dir.join("local.toml.new.1.2");
+        let other = dir.join("notes.toml.new.1.1");
+        for file in [&old, &fresh, &other] {
+            fs::write(file, "token").unwrap();
+        }
+        dated(&old, -120);
+        dated(&other, -120);
+        assert!(remove_token(&path).unwrap());
+        assert!(!old.exists(), "an old half-written config was left");
+        assert!(fresh.exists(), "a write that may be under way was removed");
+        assert!(
+            other.exists(),
+            "a file that is not the config's was removed"
+        );
     }
 }

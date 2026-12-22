@@ -40,7 +40,11 @@ to the server, each with its own ticket.
   and never over another token. Until then it is held in memory, until 2
   minutes after the offer was sent, so a link lost in between is made good by
   the device's next link. `side-agent-setup.exe unpair` removes the token and
-  takes back a pairing that is under way.
+  ends a pairing that is under way; so does running `pair` again. A link with
+  an offer out is closed with `not_paired` within about a second of either (it
+  looks once a second), an offer from a pairing that is no longer the open one
+  gives way to any new link, and an accepted token that is not stored yet is
+  dropped. A "no" on the device closes only the pairing its offer was made in.
 - Limits on links: the HTTP upgrade and each frame of a link that is not
   trusted must come within 3 seconds (2 minutes from the offer for its answer).
   At most 3 untrusted links, counted from the TCP accept; one more closes the
@@ -48,11 +52,17 @@ to the server, each with its own ticket.
   links, and one more replaces the oldest. Untrusted links never push a trusted
   one out. A trusted link that is silent for 15 seconds is pinged and closed
   after 15 more; it is closed when a frame cannot be sent within 5 seconds, and
-  within 15 seconds of the stored token no longer being the one it proved.
-  Lines about refused links are logged at most 10 times a minute.
+  at most 15 seconds after the stored token stops being the one it proved: the
+  token is read every 15 seconds whatever arrives in between, and a read that
+  fails is tried once more a second later before the link is closed. Lines
+  about refused links, bad frames and unknown types are logged at most 10 times
+  a minute between them.
 - Links from this PC: unless `listen` is a loopback address, a link whose
   source address is one of the PC's own is dropped, because the device core
-  connects from its own address and programs on the PC do not. This is not
+  connects from its own address and a program running directly on the PC
+  normally connects from one of the PC's. A virtual machine or WSL on the PC
+  has its own address and is not caught. When the check itself fails for any
+  reason but "not an address of this machine", the link is dropped. This is not
   checked on hardware (guess): it rests on the Car Thing's end of the USB link
   having its own address. It also means the agent cannot be tried by hand from
   the same PC on its real address: for that, set `listen` to `127.0.0.1:<port>`.
@@ -63,7 +73,9 @@ to the server, each with its own ticket.
   unpairs without a restart. `rig` and `listen` are read when the agent starts
   listening, so changing those does need one. The rig name is `rig` under
   `[agent]`, or else `SIDETHING_RIG`, or else `desktop`. Writers take turns
-  through a `local.toml.lock` file; the token is written to a
+  through a `local.toml.lock` file (one older than 30 seconds, or dated in the
+  future, is taken for a crash's and replaced; `.new.` files older than a minute
+  are removed); the token is written to a
   `local.toml.new.<pid>.<n>` file, flushed to disk and moved over the old
   config, on a thread of its own. Nothing sets or checks who may write these
   files: under `%LOCALAPPDATA%` Windows lets only this person's programs, and a
