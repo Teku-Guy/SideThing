@@ -78,10 +78,18 @@ Android system property that does not exist here).
   here, so the release image always boots in device role. (guess: not run on a device)
 - A check at the end of the root filesystem build (`sidething-check-locked-down.sh`) stops the build if an account has an
   empty password or a password hash (in `/etc/shadow` or `/etc/passwd`), an SSH server or
-  `adbd` is present, the role unit or SWUpdate is not masked, or any `getty` line in either
-  unit tree (`/usr/lib/systemd/system`, `/etc/systemd/system`, drop-ins included) has an
-  autologin option. It also stops if `sidething-usb-ncm` (next paragraph) is missing, not
-  enabled, masked, or its script is not executable.
+  `adbd` is present, the role unit, SWUpdate or `debug-shell.service` is not masked, a file
+  sits in a systemd credential folder, or a unit in either unit tree
+  (`/usr/lib/systemd/system`, `/etc/systemd/system`, drop-ins included) starts `agetty`,
+  `login` or `sulogin` in a way that skips the password. It also stops if one of the three
+  units behind the USB link (`superbird-usb-gadget`, `sidething-usb-ncm` (next paragraph),
+  `systemd-networkd`) is missing, not enabled, masked or changed by a drop-in, or if the
+  `sidething-usb-ncm` script is not executable. It knows only these doors: a unit of our own
+  that ran a shell on the console would pass.
+- systemd's `debug-shell.service`, a root shell on `/dev/tty9`, is installed but not enabled.
+  It is masked here, so `systemd.debug_shell` on the kernel command line cannot start it
+  either. That command line is in `extlinux.conf`, the board layer's file; it does not set
+  the option, and `image/tests/check_built_images.py` checks that after a build.
 
 One thing had to be added. The board layer leaves the last step of USB bring-up, binding
 the gadget to the USB controller, to `adbd`'s unit
@@ -104,6 +112,7 @@ Checked in the root filesystems built on 2026-12-22 (read with `debugfs` from th
 | `/usr/bin/adbd`, `/etc/usb-debugging-enabled`, boot link | absent | present |
 | `sidething-usb-ncm.service` | present and enabled; runs, since the file above is gone | present and enabled; skipped by its condition while the file above exists |
 | `superbird-usb-role.service` | masked (link to `/dev/null`) | enabled, as upstream |
+| `debug-shell.service` | masked (link to `/dev/null`) | installed, not enabled |
 | Serial console | `agetty` with no `--autologin` | `agetty --autologin root` |
 | `/etc/avahi/services/ssh.service`, `http.service` | absent | present |
 | `swupdate` daemon and socket units | masked (links to `/dev/null`); our socket drop-in is not installed | enabled, socket made root-only by our drop-in |
@@ -433,6 +442,8 @@ python3 -m unittest discover -s image/tests
 
 - `test_locked_down.py` runs the release image's lock-down check on fake root filesystems:
   one that passes, and one for each open door it must stop.
+- `test_release_recipe.py` runs the shell functions of `sidething-image.bb` themselves, to
+  show that a failed check stops the build.
 - `test_usb_ncm.py` runs `sidething-usb-ncm` against a fake USB gadget.
 - `test_static.py` reads the kas files, recipes, units, scripts and READMEs: pinned commits,
   missing files, unfilled placeholders, `systemd-analyze verify`, `shellcheck`, dead links,
@@ -450,8 +461,15 @@ folder only, needs `debugfs`):
 python3 image/tests/check_built_images.py
 ```
 
-It checks the Logins table above in both `.ext4` files, and that each full zip holds the
+It checks the Logins table above in both `.ext4` files, runs the lock-down check on files
+copied out of them, reads the kernel command line, and checks that each full zip holds the
 three expected files and the four expected flash steps. If it fails, do not flash.
+
+**A pass does not mean "flash the zip as it is".** The script never opens `superbird.wic`,
+which is what actually gets flashed: it reads the `.ext4` built from the same files. And it
+expects `sparse: true` in `meta.json`, because the board layer builds it that way; that
+setting has to be changed by hand first (see "A known problem with the full zip as built"
+under Flashing).
 
 None of this shows that an image boots or that its USB link comes up: the fakes only show
 that our scripts do what we meant.

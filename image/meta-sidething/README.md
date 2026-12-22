@@ -18,7 +18,7 @@ How to build and flash, and what survives a flash: [../README.md](../README.md).
 | --- | --- |
 | `conf/distro/sidething.conf` | The `sidething` distro: `superbird.conf` plus our hostname, USB names, kiosk URL and state directory |
 | `recipes-core/images/sidething-image-base.inc` | Shared image settings: package list, read-only ext4 root and its mkfs options, partition layout, the flashthing zip |
-| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, `adbd`, the SSH and web mDNS adverts, masks the saved USB host role and SWUpdate, and fails the build if any open login is left or the USB link unit would not run |
+| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, `adbd`, the SSH and web mDNS adverts, masks the saved USB host role, SWUpdate and systemd's debug shell, and fails the build if any open login is left or the USB link unit would not run |
 | `recipes-core/images/files/sidething-check-locked-down.sh` | The rules of that check, run by `sidething-image.bb` on the finished root filesystem and by `image/tests` on fake ones |
 | `recipes-core/images/sidething-dev-image.bb` | The same root plus SSH and ADB as root with no password, and `packagegroup-sidething-dev` |
 | `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, our page, state directory and USB link unit |
@@ -64,7 +64,8 @@ layer's kas file already pulls it in at a pinned commit.
   `RequiresMountsFor=/var/lib/sidething` and `After=sidething-state-dirs.service`.
 - Anything that opens a login or a shell goes in `sidething-dev-image.bb` only. The check
   (`sidething-check-locked-down.sh`) knows about empty passwords, password hashes, SSH servers, `adbd`,
-  the saved USB host role, SWUpdate and console autologin; teach it about any new door,
+  the saved USB host role, SWUpdate, the debug shell, credential files and console logins
+  without a password; teach it about any new door,
   with a test in `image/tests/test_locked_down.py`. How to run the tests: [../README.md](../README.md), Tests.
 - If a file is ever adapted from Nocturne's `meta-nocturne`, keep its `COPYING.MIT` notice
   next to it. Never copy from yocto-superbird: it has no licence file
