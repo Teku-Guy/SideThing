@@ -53,7 +53,7 @@ The rules are in `protocol/PROTOCOL.md` (UI link, Errors). In short:
 - Text a client sent is cut to 120 characters and escaped before it is logged or sent back, and one connection can cause at most 5 log lines.
 
 ## Interim input rule
-Until the core reads `/dev/input`, the UI reports the browser's own events as `input.event` frames (ui -> core), and the core uses them only to know there was input (it clears `block_done`). It does not act on which control it was. The kernel key codes were recorded on the device (`docs/input-map.md`): `KEY_1` to `KEY_4` for buttons 1 to 4, `KEY_M` for settings, `KEY_ENTER` for the dial press, and `KEY_ESC` for the back button by the dial (by elimination). That Chromium reports them as `1` to `4`, `m`, `Enter` and `Escape` is a (guess):
+Until the core reads `/dev/input`, the UI reports the browser's own events as `input.event` frames (ui -> core), and the core uses them only to know there was input (it clears `block_done`). It does not act on which control it was. The kernel key codes were recorded on the device (`docs/input-map.md`): `KEY_1` to `KEY_4` for buttons 1 to 4, `KEY_M` for settings, `KEY_ENTER` for the dial press, and `KEY_ESC` for the back button by the dial (by elimination). On the device the owner saw buttons 1 to 4 switch to their tabs, so Chromium reports those as `1` to `4`. That it reports the others as `m`, `Enter` and `Escape` is a (guess):
 
 | Browser event | `input.event` payload |
 | --- | --- |

@@ -58,10 +58,10 @@ The same page works in a desktop browser, and on the device until the core reads
 | `m` | settings button |
 | `Escape` | back button by the dial; it counts as the settings button until the protocol has a control for it |
 | `Enter` | dial press |
-| mouse wheel, either axis | dial turn, one step per event (guess: the device's dial is a horizontal wheel; the axis and sign Chromium reports were not recorded) |
+| mouse wheel, either axis | dial turn, one step per event. On the device, right was seen to raise the volume; the axis Chromium uses was not recorded (guess: horizontal) |
 
 A key held for 600 ms (`HOLD_MS`) is a hold; let go sooner and it is a press. The device's codes are recorded in
-[`docs/input-map.md`](../../docs/input-map.md). They are kernel codes; the keys Chromium reports for them were not recorded (guess). The table is `KEYS` in `app.js`. Load the page with `?keys=off`
+[`docs/input-map.md`](../../docs/input-map.md). They are kernel codes. On the device the owner saw buttons 1 to 4 switch tabs, a hold of button 2 start the timer, and the dial raise the volume turning right; the keys Chromium reports for the settings button, the back button and the dial press are a (guess). The table is `KEYS` in `app.js`. Load the page with `?keys=off`
 to stop the keys and the wheel from acting, for when the core sends `input.event` itself. They then do not clear
 "screen off" either: the core's `input.event` does, and doing both would let one press wake the screen and act. With no link to the core, any key, turn or tap clears it.
 

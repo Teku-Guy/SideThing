@@ -21,8 +21,9 @@ const BUTTON_MAP = {
 // Dev mode, and the device until the core reads /dev/input: what Chromium itself
 // receives, as input.event controls. On the Car Thing the buttons 1 to 4 send the keys
 // 1 to 4, the settings button sends `m`, the back button by the dial sends Escape and
-// the dial press sends Enter (kernel codes recorded on the device, see docs/input-map.md;
-// that Chromium passes them on as these keys is a guess). The
+// the dial press sends Enter (kernel codes recorded on the device, see docs/input-map.md.
+// Buttons 1 to 4 were seen to switch tabs there; `m`, Escape and Enter reaching the
+// page as these keys is a guess). The
 // protocol has no control for the back button yet, so it counts as `settings`.
 const KEYS = { 1: "b1", 2: "b2", 3: "b3", 4: "b4", Escape: "settings", m: "settings", Enter: "dial_press" };
 const HOLD_MS = 600; // a key held this long is a hold, not a press
@@ -329,8 +330,9 @@ const report = (control, action, delta) =>
   send("input.event", delta === undefined ? { control, action } : { control, action, delta });
 
 addEventListener("wheel", (e) => {
-  // The device's dial is a horizontal wheel (REL_HWHEEL). That Chromium reports it on
-  // deltaX, positive to the right, is a guess; a desktop mouse wheel uses deltaY.
+  // The device's dial is a horizontal wheel (REL_HWHEEL), and turning it right was seen
+  // to raise the volume there. That Chromium reports it on deltaX is a guess; a desktop
+  // mouse wheel uses deltaY.
   const delta = (e.deltaY || e.deltaX) > 0 ? 1 : -1;
   $("event").textContent = `dial ${delta > 0 ? "right" : "left"}`;
   report("dial", "turn", delta);
