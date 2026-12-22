@@ -53,13 +53,13 @@ The rules are in `protocol/PROTOCOL.md` (UI link, Errors). In short:
 - Text a client sent is cut to 120 characters and escaped before it is logged or sent back, and one connection can cause at most 5 log lines.
 
 ## Interim input rule
-Until the core reads `/dev/input`, the UI reports the browser's own events as `input.event` frames (ui -> core), and the core uses them only to know there was input (it clears `block_done`). It does not act on which control it was. The mapping is a guess until `docs/input-map.md` is filled in from the device:
+Until the core reads `/dev/input`, the UI reports the browser's own events as `input.event` frames (ui -> core), and the core uses them only to know there was input (it clears `block_done`). It does not act on which control it was. The keys were recorded on the device (`docs/input-map.md`): buttons 1 to 4 send `1` to `4`, the settings button sends `m`, the back button by the dial sends `Escape`, and the dial press sends `Enter`:
 
 | Browser event | `input.event` payload |
 | --- | --- |
 | `wheel` | `{control: "dial", action: "turn", delta: 1 or -1}` (guess) |
-| `keydown` `1` to `4` | `{control: "b1".."b4", action: "press"}` (guess) |
-| `keydown` `m` or `Escape` | `{control: "settings", action: "press"}` (guess) |
+| `keydown` `1` to `4` | `{control: "b1".."b4", action: "press"}` |
+| `keydown` `m` or `Escape` | `{control: "settings", action: "press"}` |
 | any other `keydown`, and `pointerdown` (touch) | `{control: "dial_press", action: "press"}` |
 
 When the core reads the input device itself, this rule and the ui -> core direction go away.
@@ -74,7 +74,7 @@ Limit: 15 MB. Measured on Windows 11 (x86-64) with the release build, as working
 
 The working set of the same build differs from one launch to the next by more than a UI connection costs, so read these as "under 8 MB".
 
-Not yet measured on the Car Thing (aarch64 Linux, RSS): expected to be similar or lower (guess). Measure again before and after every feature.
+On the Car Thing (Debian kiosk image, an `aarch64-unknown-linux-musl` release build run from a temp folder, measured on 2026-12-22): 0.9 to 1.0 MB resident with one UI connected and the timer running, sampled every 10 s for a minute; peak 1.4 MB. Measure again before and after every feature.
 
 ## Dependencies
 - `sidething-protocol` (this repo): the envelope and payload types, so the core and the agent cannot disagree about a frame.

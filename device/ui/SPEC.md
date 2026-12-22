@@ -54,13 +54,14 @@ The same page works in a desktop browser, and on the device until the core reads
 
 | Browser event | Control |
 | --- | --- |
-| keys `1` to `4` | buttons 1 to 4 (guess for the device) |
-| `Escape`, and `m` | settings button (`m` is a guess for the device) |
-| `Enter` | dial press (guess) |
-| mouse wheel, either axis | dial turn, one step per event (guess) |
+| keys `1` to `4` | buttons 1 to 4 |
+| `m` | settings button |
+| `Escape` | back button by the dial; it counts as the settings button until the protocol has a control for it (#53) |
+| `Enter` | dial press |
+| mouse wheel, either axis | dial turn, one step per event (guess: the device's dial is a horizontal wheel; the axis and sign Chromium reports were not recorded) |
 
-A key held for 600 ms (`HOLD_MS`) is a hold; let go sooner and it is a press. None of these codes is recorded in
-[`docs/input-map.md`](../../docs/input-map.md) yet. The table is `KEYS` in `app.js`. Load the page with `?keys=off`
+A key held for 600 ms (`HOLD_MS`) is a hold; let go sooner and it is a press. The device's codes are recorded in
+[`docs/input-map.md`](../../docs/input-map.md). The table is `KEYS` in `app.js`. Load the page with `?keys=off`
 to stop the keys and the wheel from acting, for when the core sends `input.event` itself. They then do not clear
 "screen off" either: the core's `input.event` does, and doing both would let one press wake the screen and act. With no link to the core, any key, turn or tap clears it.
 
