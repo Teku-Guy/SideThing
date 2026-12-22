@@ -401,12 +401,19 @@ full flash; the dev image keeps ADB, SSH and the serial console while you find o
 dev image. (guess: none of it tried on a device yet)
 
 1. Over SSH, start it in a unit that outlives the session, since the link drops for a moment:
-   `systemd-run --unit sidething-rehearsal sh -c 'systemctl stop android-tools-adbd; /usr/libexec/sidething-usb-ncm'`.
+   `systemd-run --unit sidething-rehearsal sh -c 'systemctl stop android-tools-adbd && /usr/libexec/sidething-usb-ncm'`.
    Stopping `adbd` unbinds the gadget; the script then takes the ADB function out and binds
-   the network link alone.
-2. Check that the PC sees the USB network again, that `ssh root@sidething.local` works, and
-   that `adb devices` no longer lists the device. `journalctl -u sidething-rehearsal` shows
-   the script's output.
+   the network link alone. If stopping `adbd` fails, the script does not run. If the gadget
+   is still bound with ADB in it, the script fails and leaves the link alone.
+2. Check that the PC sees the USB network again and that `ssh root@sidething.local` works.
+   Then check on the device, over that SSH session, that this is the network-only link:
+   - `ls /sys/kernel/config/usb_gadget/sidething/configs/c.1` lists `ncm.usb0` and **not**
+     `ffs.adb`;
+   - `cat /sys/kernel/config/usb_gadget/sidething/UDC` prints a controller name;
+   - `journalctl -u sidething-rehearsal` ends with "with the network function only".
+
+   All three must hold. `adb devices` on the PC no longer listing the device is not proof: a
+   PC without an ADB driver never lists it.
 3. Reboot. Nothing on the root was changed, so the dev image comes back with ADB as before.
    If the link did not come back in step 2, use the serial console, or power-cycle: that
    also restores it.

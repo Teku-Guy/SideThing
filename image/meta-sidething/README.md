@@ -24,7 +24,7 @@ How to build and flash, and what survives a flash: [../README.md](../README.md).
 | `recipes-core/packagegroups/packagegroup-sidething-dev.bb` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`. Why each: `rsync` for the coming dev sync mode, `evtest` to read dial, button and touch events (#3), the rest to measure memory and debug |
 | `recipes-sidething/sidething-placeholder-ui/` | The static 800x480 page the kiosk opens until `device-core` serves the real UI (#28) |
 | `recipes-sidething/sidething-state-dirs/` | A unit, ordered after the data partition's mount, that creates `/var/lib/sidething` (mode 0700) |
-| `recipes-sidething/sidething-usb-ncm/` | In both images, inert while `/etc/usb-debugging-enabled` exists: removes the ADB function from the board layer's USB gadget and binds it, which `adbd`'s unit does otherwise. Retries on failure. Depends on the board layer's names `c.1` and `ffs.adb` (guess: not run on a device) |
+| `recipes-sidething/sidething-usb-ncm/` | In both images, inert while `/etc/usb-debugging-enabled` exists: removes the ADB function from the board layer's USB gadget and binds it, which `adbd`'s unit does otherwise. Retries on failure. If the gadget is already bound with ADB still in it, it fails and leaves the link alone. Depends on the board layer's names `c.1` and `ffs.adb` (guess: not run on a device) |
 | `recipes-sidething/sidething-swupdate-socket/` | A drop-in that makes SWUpdate's two control sockets mode 0600 instead of systemd's default 0666. SWUpdate itself comes from the board layer; we ship no update path |
 
 ## Settings

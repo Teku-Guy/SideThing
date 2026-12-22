@@ -30,6 +30,13 @@ fi
 bound=
 IFS= read -r bound < "$gadget/UDC" || true
 if [ -n "$bound" ]; then
+    # Bound with ADB still in it means adbd did the bind, so this is not the
+    # network-only link this script is for. Say so and fail, but leave the
+    # gadget alone: unbinding would cut a link that may be the only way in.
+    if [ -L "$adb_link" ]; then
+        log "gadget is bound to $bound with the ADB function still in it" >&2
+        exit 1
+    fi
     log "gadget is already bound to $bound"
     exit 0
 fi
