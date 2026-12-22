@@ -3,7 +3,7 @@
 use crate::clock::{Clock, SystemClock};
 use crate::config::{self, ConfigFile};
 use crate::logfile::LogFile;
-use crate::server::{Log, Server, Settings, Waits};
+use crate::server::{is_near, Log, Server, Settings, Waits};
 use crate::task::install::{install, uninstall, wait_until_closed};
 use crate::task::schtasks::RunSchtasks;
 use crate::task::TASK_NAME;
@@ -170,15 +170,15 @@ pub fn pair(config: &Path, now_ms: u64) -> Result<String, String> {
     Ok(said)
 }
 
-/// Forget the paired device. The running agent reads the config for every new
-/// link, so this needs no restart.
+/// Forget the paired device, and take back a pairing that is under way. The
+/// running agent reads the config for every new link and every 15 seconds on
+/// an open one, so this needs no restart.
 pub fn unpair(config: &Path) -> Result<String, String> {
-    config::close_pairing(config);
     let had = config::remove_token(config)
         .map_err(|error| format!("could not change {}: {error}", config.display()))?;
     Ok(match had {
-        true => "unpaired: no new link is trusted until a device pairs again. A link that is \
-                 open right now stays until it closes"
+        true => "unpaired: no new link is trusted until a device pairs again, and a link that \
+                 is open right now is closed within 15 seconds"
             .to_string(),
         false => "not paired: there was no token to remove".to_string(),
     })
@@ -228,7 +228,12 @@ async fn listen(config: &Path, rig: &str, say: &Log) -> Infallible {
     let mut said = String::new();
     loop {
         match open(config, rig, say).await {
-            Ok(server) => match server.run().await {},
+            Ok(server) => {
+                // The address went away, as when the USB link is unplugged.
+                let error = server.run().await;
+                say(&format!("stopped listening, and will try again: {error}"));
+                said.clear();
+            }
             Err(problem) if problem != said => {
                 say(&format!("not listening: {problem}"));
                 said = problem;
@@ -254,6 +259,7 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
         clock: Box::new(SystemClock),
         log: Arc::clone(say),
         waits: Waits::default(),
+        serve_own_addresses: None,
     };
     let server = Server::bind(address, settings)
         .await
@@ -265,6 +271,13 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
     say(&format!("listening on {address} as {rig}, {paired}"));
     if let Some(warning) = git_warning(path) {
         say(&warning);
+    }
+    if !is_near(address.ip()) {
+        say(&format!(
+            "warning: {} is not a loopback, link-local or private address, so the agent may be \
+             reachable from further away than the USB link",
+            address.ip()
+        ));
     }
     Ok(server)
 }

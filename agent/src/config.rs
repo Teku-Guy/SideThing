@@ -2,20 +2,27 @@
 //! that is never committed. Other tables in that file belong to other modules
 //! and are left exactly as they are, comments included.
 
-use crate::server::{parse_listen, Store};
+use crate::server::{parse_listen, KeepError, Store};
 use sidething_protocol::{Source, Token};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 use toml_edit::{value, DocumentMut, Item, Table};
 
 /// How long pairing stays open after the person at the PC opens it.
 pub const PAIRING_OPEN_MS: u64 = 120_000;
 
 /// The file next to the config that says pairing is open. It holds the time
-/// it was opened, in Unix milliseconds.
+/// it was opened, in Unix milliseconds, and a random id for this opening.
 const PAIRING_FILE: &str = "pairing-open";
+
+/// How long a writer waits for another writer's lock, and how old a lock
+/// must be before it is taken for one a crash left behind.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+const LOCK_STALE: Duration = Duration::from_secs(30);
 
 /// What `[agent]` holds. Anything left out is `None`.
 #[derive(Debug, PartialEq)]
@@ -120,36 +127,111 @@ fn text_at(path: &Path) -> io::Result<String> {
     }
 }
 
-/// Replace the config with `text`. It goes to a file next to it first, is
-/// flushed to the disk, and is then moved over the old one, so a crash or a
-/// power cut part way leaves the old config whole.
+/// One writer at a time: `unpair` in one program and the agent keeping a new
+/// token in another must not lose each other's change. The lock is a file
+/// next to the config that only its maker removes.
+struct Lock(PathBuf);
+
+impl Lock {
+    fn take(config: &Path) -> io::Result<Lock> {
+        if let Some(folder) = config.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let path = beside(config, ".lock");
+        let mut waited = Duration::ZERO;
+        loop {
+            match File::create_new(&path) {
+                Ok(_) => return Ok(Lock(path)),
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+                Err(_) => {}
+            }
+            let age = fs::metadata(&path)
+                .and_then(|lock| lock.modified())
+                .ok()
+                .and_then(|made| SystemTime::now().duration_since(made).ok());
+            if age.is_some_and(|age| age > LOCK_STALE) {
+                let _ = fs::remove_file(&path);
+                continue;
+            }
+            if waited >= LOCK_WAIT {
+                let problem = "another program is changing the config";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, problem));
+            }
+            let step = Duration::from_millis(20);
+            std::thread::sleep(step);
+            waited += step;
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// `config` with `ending` added to its name.
+fn beside(config: &Path, ending: &str) -> PathBuf {
+    let mut name = config.as_os_str().to_os_string();
+    name.push(ending);
+    PathBuf::from(name)
+}
+
+/// Replace the config with `text`. It goes to a file next to it first, under
+/// a name no other writer uses, is flushed to the disk, and is then moved
+/// over the old one, so a crash or a power cut part way leaves the old config
+/// whole.
 fn replace(path: &Path, text: &str) -> io::Result<()> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let mut beside = path.as_os_str().to_os_string();
-    beside.push(".new");
-    let beside = PathBuf::from(beside);
-    let written = File::create(&beside).and_then(|mut file| {
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let new = beside(path, &format!(".new.{}.{count}", std::process::id()));
+    let written = File::create_new(&new).and_then(|mut file| {
         file.write_all(text.as_bytes())?;
         file.sync_all()
     });
-    let moved = written.and_then(|()| fs::rename(&beside, path));
+    let moved = written.and_then(|()| fs::rename(&new, path));
     if moved.is_err() {
         // It may hold the token, so it does not stay behind.
-        let _ = fs::remove_file(&beside);
+        let _ = fs::remove_file(&new);
     }
     moved
 }
 
 /// Put the token in the file, making the file and its folder when there is none.
 pub fn store_token(path: &Path, token: &Token) -> io::Result<()> {
+    let _lock = Lock::take(path)?;
     let after = with_token(&text_at(path)?, token).map_err(invalid)?;
     replace(path, &after)
 }
 
-/// Take the token out of the file. False when there was none to take.
+/// What the agent does when a device has proved a new token: store it, but
+/// only if the pairing it was offered in is still the open one and no token
+/// is there, and close that pairing. All of it under the lock, so an `unpair`
+/// that ran first wins and one that runs after finds the token to remove.
+pub fn keep_token(path: &Path, token: &Token, window: &str) -> Result<(), KeepError> {
+    let _lock = Lock::take(path).map_err(KeepError::Failed)?;
+    if !window_exists(path, window) {
+        return Err(KeepError::WindowClosed);
+    }
+    let before = text_at(path).map_err(KeepError::Failed)?;
+    let failed = |problem: String| KeepError::Failed(invalid(problem));
+    if parse(&before).map_err(failed)?.token.is_some() {
+        return Err(KeepError::AlreadyPaired);
+    }
+    let after = with_token(&before, token).map_err(failed)?;
+    replace(path, &after).map_err(KeepError::Failed)?;
+    close_pairing(path);
+    Ok(())
+}
+
+/// Take the token out of the file and close pairing, which also takes back an
+/// offer that is out. False when there was no token to take.
 pub fn remove_token(path: &Path) -> io::Result<bool> {
+    let _lock = Lock::take(path)?;
+    close_pairing(path);
     let (after, had) = without_token(&text_at(path)?).map_err(invalid)?;
     if had {
         replace(path, &after)?;
@@ -166,23 +248,49 @@ fn pairing_file(config: &Path) -> PathBuf {
     config.with_file_name(PAIRING_FILE)
 }
 
-/// Open pairing: what `side-agent-setup pair` does. The file sits next to the
-/// config, where only this person's programs can write, and the running agent
-/// looks for it when a device with no token says hello.
-pub fn open_pairing(config: &Path, now_ms: u64) -> io::Result<()> {
+/// Open pairing: what `side-agent-setup pair` does. The running agent looks
+/// for the file when a device with no token says hello. Returns the id of
+/// this opening, which is new every time.
+///
+/// Nothing here checks who may write the file. Under `%LOCALAPPDATA%`, the
+/// default, Windows lets only this person's programs do so. A config named by
+/// `SIDETHING_CONFIG` is only as closed as the folder it is put in.
+pub fn open_pairing(config: &Path, now_ms: u64) -> io::Result<String> {
     if let Some(folder) = config.parent() {
         fs::create_dir_all(folder)?;
     }
-    fs::write(pairing_file(config), now_ms.to_string())
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
+    let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    fs::write(pairing_file(config), format!("{now_ms} {id}"))?;
+    Ok(id)
 }
 
-/// Whether pairing was opened no more than [`PAIRING_OPEN_MS`] ago. A time in
-/// the future is not believed, so a bad file cannot hold pairing open.
+/// The time and the id in the pairing file.
+fn opening(config: &Path) -> Option<(u64, String)> {
+    let text = fs::read_to_string(pairing_file(config)).ok()?;
+    let (opened, id) = text.trim().split_once(' ')?;
+    let id_is_hex = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let opened = opened.parse().ok()?;
+    id_is_hex.then(|| (opened, id.to_string()))
+}
+
+/// The id of the pairing that was opened no more than [`PAIRING_OPEN_MS`] ago.
+/// A time in the future is not believed, so a bad file cannot hold pairing open.
+pub fn pairing_window(config: &Path, now_ms: u64) -> Option<String> {
+    let (opened, id) = opening(config)?;
+    (opened <= now_ms && now_ms - opened <= PAIRING_OPEN_MS).then_some(id)
+}
+
 pub fn pairing_is_open(config: &Path, now_ms: u64) -> bool {
-    let opened = fs::read_to_string(pairing_file(config))
-        .ok()
-        .and_then(|text| text.trim().parse::<u64>().ok());
-    opened.is_some_and(|opened| opened <= now_ms && now_ms - opened <= PAIRING_OPEN_MS)
+    pairing_window(config, now_ms).is_some()
+}
+
+/// Whether the pairing with this id is still there, whatever its age: it was
+/// fresh when the offer was made, and a slow press must not undo it. `unpair`
+/// and a new `pair` both make this false.
+pub fn window_exists(config: &Path, window: &str) -> bool {
+    opening(config).is_some_and(|(_, id)| id == window)
 }
 
 pub fn close_pairing(config: &Path) {
@@ -213,12 +321,16 @@ impl Store for ConfigFile {
         token_at(&self.0)
     }
 
-    fn keep(&self, token: &Token) -> io::Result<()> {
-        store_token(&self.0, token)
+    fn keep(&self, token: &Token, window: &str) -> Result<(), KeepError> {
+        keep_token(&self.0, token, window)
     }
 
-    fn pairing_open(&self, now_ms: u64) -> bool {
-        pairing_is_open(&self.0, now_ms)
+    fn pairing_window(&self, now_ms: u64) -> Option<String> {
+        pairing_window(&self.0, now_ms)
+    }
+
+    fn window_exists(&self, window: &str) -> bool {
+        window_exists(&self.0, window)
     }
 
     fn close_pairing(&self) {
@@ -229,9 +341,11 @@ impl Store for ConfigFile {
 #[cfg(test)]
 mod tests {
     use super::{
-        close_pairing, in_git_work_tree, load, open_pairing, pairing_is_open, parse, remove_token,
-        store_token, token_at, with_token, AgentConfig, PAIRING_OPEN_MS,
+        close_pairing, in_git_work_tree, keep_token, load, open_pairing, pairing_is_open,
+        pairing_window, parse, remove_token, store_token, token_at, window_exists, with_token,
+        AgentConfig, Lock, PAIRING_OPEN_MS,
     };
+    use crate::server::KeepError;
     use crate::testutil::TempDir;
     use sidething_protocol::Token;
     use std::fs;
@@ -374,8 +488,14 @@ mod tests {
         let opened = 1_766_140_000_000;
         assert!(!pairing_is_open(&config, opened), "nobody opened it");
 
-        open_pairing(&config, opened).unwrap();
+        let id = open_pairing(&config, opened).unwrap();
         assert!(dir.join("side-agent").join("pairing-open").is_file());
+        assert_eq!(pairing_window(&config, opened), Some(id.clone()));
+        assert_eq!(id.len(), 32);
+        // Its age is not what says whether it still exists.
+        assert!(window_exists(&config, &id));
+        assert!(!window_exists(&config, "0123"));
+        assert!(!window_exists(&config, ""));
         assert!(pairing_is_open(&config, opened));
         assert!(pairing_is_open(&config, opened + PAIRING_OPEN_MS));
         assert!(!pairing_is_open(&config, opened + PAIRING_OPEN_MS + 1));
@@ -385,13 +505,30 @@ mod tests {
         );
         assert_eq!(PAIRING_OPEN_MS, 120_000);
 
+        // Opening again is a new pairing: the old id is gone.
+        let again = open_pairing(&config, opened).unwrap();
+        assert_ne!(again, id);
+        assert!(!window_exists(&config, &id) && window_exists(&config, &again));
+
         close_pairing(&config);
         assert!(!pairing_is_open(&config, opened));
+        assert!(!window_exists(&config, &again));
         close_pairing(&config); // Closing what is closed is fine.
 
-        for junk in ["", "soon", "-5", "1e99", "18446744073709551616"] {
+        let junk = [
+            "",
+            "soon",
+            "-5 ab",
+            "1e99 ab",
+            "18446744073709551616 ab",
+            "5",
+            "5 ",
+            "5 x y",
+        ];
+        for junk in junk {
             fs::write(dir.join("side-agent").join("pairing-open"), junk).unwrap();
             assert!(!pairing_is_open(&config, opened), "{junk:?}");
+            assert!(!window_exists(&config, ""), "{junk:?}");
         }
     }
 
@@ -407,5 +544,75 @@ mod tests {
         assert!(in_git_work_tree(&inside.join("local.toml")));
         assert!(in_git_work_tree(&dir.join("repo").join("local.toml")));
         assert_eq!(in_git_work_tree(&dir.join("other.toml")), before);
+    }
+
+    /// Items 2 and 3: a token is kept only in the pairing it was offered in,
+    /// and never over another.
+    #[test]
+    fn a_token_is_kept_only_in_its_own_pairing_and_never_over_another() {
+        let dir = TempDir::new("config-keep");
+        let path = dir.join("local.toml");
+        let other = token(&TOKEN.replace('0', "f"));
+        let closed = |kept| matches!(kept, Err(KeepError::WindowClosed));
+
+        // Nobody opened pairing.
+        assert!(closed(keep_token(&path, &token(TOKEN), "abcd")));
+        // `unpair` ran between the offer and the proof.
+        let window = open_pairing(&path, 5).unwrap();
+        remove_token(&path).unwrap();
+        assert!(closed(keep_token(&path, &token(TOKEN), &window)));
+        // `pair` ran again: the old offer is not this pairing's.
+        let old = open_pairing(&path, 5).unwrap();
+        let new = open_pairing(&path, 6).unwrap();
+        assert!(closed(keep_token(&path, &token(TOKEN), &old)));
+        assert_eq!(token_at(&path).unwrap(), None);
+
+        // The open pairing keeps its token, however old it has become, and is closed by it.
+        assert!(keep_token(&path, &token(TOKEN), &new).is_ok());
+        assert_eq!(token_at(&path).unwrap(), Some(token(TOKEN)));
+        assert!(!window_exists(&path, &new));
+
+        // A second device in a pairing opened by hand does not replace the first.
+        let window = open_pairing(&path, 7).unwrap();
+        let kept = keep_token(&path, &other, &window);
+        assert!(matches!(kept, Err(KeepError::AlreadyPaired)), "{kept:?}");
+        assert_eq!(token_at(&path).unwrap(), Some(token(TOKEN)));
+    }
+
+    /// Item 8: two writers take turns, and neither leaves a file behind.
+    #[test]
+    fn writers_take_turns_and_leave_nothing_behind() {
+        let dir = TempDir::new("config-lock");
+        let path = dir.join("local.toml");
+        fs::write(&path, "[agent]\nrig = \"desktop\"\n").unwrap();
+
+        let held = Lock::take(&path).unwrap();
+        let started = std::time::Instant::now();
+        let blocked = store_token(&path, &token(TOKEN)).unwrap_err();
+        assert_eq!(blocked.kind(), std::io::ErrorKind::WouldBlock);
+        assert!(started.elapsed() >= super::LOCK_WAIT, "it waited its turn");
+        assert_eq!(token_at(&path).unwrap(), None);
+        drop(held);
+
+        // Many at once: every write lands whole, and the last state is one of them.
+        let writers: Vec<_> = (0..8)
+            .map(|turn| {
+                let path = path.clone();
+                std::thread::spawn(move || match turn % 2 {
+                    0 => store_token(&path, &token(TOKEN)).unwrap(),
+                    _ => drop(remove_token(&path).unwrap()),
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let config = load(&path).unwrap();
+        assert_eq!(config.rig.as_deref(), Some("desktop"));
+        let left: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["local.toml"], "no lock and no half-written file");
     }
 }
