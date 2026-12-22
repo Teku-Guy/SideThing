@@ -83,6 +83,12 @@ sidething_check_locked_down() {
     if [ -n "$usable" ]; then
         bbfatal "sidething-image: accounts with a password that works: $usable"
     fi
+    # A hash also works from passwd itself: login only looks in shadow when
+    # the field there is x.
+    usable=$(awk -F: '$2 != "x" && $2 !~ /^[*!]/ { print $1 }' "$passwd" | tr '\n' ' ')
+    if [ -n "$usable" ]; then
+        bbfatal "sidething-image: accounts with a password in passwd: $usable"
+    fi
     for server in sshd dropbear; do
         if [ -e ${IMAGE_ROOTFS}${sbindir}/$server ]; then
             bbfatal "sidething-image: SSH server $server is installed"
@@ -94,6 +100,17 @@ sidething_check_locked_down() {
     if [ ! -e ${IMAGE_ROOTFS}${systemd_system_unitdir}/sidething-usb-ncm.service ]; then
         bbfatal "sidething-image: nothing would bind the USB gadget without adbd"
     fi
+    # Being installed is not enough: with the unit switched off or its script
+    # gone, the device would boot with no USB link and no way in.
+    if [ ! -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants/sidething-usb-ncm.service ]; then
+        bbfatal "sidething-image: sidething-usb-ncm.service is not enabled"
+    fi
+    if [ -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/sidething-usb-ncm.service ]; then
+        bbfatal "sidething-image: sidething-usb-ncm.service is masked or replaced"
+    fi
+    if [ ! -f ${IMAGE_ROOTFS}${libexecdir}/sidething-usb-ncm ] || [ ! -x ${IMAGE_ROOTFS}${libexecdir}/sidething-usb-ncm ]; then
+        bbfatal "sidething-image: ${libexecdir}/sidething-usb-ncm is missing or not executable"
+    fi
     if [ "$(readlink ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/superbird-usb-role.service)" != /dev/null ]; then
         bbfatal "sidething-image: a saved USB host role could still be applied at boot"
     fi
@@ -102,12 +119,16 @@ sidething_check_locked_down() {
             bbfatal "sidething-image: $unit is not masked"
         fi
     done
-    # Every agetty line in both unit trees, drop-ins included, for the long
-    # and the short autologin option.
+    # Every getty line in both unit trees, drop-ins included, comments left
+    # out. agetty takes the user name after --autologin (or a shortened form:
+    # no other long option starts with "a"), after -a with or without a space,
+    # after -a behind other one-letter flags (-Ja), or as the credential
+    # agetty.autologin.
     if grep -rhs -e 'getty' \
             ${IMAGE_ROOTFS}${systemd_system_unitdir} \
             ${IMAGE_ROOTFS}${sysconfdir}/systemd/system \
-        | grep -qE -e '(--autologin|[[:space:]]-a[[:space:]])'; then
+        | grep -vE -e '^[[:space:]]*[#;]' \
+        | grep -qE -e "autologin|[[:space:]\"'](--a|-[8cEhiJmnNpRsUw]*a)"; then
         bbfatal "sidething-image: a console logs in without a password"
     fi
 }

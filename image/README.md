@@ -76,9 +76,11 @@ Android system property that does not exist here).
   In host role there is no gadget, so this image would have no USB link. Its unit is masked
   here, so the release image always boots in device role. (guess: not run on a device)
 - A check at the end of the root filesystem build stops the build if an account has an
-  empty password, an SSH server or `adbd` is present, the role unit is not masked, or any
-  `getty` line in either unit tree (`/usr/lib/systemd/system`, `/etc/systemd/system`,
-  drop-ins included) has an autologin option.
+  empty password or a password hash (in `/etc/shadow` or `/etc/passwd`), an SSH server or
+  `adbd` is present, the role unit or SWUpdate is not masked, or any `getty` line in either
+  unit tree (`/usr/lib/systemd/system`, `/etc/systemd/system`, drop-ins included) has an
+  autologin option. It also stops if `sidething-usb-ncm` (next paragraph) is missing, not
+  enabled, masked, or its script is not executable.
 
 One thing had to be added. The board layer leaves the last step of USB bring-up, binding
 the gadget to the USB controller, to `adbd`'s unit
