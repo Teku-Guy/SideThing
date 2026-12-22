@@ -27,7 +27,7 @@ EXIT_DECISION = 3
 
 DECISION_PATTERN = "test-pattern"
 DECISION_ENV = "env-first-64k"
-DECISION_ZERO_KEY = "zero-key-area"
+DECISION_BLANK_KEY = "blank-key-area"
 DECISION_EQUAL_FILES = "equal-files"
 DECISION_DUMP_ORIGIN = "dump-origin"
 DECISION_NOT_CHECKED = "not-checked"
@@ -168,7 +168,14 @@ def print_table(table, report):
 
 
 def _same_folder(folder_a, folder_b):
-    return os.path.realpath(folder_a) == os.path.realpath(folder_b)
+    return layout.same_file(folder_a, folder_b)
+
+
+def _shared_files(folder_a, folder_b, names, report):
+    """A file that is one file under two names (a hard link) is one copy, not two."""
+    for name in names:
+        if layout.same_file(os.path.join(folder_a, name), os.path.join(folder_b, name)):
+            report.stop("%s is one and the same file in both folders (a link), not two copies" % name)
 
 
 def compare_capture_folders(folder_a, folder_b, spec, report):
@@ -185,6 +192,8 @@ def compare_capture_folders(folder_a, folder_b, spec, report):
             report.stop(problem)
         if not problems:
             report.say("%s: %d files, sizes right, all match their %s" % (folder, len(sizes), layout.MANIFEST_NAME))
+    if not report.stops:
+        _shared_files(folder_a, folder_b, sizes, report)
     if report.stops:
         return
 
@@ -210,17 +219,17 @@ def compare_capture_folders(folder_a, folder_b, spec, report):
                 report.stop("%s: partition table is not the stock one: %s" % (folder, problem))
 
     key = next(r for r in layout.reserved_regions() if r.kind == layout.KIND_KEY)
-    zero = [
-        layout.is_all_zero(
+    blank = [
+        layout.repeated_byte(
             os.path.join(folder, "reserved.raw"), key.first * layout.SECTOR_BYTES, key.sectors * layout.SECTOR_BYTES
         )
         for folder in (folder_a, folder_b)
     ]
-    if any(zero):
+    if any(value is not None for value in blank):
         report.decide(
-            "the key area is all zeros in %s. It may be empty, or the read was refused. Write this down."
-            % (" and ".join(f for f, z in zip((folder_a, folder_b), zero) if z)),
-            DECISION_ZERO_KEY,
+            "the key area is one repeated byte value (%s). It may be empty, or the read was refused. Write this down."
+            % ", ".join("0x%02x in %s" % (v, f) for f, v in zip((folder_a, folder_b), blank) if v is not None),
+            DECISION_BLANK_KEY,
         )
 
     for folder in (folder_a, folder_b):
@@ -342,6 +351,11 @@ def compare_readback(restore_folder, readback_folder, boot_sectors, report):
     problems = layout.verify_folder(readback_folder, sizes)[0]
     for problem in problems:
         report.stop(problem)
+    if report.stops:
+        return
+    for spec, their_name in pairs:
+        if layout.same_file(os.path.join(restore_folder, spec.name), os.path.join(readback_folder, their_name)):
+            report.stop("%s is one and the same file in both folders (a link), not a read-back" % their_name)
     if report.stops:
         return
     report.say("%s: %d files, sizes right, all match their %s" % (readback_folder, len(sizes), layout.MANIFEST_NAME))

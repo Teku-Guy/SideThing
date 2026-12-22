@@ -133,14 +133,23 @@ class ReservedDifferenceTest(CompareCase):
         result = self.compare(a, b)
         self.assertStop(result, "key area", "DECISION NEEDED: reserved.raw: test pattern at 3 MiB")
 
-    def test_key_area_all_zeros_in_both_needs_a_decision(self):
+    def test_key_area_of_one_repeated_byte_in_both_needs_a_decision(self):
+        for value in (0x00, 0xFF, 0x5A):
+            with self.subTest(value=value):
+                a, b = self.pair()
+                for folder in (a, b):
+                    fixtures.put(os.path.join(folder, "reserved.raw"), B(KEY_FIRST), bytes([value]) * B(512))
+                    fixtures.rehash(folder)
+                result = self.compare(a, b)
+                self.assertDecision(result, "the key area is one repeated byte value (0x%02x in" % value, "raw-method-a", "0x%02x in %s" % (value, b))
+                self.assertNotIn("STOP", result[1])
+
+    def test_key_area_blank_in_one_capture_only_is_said_for_that_one(self):
         a, b = self.pair()
-        for folder in (a, b):
-            fixtures.put(os.path.join(folder, "reserved.raw"), B(KEY_FIRST), b"\0" * B(512))
-            fixtures.rehash(folder)
+        fixtures.put(os.path.join(a, "reserved.raw"), B(KEY_FIRST), b"\0" * B(512))
+        fixtures.rehash(a)
         result = self.compare(a, b)
-        self.assertDecision(result, "the key area is all zeros in", "raw-method-a", "raw-method-b")
-        self.assertNotIn("STOP", result[1])
+        self.assertStop(result, "reserved.raw: key area:", "the key area is one repeated byte value (0x00 in %s)" % a)
 
     def test_key_area_zero_but_for_its_last_byte_is_not_reported_as_zeros(self):
         a, b = self.pair()
@@ -285,6 +294,29 @@ class FolderRefusalTest(CompareCase):
         self.assertStop(self.compare(a, a), "same folder")
         self.assertStop(self.compare(a, os.path.join(a, "..", "raw-method-a")), "same folder")
 
+    @unittest.skipUnless(os.name == "nt", "these spellings exist on Windows only")
+    def test_the_same_folder_under_another_spelling(self):
+        a, _ = self.pair()
+        self.assertStop(self.compare(a, "\\\\?\\" + os.path.abspath(a)), "same folder")
+
+    def test_a_second_folder_made_of_links_to_the_first(self):
+        a, _ = self.pair()
+        linked = self.path("linked")
+        os.mkdir(linked)
+        try:
+            for name in os.listdir(a):
+                os.link(os.path.join(a, name), os.path.join(linked, name))
+        except OSError:
+            self.skipTest("this file system has no hard links")
+        self.assertStop(self.compare(a, linked), "user-start.raw is one and the same file in both folders", "boot1.raw is one and the same file")
+        # one linked file is enough
+        _, b = self.pair()
+        os.remove(os.path.join(b, "gap-before-misc.raw"))
+        os.link(os.path.join(a, "gap-before-misc.raw"), os.path.join(b, "gap-before-misc.raw"))
+        result = self.compare(a, b)
+        self.assertStop(result, "gap-before-misc.raw is one and the same file")
+        self.assertNotIn("boot1.raw is one and the same", result[1])
+
     def test_a_folder_that_does_not_exist(self):
         a, _ = self.pair()
         self.assertStop(self.compare(a, self.path("nowhere")), "is not a folder")
@@ -316,6 +348,22 @@ class PartitionTableTest(CompareCase):
 
     def entries(self):
         return layout.stock_mpt_entries(fixtures.STOCK_END)
+
+    def test_the_table_a_device_stores_passes(self):
+        """The 18 rows of upstream's raw `amlmmc part 1` output, not the code's own table."""
+        from test_layout import upstream_entries
+
+        table = layout.build_mpt(upstream_entries(4476752, layout.SECTOR_BYTES))
+        status, out = self.with_table(table)
+        self.assertEqual(status, 0, out)
+        self.assertIn(" 0 bootloader first sector        0,     8192 sectors", out)
+
+    def test_the_tool_value_for_bootloader_is_not_what_a_device_stores(self):
+        from test_layout import upstream_entries
+
+        entries = upstream_entries(4476752, layout.SECTOR_BYTES)
+        entries[0] = entries[0]._replace(size_bytes=B(4096))
+        self.assertStop(self.with_table(layout.build_mpt(entries)), "not the stock one: entry bootloader is")
 
     def test_not_a_table(self):
         good = layout.build_mpt(self.entries())
@@ -432,6 +480,12 @@ class FirstStageTest(CompareCase):
     def test_two_mib_part_dump_is_the_user_area(self):
         # boot1 differs after its first stage: the dump can then only be the user area's copy
         result = self.run_with(change=[("boot0.raw", B(200)), ("boot1.raw", B(200))])
+        self.assertMatch(result, "bootloader.dump matches the user area")
+        self.assertNotIn("bootloader.dump matches boot1", result[1])
+
+    def test_two_mib_part_boot1_is_compared_up_to_its_last_sector(self):
+        # the last sector of boot1 holds the dump's last sector but one
+        result = self.run_with(change=[("boot0.raw", B(4096) - 1), ("boot1.raw", B(4096) - 1)])
         self.assertMatch(result, "bootloader.dump matches the user area")
         self.assertNotIn("bootloader.dump matches boot1", result[1])
 

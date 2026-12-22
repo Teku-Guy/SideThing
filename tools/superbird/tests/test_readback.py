@@ -112,6 +112,17 @@ class ReadbackTest(ToolTestCase):
         status, out = self.compare_readback(boot=1000)
         self.assertEqual(status, 2, out)
 
+    def test_a_read_back_that_is_a_link_to_the_restore_folder(self):
+        os.remove(os.path.join(self.readback, "boot0.raw"))
+        try:
+            os.link(os.path.join(self.restore, "boot0.raw"), os.path.join(self.readback, "boot0.raw"))
+        except OSError:
+            self.skipTest("this file system has no hard links")
+        os.remove(os.path.join(self.readback, "env.raw"))
+        os.link(os.path.join(self.restore, "env.dump"), os.path.join(self.readback, "env.raw"))
+        result = self.compare_readback()
+        self.assertStop(result, "boot0.raw is one and the same file", "env.raw is one and the same file")
+
     def test_same_folder(self):
         result = run(compare_captures, ["--readback", self.restore, self.restore, "--boot-sectors", 4096])
         self.assertStop(result, "same folder")
