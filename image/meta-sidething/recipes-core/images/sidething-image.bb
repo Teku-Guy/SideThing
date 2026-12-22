@@ -67,6 +67,12 @@ sidething_check_locked_down() {
     if [ -n "$open" ]; then
         bbfatal "sidething-image: accounts with an empty password: $open"
     fi
+    # Nor may any account have a working password: only locked entries, which
+    # start with * or !, are allowed.
+    usable=$(awk -F: '$2 !~ /^[*!]/ { print $1 }' "$shadow" | tr '\n' ' ')
+    if [ -n "$usable" ]; then
+        bbfatal "sidething-image: accounts with a password that works: $usable"
+    fi
     for server in sshd dropbear; do
         if [ -e ${IMAGE_ROOTFS}${sbindir}/$server ]; then
             bbfatal "sidething-image: SSH server $server is installed"

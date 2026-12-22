@@ -1,6 +1,8 @@
 [Unit]
 Description=Bring the USB network link up with ADB switched off
-Requires=superbird-usb-gadget.service
+# Wants, not Requires: if the gadget unit failed, each of our tries starts it
+# again instead of failing with it.
+Wants=superbird-usb-gadget.service
 After=superbird-usb-gadget.service
 # Where ADB is switched on (the dev image as built), adbd's unit binds the
 # gadget, exactly as on the board layer's own images. Stay out of the way.

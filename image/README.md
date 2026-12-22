@@ -58,7 +58,7 @@ Android system property that does not exist here).
 
 `sidething-image.bb` takes all of that out, in our layer:
 
-- `IMAGE_FEATURES:remove` drops the five login features. Without `empty-root-password`,
+- `IMAGE_FEATURES:remove` drops the login features. Without `empty-root-password`,
   the build replaces root's empty password with `*`, which no password matches.
 - **No SSH server at all**, not key-only. A key-only server needs a public key in the
   read-only root, so someone has to decide whose key that is and how it is replaced, and
@@ -155,10 +155,10 @@ and the journal.
 
 | What you do | `/var/lib/sidething` | Why |
 | --- | --- | --- |
-| Reboot, power loss | kept | it is a normal ext4 partition |
+| Reboot, power loss | kept (guess) | it is a normal ext4 partition |
 | Flash `…-flashthing-env-only.zip` (we don't use it, see Output) | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
 | Flash the full `…-flashthing.zip` | **wiped** (guess) | see below |
-| Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** | the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
+| Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** (guess) | the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
 | Going back to stock or the Debian kiosk | gone | those layouts put other partitions there |
 
 Why the full zip wipes it. Its last step writes the whole disk image from block 0
@@ -405,7 +405,9 @@ dev image. (guess: none of it tried on a device yet)
 A rehearsal of the boot path itself (dev image booted with `/etc/usb-debugging-enabled`
 moved aside, after `mount -o remount,rw /`) is closer to the release image but changes the
 root, and if the link then fails only the serial console gets you back in. Do it only with
-the serial console wired, and put the file back afterwards.
+the serial console wired, and put the file back afterwards. The root has no journal, so a
+power cut while it is writable can damage it: run `sync; mount -o remount,ro /` before the
+reboot, and again after putting the file back. (guess)
 
 The full zip is not like the Debian kiosk. Its `meta.json` has four steps: `amlmmc key`
 (writes nothing to storage; it switches off the vendor program's guard on the key area in
@@ -444,7 +446,7 @@ We do not change the zip in the build: a flash archive that differs from the boa
 is the owner's call, not a build script's. Before the first flash, decide between (a) trying
 the zip as it is, knowing the failure above leaves the device needing a second flash from
 burn mode, and (b) unpacking it and setting `sparse` to `false` by hand, after checking that
-the three other files still match the zip. Either way, do not trust the exit status: read
+the two other files (`superbird-boot.bin` and `superbird.wic`) still match the zip. Either way, do not trust the exit status: read
 the log to the last line. Whether the same timeout happens on Windows is not known. (guess)
 
 Not verified on hardware yet: that these images boot, that the kiosk shows the page, that
