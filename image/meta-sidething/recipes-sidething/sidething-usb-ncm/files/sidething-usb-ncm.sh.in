@@ -13,10 +13,14 @@
 # image/README.md says what that means on each image.
 set -eu
 
-gadget=/sys/kernel/config/usb_gadget/@GADGET@
+# Only image/tests sets this, to a temp directory. On the device it is unset,
+# so every path below starts at /.
+root=${SIDETHING_USB_NCM_ROOT:-}
+
+gadget=$root/sys/kernel/config/usb_gadget/@GADGET@
 adb_function=$gadget/functions/ffs.adb
 adb_link=$gadget/configs/c.1/ffs.adb
-adb_ffs=/dev/usb-ffs/adb
+adb_ffs=$root/dev/usb-ffs/adb
 
 log() {
     echo "sidething-usb-ncm: $*"
@@ -55,7 +59,7 @@ fi
 
 # The Car Thing has one USB device controller: take the first one there is.
 controller=
-for path in /sys/class/udc/*; do
+for path in "$root"/sys/class/udc/*; do
     if [ -e "$path" ]; then
         controller=${path##*/}
         break
