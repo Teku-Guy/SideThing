@@ -27,6 +27,12 @@ fail() {
     exit 1
 }
 
+# True for a link too, even if it points nowhere: an absolute link in this tree
+# is read against the build PC's root here, but works on the device.
+present() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
+
 shadow=$etc/shadow
 passwd=$etc/passwd
 if [ ! -f "$shadow" ] || [ ! -f "$passwd" ]; then
@@ -50,11 +56,11 @@ if [ -n "$usable" ]; then
 fi
 
 for server in sshd dropbear; do
-    if [ -e "$sbin/$server" ]; then
+    if present "$sbin/$server"; then
         fail "SSH server $server is installed"
     fi
 done
-if [ -e "$bin/adbd" ] || [ -e "$etc/usb-debugging-enabled" ]; then
+if present "$bin/adbd" || present "$etc/usb-debugging-enabled"; then
     fail "adbd is installed or switched on"
 fi
 
@@ -68,7 +74,7 @@ if [ ! -L "$etc_units/multi-user.target.wants/sidething-usb-ncm.service" ]; then
 fi
 # Anything of that name under /etc replaces the unit: a link to /dev/null
 # or an empty file masks it.
-if [ -e "$etc_units/sidething-usb-ncm.service" ] || [ -L "$etc_units/sidething-usb-ncm.service" ]; then
+if present "$etc_units/sidething-usb-ncm.service"; then
     fail "sidething-usb-ncm.service is masked or replaced"
 fi
 if [ ! -f "$rootfs$ncm_script" ] || [ ! -x "$rootfs$ncm_script" ]; then
@@ -89,12 +95,12 @@ done
 # no other long option starts with "a"), after -a with or without a space,
 # after -a behind other one-letter flags (-Ja), or as the credential
 # agetty.autologin.
-# systemd joins a line ending in a backslash with the next one, so do the
-# same before looking: the option may sit on a continuation line.
-if find "$units" "$etc_units" \
-        -type f -exec sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta' '{}' + 2>/dev/null \
-    | grep -e 'getty' \
-    | grep -vE -e '^[[:space:]]*[#;]' \
-    | grep -qE -e "autologin|[[:space:]\"'](--a|-[8cEhiJmnNpRsUw]*a)"; then
+# systemd drops comment lines first, also between the parts of a continued
+# line, and then joins a line ending in a backslash with the next one. Do the
+# same, in that order: the option may sit on a continuation line.
+if find "$units" "$etc_units" -type f -exec grep -ahvE -e '^[[:space:]]*[#;]' '{}' + \
+    | sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta' \
+    | grep -a -e 'getty' \
+    | grep -aqE -e "autologin|[[:space:]\"'](--a|-[8cEhiJmnNpRsUw]*a)"; then
     fail "a console logs in without a password"
 fi

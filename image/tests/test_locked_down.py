@@ -137,8 +137,17 @@ class LockedDownTest(unittest.TestCase):
         self.write("usr/sbin/dropbear", "", mode=0o755)
         self.assert_fails("SSH server dropbear is installed")
 
+    def test_sshd_as_an_absolute_link(self):
+        # Such a link points nowhere on the build PC but works on the device.
+        self.link("usr/sbin/sshd", "/usr/sbin/sshd.only-in-this-tree")
+        self.assert_fails("SSH server sshd is installed")
+
     def test_adbd(self):
         self.write("usr/bin/adbd", "", mode=0o755)
+        self.assert_fails("adbd is installed or switched on")
+
+    def test_adbd_as_an_absolute_link(self):
+        self.link("usr/bin/adbd", "/usr/bin/adbd.only-in-this-tree")
         self.assert_fails("adbd is installed or switched on")
 
     def test_usb_debugging_enabled(self):
@@ -209,6 +218,17 @@ class LockedDownTest(unittest.TestCase):
 
     def test_autologin_on_a_continued_line(self):
         self.getty("/usr/sbin/agetty --noclear \\\n    --autologin root - ${TERM}")
+        self.assert_fails(CONSOLE)
+
+    def test_autologin_after_a_comment_inside_a_continued_line(self):
+        # systemd skips the comment and goes on with the command.
+        self.getty("/usr/sbin/agetty --noclear \\\n# a comment\n    --autologin root - ${TERM}")
+        self.assert_fails(CONSOLE)
+
+    def test_autologin_after_a_comment_ending_in_a_backslash(self):
+        # A comment never continues, so the next line counts.
+        self.write(f"{UNITS}/serial-getty@.service",
+                   "[Service]\n# a comment \\\nExecStart=-/usr/sbin/agetty --autologin root\n")
         self.assert_fails(CONSOLE)
 
     def test_autologin_in_a_drop_in(self):
