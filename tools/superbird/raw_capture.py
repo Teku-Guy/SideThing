@@ -520,7 +520,7 @@ def check_resume(folder, ledger, boot, end, size, areas):
                                      f'USB link: {record["reason"]} What it read is not trusted. {new_folder}')
                 if record['outcome'] not in (READ_ALL, USB_LOST, INTERRUPTED, PC_ERROR):
                     raise ValueError(f'session {sessions} ended in an unknown way')
-            elif kind == 'file' and record['session'] == sessions:
+            elif kind == 'file' and record['session'] == open_session:
                 area = by_name.get(record['name'])
                 if area is None or record['name'] in done:
                     raise ValueError(f'it lists {record["name"]!r}, which is not expected or is there twice')
