@@ -29,7 +29,16 @@ const STATES = {
     "pomodoro-state-work",
     "media-state-pc-no-art",
     "stats-snapshot-full",
+    "stats-snapshot-minimal",
     "engine-status-llama-full",
+    "engine-status-basalt-down",
+  ],
+  // As normal, but a block has just ended: the notice stays until the UI reports input.
+  "block-done": [
+    "deck-layout-full",
+    "pomodoro-state-block-done",
+    "media-state-pc-no-art",
+    "stats-snapshot-full",
     "engine-status-basalt-down",
   ],
   // Agent connected, as little data as the protocol allows.
@@ -194,6 +203,16 @@ class Connection {
     if (push) this.sendAll();
   }
 
+  // Sends one fixture. A Pomodoro one also becomes the timer's state, so the next tick
+  // carries on from it instead of taking it back.
+  play(frame) {
+    if (frame.type === "pomodoro.state") {
+      this.current.set(frame.type, structuredClone(frame));
+      this.pomodoroRunning = frame.payload.phase !== "idle";
+    }
+    this.send(frame);
+  }
+
   // One slot per engine and per rig, so two engines do not overwrite each other.
   static key(frame) {
     const p = frame.payload;
@@ -279,6 +298,13 @@ class Connection {
     if (msg.type === "hello") {
       this.saidHello = true;
       this.sendAll();
+    } else if (msg.type === "input.event") {
+      // The interim input rule in device/core/SPEC.md: any input clears the notice, no more.
+      const pomodoro = this.current.get("pomodoro.state");
+      if (pomodoro && pomodoro.payload.block_done) {
+        delete pomodoro.payload.block_done; // left out when not true, never false
+        this.send(pomodoro);
+      }
     } else if (msg.type === "pomodoro.command") {
       this.pomodoroCommand(msg.payload.command);
     } else if (msg.type === "action.run") {
@@ -306,6 +332,7 @@ class Connection {
     const frame = this.current.get("pomodoro.state");
     if (!frame) return;
     const p = frame.payload;
+    delete p.block_done; // a command is input too
     if (command === "start") {
       if (p.phase === "idle") p.phase = "work";
       this.pomodoroRunning = true;
@@ -313,10 +340,12 @@ class Connection {
       this.pomodoroRunning = false;
     } else if (command === "skip") {
       p.phase = p.phase === "work" ? "break" : "work";
+      p.block_index = (p.block_index + 1) % p.blocks_total;
       p.remaining_s = p.phase === "break" ? 300 : this.pomodoroStart.remaining_s;
       this.pomodoroRunning = true;
     } else if (command === "reset") {
-      Object.assign(p, this.pomodoroStart, { phase: "idle" });
+      Object.assign(p, this.pomodoroStart, { phase: "idle", block_index: 0 });
+      delete p.block_done;
       this.pomodoroRunning = false;
     }
     this.send(frame);
@@ -366,7 +395,7 @@ function createFakeCore({ state = "normal", log = () => {} } = {}) {
   core.sendFixture = (name) => {
     const frame = fixture(name);
     log(`core -> ${frame.type} (${name})`);
-    for (const conn of connections) conn.send(frame);
+    for (const conn of connections) conn.play(frame);
   };
 
   // This browser's own choice, unless a switch has happened since it was made.
