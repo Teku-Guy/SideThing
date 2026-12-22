@@ -12,8 +12,125 @@ Helpers for running [superbird-tool](https://github.com/ThingLabsOSS/superbird-t
   methods, so a different version of either needs a new test.
 - **Test:** with the Car Thing in USB Mode, read `env`, `logo` and `boot_a` with `--dump_partition` and compare their
   hashes with a backup made earlier. There is no automated test, because it needs the device.
+- **Also imported** by `raw_capture.py`, for the same waits (below).
+
+## raw_capture.py
+
+**Never run on a device (guess).** It was written from source and tested against a fake device only
+(`tests/fake_device.py`). A person runs it; a coding agent never does. Its first real run is the test of everything
+marked (guess) here.
+
+- **Owns:** copying the raw eMMC areas that `--dump_device` skips, in USB burn mode, into a new folder: the start of the
+  user area, `reserved`, the gaps between the stock partitions, `boot0` and `boot1`. It is "method A" of the way-back
+  research (`docs/research/yocto-way-back.md`, section 1), the cross-check for the copies taken over SSH ("method B").
+  File names, sector ranges and the `SHA256SUMS` format are the same as method B's, so the two folders can be compared.
+- **Must not:** send anything that writes. Every device command passes `ReadOnlyLink.check()`, the one allow-list, and a
+  command that does not match it is never sent.
+
+### What it can send
+
+Three commands, and nothing else:
+
+| Command | Limits checked before sending |
+| --- | --- |
+| `mmc dev 1 0`, `mmc dev 1 1`, `mmc dev 1 2` | exactly these three texts: user area, `boot0`, `boot1` |
+| `amlmmc key` | only while the user area is selected |
+| `mmc read <address> <lba> <count>` | all three as `0x` hex; 1 to 4096 sectors; the read ends inside the selected hardware partition (the sizes you gave); the address is sector-aligned and the read stays inside the 2 MiB RAM buffer at `0x13000000`; a hardware partition was selected and the device confirmed it; a read that touches the key area (sectors 73760 to 74271) only after `amlmmc key` |
+
+And one USB request: pyamlboot's `readSimpleMemory` (read 64 bytes of RAM), only inside that RAM buffer.
+
+`amlmmc key` writes nothing to storage: it sets a flag in the vendor program's RAM that lets `mmc read` cross the key
+area. `mmc dev 1 1` and `mmc dev 1 2` do change one eMMC register (EXT_CSD byte 179, the "which area is selected" bits
+only), as every boot-partition tool does; `mmc dev 1 0` and a power cycle undo it. Sources for both are in the research
+document.
+
+The order, for a full capture (`--dry-run` prints it for your numbers without touching USB):
+
+```
+mmc dev 1 0
+amlmmc key
+mmc read 0x13000000 <lba> <count>     for user-start.raw, reserved.raw, each gap file; at most 0x1000 sectors a time,
+                                      each followed by reading that RAM out
+mmc dev 1 1
+mmc read 0x13000000 0x0 0x1000        boot0.raw; a second read from 0x1000 on a 4 MiB part
+mmc dev 1 2
+mmc read 0x13000000 0x0 0x1000        boot1.raw; the same
+mmc dev 1 0                           always last, also after a failure
+```
+
+### What it cannot guarantee
+
+- **The session is not strictly read-only.** Entering burn mode loads the vendor program into RAM and starts it. In the
+  published source that program can write by itself when it starts: it repairs three test patterns in `reserved`, can
+  rewrite the partition table there, and can save its environment (the research document, "Burn mode sends no write
+  command, but it is not strictly read-only"). This script cannot prevent that and neither can any other burn-mode
+  tool. It is why method B is taken first.
+- **The handshake is not this script's.** Entering burn mode is superbird-tool's own code with `windows_fix.py`'s
+  waits. That code writes the helper program to RAM (not to storage) and sends one command of its own, `amlmmc part 1`
+  (a listing), which the allow-list above does not cover.
+- **Stale reads are caught at the first and last sector of each read, not in between.** If `mmc read` fails without
+  saying so, the RAM buffer still holds the previous chunk. The script (1) stops on any answer that is not `success`;
+  (2) keeps a copy of what the buffer held, and after each read compares the first and the last sector with it; (3) if
+  either is unchanged (two chunks of zeros in a row, identical `boot0` and `boot1`), reads a different single sector
+  over that spot until the RAM there changes, repeats the real read, and requires the old bytes back. A read that does
+  nothing fails (2) and (3). **Not caught:** a read that fills the first and last sector, skips sectors in between and
+  still answers `success`; and a `mmc dev` that answers `success` without switching, which would save the user area's
+  first sectors as `boot0.raw`. Comparing with method B is what catches those. If every sector tried in step (3) holds
+  the same bytes (for example an erased boot partition), the read cannot be proven and the script stops.
+- **It does not know your device.** The boot partition size, the end of `data` and the user-area size are the numbers
+  you give it. It checks them against the allowed values (4096 or 8192; 7733248 or 7634944; size not below the end) and
+  cannot check them against the device. A read past the real end is answered `failed`, which stops the run.
+- **Speed and waits are guesses.** About 232 MiB at the 545 KB/s upstream measured is seven to eight minutes (guess). It
+  waits up to 5 s for each command's answer and 0.2 s after it (guess).
+
+### Running it
+
+Windows PowerShell, in the `superbird-tool` folder set up as in [docs/setup-device.md](../../docs/setup-device.md)
+step 1, venv active. Copy **both** `windows_fix.py` and `raw_capture.py` there. Take method B first. Then put the
+Car Thing in USB Mode (hold buttons 1 and 4 while plugging in) and use the three numbers recorded for method B:
+
+```powershell
+python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> --dry-run C:\carthing-backup\raw-method-a
+python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthing-backup\raw-method-a
+```
+
+- The folder must not exist. Nothing is ever overwritten, and a folder from a failed run is not reused.
+- The run is good only if it ends with `ALL OK` and then the line telling you to unplug. While it runs, every file is
+  called `<name>.partial`; the files get their names, and `SHA256SUMS` is written, only after everything was read, the
+  user area was selected again and every file was read back from disk with the same hash.
+- If it prints `STOPPED`, the folder holds nothing usable. After any error the Car Thing stops answering until it loses
+  power (as in the guide, step 3).
+- **Always unplug the Car Thing for ten seconds afterwards**, whether it worked or not: the key-area guard may still be
+  off, and a boot partition may still be selected if the last command did not get through.
+- For the read-back after a restore, into another new folder (`env.dump` is only copied when asked for):
+  ```powershell
+  python raw_capture.py --boot <...> --end <...> --size <...> --only user-start.raw,reserved.raw,env.dump,boot0.raw,boot1.raw C:\carthing-backup\raw-readback-1
+  ```
+- Then compare with method B as the research document says ("How to verify the copies").
+
+### Why it imports windows_fix.py
+
+`windows_fix.py` is unchanged: its `READ_ONLY_COMMANDS` list and its behaviour when run are the same. Importing it
+applies its patched waits, and `raw_capture.py` then calls superbird-tool's `enter_burn_mode` itself. The other way,
+adding a command to `READ_ONLY_COMMANDS`, would not have worked alone: that list only filters `superbird_tool.py`'s own
+flags, and none of them reads sectors of a hardware partition. On Linux and macOS the same import is used; the longer
+waits are harmless there (guess).
+
+### Test
+
+From the repo root, no device and no extra packages:
+
+```
+python -m unittest discover -s tools/superbird/tests
+```
+
+The fake device models the three hardware partitions, the RAM buffer (a failed read leaves the old bytes), the
+key-area guard and its reset by `mmc dev`, replies, USB errors and short reads, from the vendor source. Whether the real
+device behaves like that source is what the first real run shows.
 
 ## Dependencies
+
+- `raw_capture.py` adds none: it uses the Python standard library, and pyamlboot through superbird-tool.
 
 - `libusb` (PyPI, pinned in the guide): ships `libusb-1.0.dll`. pyusb needs that DLL for its libusb-1.0 backend, the one
   that worked with WinUSB; Windows does not include it.
