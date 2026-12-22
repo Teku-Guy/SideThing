@@ -502,8 +502,15 @@ Open items:
 
 - **Slot-good mark and the USB link.** We did not make `superbird-slot-ok.service` wait for
   `sidething-usb-ncm` on the release image. After a full flash both slots hold the same
-  image, so falling back to the other slot cannot help, and what U-Boot does when both
-  counters reach zero is not checked. Revisit with any update path.
+  image, so falling back to the other slot cannot help. Revisit with any update path.
+- **Two bad slots.** U-Boot never gives up and never opens a recovery mode by itself. When
+  the active slot's tries reach zero it makes the other slot active, gives it 3 new tries
+  and resets, so two bad slots alternate for ever
+  ([U: spotify-carthing.c#L916-L922](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L916-L922),
+  [#L946-L961](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L946-L961)).
+  A boot that hangs only moves this on when something resets the device. The way out is the
+  chip's own USB mode (hold buttons 1 and 4 while plugging in) and a reflash. (guess: read
+  in the source, not seen on a device)
 - Persisted host role on the dev image: the dev image still applies it, as upstream. On a
   dev device set to host role, the serial console is the way back. (guess)
 - Not done yet for #26: `device-core` in the image (waits on #28), the dev sync mode, and
