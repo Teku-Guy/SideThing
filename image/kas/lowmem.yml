@@ -1,6 +1,6 @@
-# Lower build parallelism so the desktop keeps RAM for other work
-# (useful when the build PC runs other heavy work). Used by default in image/README.md;
-# leave it out on a machine with RAM to spare.
+# Lower build parallelism so the build PC keeps RAM for other work.
+# Used by default in image/README.md; leave it out on a machine with RAM
+# to spare.
 header:
   version: 18
 
