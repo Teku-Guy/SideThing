@@ -62,6 +62,8 @@ Suggested flow per feature:
 - Device core tests: `cd device/core && python3 -m unittest discover -s tests`
 - Rust, from the repo root: `cargo build --workspace` and `cargo test --workspace` (Windows-only features are behind `cfg(windows)`)
 - Before a PR: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
+- Image layer tests (Linux or WSL): `python3 -m unittest discover -s image/tests`. After a Yocto build also `python3 image/tests/check_built_images.py`. Passing tests do not make an image safe to flash.
+- Recovery document tests (Linux or WSL): `python3 -m unittest discover -s docs/research/tests`
 
 ## Machines
 - **Car Thing**: Amlogic S905D2, 512 MB RAM, 800x480 touch, dial + 4 buttons + settings button. Debian 11 kiosk image.
