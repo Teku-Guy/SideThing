@@ -30,7 +30,7 @@ Copy this file and windows_fix.py into the superbird-tool folder and run it from
 
     python raw_capture.py --boot <4096|8192> --end <end> --size <size> <new folder>
     python raw_capture.py --boot ... --end ... --size ... --dry-run <new folder>
-    python raw_capture.py --boot ... --end ... --size ... --only reserved.raw,env.dump <new folder>
+    python raw_capture.py --boot ... --end ... --size ... --only reserved.raw,env.raw <new folder>
 
 `--boot`, `--end` and `--size` are the three numbers recorded for method B: the boot partition
 size in sectors, the sector where stock `data` ends, and the user-area size in sectors. They are
@@ -94,8 +94,9 @@ DATA_ENDS = tuple(_PART['data'][0] + n for n in _PART['data'][1:])
 PROOF_SECTORS = {USER: (1, 0, RESERVED_FIRST, RESERVED_FIRST + 1), BOOT0: (1, 0, 129, 2), BOOT1: (1, 0, 129, 2)}
 
 # `env` is not part of a full capture: method B does not take it (the backup has env.dump). It can
-# be asked for with --only, for the read-back after a restore.
-ONLY_ON_REQUEST = ('env.dump',)
+# be asked for with --only, for the read-back after a restore. It is called env.raw there, the name
+# compare_captures.py --readback looks for; env.dump stays the name of the backup's own copy.
+ONLY_ON_REQUEST = ('env.raw',)
 
 BULK_REPLY_TIMEOUT_MS = 5000     # (guess) `mmc dev` restarts the eMMC before it answers
 BULK_PAUSE_S = 0.2               # superbird-tool pauses this long after every command
@@ -147,7 +148,7 @@ def all_areas(boot, end, size):
         if first > last_end:
             areas.append(Area(f'gap-before-{name}.raw', USER, last_end, first - last_end))
         if name == 'env':
-            areas.append(Area('env.dump', USER, first, sectors))
+            areas.append(Area('env.raw', USER, first, sectors))
         last_end = first + sectors
     if size > end:
         areas.append(Area('gap-tail.raw', USER, end, size - end))
@@ -563,7 +564,7 @@ def main(argv=None, open_device=open_car_thing, say=_say):
     parser.add_argument('--boot', type=int, required=True, help='boot partition size in sectors: 4096 or 8192')
     parser.add_argument('--end', type=int, required=True, help='sector where stock data ends: 7733248 or 7634944')
     parser.add_argument('--size', type=int, required=True, help='user-area size in sectors, from Linux')
-    parser.add_argument('--only', help='copy only these files, separated by commas (may include env.dump)')
+    parser.add_argument('--only', help='copy only these files, separated by commas (may include env.raw)')
     parser.add_argument('--dry-run', action='store_true', help='print the commands; do not touch USB or disk')
     args = parser.parse_args(argv)
 

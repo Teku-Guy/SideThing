@@ -145,9 +145,10 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthin
   user area is selected.
 - **Always unplug the Car Thing for ten seconds afterwards**, whether it worked or not and whatever was printed: the
   key-area guard may still be off, and a boot partition may still be selected.
-- For the read-back after a restore, into another new folder (`env.dump` is only copied when asked for):
+- For the read-back after a restore, into another new folder (`env.raw` is only copied when asked for; the name is the one
+  `compare_captures.py --readback` expects):
   ```powershell
-  python raw_capture.py --boot <...> --end <...> --size <...> --only user-start.raw,reserved.raw,env.dump,boot0.raw,boot1.raw C:\carthing-backup\raw-readback-1
+  python raw_capture.py --boot <...> --end <...> --size <...> --only user-start.raw,reserved.raw,env.raw,boot0.raw,boot1.raw C:\carthing-backup\raw-readback-1
   ```
 - Then compare with method B as the research document says ("How to verify the copies").
 

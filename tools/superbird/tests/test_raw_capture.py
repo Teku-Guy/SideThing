@@ -39,9 +39,9 @@ DOC_USER_FILES = (
     ('gap-before-data.raw', 3240112, 16384, 8388608),
 )
 # The same document: `env` for the read-back after a restore is sectors 237568 to 253951, and the
-# restore folder calls the file env.dump. Stock data ends at 7733248, or 7634944 if it is the
+# restore folder calls the backup's copy env.dump; a read-back is env.raw, as compare_captures.py expects. Stock data ends at 7733248, or 7634944 if it is the
 # smaller one. The key area is sectors 73760 to 74271.
-DOC_ENV = ('env.dump', 237568, 16384, 8388608)
+DOC_ENV = ('env.raw', 237568, 16384, 8388608)
 DOC_ENDS = (7733248, 7634944)
 DOC_KEY = (73760, 74271)
 END = 7733248
@@ -151,8 +151,8 @@ class Geometry(unittest.TestCase):
         self.assertEqual(areas[-1].first + areas[-1].sectors, END + 7)
 
     def test_env_is_only_on_request_and_matches_the_document(self):
-        self.assertNotIn('env.dump', [a.name for a in rc.choose_areas(4096, END, END)])
-        chosen = rc.choose_areas(4096, END, END, ['env.dump'])
+        self.assertNotIn('env.raw', [a.name for a in rc.choose_areas(4096, END, END)])
+        chosen = rc.choose_areas(4096, END, END, ['env.raw'])
         self.assertEqual([(a.name, a.first, a.sectors, a.sectors * 512) for a in chosen], [DOC_ENV])
         self.assertEqual(chosen[0].hwpart, 0)
 
@@ -407,7 +407,7 @@ class AllowList(unittest.TestCase):
 
     def test_the_whole_plan_passes_the_allow_list(self):
         for boot in (4096, 8192):
-            for only in (None, ['env.dump', 'boot1.raw'], ['reserved.raw']):
+            for only in (None, ['env.raw', 'boot1.raw'], ['reserved.raw']):
                 link = rc.ReadOnlyLink(None, boot, END + 9)
                 for step in rc.plan(rc.choose_areas(boot, END, END + 9, only)):
                     link.pretend(rc.step_command(step))
@@ -658,9 +658,9 @@ class OnlyMode(Base):
     def test_read_back_set_after_a_restore(self):
         emmc = FakeEmmc(END, 4096)
         fake = FakeCarThing(emmc)
-        only = 'user-start.raw,reserved.raw,env.dump,boot0.raw,boot1.raw'
+        only = 'user-start.raw,reserved.raw,env.raw,boot0.raw,boot1.raw'
         self.assertEqual(self.run_main(fake, '--only', only), 0, self.text())
-        files = [('user-start.raw', 0, 0, 73728), ('reserved.raw', 0, 73728, 131072), ('env.dump', 0, 237568, 16384),
+        files = [('user-start.raw', 0, 0, 73728), ('reserved.raw', 0, 73728, 131072), ('env.raw', 0, 237568, 16384),
                  ('boot0.raw', 1, 0, 4096), ('boot1.raw', 2, 0, 4096)]
         self.assert_files_equal_emmc(emmc, files)
         self.assertEqual(fake.commands(), doc_commands(files))
@@ -681,8 +681,8 @@ class OnlyMode(Base):
     def test_no_key_command_when_nothing_chosen_touches_the_key_area(self):
         emmc = FakeEmmc(END, 4096)
         fake = FakeCarThing(emmc)
-        self.assertEqual(self.run_main(fake, '--only', 'env.dump, gap-before-env.raw'), 0, self.text())
-        files = [('gap-before-env.raw', 0, 204800, 32768), ('env.dump', 0, 237568, 16384)]
+        self.assertEqual(self.run_main(fake, '--only', 'env.raw, gap-before-env.raw'), 0, self.text())
+        files = [('gap-before-env.raw', 0, 204800, 32768), ('env.raw', 0, 237568, 16384)]
         self.assert_files_equal_emmc(emmc, files)
         self.assertNotIn('amlmmc key', fake.commands())
         self.assertEqual(fake.commands(), doc_commands(files))
@@ -696,7 +696,7 @@ class OnlyMode(Base):
 
 class DryRunAndFolder(Base):
     def test_dry_run_sends_nothing_and_prints_the_exact_sequence(self):
-        for boot, size, only in ((4096, END, None), (8192, END + 5000, None), (4096, END, 'env.dump,boot0.raw')):
+        for boot, size, only in ((4096, END, None), (8192, END + 5000, None), (4096, END, 'env.raw,boot0.raw')):
             self.lines.clear()
             args = ['--dry-run'] + (['--only', only] if only else [])
             self.assertEqual(self.run_main(RuntimeError('USB was touched'), *args, boot=boot, size=size), 0)
@@ -789,14 +789,14 @@ class DryRunAndFolder(Base):
 
 
 class StaleReads(Base):
-    ONLY = 'gap-before-fip_a.raw,env.dump,boot0.raw,boot1.raw'
+    ONLY = 'gap-before-fip_a.raw,env.raw,boot0.raw,boot1.raw'
 
     def fake(self, zeros=(), same_boot=False, boot=4096):
         return FakeCarThing(FakeEmmc(END, boot, zeros, same_boot))
 
     def test_quiet_failure_of_any_read_is_caught(self):
         total = sum(c.endswith(' 0x1000') for c in doc_commands([
-            ('env.dump', 0, 237568, 16384), ('gap-before-fip_a.raw', 0, 253952, 16384),
+            ('env.raw', 0, 237568, 16384), ('gap-before-fip_a.raw', 0, 253952, 16384),
             ('boot0.raw', 1, 0, 4096), ('boot1.raw', 2, 0, 4096)]))
         self.assertEqual(total, 10)
         for nth in range(1, total + 1):
@@ -815,7 +815,7 @@ class StaleReads(Base):
         fake = self.fake(zeros)
         fake.add_fault('silent', 'mmc read 0x13000000 0x3b000 0x1000')
         self.assertEqual(self.run_main(fake, '--only', self.ONLY), 0, self.text())
-        self.assert_files_equal_emmc(fake.emmc, [('env.dump', 0, 237568, 16384),
+        self.assert_files_equal_emmc(fake.emmc, [('env.raw', 0, 237568, 16384),
                                                  ('gap-before-fip_a.raw', 0, 253952, 16384),
                                                  ('boot0.raw', 1, 0, 4096), ('boot1.raw', 2, 0, 4096)])
         # Every time: the read of that chunk never works, so it cannot be proven.
@@ -905,8 +905,8 @@ class StaleReads(Base):
         # comparing with method B is what catches it.
         fake = self.fake()
         fake.add_fault('middle', 'mmc read 0x13000000 0x3b000 0x1000')
-        self.assertEqual(self.run_main(fake, '--only', 'env.dump'), 0)
-        with open(os.path.join(self.folder, 'env.dump'), 'rb') as handle:
+        self.assertEqual(self.run_main(fake, '--only', 'env.raw'), 0)
+        with open(os.path.join(self.folder, 'env.raw'), 'rb') as handle:
             self.assertNotEqual(handle.read(), fake.emmc.read(0, 237568, 16384))
 
 
