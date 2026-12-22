@@ -477,6 +477,7 @@ set -euC -o pipefail
 trap '[ $? -eq 0 ] || echo "STOPPED: this capture is not usable"' EXIT
 [ "$boot" -eq 4096 ] || [ "$boot" -eq 8192 ]
 [ "$size" -ge "$end" ]
+: "${port:?}" "${dev:?}"
 mkdir raw-method-b
 cd raw-method-b
 run() { ssh -n -o BatchMode=yes -p "$port" "$dev" "$1"; }
