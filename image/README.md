@@ -6,7 +6,8 @@ rest of the repo is MIT.
 - `kas/sidething.yml` builds the image. It pulls the board support layer `meta-superbird`
   from [yocto-superbird](https://github.com/JoeyEamigh/yocto-superbird), pinned to the same
   commit Nocturne pins, and adds our layer.
-- `kas/lowmem.yml` lowers build parallelism to 4 so the PC keeps RAM for other work.
+- `kas/lowmem.yml` limits the build to 4 BitBake tasks with 4 compile jobs each, so the PC
+  keeps RAM for other work.
 - `kas/from-source.yml` turns off the upstream binary caches (see below).
 - `meta-sidething/` is our layer. It is empty for the first boot (#25); `device-core`, the
   UI and the kiosk come in #26.
@@ -23,8 +24,9 @@ blocks of `kas/sidething.yml` follow Nocturne's
 OpenSSH and a USB network gadget (CDC-NCM, which Windows 10 and 11 should drive without an extra
 driver (guess)). No screen app yet.
 
-It is a development image: `root` has **no password**, and SSH accepts it. The only
-network is the USB link to the PC, but don't put this image on a device you lend out.
+It is a development image with three open doors, all root with no password: SSH and ADB
+over the USB link, and the serial console. The USB link is the only network, and the
+Bluetooth stack is installed. Don't put this image on a device you lend out.
 
 ## Build (Windows 11 with WSL2)
 
@@ -108,7 +110,9 @@ The file names without a timestamp are links to the newest build.
 [AGENTS.md](../AGENTS.md) and [docs/setup-device.md](../docs/setup-device.md) first.
 
 This image is not like the Debian kiosk. Its `meta.json` has four steps: `amlmmc key`
-(writes nothing to storage; it switches off the vendor program's guard on the key area in RAM), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
+(writes nothing to storage; it switches off the vendor program's guard on the key area in
+RAM, [source](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L1612-L1626),
+which is what lets the last step overwrite `reserved`), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
 behind the stock first stages), then `superbird.wic` to the user area from block 0: a new partition table that replaces
 `reserved`, the stock env area, both bootloader copies and every stock partition. Details
 and sources: [nocturne-flash.md](../docs/research/nocturne-flash.md). So before the first
@@ -120,12 +124,11 @@ flash of this image:
 3. The way back from this image to the backup is written down. After this image, name-based
    restore commands cannot find partitions, so going back means raw writes.
 
-**This conflicts with #25 as written.** Its acceptance criteria say "bootloader and env
-untouched", and no image built on this board layer can meet that: the mainline U-Boot goes
-into `boot0` and `boot1`, and the new layout replaces the stock env. AGENTS.md rule 2 allows
-these writes only when the owner approves that flash and everything it overwrites can be put
-back from checked copies. Today steps 2 and 3 above are not done, so this image must not be
-flashed yet, and the owner has to decide whether #25's criterion changes.
+#25 requires that the device stays recoverable (owner decision, 2026-12-21), not that
+these areas stay untouched: no image built on this board layer can leave them alone.
+AGENTS.md rule 2 allows these writes only when the owner approves that flash and everything
+it overwrites can be put back from checked copies. Steps 2 and 3 above are not done, so
+**do not flash this image yet.**
 
 Not verified on hardware yet: that this image boots, that SSH answers over USB, and the way
 back. (guess)
