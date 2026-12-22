@@ -512,6 +512,12 @@ Open items:
 - **Slot-good mark and the USB link.** We did not make `superbird-slot-ok.service` wait for
   `sidething-usb-ncm` on the release image. After a full flash both slots hold the same
   image, so falling back to the other slot cannot help. Revisit with any update path.
+- **First boot after a full flash: the data partition may fail to mount.** The board
+  layer's repair step and systemd's format step for `data` are not ordered against each
+  other. If the repair holds the partition while the format tries to open it, the format
+  can fail, `/var` then does not mount, and the state directory and the kiosk do not start
+  that boot. A reboot should clear it. The board layer's own images have the same
+  behaviour; we have not changed it. (guess: read from the units, not seen on a device)
 - **Two bad slots.** With two bad slots, U-Boot never gives up and never opens a recovery
   mode by itself. When
   the active slot's tries reach zero it makes the other slot active, gives it 3 new tries

@@ -105,7 +105,9 @@ sidething_check_locked_down() {
     if [ ! -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants/sidething-usb-ncm.service ]; then
         bbfatal "sidething-image: sidething-usb-ncm.service is not enabled"
     fi
-    if [ -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/sidething-usb-ncm.service ]; then
+    # Anything of that name under /etc replaces the unit: a link to /dev/null
+    # or an empty file masks it.
+    if [ -e ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/sidething-usb-ncm.service ] || [ -L ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/sidething-usb-ncm.service ]; then
         bbfatal "sidething-image: sidething-usb-ncm.service is masked or replaced"
     fi
     if [ ! -f ${IMAGE_ROOTFS}${libexecdir}/sidething-usb-ncm ] || [ ! -x ${IMAGE_ROOTFS}${libexecdir}/sidething-usb-ncm ]; then
@@ -124,9 +126,11 @@ sidething_check_locked_down() {
     # no other long option starts with "a"), after -a with or without a space,
     # after -a behind other one-letter flags (-Ja), or as the credential
     # agetty.autologin.
-    if grep -rhs -e 'getty' \
-            ${IMAGE_ROOTFS}${systemd_system_unitdir} \
-            ${IMAGE_ROOTFS}${sysconfdir}/systemd/system \
+    # systemd joins a line ending in a backslash with the next one, so do the
+    # same before looking: the option may sit on a continuation line.
+    if find ${IMAGE_ROOTFS}${systemd_system_unitdir} ${IMAGE_ROOTFS}${sysconfdir}/systemd/system \
+            -type f -exec sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta' '{}' + 2>/dev/null \
+        | grep -e 'getty' \
         | grep -vE -e '^[[:space:]]*[#;]' \
         | grep -qE -e "autologin|[[:space:]\"'](--a|-[8cEhiJmnNpRsUw]*a)"; then
         bbfatal "sidething-image: a console logs in without a password"
