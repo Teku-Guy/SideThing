@@ -429,7 +429,7 @@ What each proves: 1 and 2 prove the bytes are stable and really came from storag
 
 | Route | Writes | Needs | After our flash? | Upstream test |
 | --- | --- | --- | --- | --- |
-| Terbium "Factory Reset to Spotify" archive, stock 8.2.5, run by `flashthing-cli` | 20 raw writes, listed below: recovery image at sector 0, every stock partition by sector, zeroed `settings` and `data`, the stock partition table, a stock bootloader to the user area, `boot0` and `boot1` | nothing on the device: all raw sectors | yes by design, **but it carries a first stage that is not this unit's** | over fastboot: yes. Over burn mode: not stated |
+| Terbium "Factory Reset to Spotify" archive, stock 8.2.5, run by `flashthing-cli` | 20 raw writes, listed below: recovery image at sector 0, every stock partition by sector, zeroed `settings` and `data`, the stock partition table, a stock bootloader to the user area, `boot0` and `boot1` | nothing on the device: all raw sectors | yes by design, **but its first stage is not the one on this unit's eMMC (it runs over USB, check O)** | over fastboot: yes. Over burn mode: not stated |
 | `flashthing-cli --stock <dump folder>` in burn mode | each partition by name, then env | the stock partition table | probably not by itself | not stated |
 | `flashthing-cli --unbrick` in burn mode | a bundled recovery image from sector 0, over the table, key area and our image | nothing | yes (raw), but **not for us**: it overwrites the owner's `reserved` with generic bytes and the flag wins over every other argument (section 4) | PR #4 gives a burn-mode timing for it, no pass mark |
 | A restore folder of the owner's own copies, run by `flashthing-cli` | `reserved.raw` at sector 73728, `bootloader.dump` at sector 1, `boot0.raw`, `boot1.raw` | the raw copies from section 1 | yes (raw), then `--restore_device` | none: our assembly (section 6) |
@@ -512,8 +512,8 @@ What is known:
   ([B: superbird-uboot_git.bb#L28-L31](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-bsp/superbird-uboot/superbird-uboot_git.bb#L28-L31)),
   and that came out byte-identical to the owner's dump.
 - Terbium's 8.2.5 capture has a different first 64 KiB, unless our hash run was wrong.
-  The likeliest reason is a different stock firmware version: the owner's backup may
-  not be 8.2.5, and a firmware update may have shipped a new first stage `(guess)`.
+  The likeliest reason is the firmware version: the owner's backup is 8.9.2 (check P),
+  and an update may have shipped a new first stage `(guess)`.
 - The tools that start burn mode all send the same 64 KiB first stage over USB.
   `superbird-tool` sends `images/superbird.bl2.encrypted.bin` every time it enters burn
   mode
@@ -538,9 +538,8 @@ What is not known:
   any. fip-tools says the stock bootloader is "identical across units". The flashthing
   pull request says first-stage bytes "differ per signing key" (PR #4, web), in a
   sentence about detecting image layout, without saying Car Things shipped with more
-  than one key. Our mismatch is the first concrete sign of two different 64 KiB blobs,
-  and we do not know whether they differ by a few bytes outside the signed code, by
-  build, or by key.
+  than one key. Our mismatch shows two different 64 KiB blobs: 65,267 of 65,536
+  bytes differ (check O). Whether they differ by build or by key is not known.
 - **Whether this unit's ROM accepts Terbium's first stage from the eMMC.** Over USB it
   does (check O). The eMMC path should check the same fused key hash `(guess)`. The pull request reports the 8.2.5
   restore booting on its author's hardware, not on a unit known to carry our first
@@ -589,8 +588,9 @@ What to do with the answer:
 
 - None of this changes the owner's way back, which writes only the owner's bytes.
 - If step 5 shows the archive's first stage is byte-identical to the owner's after all,
-  the block is lifted and only the burn-mode question remains.
-- If it differs in any byte, do not write it to `boot0` and `boot1` on this unit. Use a
+  only the burn-mode question remains.
+- Check O shows it differs. It runs over USB here, but starting from the eMMC is unproven,
+  so prefer (b2) and use the archive as shipped only as a last resort. For (b2), use a
   copy of the archive folder in which `stock-boot-partition.bin` is replaced by an image
   built from the owner's `bootloader.dump` (`flash_boot_partition.py stock
   --stock-bootloader <owner's dump> --dry-run -o stock-boot-partition.bin`), or drop
@@ -688,7 +688,7 @@ flashes again.
   ([FT: docs/emmc-layout.md#L91-L106](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L91-L106)).
   The signing key hash is fused, not stored on eMMC
   ([FT: docs/secure-boot.md#L11-L19](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/secure-boot.md#L11-L19)).
-  But Terbium's stock first stage is not this unit's (section 2), so "one image for
+  But Terbium's stock first stage is not the one on this unit's eMMC (section 2), so "one image for
   everybody" is not established. The raw copies and the owner's `bootloader.dump` are
   the bytes to trust for this unit.
 - **`reserved`, except the key area: no.** The partition table is the same 18 entries on
@@ -1148,7 +1148,7 @@ more against the block above. A cut before the `boot1` write leaves
 to USB mode by itself or needs buttons 1+4. Recovery is buttons 1+4 and (e1) again, or our
 archive `(guess)`. **Do not expect a finished (e1) to boot:** `fip_a` and `fip_b` still hold
 our image's bytes until (e2) writes them, and what the first stage does with those is
-untested. A black screen between (e1) and (e2) is normal; go straight on to (e2). Leaving
+untested. A black screen between (e1) and (e2) is to be expected `(guess)`; go straight on to (e2). Leaving
 `bootloader.dump` out would keep the first 2 MiB of our image where the stock user-area
 bootloader copy was; there is no reason to leave it out.
 
