@@ -154,7 +154,7 @@ class Prose(unittest.TestCase):
             "`cmp -n 16384 <restore folder>/reserved.raw <read-back folder>/reserved.raw`",
             "4 MiB: the whole file is `boot1`, sectors 1 to 4096.",
             "2 MiB: the whole file is the user area, sectors 1 to 4096.",
-            "one sector past the 2 MiB `bootloader` partition (sectors 0 to 4095)",
+            "gives `bootloader` 4 MiB (sectors 0 to 8191), though flashing tools treat it as 2 MiB",
             "The 64 KiB from byte 512 of that partition's copy must be byte-identical to the first "
             "64 KiB of the owner's `bootloader.dump`, and to the 64 KiB from byte 512 of our "
             "`superbird-boot.bin`",

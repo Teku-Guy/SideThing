@@ -306,10 +306,10 @@ What follows from that:
 - **It also limits every use of `--stock-bootloader <owner's dump>` below.** Use the dump that
   way only after that comparison has passed. If it fails, the first 2 MiB of `boot1.raw` are
   the right boot image, info sector included.
-- Writing the 2 MiB dump at sector 1 ends on sector 4096, one sector past the 2 MiB
-  `bootloader` partition (sectors 0 to 4095). In the stock layout that does no harm: sector
-  4096 is in the empty stretch before `reserved` at 73728, and the vendor's own writer puts
-  the same sectors there
+- Writing the 2 MiB dump at sector 1 ends on sector 4096. The device's own partition table
+  gives `bootloader` 4 MiB (sectors 0 to 8191), though flashing tools treat it as 2 MiB, so
+  sector 4096 is still inside it. That does no harm: nothing else lives before `reserved` at
+  73728, and the vendor's own writer puts the same sectors there
   ([UB: common/cmd_aml_mmc.c#L487-L512](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L487-L512)).
 - The restore folder therefore writes the user-area start from `user-start.raw`, a plain
   copy of sectors 0 to 73727, and does not use `bootloader.dump` at all (section 6).
