@@ -32,8 +32,10 @@ over USB, but nobody has started it from the eMMC here, or run the archive over 
 
 **No flash of our image has been run on this device.** The one part of the way back that is
 proven here is the backup restore: on 2026-12-20 a full restore of the backup was read back
-and matched it on all 17 files. That was on the stock partition layout, and it did not cover
-`reserved`, `boot0` or `boot1`. `docs/setup-device.md` has not been updated to say so: its
+and matched it on all 17 files. That was on the stock partition layout. It did not cover
+`reserved`, `boot0` or `boot1`, and it does not show that a restore puts back the whole `env`
+partition: the tool writes only its first 64 KiB, and the other bytes had not been
+overwritten that day `(guess)` (section 6). `docs/setup-device.md` has not been updated to say so: its
 step 6 is still marked `(guess)`.
 
 ### State of the routes
@@ -41,8 +43,8 @@ step 6 is still marked `(guess)`.
 | Route | Status | The one thing that would move it up |
 | --- | --- | --- |
 | Flash our image again after a failed flash | proven by upstream on hardware (fip-tools wiped the user area and re-flashed from USB; one flashthing user did exactly this after a failed flash). Not on this unit, not from Windows | check D: `flashthing-cli` answers from the flashing PC |
-| **Back to the owner's backup (the main way back)**: stock 8.9.2 plus whatever had been changed on it, not proven clean factory | inferred, from parts that are each documented or done. A flashthing restore folder puts back the start of the user area, `reserved` (partition table and key area included) and both boot partitions from the owner's own files, using the same two step types our flash uses; then `superbird-tool --restore_device`, proven on this device on 2026-12-20 (all 17 files read back identical), puts back the rest. Uses only the owner's bytes, so it does **not** depend on the first-stage mismatch. Untested as a whole | raw copies that agree between two methods (checklist steps 4 and 5), and the restore folder prepared and reviewed (checklist step 10) |
-| Back to the Debian kiosk | from the owner's backup state, `docs/setup-device.md` step 7: done by this project | the route above |
+| **Back to the owner's backup (the main way back)**: stock 8.9.2 plus whatever had been changed on it, not proven clean factory | inferred, from parts that are each documented or done. A flashthing restore folder puts back the start of the user area, `reserved` (partition table and key area included), the whole `env` partition and both boot partitions from the owner's own files, using the same two step types our flash uses; then `superbird-tool --restore_device`, proven on this device on 2026-12-20 (all 17 files read back identical), puts back the rest. Uses only the owner's bytes, so it does **not** depend on the first-stage mismatch. Untested as a whole | raw copies that agree between two methods (checklist steps 4 and 5), and the restore folder prepared and reviewed (checklist step 10) |
+| Back to the Debian kiosk, **as a fresh install** | from the owner's backup state, `docs/setup-device.md` step 7: done by this project. Anything set up on the kiosk since is gone unless it was saved first | the route above |
 | To clean factory 8.2.5 with Terbium's archive (optional; the only route that aims at clean factory) | inferred. The archive's first stage differs from the one on this unit's eMMC, but it is byte-identical to the one this unit accepts and runs over USB in every backup session (check O, see 2 below). The archive itself is tested upstream only over fastboot; over burn mode it is inferred | nothing on the PC; keep it as the second route, behind the owner's copies |
 | Back to our image | proven by upstream on hardware as the normal install; upstream's own flash recipes re-flash with `flashthing-cli` and no flags, which is burn mode. Not on this unit | the first flash itself |
 
@@ -65,7 +67,8 @@ step 6 is still marked `(guess)`.
 - A power cut or USB drop in any of our four steps leaves a device that either still
   starts the old system, or shows a black screen or restarts in a loop. In all of those
   states the expected fix, inferred from source (section 4), is the same: buttons 1 and
-  4, then run our archive again.
+  4, then run our archive again. If a help screen or menu appears instead of a black screen,
+  press nothing; unplug and change the cable or port (section 4).
 - The serial number and Bluetooth address are in the chip's eFuses, not on the eMMC. The
   flash cannot change them.
 - Every area our flash overwrites **can** be covered by a copy: the backup has the named
@@ -130,19 +133,22 @@ step 6 is still marked `(guess)`.
    is 8.2.5, which likely explains the two first stages (check P). Use the owner's copies
    as the first way back and Terbium's archive only if they fail.
 3. From the running Debian system, over SSH, list `/dev/mmcblk*` and record the boot
-   partition size, the user-area size, the eMMC part name and, if Linux shows it, which boot
-   partition the ROM uses (section 1). These are reads of Linux files.
+   partition size, the user-area size, the eMMC part name and which boot partition the ROM
+   uses (section 1). These are reads of Linux files. If the boot selection is not `boot1`,
+   stop. Also save anything on the kiosk worth keeping (apps, services, settings, SSH keys):
+   the way back to the kiosk is a fresh install.
 4. **First capture, method B**, from the running Debian system, streamed over SSH to the PC
    from Git Bash or WSL and never saved on the eMMC: the start of the user area,
    `reserved`, `boot0`, `boot1` and the gaps, into a new folder of its own (section 1).
-   Every file must say `OK`.
+   The block must end with `ALL OK`.
 5. **Second capture, method A**, in burn mode, into a different new folder; it must never
    overwrite the first. No tool exists yet: it needs a new read-only script and a change to
    the allowed-command list in `tools/superbird/windows_fix.py`, reviewed in a PR, and a
    person runs it. Then do every check in section 1, "How to verify the copies". **Stop here
    and do not flash if** the two captures disagree on the key area, or either method cannot
-   read it; if any other file differs in a way section 1 does not explain; or if the first
-   stage in `boot1.raw` is not the one in `bootloader.dump` and in our `superbird-boot.bin`.
+   read it; if the partition table or any other file differs in a way section 1 does not
+   explain; or if the first stage the ROM starts is not established, or is not the one in
+   `bootloader.dump` and in our `superbird-boot.bin`.
    Keep both captures with the backup, off the PC too.
 6. Optional, owner decision: get Terbium's factory reset archive (298 MB of Spotify
    firmware from a third-party host), check its SHA-256 against Terbium's manifest, test
@@ -168,12 +174,15 @@ step 6 is still marked `(guess)`.
    `--burn_mode`. The flash does not depend on it.
 10. Prepare and review the restore folder for the owner's way back (section 6): a
     `meta.json` with only `writeUserArea` and `writeBootPartition` steps that write the
-    owner's own `user-start.raw`, `reserved.raw`, `boot0.raw` and `boot1.raw`. Untested.
+    owner's own `user-start.raw`, `reserved.raw`, `env.dump`, `boot0.raw` and `boot1.raw`.
+    Untested.
     Write the round-trip legs and the read-back into `docs/setup-device.md` with the exact
     files, and have the owner approve the flash under AGENTS.md rule 2.
 11. Right before flashing: confirm the device is in USB mode (`--find_device` as in
     `docs/setup-device.md`), on the USB port and powered hub that worked for the
-    backups, with every other program that might talk to the device closed. Turn off
+    backups, with every other program that might talk to the device closed. From the first
+    flash on, if a help screen or boot menu appears when buttons 1 and 4 are held, press
+    nothing: unplug, change the cable or port, try again (section 4). Turn off
     sleep and USB selective suspend in the Windows power plan for the length of the
     write (about 3 minutes with `sparse` off, going by issue #5), and turn them back on
     after.
@@ -182,7 +191,8 @@ step 6 is still marked `(guess)`.
     does not end with `done!` is a failed flash. `done!` alone is not proof either: the
     proof is that the device starts our image.
 13. If the way back is ever used: after each restore of raw areas, read them back and
-    compare before going on (section 6, "Read back after (e1)").
+    compare before going on (section 6, "Read back after (e1)"). The rule about screens in
+    step 11 applies here too.
 
 ## Sources
 
@@ -291,7 +301,8 @@ What follows from that:
 - **This limits check B.** Wherever this document says "this unit's first stage", "the owner's
   first stage" or "the first stage this unit already runs", it means the first 64 KiB of the
   owner's `bootloader.dump`. That it is what the ROM starts is `(guess)` until confirmed
-  against `boot1.raw`.
+  against the copy of the boot partition the ROM uses: `boot1.raw`, if the boot selection read
+  from Linux says so (verification step 5).
 - **It also limits every use of `--stock-bootloader <owner's dump>` below.** Use the dump that
   way only after that comparison has passed. If it fails, the first 2 MiB of `boot1.raw` are
   the right boot image, info sector included.
@@ -396,6 +407,7 @@ must never overwrite the first, and neither folder is ever reused for a later re
 | `gap-before-misc.raw` | 2666672 | 16384 | `0x28b0b0` | `0x4000` | 8,388,608 |
 | `gap-before-settings.raw` | 2699440 | 16384 | `0x2930b0` | `0x4000` | 8,388,608 |
 | `gap-before-data.raw` | 3240112 | 16384 | `0x3170b0` | `0x4000` | 8,388,608 |
+| `gap-tail.raw`, only if there is a tail | `<end>` | `<size>` - `<end>` | the same, in hex | the same, in hex | 512 times the sectors |
 | `boot0.raw`, `boot1.raw` | 0 of their own partition | 4096 or 8192 | `0x0` | `0x1000` or `0x2000` | 2,097,152 or 4,194,304 |
 
 `user-start.raw` ends exactly where `reserved.raw` begins. One more gap may sit at the very
@@ -403,7 +415,11 @@ end of the device. Stock `data` ends at sector 7733248, or 7634944 on devices wi
 smaller one: take 3256496 plus the size in bytes of the backup's `data` file divided by 512.
 Call that `<end>`, and call the user-area sectors from `/sys/block/mmcblk0/size` `<size>`. If
 they are equal there is no tail. If `<size>` is larger, save the rest as `gap-tail.raw` with
-both methods (the command for method B is below).
+both methods. If `<size>` is smaller, something is wrong: stop. A tail matters because our
+image writes there: its first boot runs `sgdisk -e`, which moves the backup partition table to
+the end of the device
+([B: superbird-provision.sh#L31-L33](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-provision/files/superbird-provision.sh#L31-L33)).
+Without a tail those sectors are the end of stock `data`, which the backup has.
 
 ### Method B (use first): copy from the running Debian system `(guess)`
 
@@ -423,10 +439,10 @@ at a time (if you have no SSH key yet, run `ssh-keygen -t ed25519` before them):
 ```
 port=<port>; dev=<user>@<device>
 ssh-copy-id -p "$port" "$dev"        # once; asks for the password
-ssh -n -p "$port" "$dev" true        # must return without asking anything
+ssh -n -o BatchMode=yes -p "$port" "$dev" true && echo "login OK"    # must print: login OK
 ```
 
-If the last line asks for anything, stop. `ssh-copy-id` is one small write to the running
+If it does not print `login OK`, stop. `ssh-copy-id` is one small write to the running
 system: it adds one line to a file in that user's home folder, in the kiosk's own file
 system. That is acceptable because it is outside every area copied here, and the kiosk can be
 installed again. Nothing else in this method writes to the device.
@@ -444,17 +460,28 @@ ssh -n -p "$port" "$dev" "cat /sys/block/mmcblk0/device/name"   # the eMMC part 
 
 Expect a whole-disk device (`mmcblk0` below) with `mmcblk0boot0` and `mmcblk0boot1`
 beside it. If the names differ, use the ones shown; if the boot devices are missing, stop.
-Then, in the same window, from the folder that holds the backups (not inside a backup):
+Then, in the same window, from the folder that holds the backups (not inside a backup), paste
+this whole block at once. **Change only the line marked `EDIT`**: `boot` is the boot partition
+size recorded above, `end` and `size` are the numbers worked out above. The brackets matter:
+they make the block stop at the first failure without closing the window.
 
 ```
-set -o noclobber                  # ">" now refuses to overwrite an existing file
-mkdir raw-method-b                # if this says the folder exists, stop
+(
+boot=<4096 or 8192>; end=<end>; size=<size>        # EDIT
+set -euC -o pipefail
+trap '[ $? -eq 0 ] || echo "STOPPED: this capture is not usable"' EXIT
+[ "$boot" -eq 4096 ] || [ "$boot" -eq 8192 ]
+[ "$size" -ge "$end" ]
+mkdir raw-method-b
 cd raw-method-b
+run() { ssh -n -o BatchMode=yes -p "$port" "$dev" "$1"; }
 grab() {   # file, device, first sector, number of sectors
-  ssh -n -p "$port" "$dev" "sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4" > "$1" || { echo "$1 BAD, stop"; return 1; }
-  there=$(ssh -n -p "$port" "$dev" "sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4 | sha256sum" | cut -c1-64)
-  here=$(sha256sum "$1" | cut -c1-64)
-  if [ "$there" = "$here" ] && [ "$(wc -c < "$1")" -eq $(($4 * 512)) ]; then echo "$1 OK"; else echo "$1 BAD, stop"; fi
+  run "sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4" > "$1"
+  there=$(run "sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4 | sha256sum"); there=${there%% *}
+  here=$(sha256sum "$1"); here=${here%% *}
+  bytes=$(wc -c < "$1")
+  if [ "$there" != "$here" ] || [ "$bytes" -ne $(($4 * 512)) ]; then echo "$1 BAD"; exit 1; fi
+  echo "$1 OK"
 }
 grab user-start.raw mmcblk0 0 73728
 grab reserved.raw mmcblk0 73728 131072
@@ -473,33 +500,27 @@ grab gap-before-system_b.raw mmcblk0 1593432 16384
 grab gap-before-misc.raw mmcblk0 2666672 16384
 grab gap-before-settings.raw mmcblk0 2699440 16384
 grab gap-before-data.raw mmcblk0 3240112 16384
-grab boot0.raw mmcblk0boot0 0 4096     # use 8192 here if that is the size recorded above
-grab boot1.raw mmcblk0boot1 0 4096     # the same
-```
-
-If there is a tail, with `<end>` and `<size>` as worked out above:
-
-```
-grab gap-tail.raw mmcblk0 <end> $((<size> - <end>))
-```
-
-Last, once every file is there:
-
-```
+if [ "$size" -gt "$end" ]; then grab gap-tail.raw mmcblk0 "$end" $((size - end)); fi
+grab boot0.raw mmcblk0boot0 0 "$boot"
+grab boot1.raw mmcblk0boot1 0 "$boot"
 sha256sum *.raw > SHA256SUMS
+echo "ALL OK"
+)
 ```
 
-Every `grab` must print `OK`. It means the size is right and a second read, hashed on the
-device, gave the same bytes. `BAD`, or no answer, means the copy is not usable. To retry,
-delete only that file, and `SHA256SUMS` if it exists already (a failed transfer leaves a
-partial file, and the overwrite guard then blocks the retry). Then run that file's `grab` line
-and the `sha256sum` line again. If it says `BAD` twice, stop.
+The capture is good only if the last line is `ALL OK`. Each `OK` means the size is right and a
+second read, hashed on the device, gave the same bytes. If the block ends with `STOPPED`, the
+set is incomplete. To retry, rename the folder (`mv raw-method-b raw-method-b-failed`) and
+paste the block again; it refuses to use a folder that exists, and never overwrites a file. If
+it stops twice at the same file, stop and ask.
 
-Before pressing Enter, check that every `dd` says `if=` and none says `of=`: `of=` would
-open the eMMC for writing. `-n` keeps `ssh` from reading the keyboard, so even then there
-should be nothing to write; never drop it. `<port>` is the SSH port from
-`docs/setup-device.md`. Never add `-t`: a terminal in the path
-changes the bytes. `dd`'s own summary goes to the screen, not into the file. If
+**Do not type or edit the `dd` lines by hand.** Nothing in this setup would catch a mistake: the
+login can run `sudo`, so an `of=` typed into one of them would write to the eMMC at once. The
+protection is that the commands come from this block unedited. `-n` is there only so that
+`ssh` does not read the rest of the pasted text. Never add `-t`: a terminal in the path changes
+the bytes. `<port>` is the SSH port from `docs/setup-device.md`. `dd`'s own summary goes to the
+screen, not into the file.
+
 `sudo -n` should work: the upstream kiosk image lets its user run `sudo` without a password
 ([superbird-debian-kiosk: build_images.py#L394-L395](https://github.com/bishopdynamics/superbird-debian-kiosk/blob/9b728e46ee79c0b4cb1614bfb3dfa9e89fb8a82f/build_images.py#L394-L395)).
 If it says a password is required, stop and ask rather than working around it.
@@ -531,8 +552,9 @@ boot selection:
 Upstream's `0x11` ([FT: docs/emmc-layout.md#L38-L40](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L38-L40)) is
 the middle row: it was read with `boot0` selected. Do not expect `0x11` as such. Check the
 two groups apart: `(value >> 3) & 7` must be 2 whatever is selected, and `value & 7` only
-says what is selected. If the boot selection is not 2, stop: section 4 assumes the ROM
-starts from `boot1`.
+says what is selected. **If the boot selection is not 2, stop and do not flash.** Section 4
+assumes the ROM starts from `boot1`, and so do the first-stage comparisons: with 1 the ROM
+would start `boot0`, with 7 the user area, and `boot1.raw` would be the wrong file to compare.
 
 **It cannot be read over USB in burn mode.** `amlmmc ext_csd 1 179` prints the value on the
 device's serial console; the USB answer is only `success` or `failed`
@@ -553,8 +575,11 @@ file may be missing there)`:
 ssh -n -p "$port" "$dev" "sudo -n sh -c 'cat /sys/kernel/debug/mmc*/mmc*/ext_csd'" | cut -c359-360
 ```
 
-If the file is not there, record "boot selection not read on this unit" and go on: upstream
-found `boot1` on shipped devices, and nothing in our flash changes it (section 4).
+If the file is not there, the boot selection of this unit is **not established**; that
+upstream found `boot1` on shipped devices is no proof for this one. Then the first-stage check
+may be relied on only if `boot0.raw` and `boot1.raw` both hold the same first stage, so that it
+does not matter which of the two the ROM uses (verification step 5). Record "boot selection
+not read on this unit" next to the copies.
 
 ### Method A (second, as the cross-check): burn mode, raw reads into RAM, then RAM to a file `(guess)`
 
@@ -615,7 +640,9 @@ Notes:
   so the list has to change too. Write the script read-only (no `mmc write`, `mmc
   erase`, `amlmmc` write or erase, `ext_csd`, `store`, `efuse` or
   `env` command anywhere in it). It must stop on any answer that is not `success`, and
-  refuse to write into a folder that already exists. Review it and the list change in a
+  refuse to write into a folder that already exists. It should also be able to read back only
+  the areas (e1) writes, `env` included (sectors 237568 to 253951, `0x3a000` and `0x4000`; see
+  section 6). Review it and the list change in a
   PR, and have a person run it. **Until it has run and agrees with method B, there is no
   checked copy, and no flash.**
 - At the speed upstream measured for this path, about 545 KB/s, the roughly 232 MiB take
@@ -631,21 +658,74 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
 
 1. Method B: the file on the PC and the second read hashed on the device agree (`grab` says
    `OK`). That alone proves the transfer, not the storage read.
-2. Method A, once, after method B, into its own folder. Compare every file, from the folder
-   that holds both:
+2. Method A, once, after method B, into its own folder. Then, from the folder that holds both,
+   paste this whole block, changing only the line marked `EDIT` (the same numbers as before).
+   It checks every expected file by name and size, in both folders:
 
    ```
-   for f in raw-method-b/*.raw; do cmp "$f" "raw-method-a/${f##*/}" && echo "$f same"; done
-   cmp -i 16384 -n 262144 raw-method-b/reserved.raw raw-method-a/reserved.raw && echo "key area same"
+   (
+   boot=<4096 or 8192>; end=<end>; size=<size>        # EDIT
+   set -eu -o pipefail
+   trap '[ $? -eq 0 ] || echo "STOP: do not flash"' EXIT
+   A=raw-method-a; B=raw-method-b; n=0
+   sizes() {   # file, number of sectors
+     for d in "$A" "$B"; do
+       bytes=$(wc -c < "$d/$1")
+       if [ "$bytes" -ne $(($2 * 512)) ]; then echo "$d/$1 has the wrong size"; exit 1; fi
+     done
+     n=$((n + 1))
+   }
+   check() { sizes "$1" "$2"; cmp "$A/$1" "$B/$1"; echo "$1 same"; }
+   piece() { cmp -i "$2" -n "$3" "$A/reserved.raw" "$B/reserved.raw"; echo "reserved: $1 same"; }
+   (cd "$B" && sha256sum -c --quiet SHA256SUMS)
+   sizes reserved.raw 131072
+   piece "partition table" 0 16384
+   piece "key area" 16384 262144
+   piece "rest, part 1" 278528 2867200
+   piece "rest, part 2" 3276800 3014656
+   piece "rest, part 3" 6422528 917504
+   piece "rest, part 4" 7471104 59637760
+   for p in 3145728 6291456 7340032; do
+     cmp -s -i $p -n 131072 "$A/reserved.raw" "$B/reserved.raw" || echo "NOTE: test pattern at $p differs"
+   done
+   check user-start.raw 73728
+   check gap-before-env.raw 32768
+   check gap-before-fip_a.raw 16384
+   check gap-before-fip_b.raw 16384
+   check gap-before-logo.raw 16384
+   check gap-before-dtbo_a.raw 16384
+   check gap-before-dtbo_b.raw 16384
+   check gap-before-vbmeta_a.raw 16384
+   check gap-before-vbmeta_b.raw 16384
+   check gap-before-boot_a.raw 16384
+   check gap-before-boot_b.raw 16384
+   check gap-before-system_a.raw 16384
+   check gap-before-system_b.raw 16384
+   check gap-before-misc.raw 16384
+   check gap-before-settings.raw 16384
+   check gap-before-data.raw 16384
+   if [ "$size" -gt "$end" ]; then check gap-tail.raw $((size - end)); fi
+   check boot0.raw "$boot"
+   check boot1.raw "$boot"
+   for d in "$A" "$B"; do
+     set -- "$d"/*.raw
+     if [ $# -ne $n ]; then echo "$d holds unexpected files"; exit 1; fi
+   done
+   echo "BOTH CAPTURES AGREE"
+   )
    ```
 
-   Two different methods that agree is the real proof. **If the key area is not the same,
-   or either method could not read it, stop: do not flash.** It may hold device keys, this
-   would be their only copy, and one method alone is not enough for it, whichever one it
-   is. The only difference that has an explanation is in `reserved.raw` outside the key
-   area, in the table (offset 0) or the test patterns (from 3, 6 and 7 MiB): the vendor
-   program may have rewritten them at start-up (see above). Then keep both, treat method
-   B's as the older state, and write down the difference. Any other difference: stop.
+   Two different methods that agree is the real proof. **Without the last line, `BOTH CAPTURES
+   AGREE`, do not flash.** Above all if the key area is not the same, or either method could
+   not read it: it may hold device keys, this would be their only copy, and one method alone
+   is not enough for it, whichever one it is.
+   The only difference the block lets pass, with a `NOTE`, is in the three test patterns at 3,
+   6 and 7 MiB of `reserved` (128 KiB each,
+   [UB: include/emmc_partitions.h#L94-L110](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/include/emmc_partitions.h#L94-L110)), which
+   the vendor program rewrites at start-up if their checksum is wrong (see above). Then keep
+   both sets, treat method B's as the older state, and write it down. A changed partition
+   table has the same possible cause, but it is a stop: later writes by name go where the
+   table says (section 6).
 3. `reserved.raw` must start with the bytes `MPT` followed by the version text
    `01.00.00` ([FT: docs/emmc-layout.md#L118-L122](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L118-L122)).
 4. `boot0.raw` and `boot1.raw` should be identical to each other in their first 2 MiB,
@@ -653,24 +733,43 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    ([FT: docs/emmc-layout.md#L35-L37](https://github.com/ThingLabsOSS/superbird-fip-tools/blob/a1696cfec849223134e55e85d5ba273f149addf3/docs/emmc-layout.md#L35-L37)). `(guess)` for this
    device, whose history we do not fully know. Write down whether they are: it decides how
    they may be restored alone (section 6).
-5. **Find out what the ROM starts, and what `bootloader.dump` is.** The 64 KiB from byte 512
-   of `boot1.raw` must be byte-identical to the first 64 KiB of the owner's
-   `bootloader.dump`, and to the 64 KiB from byte 512 of our `superbird-boot.bin`. **If
-   either differs, stop and do not flash:** check B then compared with the wrong thing, and
-   our flash would change the first stage the ROM starts.
+5. **Find out what the ROM starts, and what `bootloader.dump` is.** First settle which
+   partition the ROM uses ("Which boot partition the ROM uses", above). The 64 KiB from byte
+   512 of that partition's copy must be byte-identical to the first 64 KiB of the owner's
+   `bootloader.dump`, and to the 64 KiB from byte 512 of our `superbird-boot.bin`. With the
+   boot selection read as `boot1`, that copy is `boot1.raw`. If the selection could not be read,
+   `boot0.raw` must pass the same test too. **If any of these fails, stop and do not flash:**
+   check B then compared with the wrong thing, and our flash could change the first stage the
+   ROM starts.
    **Compare against the owner's files, not against Terbium's pinned hash**: that hash
    is of a different first stage (section 2).
 
    ```
-   cmp -i 512:0 -n 65536 raw-method-b/boot1.raw <backup>/bootloader.dump && echo "first stage same as dump"
-   cmp -i 512:512 -n 65536 raw-method-b/boot1.raw <our folder>/superbird-boot.bin && echo "first stage same as our boot file"
-   cmp -i 512:0 -n 2096640 raw-method-b/boot1.raw <backup>/bootloader.dump && echo "dump matches boot1"
-   cmp -i 512:0 -n 2097152 raw-method-b/user-start.raw <backup>/bootloader.dump && echo "dump matches user area"
+   (
+   boot=<4096 or 8192>; dump=<backup>/bootloader.dump; ours=<our folder>/superbird-boot.bin   # EDIT
+   set -eu
+   trap '[ $? -eq 0 ] || echo "STOP: do not flash"' EXIT
+   cmp -i 512:0   -n 65536 raw-method-b/boot1.raw "$dump"
+   cmp -i 512:512 -n 65536 raw-method-b/boot1.raw "$ours"
+   echo "first stage in boot1: same as the dump and our boot file"
+   if cmp -i 512:512 -n 65536 raw-method-b/boot0.raw raw-method-b/boot1.raw; then
+     echo "first stage in boot0: the same"
+   else
+     echo "first stage in boot0: DIFFERENT. Go on only if the boot selection was read as boot1"
+   fi
+   if [ "$boot" -eq 8192 ]; then n=2097152; else n=2096640; fi
+   found=no
+   if cmp -s -i 512:0 -n $n raw-method-b/boot1.raw "$dump"; then echo "dump matches boot1"; found=yes; fi
+   if cmp -s -i 512:0 -n 2097152 raw-method-b/user-start.raw "$dump"; then echo "dump matches the user area"; found=yes; fi
+   [ $found = yes ]
+   echo "FIRST STAGE CHECKED"
+   )
    ```
 
-   The last two say which area the dump came from; both may match. By the vendor source, a
-   4 MiB part must match `boot1` and a 2 MiB part must match the user area. The other one not
-   matching is no fault in the copies. If neither matches, stop.
+   The two "dump matches" lines say which area the dump came from; both may appear. By the
+   vendor source, a 4 MiB part must match `boot1` and a 2 MiB part must match the user area.
+   (On a 2 MiB part `boot1.raw` ends 512 bytes before the dump does, so the last 512 bytes are
+   compared only with the user area.) The other one not matching is no fault in the copies.
 6. The files must differ from each other in the expected way: a `reserved.raw` or
    `user-start.raw` that hashes the same as a boot file means a stale read. Gap files that
    are all zeros may well be identical to each other.
@@ -685,8 +784,8 @@ What each proves: 1 and 2 prove the bytes are stable and really came from storag
 | Terbium "Factory Reset to Spotify" archive, stock 8.2.5, run by `flashthing-cli` | 20 raw writes, listed below: recovery image at sector 0, every stock partition by sector, zeroed `settings` and `data`, the stock partition table, a stock bootloader to the user area, `boot0` and `boot1` | nothing on the device: all raw sectors | yes by design, **but its first stage is not the one on this unit's eMMC (it runs over USB, check O)** | over fastboot: yes. Over burn mode: not stated |
 | `flashthing-cli --stock <dump folder>` in burn mode | each partition by name, then env | the stock partition table | probably not by itself | not stated |
 | `flashthing-cli --unbrick` in burn mode | a bundled recovery image from sector 0, over the table, key area and our image | nothing | yes (raw), but **not for us**: it overwrites the owner's `reserved` with generic bytes and the flag wins over every other argument (section 4) | PR #4 gives a burn-mode timing for it, no pass mark |
-| A restore folder of the owner's own copies, run by `flashthing-cli` | `user-start.raw` at sector 0, `reserved.raw` at sector 73728, `boot0.raw`, `boot1.raw` | the raw copies from section 1 | yes (raw), then `--restore_device` | none: our assembly (section 6) |
-| `superbird-tool --restore_device <folder>` | env, named partitions, bootloader | the stock partition table | no, until the table is back | proven by this project on this device in the stock layout, with `bootloader.dump` left out: all 17 files read back identical, 2026-12-20 |
+| A restore folder of the owner's own copies, run by `flashthing-cli` | `user-start.raw` at sector 0, `reserved.raw` at sector 73728, `env.dump` at sector 237568, `boot0.raw`, `boot1.raw` | the raw copies from section 1, and the backup's `env.dump` | yes (raw), then `--restore_device` | none: our assembly (section 6) |
+| `superbird-tool --restore_device <folder>` | the first 64 KiB of `env`, the other named partitions, bootloader | the stock partition table | no, until the table is back | proven by this project on this device in the stock layout, with `bootloader.dump` left out: all 17 files read back identical, 2026-12-20 |
 | `flash_boot_partition.py stock` | a stock image to `boot0` and `boot1` only | burn mode | yes (raw, separate hardware partitions) | "the proven flash path" |
 
 Details:
@@ -883,7 +982,7 @@ partition size from
 | 6, 7 | writeUserArea | `dtbo_a.dump`, `dtbo_b.dump` | 352256, 376832 | room 4 MiB each |
 | 8, 9 | writeUserArea | `vbmeta_a.dump`, `vbmeta_b.dump` | 401408, 419840 | room 1 MiB each |
 | 10, 11 | writeUserArea | `boot_a.dump`, `boot_b.dump` | 438272, 487424 | room 16 MiB each |
-| 12, 13 | writeUserArea | `system_a.dump`, `system_b.dump` | 536576, 1609816 | room 516 MiB each |
+| 12, 13 | writeUserArea | `system_a.dump`, `system_b.dump` | 536576, 1609816 | room 1,056,856 sectors, 541,110,272 bytes each (about 516.04 MiB, not a whole number) |
 | 14 | writeUserArea | `misc.dump` | 2683056 | room 8 MiB |
 | 15 | writeUserArea, **sparse** | `zero-settings.bin` | 2715824 (`settings`) | room 256 MiB |
 | 16 | writeUserArea, **sparse** | `zero-data.bin` | 3256496 (`data`) | room 4,476,752 sectors (2.13 GiB), or 4,378,448 on some devices |
@@ -897,7 +996,7 @@ that both boot partitions get the same file, and that the bare `bootloader.dump`
 never written
 ([T: scripts/build-stock-archive.mjs#L141-L180](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/scripts/build-stock-archive.mjs#L141-L180)).
 
-Two more things to settle before relying on it over burn mode:
+Three more things to settle before relying on it over burn mode:
 
 - **Steps 15 and 16 are sparse.** Each sends one `mmc erase` with flashthing's 10
   second limit (section 4). If `zero-data.bin` fills its partition, step 16 erases more
@@ -909,6 +1008,33 @@ Two more things to settle before relying on it over burn mode:
   If the file is the large size and the device is the small one, the write runs past
   the end and fails. Compare `3256496 + (size of zero-data.bin / 512)` with the
   user-area sector count recorded in checklist step 3.
+  The other way round is quieter: a file for the small size (4,378,448 sectors) on a large
+  device (4,476,752) succeeds and leaves the last 98,304 sectors (48 MiB) with our image's
+  bytes. So the file must be exactly the size of this device's `data` partition, which is the
+  size of the backup's `data` file: 2,292,097,024 or 2,241,765,376 bytes. If it is not, make
+  one of the right size in the copy of the archive (`head -c <bytes> /dev/zero >
+  zero-data.bin`).
+- **Exact sizes for every payload.** flashthing does not check them. For a user-area write it
+  counts whole sectors and rounds down, so the last bytes of a file that is not a multiple of
+  512 are never written, without an error
+  ([F: lib/src/aml.rs#L1101-L1129](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1101-L1129)). A file larger than its
+  room runs into what follows; a smaller one leaves our image's bytes behind it. Before using
+  the archive, check that every payload is a multiple of 512 bytes, that `unbrick.bin` is
+  64,000,000 bytes and `stock-boot-partition.bin` 2,097,152, that `mpt.bin` is at most
+  67,108,864, and that each partition file is exactly:
+
+  | Files | Bytes |
+  | --- | --- |
+  | `env.dump`, `logo.dump`, `misc.dump` | 8,388,608 |
+  | `fip_a.dump`, `fip_b.dump`, `dtbo_a.dump`, `dtbo_b.dump` | 4,194,304 |
+  | `vbmeta_a.dump`, `vbmeta_b.dump` | 1,048,576 |
+  | `boot_a.dump`, `boot_b.dump` | 16,777,216 |
+  | `system_a.dump`, `system_b.dump` | 541,110,272 |
+  | `zero-settings.bin` | 268,435,456 |
+
+  A larger file, or one that is not a multiple of 512: do not use the archive. A smaller one:
+  stop and find out why before deciding `(guess: full-size dumps are expected, the archive was
+  not opened)`.
 
 ### A cut during the archive's steps `(guess)`
 
@@ -916,6 +1042,10 @@ The whole table is inferred from the step order and the first stage's search ord
 (section 4). None of it is reported by anyone. It assumes the device starts with our
 layout: `boot0` and `boot1` hold our boot image, which has this unit's own first stage
 (to be confirmed against `boot1.raw`, section 1).
+
+**Every "buttons 1+4" in this table means a black screen. If a help screen or boot menu appears,
+press nothing; unplug and change the cable or port
+(section 4, "If a screen appears instead of USB mode").**
 
 | Cut during | State of the device | What it does at next power-on | Recovery |
 | --- | --- | --- | --- |
@@ -1016,6 +1146,9 @@ Background facts used below:
 - Before the steps, flashthing loads the vendor program into RAM
   ([F: lib/src/aml.rs#L48-L91](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L48-L91)).
 
+**Every "buttons 1+4" in this table means a black screen. If a help screen or boot menu appears,
+press nothing; unplug and change the cable or port ("If a screen appears instead of USB mode", below).**
+
 | Cut during | State of the device | What it does at next power-on | Recovery |
 | --- | --- | --- | --- |
 | Before step 1 (loading the RAM program) | no write command sent (the vendor program may write by itself, section 1) | starts Debian as now | unplug 10 s, start again |
@@ -1055,7 +1188,8 @@ Points that matter:
   wanted USB but the cable did not answer
   ([SBU: spotify-carthing.c#L340-L394](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L340-L394)).
   That screen also tells us the one soft way USB mode "fails": a bad cable or port, after
-  which the ROM just starts from eMMC.
+  which the ROM just starts from eMMC. Press nothing on it (see "If a screen appears instead
+  of USB mode" below).
 - **Boot partition size.** Our file is exactly 2,097,152 bytes. flashthing writes
   `bytes / 512` sectors from sector 0
   ([F: lib/src/aml.rs#L1046-L1049](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/aml.rs#L1046-L1049)),
@@ -1254,11 +1388,28 @@ and reboot-reason registers that lose their value with power
 "Found nothing" is the limit of a source search: the vendor program on the device and
 the closed blobs were not read.
 
-One thing to know about on the mainline bootloader: holding the menu button at power-on
-opens a boot menu with "Fastboot" and "Target Disk Mode"
-([SBU: cmd_bootmenu.c#L99-L100](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L99-L100)).
-Do not pick Fastboot. Target Disk Mode hands the whole user area to the PC as a USB
-disk; Windows may offer to initialise or format it. Decline.
+### If a screen appears instead of USB mode
+
+This matters every time buttons 1 and 4 are held on a device whose boot partitions carry our
+image. USB mode has a black screen. **If a help screen or a boot menu appears, press nothing:
+not the knob, not any button. Unplug, change the cable or the port, and try again.**
+
+Why: if the ROM wanted USB mode but got no answer (a charge-only cable, a bad port), it starts
+from the eMMC, and our bootloader then opens its boot menu by itself
+([SBU: spotify-carthing.c#L382-L394, #L806-L811](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L382-L394)). First comes
+"MASK-ROM USB RECOVERY FAILED" with "Press to dismiss"; the knob, "back" or buttons 1 or 4
+dismiss it. Behind it is the menu, with its first entry already selected
+([SBU: cmd_bootmenu.c#L1383, #L1419-L1429](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L1419-L1429)):
+
+- **"Fastboot"**, the first entry: one press of the knob runs `fastboot 0`, which AGENTS.md
+  rule 3 rules out;
+- **"Target Disk Mode"**, the second: it gives the PC the whole user area as a writable USB disk
+  ([SBU: cmd_bootmenu.c#L98-L104](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/cmd_bootmenu.c#L98-L104)).
+
+So two presses of the knob on that help screen are enough to start fastboot. Holding the menu
+button at power-on opens the same menu
+([SBU: spotify-carthing.c#L824-L829](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L824-L829)). **If a new disk ever
+appears in Windows, never let Windows initialise or format it**: decline, and unplug the device.
 
 **What `fastboot flashing unlock` does.** The rule comes from the people who first got
 root on the Car Thing: "this bricked every device we tried it on. You will end up with a
@@ -1352,9 +1503,9 @@ proof (section 4): every restore of raw areas needs the read-back described belo
 | Leg | Route | Tool | Files and where they come from | Status |
 | --- | --- | --- | --- | --- |
 | (a) Debian now → Yocto | USB mode, then `flashthing-cli <full path to the extracted folder>` with `sparse` off on the `.wic` step | flashthing-cli | the folder, from our build's zip | tested upstream as the normal install of yocto-superbird and Nocturne images from a stock-layout device ([B: README.md#L62-L71](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/README.md#L62-L71)); with `sparse` off, reported once by a user (issue #5, web). Starting from the Debian kiosk state, and from Windows: inferred |
-| **(e1) Yocto → owner's raw areas** (main way back, part 1) | USB mode, then `flashthing-cli <full path to the restore folder>`, then the read-back below | flashthing-cli | the restore folder below: the owner's `user-start.raw`, `reserved.raw`, `boot0.raw`, `boot1.raw` | inferred, untested. Same step types and the same device commands as our own flash |
-| **(e2) → owner's backup** (main way back, part 2) | unplug, USB mode again, then `docs/setup-device.md` step 6: the small read, then `superbird-tool --restore_device` with the copy of the backup that leaves out `bootloader.dump` | superbird-tool | the owner's hash-matched backup: stock 8.9.2 plus whatever had been changed on it, not proven clean factory | proven on this device in the stock layout: on 2026-12-20 a full restore was read back identical on all 17 files (`docs/setup-device.md` does not say so yet). After (e1): inferred, because (e1) puts back the stock table the restore needs |
-| (c) owner's backup → Debian kiosk | `docs/setup-device.md` step 7 | superbird-tool | the kiosk release folder | done by this project |
+| **(e1) Yocto → owner's raw areas** (main way back, part 1) | USB mode, then `flashthing-cli <full path to the restore folder>`, then the read-back below | flashthing-cli | the restore folder below: the owner's `user-start.raw`, `reserved.raw`, `env.dump`, `boot0.raw`, `boot1.raw` | inferred, untested. Same step types and the same device commands as our own flash |
+| **(e2) → owner's backup** (main way back, part 2) | unplug, USB mode again, then `docs/setup-device.md` step 6: the small read, then `superbird-tool --restore_device` with the copy of the backup that leaves out `bootloader.dump` | superbird-tool | the owner's hash-matched backup: stock 8.9.2 plus whatever had been changed on it, not proven clean factory | proven on this device in the stock layout: on 2026-12-20 a full restore was read back identical on all 17 files (`docs/setup-device.md` does not say so yet). That does not show it restores all of `env` (below). After (e1): inferred, because (e1) puts back the stock table the restore needs. **Only after the read-back shows the owner's table** |
+| (c) owner's backup → Debian kiosk, **a fresh install** | `docs/setup-device.md` step 7 | superbird-tool | the kiosk release folder | done by this project. It does not bring back the kiosk as it is now: apps, services, settings and SSH keys added since the install are gone unless they were saved off the device before the flash |
 | (b) Yocto → clean factory 8.2.5 (optional) | USB mode, then `flashthing-cli <full path to the archive copy>` with both `sparse` flags off | flashthing-cli | Terbium's factory reset archive, from the address and SHA-256 in its manifest (section 2) | inferred. Its first stage differs from this unit's eMMC copy, but this unit runs it over USB (check O). The same archive is tested over fastboot (PR #4). Over burn mode: inferred |
 | (b2) the same with this unit's own first stage | as (b), with `stock-boot-partition.bin` in the copy replaced by an image built from the owner's `bootloader.dump`, or with the last three steps removed and `flash_boot_partition.py stock --stock-bootloader <owner's dump>` run afterwards | flashthing-cli, fip-tools | the archive; the owner's `bootloader.dump` | inferred. Nobody reports this combination |
 | (b1) if (b) or (b2) fails partway | (e1), then (e2) | flashthing-cli, superbird-tool | as (e1) and (e2) | inferred |
@@ -1364,17 +1515,18 @@ proof (section 4): every restore of raw areas needs the read-back described belo
 
 ### The restore folder for (e1) `(guess)`, untested
 
-A folder on the PC holding the four files and this `meta.json`. Nothing else goes in it.
+A folder on the PC holding the five files and this `meta.json`. Nothing else goes in it.
 
 ```json
 {
   "metadataVersion": 2,
   "name": "restore-owner-raw-areas",
   "version": "1",
-  "description": "Put back the start of the user area, reserved, boot0 and boot1 from the owner's copies",
+  "description": "Put back the start of the user area, reserved, env, boot0 and boot1 from the owner's copies",
   "steps": [
     { "type": "writeUserArea", "value": { "lba": 0, "data": { "filePath": "user-start.raw" } } },
     { "type": "writeUserArea", "value": { "lba": 73728, "data": { "filePath": "reserved.raw" } } },
+    { "type": "writeUserArea", "value": { "lba": 237568, "data": { "filePath": "env.dump" } } },
     { "type": "writeBootPartition", "value": { "hwpart": 1, "data": { "filePath": "boot0.raw" } } },
     { "type": "writeBootPartition", "value": { "hwpart": 2, "data": { "filePath": "boot1.raw" } } }
   ]
@@ -1385,12 +1537,25 @@ A folder on the PC holding the four files and this `meta.json`. Nothing else goe
 | --- | --- | --- | --- | --- |
 | 1 | `user-start.raw` | user area | 0 to 73727 | 37,748,736 |
 | 2 | `reserved.raw` | user area | 73728 to 204799 | 67,108,864 |
-| 3 | `boot0.raw` | `boot0` | 0 to 4095, or 0 to 8191 on a 4 MiB part | 2,097,152 or 4,194,304 |
-| 4 | `boot1.raw` | `boot1` | the same | the same |
+| 3 | `env.dump` | user area | 237568 to 253951 | 8,388,608 |
+| 4 | `boot0.raw` | `boot0` | 0 to 4095, or 0 to 8191 on a 4 MiB part | 2,097,152 or 4,194,304 |
+| 5 | `boot1.raw` | `boot1` | the same | the same |
 
-The files are the ones in `raw-method-b`, once method A has agreed with them (section 1).
-Copy them into the folder; do not move them. All four are plain copies from the first
-sector of the range they go back to, so nothing is shifted.
+`env.dump` is the one from the backup; the other four are the ones in `raw-method-b`, once
+method A has agreed with them (section 1). Copy them into the folder; do not move them. All
+five are plain copies from the first sector of the range they go back to, so nothing is shifted.
+
+**Why `env.dump` is written raw.** (e2) does not put back the whole `env` partition.
+`superbird-tool` sends `env.txt` and runs `env save`
+([S: superbird_tool.py#L372-L380](https://github.com/ThingLabsOSS/superbird-tool/blob/da05fb49f7ebb2d0aebff128d3e197fd087d1709/superbird_tool.py#L372-L380)), and the vendor program then
+writes 64 KiB at the start of the partition
+([UB: superbird_production.h#L227](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/board/amlogic/configs/superbird_production.h#L227),
+[UB: common/env_mmc.c#L188-L199](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/env_mmc.c#L188-L199)). `env` is 8 MiB, from sector
+237568 ([F: lib/src/partitions.rs#L37-L41](https://github.com/JoeyEamigh/flashthing/blob/80146130826532482d703d8f351fb2aede0bf54a/lib/src/partitions.rs#L37-L41)). After our image
+has overwritten it, the other 8,323,072 bytes would keep our bytes. The restore proven on
+2026-12-20 could not show this: nothing had overwritten those bytes `(guess)`. (e2) then writes the first
+64 KiB again, which that restore did show comes out identical to the backup. Raw is the only
+complete way here: the tool's own full restore never sends `env.dump`.
 
 **`bootloader.dump` is not in this folder, on purpose.** By the vendor source it
 is a copy of `boot1` on a part with 4 MiB boot partitions and of the user area on one with
@@ -1405,8 +1570,8 @@ script refuses to write a bare `bootloader.dump` for the same reason
 
 **The gap files are not in this folder either.** After (e1) and (e2) the gaps keep our
 image's bytes, believed harmless `(guess)`. If the owner wants them back too, put each
-`gap-*.raw` in a second folder of the same form, one `writeUserArea` step per file with `lba`
-set to its first sector (decimal) from the table in section 1. Only with those is every
+`gap-*.raw`, `gap-tail.raw` included if there is one, in a second folder of the same
+form, one `writeUserArea` step per file with `lba` set to its first sector (decimal) from the table in section 1. Only with those is every
 overwritten byte put back.
 
 Why the rest should work, from flashthing's source:
@@ -1449,21 +1614,34 @@ first, then (e2).
 
 `done!` does not prove the bytes landed (section 4). Before (e2):
 
-1. Unplug the device for ten seconds and enter USB mode again (buttons 1+4). The read-back
+1. Unplug the device for ten seconds and enter USB mode again (buttons 1+4; if a screen
+   appears, press nothing and see the notes below). The read-back
    has to be a burn-mode read, because the device may not start between (e1) and (e2).
-2. Read `user-start.raw`, `reserved.raw`, `boot0.raw` and `boot1.raw` with the method A
+2. Read `user-start.raw`, `reserved.raw`, `env`, `boot0.raw` and `boot1.raw` with the method A
    script into a third new folder, never into `raw-method-a` or `raw-method-b`. By then that
    script is a proven reader: it agreed with method B before the flash.
-3. Compare with the files in the restore folder, using `cmp` as in section 1. All four must
-   be identical. The one explained difference is again the table or the test patterns inside
-   `reserved.raw`, outside the key area: write it down.
-4. Any other difference, or any difference in the key area: run (e1) again and read back
+3. **The partition table first.** The first 16 KiB of the `reserved.raw` just read must be
+   byte-identical to the owner's copy
+   (`cmp -n 16384 <restore folder>/reserved.raw <read-back folder>/reserved.raw`); that covers
+   every entry's name, start and size. **If it differs, stop: do not run (e2).** The vendor
+   program may have regenerated the table at start-up from its device tree (section 1). (e2)
+   writes by name, and each write goes to wherever the table in force puts that name: the
+   vendor code adds the table's offset without comparing it with anything
+   ([UB: common/cmd_aml_mmc.c#L269-L292](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L269-L292)). It does refuse
+   a file larger than the partition
+   ([UB: optimus_download.c#L681-L696](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c#L681-L696)),
+   but that check uses the same table. Running (e1) again may give the same result; ask first.
+4. Compare the rest with the files in the restore folder. All must be identical, with two
+   explained differences to write down: the three test patterns inside `reserved` (section 1),
+   and the first 64 KiB of `env`, which the vendor program can save by itself at start-up and
+   which (e2) writes again. A difference in `env` after byte 65,536 is not explained.
+5. Any other difference, or any difference in the key area: run (e1) again and read back
    again. Do not go on to (e2) until they match.
 
 After (e2), check the named partitions with the reader already proven here: `windows_fix.py
 --dump_device` into a new folder (it deletes a folder that exists), then compare hashes with
-the backup, as in `docs/setup-device.md` step 3. The raw areas can be read with method A at
-that point too. Method B is possible again only once the Debian kiosk is back, after leg (c),
+the backup, as in `docs/setup-device.md` step 3. That covers all 8 MiB
+of `env` too. The raw areas can be read with method A at that point too. Method B is possible again only once the Debian kiosk is back, after leg (c),
 because it needs SSH on the device.
 
 The same rule holds for every other leg that writes raw areas: (b), (b1), (b2), (c') and the
@@ -1498,7 +1676,9 @@ Notes:
   half either, so it should still hold the old bytes `(guess)`; the flashthing steps write
   all 4 MiB.
 - Every leg starts from USB mode, so every leg depends on the same thing: buttons 1+4
-  and a USB port that holds the connection. Confirm USB mode right before each flash.
+  and a USB port that holds the connection. Confirm USB mode right before each flash. If a
+  help screen or boot menu appears instead, press nothing; unplug and change the cable or
+  port (section 4, "If a screen appears instead of USB mode").
 - After leg (a), burn mode is no longer a place for harmless checks (section 1). Enter
   it only to flash.
 
@@ -1509,16 +1689,16 @@ Linux reads and PC-only checks first.
 | # | Unknown | Smallest check | Touches the device? |
 | --- | --- | --- | --- |
 | A | Is the owner's `bootloader.dump` the common stock image? | done in part (see the end). Still to do: compare it with the first 2 MiB of fip-tools' `stock.bootloader.bin`. Either way, use only the owner's copies on this unit | no |
-| B | Is our `superbird-boot.bin` well formed? | done against `bootloader.dump` (see the end): size, first stage, partition list. Still to do: compare its first stage with `boot1.raw` (section 1), which is what the ROM starts. Repeat after every rebuild | no (uses F) |
+| B | Is our `superbird-boot.bin` well formed? | done against `bootloader.dump` (see the end): size, first stage, partition list. Still to do: compare its first stage with the copy of the boot partition the ROM uses (section 1, verification step 5). Repeat after every rebuild | no (uses F) |
 | M | Why does Terbium's stock first stage differ from this unit's, and would this unit start it from the eMMC? Matters only for the optional factory route | acceptance over USB is settled by O. Why they differ: most likely the firmware version (P); a byte comparison after check C would confirm it. Starting from the eMMC has no PC-only answer | no |
 | O | Is the first stage `superbird-tool` sends over USB Terbium's, the owner's, or neither? | done: Terbium's, byte for byte (see the end) | no |
 | P | Which stock firmware version is the owner's backup? | done: 8.9.2 in both slots, newer than Terbium's 8.2.5 (see the end) | no |
-| R | Is the restore folder for (e1) right? | compare it with section 6 line by line: four steps, the owner's four files, sectors, sizes and hashes as recorded. A second person reads it | no |
+| R | Is the restore folder for (e1) right? | compare it with section 6 line by line: five steps, the owner's five files, sectors, sizes and hashes as recorded. A second person reads it | no |
 | C | Is the factory reset archive what the manifest says? (optional) | SHA-256 of the download against `e7496a7f...ec99`; test the zip; read `meta.json` against the step list in section 2; size of `zero-data.bin` against the device | no |
-| E | Boot partition size, user-area size, eMMC part, and which boot partition the ROM uses | the Linux files in section 1. The boot selection comes from the kernel's debug file, if the kiosk's kernel has it; burn mode cannot return it over USB | Linux reads |
+| E | Boot partition size, user-area size, eMMC part, and which boot partition the ROM uses | the Linux files in section 1. The boot selection comes from the kernel's debug file, if the kiosk's kernel has it; burn mode cannot return it over USB. If it cannot be read, both boot partitions must hold the same first stage (section 1) | Linux reads |
 | F | Raw copies of the user-area start, `reserved`, `boot0`, `boot1` and the gaps | section 1: method B first, from Git Bash or WSL; method A second, in its own folder, once its read-only script and the `windows_fix.py` list change have passed review. No agreement on the key area: stop | Linux reads; then a burn-mode session that sends no write command |
 | Q | What is `bootloader.dump` a copy of? | verification step 5 in section 1: compare it with `boot1.raw` and `user-start.raw` | no (uses F) |
-| G | What is in the key area? | look at bytes 16 KiB to 272 KiB of `reserved.raw`: all zeros or all `0xFF` means nothing was ever stored there | no (uses F) |
+| G | What is in the key area? | look at bytes 16 KiB to 272 KiB of `reserved.raw`: all zeros or all `0xFF` would fit an area that was never used, but **does not prove it**: an earlier erase, or a read that hides the area, looks the same. Treat the copy as if it held keys either way | no (uses F) |
 | H | Does the vendor kernel guard the key area or hide the boot devices? | falls out of method B in section 1 | Linux reads |
 | D | Does `flashthing-cli` work from the flashing PC, with the USB driver already installed? | USB mode, then `flashthing-cli --bulkcmd "echo check-d"` and nothing else on the line. The vendor program hands any command it does not handle itself to its command line and answers "success" when it returns 0 ([UB: optimus_transform.c#L518-L534](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/usb/gadget/v2_burning/v2_usb_tool/optimus_transform.c#L518-L534)); `echo` is built in ([UB: superbird_production.h#L502](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/board/amlogic/configs/superbird_production.h#L502)) and touches no storage `(guess: that the device runs this source)`. Expect `success` and exit status 0; anything else is a failure (section 4, exit status). Loading the RAM program is still not strictly read-only (section 1), as in every `superbird-tool` session so far. Earlier drafts used `amlmmc part 1`: it prints the partition table but first calls the eMMC start-up code ([UB: common/cmd_aml_mmc.c#L1561-L1585](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L1561-L1585)), which can rewrite `reserved` if it has not run yet in that session ([UB: drivers/mmc/mmc.c#L1855-L1894](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/drivers/mmc/mmc.c#L1855-L1894)). `echo` proves the link without that | burn mode, no storage command |
 | I | Does our signed bootloader start on this unit? | section 5, **only if the owner decides for it under rule 3**: stop at the FASTBOOT screen and send nothing; hash a partition dump before and after | RAM only |
@@ -1541,7 +1721,7 @@ Closed by source reading (section 4):
   checks at the end, and the legs marked as done or proven in section 6.
 - What `bootloader.dump` contains (section 1). Read from the vendor source; the raw copies
   will settle it.
-- The `grab` commands, the comparison commands and the debug-file read in section 1. Not run
+- The capture block, the comparison blocks and the debug-file read in section 1. Not run
   against a device.
 - **That this unit starts the factory archive's first stage from the eMMC.** It does over
   USB (check O); the rest is unknown M. Leg (b) stays the second choice. The owner's way back, (e1) then (e2), does not depend on it.
