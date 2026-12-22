@@ -30,14 +30,18 @@ BAD_RECOMMENDATIONS += " \
 "
 
 # Root is a read-only ext4. It is built twice from the same files: wic builds
-# it into both A/B slots of the disk image, and the plain .ext4 is what an
-# update bundle writes into one slot (see recipes-sidething/sidething-update).
+# it into both A/B slots of the disk image, and the plain .ext4 is deployed
+# on its own so the built root can be inspected (and, one day, carried by an
+# update; see image/README.md).
 IMAGE_FSTYPES = "wic ext4"
 WKS_FILE = "superbird-mainline.wks.in"
 
 # A filesystem that is never written needs no journal and no blocks held back
 # for root, and 16 KiB per inode still leaves about four times the inodes the
 # image uses. That gives roughly 24 MiB of the fixed slot back to files.
+# Nocturne (GPL-3.0, like this folder) builds its root with the same three
+# options, in its own copy of the partition layout file
+# (image/meta-nocturne/files/wic/nocturne-mainline.wks.in); credit to it.
 SIDETHING_ROOT_MKFS_OPTS = "-i 16384 -m 0 -O ^has_journal"
 EXTRA_IMAGECMD:ext4 = "${SIDETHING_ROOT_MKFS_OPTS}"
 
@@ -48,9 +52,9 @@ EXTRA_IMAGECMD:ext4 = "${SIDETHING_ROOT_MKFS_OPTS}"
 # ever uses the variable anywhere else, this needs our own layout file.
 SUPERBIRD_WKS_ROOTFS_FSTYPE = "ext4 --mkfs-extraopts='-F ${SIDETHING_ROOT_MKFS_OPTS}'"
 
-# The plain .ext4 is exactly one slot big, so an update lays down the same
-# size of filesystem a full flash does, and the build stops if the files no
-# longer fit. (wic makes the same check for the disk image.)
+# The plain .ext4 is exactly one slot big, the same size of filesystem a full
+# flash lays down, and the build stops if the files no longer fit. (wic makes
+# the same check for the disk image.)
 SIDETHING_ROOT_SLOT_KIB = "${@int(d.getVar('SUPERBIRD_ROOT_PART_SIZE')) * 1024}"
 IMAGE_OVERHEAD_FACTOR = "1.0"
 IMAGE_ROOTFS_EXTRA_SPACE = "0"
