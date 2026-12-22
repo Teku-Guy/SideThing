@@ -521,7 +521,7 @@ def main(argv=None, open_device=open_car_thing, say=_say):
             except BaseException as again:  # noqa: B902
                 say(f'Could not select the user area again ({again}). Unplug the device now.')
         if os.path.isdir(args.folder):
-            say(f'{args.folder} holds only unfinished `.partial` files. Use a new folder for the next try.')
+            say(f'This run finished no file in {args.folder}. Use a new folder for the next try.')
         if link is not None:
             say(AFTER)
         return 1

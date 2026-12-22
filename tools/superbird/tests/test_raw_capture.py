@@ -297,6 +297,15 @@ class AllowList(unittest.TestCase):
             link.send(rc.cmd_read(0x13000000, 73728, 0x1000))
         self.assertEqual(self.fake.forbidden, [])
 
+    def test_a_rehearsed_select_also_switches_the_guard_back_on(self):
+        link = rc.ReadOnlyLink(None, 4096, END)
+        link.pretend('mmc dev 1 0')
+        link.pretend('amlmmc key')
+        link.pretend('mmc read 0x13000000 0x12000 0x1000')
+        link.pretend('mmc dev 1 0')
+        with self.assertRaises(rc.Refused):
+            link.pretend('mmc read 0x13000000 0x12000 0x1000')
+
     def test_key_command_only_with_the_user_area_selected(self):
         link = self.link()
         with self.assertRaises(rc.Refused):
@@ -546,6 +555,36 @@ class DryRunAndFolder(Base):
         self.assertEqual(self.run_main(fake), 2)
         self.assertEqual((self.opened, fake.log), (0, []))
 
+    def test_folder_that_appears_while_the_device_starts_is_not_used(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        folder = self.folder
+
+        def open_device():
+            os.mkdir(folder)                      # someone else made it in the meantime
+            with open(os.path.join(folder, 'boot0.raw'), 'wb') as handle:
+                handle.write(b'not ours')
+            return fake
+        code = rc.main(['--boot', '4096', '--end', str(END), '--size', str(END), '--only', 'boot0.raw', folder],
+                       open_device=open_device, say=self.lines.append)
+        self.assertEqual(code, 1)
+        self.assertEqual(os.listdir(folder), ['boot0.raw'])
+        with open(os.path.join(folder, 'boot0.raw'), 'rb') as handle:
+            self.assertEqual(handle.read(), b'not ours')
+        self.assertEqual(fake.commands(), ['mmc dev 1 0'])
+
+    def test_a_plan_the_allow_list_refuses_stops_before_usb(self):
+        fake = FakeCarThing(FakeEmmc(END, 4096))
+        real_plan = rc.plan
+        for bad in (('select', 3), ('read', rc.Area('x', 1, 0, 1), 4096, 1), ('read', rc.Area('x', 0, 0, 1), END, 1)):
+            rc.plan = lambda areas, bad=bad: real_plan(areas)[:-1] + [bad, ('select', 0)]
+            try:
+                self.assertEqual(self.run_main(fake, '--only', 'boot0.raw'), 2)
+                self.assertEqual(self.run_main(fake, '--only', 'boot0.raw', '--dry-run'), 2)
+            finally:
+                rc.plan = real_plan
+            self.assertEqual((self.opened, fake.log, os.path.exists(self.folder)), (0, [], False))
+            self.assertIn('STOPPED before anything was sent', self.text())
+
     def test_bad_numbers_stop_before_usb(self):
         fake = FakeCarThing(FakeEmmc(END, 4096))
         for boot, end, size in ((2048, END, END), (4096, 1234, END), (4096, END, END - 1)):
@@ -643,6 +682,19 @@ class StaleReads(Base):
         fake.ram[:] = emmc.read(1, 0, 4096)
         fake.add_fault('silent', 'mmc read', forever=True)
         self.assert_failed_safely(fake, self.run_main(fake, '--only', 'boot0.raw'))
+
+    def test_a_part_of_the_buffer_never_seen_before_is_not_trusted(self):
+        # A short first read ends at a sector of the buffer this run has not looked at yet. Whatever
+        # is there counts as unknown, so the read has to be proven, and here it cannot be.
+        fake = FakeCarThing(FakeEmmc(END + 100, 4096))
+        fake.add_fault('not-last', 'mmc read 0x13000000 0x760000 0x64')
+        code = self.run_main(fake, '--only', 'gap-tail.raw', size=END + 100)
+        self.assert_failed_safely(fake, code)
+        self.assertIn('StaleRead', self.text())
+        self.setUp()
+        fake = FakeCarThing(FakeEmmc(END + 100, 4096))
+        self.assertEqual(self.run_main(fake, '--only', 'gap-tail.raw', size=END + 100), 0, self.text())
+        self.assert_files_equal_emmc(fake.emmc, [('gap-tail.raw', 0, END, 100)])
 
     def test_known_limit_a_read_that_fills_only_first_and_last_sector_passes(self):
         # The protection looks at the first and the last sector of each read. A read that fills
