@@ -388,7 +388,7 @@ What they do not prove:
   real is ever put in the repo:
   ```powershell
   $env:SUPERBIRD_REAL_CAPTURE = "C:\carthing-backup\raw-method-b"
-  $env:SUPERBIRD_REAL_BACKUP = "C:\carthing-backup\backup-1"
+  $env:SUPERBIRD_REAL_BACKUP = "C:\carthing-backup\<a full, checked backup>"
   $env:SUPERBIRD_REAL_SIZES = "<boot>,<size>,<end>"
   python -m unittest discover -s tools/superbird/tests -p test_real_capture.py -v
   ```
