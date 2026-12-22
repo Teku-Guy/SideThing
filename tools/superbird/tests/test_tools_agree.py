@@ -254,6 +254,65 @@ class EndToEnd(unittest.TestCase):
         assert code == 0, '\n'.join(lines)
         return folder
 
+    @classmethod
+    def capture_in_sessions(cls, name, emmc, faults):
+        """A capture that loses USB once per entry of `faults` (add_fault arguments), each time with a
+        new fake device as after a power cut, and is gone on with --resume until it is whole."""
+        folder = os.path.join(cls.tmp, name)
+        numbers = ['--boot', str(BOOT), '--end', str(END), '--size', str(END)]
+        for index, fault in enumerate(list(faults) + [None]):
+            fake = FakeCarThing(emmc)
+            if fault:
+                fake.add_fault('usb', *fault[0], **fault[1])
+            lines = []
+            code = rc.main(numbers + (['--resume'] if index else []) + [folder], open_device=lambda: fake,
+                           say=lines.append)
+            assert code == (1 if fault else 0), '\n'.join(lines)
+            assert fake.forbidden == [] and emmc.writes == []
+        return folder
+
+    def test_a_capture_taken_in_three_sessions_passes_the_pc_tools_too(self):
+        # USB is lost inside reserved.raw and again at the first read of boot1; the third session finishes it.
+        resumed = self.capture_in_sessions('raw-method-a-resumed', self.emmc, [
+            (('mmc read 0x13000000 0x20000',), {}), (('mmc read 0x13000000 0x0 0x1000',), {'nth': 2})])
+        ledger = rc.Ledger.load(rc.ledger_path(resumed))
+        self.assertEqual([r['outcome'] for r in ledger.of('session-end')], ['usb-lost', 'usb-lost', 'read-all'])
+        sessions = {r['name']: r['session'] for r in ledger.of('file')}
+        self.assertEqual((sessions['user-start.raw'], sessions['reserved.raw'], sessions['boot0.raw'],
+                          sessions['boot1.raw']), (1, 2, 2, 3))
+        spec = layout.CaptureSpec(BOOT, END, END)
+        sizes = {f.name: f.sectors * layout.SECTOR_BYTES for f in spec.expected_files()}
+        problems, hashes = layout.verify_folder(resumed, sizes)       # nothing but the files and SHA256SUMS in it
+        self.assertEqual(problems, [])
+        self.assertEqual(hashes, layout.read_manifest(self.second))   # the same bytes as the one-session capture
+        with open(os.path.join(resumed, layout.MANIFEST_NAME), 'rb') as ours, \
+                open(os.path.join(self.second, layout.MANIFEST_NAME), 'rb') as theirs:
+            self.assertEqual(ours.read(), theirs.read())
+        status, out = run(compare_captures, [resumed, self.first] + self.sizes + self.stage)
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+        self.assertIn('OK: BOTH CAPTURES AGREE AND THE FIRST STAGE IS CHECKED', out)
+        out_folder = os.path.join(self.tmp, 'restore-from-resumed')
+        digest = hashlib.sha256(self.env_bytes).hexdigest()
+        status, out = run(make_restore_folder, [self.first, out_folder, '--cross-check', resumed, '--env-dump',
+                                                self.env, '--env-dump-sha256', digest] + self.sizes)
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+        status, out = run(make_restore_folder, ['--check', out_folder, '--boot-sectors', BOOT, '--capture', resumed,
+                                                '--env-dump-sha256', digest])
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+
+    def test_a_folder_that_stopped_is_not_a_capture_for_the_pc_tools(self):
+        stopped = os.path.join(self.tmp, 'raw-stopped')
+        fake = FakeCarThing(self.emmc)
+        fake.add_fault('usb', 'mmc dev 1 0', nth=3)                    # every file read, the last select lost
+        code = rc.main(['--boot', str(BOOT), '--end', str(END), '--size', str(END), stopped],
+                       open_device=lambda: fake, say=lambda line: None)
+        self.assertEqual(code, 1)
+        spec = layout.CaptureSpec(BOOT, END, END)
+        self.assertEqual(sorted(os.listdir(stopped)), sorted(f.name for f in spec.expected_files()))
+        status, out = run(compare_captures, [stopped, self.first] + self.sizes + self.stage)
+        self.assertEqual(status, compare_captures.EXIT_STOP, out)
+        self.assertIn('no SHA256SUMS, so the folder cannot be verified', out)
+
     def test_the_folder_passes_the_pc_tools_own_verification(self):
         spec = layout.CaptureSpec(BOOT, END, END)
         sizes = {f.name: f.sectors * layout.SECTOR_BYTES for f in spec.expected_files()}
