@@ -153,11 +153,13 @@ fn git_warning(config: &Path) -> Option<String> {
 /// offers a token to nobody until the person at the PC has asked for it.
 pub fn pair(config: &Path, now_ms: u64) -> Result<String, String> {
     // Whether a device is paired already is looked at inside, under the lock.
-    config::open_pairing(config, now_ms).map_err(|error| match error.kind() {
-        io::ErrorKind::AlreadyExists => {
+    config::open_pairing(config, now_ms).map_err(|error| match error {
+        config::OpenError::AlreadyPaired => {
             "already paired: run side-agent-setup.exe unpair first, then pair again".to_string()
         }
-        _ => format!("could not open pairing for {}: {error}", config.display()),
+        config::OpenError::Failed(error) => {
+            format!("could not open pairing for {}: {error}", config.display())
+        }
     })?;
     let mut said = "pairing is open for 2 minutes: connect the Car Thing and press its button \
                     when it asks to pair with this PC"
@@ -206,7 +208,9 @@ pub fn serve(has_console: bool) -> ! {
     let rig = std::env::var("SIDETHING_RIG").unwrap_or_else(|_| "desktop".to_string());
     say(&format!("side-agent {VERSION} started"));
 
-    // One thread is enough for one device, and keeps the agent small.
+    // One thread is enough for one device, and keeps the agent small. So does
+    // one thread for the disk: nothing depends on there being only one, the
+    // config's lock keeps readers and writers apart whatever their number.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -451,6 +455,12 @@ mod tests {
         assert!(pair(&path, now)
             .unwrap_err()
             .contains("could not open pairing"));
+        // Nor is a folder that cannot be made "already paired".
+        let in_the_way = dir.join("not-a-folder");
+        fs::write(&in_the_way, "").unwrap();
+        let refused = pair(&in_the_way.join("local.toml"), now).unwrap_err();
+        assert!(refused.contains("could not open pairing"), "{refused}");
+        assert!(!refused.contains("already paired"), "{refused}");
         assert!(!config::pairing_is_open(&path, now));
     }
 

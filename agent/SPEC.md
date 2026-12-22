@@ -64,11 +64,16 @@ limit is not measured yet (guess). The programs are not code-signed.
   still finish, and is closed by the 15-second check like any trusted link. A
   pairing file that cannot be removed is an error, for `unpair` too ("pairing
   may still be open"), and then no token is stored. When the token cannot be
-  written, the pairing is closed already and the accepted token is dropped:
-  the device is told `pairing_failed` and the person runs `pair` again. `pair`
-  refuses a config that holds a token, and looks under the lock. After a "no"
-  on the device no more offers are made in that pairing, also when its file
-  could not be removed. `side-agent-setup.exe unpair` removes the token and
+  made or written, or the write does not come back within 4 seconds, the
+  accepted token is dropped, the device is told `pairing_failed`, and the agent
+  makes no more offers in that pairing, whether or not its file is still there:
+  the person runs `pair` again. A write that only gets its turn after the link
+  stopped waiting stores nothing. `pair` refuses a config that holds a token,
+  and looks under the lock. After a "no" on the device no more offers are made
+  in that pairing either, also when its file could not be removed; a "no" on a
+  link whose offer a newer link took over ends nothing. Which pairing is over
+  is kept in memory only, so it does not outlive a restart of the agent or of
+  its listener. `side-agent-setup.exe unpair` removes the token and
   ends a pairing that is under way; so does running `pair` again. A link with
   an offer out is closed with `not_paired` within about a second of either (it
   looks once a second), an offer from a pairing that is no longer the open one
@@ -107,12 +112,15 @@ limit is not measured yet (guess). The programs are not code-signed.
   operating system's lock on a `local.toml.lock` file (`File::try_lock`, which
   needs Rust 1.89 or newer): it goes with its holder, so a crash leaves nothing
   to clean up, and nobody takes a lock that is held. A writer waits up to 2
-  seconds for it. The file stays, empty. `.new.<process>.<count>` files older than a
-  minute are removed, and no other file. Reads of the store for links are shared: one runs at a time and at
-  most one more waits, however many links ask. A link waits for one no longer
-  than for a frame (3 seconds before trust, 15 on a trusted link); a read that
-  fails or does not come back is tried once more, and then the link is told
-  `unavailable`, or closed if it was trusted. A pairing file that is there and
+  seconds for it. The file stays, empty. `.new.<process>.<count>` files of the config
+  and of the pairing file that are older than a minute are removed, and no
+  other file. A config given by its bare name is in the current folder. Reads of the store for links are shared: one runs at a time and at
+  most one more waits, however many links ask. A read takes the same lock,
+  shared, so it never sees a writer half way; nothing depends on the agent
+  using a single thread for the disk. A link waits for the store 4 seconds in
+  all before trust, a second try included, which is inside the 5 seconds the
+  device waits, and 15 on a trusted link; a read that fails is tried once
+  more, and then the link is told `unavailable`, or closed if it was trusted. A pairing file that is there and
   cannot be read is such a failure, not a closed pairing; the token is written to a
   `local.toml.new.<pid>.<n>` file, flushed to disk and moved over the old
   config, on a thread of its own. Nothing sets or checks who may write these
@@ -141,6 +149,15 @@ many source addresses, or forges the device's. The link is not encrypted, and
 whatever relays a trusted link can read and change its frames. A program that
 takes the offer accepts it itself, so nobody is asked on the Car Thing: the
 press protects the device, not the PC.
+
+The token is the key, and it is stored as plain text in the config. Anyone who
+can read that file can prove the token and be trusted by the agent, until the
+owner runs `unpair`. Nothing encrypts it and nothing sets who may read it.
+
+How old a pairing is, is judged by the PC's clock. `pair`, `unpair` and a
+finished pairing remove the pairing file; when one of them cannot, it says so
+and the file has to be removed by hand, because setting the PC's clock back
+can make a pairing file that was left behind look fresh again.
 
 What the config file does not get: replacing the config writes a new file and
 moves it over the old one, so an access list somebody set on the old file by

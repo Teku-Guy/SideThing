@@ -65,6 +65,11 @@ struct Memory {
     read_fails: AtomicBool,
     /// This many reads of the token fail, and then they work again.
     reads_to_fail: AtomicU32,
+    /// Keeping a token fails before anything is touched, as when the
+    /// config's lock is busy: the pairing stays open.
+    keep_fails_early: AtomicBool,
+    /// Keeping a token waits here while this is set, as on a disk that hangs.
+    keep_waits: AtomicBool,
     /// Closing a pairing fails, and leaves it open.
     close_fails: AtomicBool,
     /// This many reads of the pairing fail, and then they work again.
@@ -137,7 +142,21 @@ impl Store for Memory {
 
     /// In the order of the real store: the token, the pairing, closing the
     /// pairing, and only then the write, which is what fails on a full disk.
-    fn keep(&self, token: &Token, window: &str) -> Result<(), KeepError> {
+    fn keep(
+        &self,
+        token: &Token,
+        window: &str,
+        until: std::time::Instant,
+    ) -> Result<(), KeepError> {
+        while self.keep_waits.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if std::time::Instant::now() > until {
+            return Err(KeepError::TooLate);
+        }
+        if self.keep_fails_early.load(Ordering::SeqCst) {
+            return Err(KeepError::Failed(io::Error::other("the config is locked")));
+        }
         let mut open = self.window.lock().unwrap();
         let mut stored = self.token.lock().unwrap();
         match stored.as_deref() {
@@ -967,7 +986,8 @@ async fn no_offer_goes_out_when_things_changed_since_the_hello() {
     let token = device.pair().await;
     let window = agent.memory.open();
     let other = Token::new(WRONG).unwrap();
-    let kept = agent.memory.keep(&other, &window);
+    let far = std::time::Instant::now() + Duration::from_secs(60);
+    let kept = agent.memory.keep(&other, &window, far);
     assert!(matches!(kept, Err(KeepError::AlreadyPaired)));
     assert_eq!(agent.memory.token.lock().unwrap().as_deref(), Some(&*token));
 }
@@ -1991,6 +2011,10 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
         .await
         .expect("the old link was not closed");
 
+    // A no that arrives on the old link after that ends nothing: the offer
+    // it answers is gone, and the new link's pairing is not its to close.
+    assert!(!shared.decline(1, "w1"));
+    assert!(!shared.has_ended("w1"));
     // A yes that arrives on the old link after that holds nothing.
     assert!(!shared.accept(1, held("w1")));
     assert!(shared.accepted().is_none());
@@ -2009,6 +2033,9 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
     assert!(shared.accepted().is_none());
     // And an offer from the old pairing gives way to any address in the new one.
     assert!(shared.offer(6, here, "w3", &bell()));
+    // A no on the link that has the offer ends that pairing, and only that one.
+    assert!(shared.decline(6, "w3"));
+    assert!(shared.has_ended("w3") && !shared.has_ended("w2"));
 }
 
 /// The token is read again every 15 seconds on the clock, and a frame
@@ -2245,8 +2272,13 @@ async fn offers_are_logged_only_so_many_times_a_minute() {
 /// A disk that does not answer does not hold a login for ever.
 #[tokio::test]
 async fn a_store_that_does_not_answer_is_unavailable_and_not_a_wait_for_ever() {
+    // The device waits 5 seconds for an answer, so the agent gives the store
+    // less than that in all, a second try included.
+    assert_eq!(Waits::default().store, Duration::from_secs(4));
     let waits = Waits {
-        hello: Duration::from_millis(80),
+        // Long, so that only the store's own deadline can end the wait.
+        hello: TOO_LONG * 6,
+        store: Duration::from_millis(100),
         recheck: Duration::from_millis(10),
         ..Waits::default()
     };
@@ -2255,7 +2287,13 @@ async fn a_store_that_does_not_answer_is_unavailable_and_not_a_wait_for_ever() {
     agent.memory.reads_wait.store(true, Ordering::SeqCst);
     let mut device = agent.connect().await;
     device.hello().await;
+    let started = tokio::time::Instant::now();
     device.expect_refusal("unavailable", Some("h1")).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
     assert!(agent.log().contains("the disk did not answer in time"));
     agent.memory.reads_wait.store(false, Ordering::SeqCst);
 }
@@ -2337,8 +2375,15 @@ async fn a_listener_that_is_given_up_closes_a_link_that_accepted_and_has_not_pro
         broken.store(true, Ordering::SeqCst);
         let _last = TcpStream::connect(address).await.unwrap();
         device.expect_closed().await;
-        // A proof sent into the closed link stores nothing.
-        let _ = challenge;
+        // The proof, sent into the closed link, stores nothing.
+        let agent_nonce = Nonce::new(challenge["payload"]["nonce"].as_str().unwrap()).unwrap();
+        let core_nonce = Nonce::new(CORE_NONCE).unwrap();
+        let held = Token::new(&*token).unwrap();
+        let ours = proof(&held, Prover::Core, &core_nonce, &agent_nonce);
+        let frame = json!({"v": 0, "type": "auth.proof", "id": "x1", "ts": 1, "from": "device",
+                           "re": challenge["id"], "payload": {"proof": ours}});
+        let _ = device.socket.send(Message::text(frame.to_string())).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(memory.token.lock().unwrap().is_none());
         token
     };
@@ -2350,4 +2395,116 @@ async fn a_listener_that_is_given_up_closes_a_link_that_accepted_and_has_not_pro
     assert_eq!(error.to_string(), "the address is gone");
     assert!(agent.kept().is_empty());
     assert!(!agent.log().contains(&token));
+}
+
+/// `pairing_failed` ends the pairing it happened in, whatever went wrong and
+/// whether or not the pairing file is still there: no more offers in it.
+#[tokio::test]
+async fn after_pairing_failed_no_more_offers_are_made_in_that_pairing() {
+    let agent = Agent::pairing().await;
+    agent.memory.keep_fails_early.store(true, Ordering::SeqCst);
+    let mut device = agent.connect().await;
+    let (offer_id, token) = device.offered().await;
+    device.answer(&offer_id, true).await;
+    device.prove(&token, "p1").await;
+    device.expect_refusal("pairing_failed", Some("x1")).await;
+    assert!(agent.memory.is_open(), "this failure left the pairing file");
+    assert!(agent.log().contains("the config is locked"));
+
+    // The config works again, and still nothing is offered in that pairing.
+    agent.memory.keep_fails_early.store(false, Ordering::SeqCst);
+    for _ in 0..2 {
+        let mut again = agent.connect().await;
+        again.hello().await;
+        again.expect_refusal("not_paired", Some("h1")).await;
+        assert!(!again.seen.contains("pair.offer"));
+    }
+    assert!(agent.kept().is_empty());
+
+    // The person runs `pair` again.
+    agent.memory.open();
+    let mut device = agent.connect().await;
+    let token = device.pair().await;
+    assert_eq!(agent.kept(), [token.as_str()]);
+}
+
+/// The device proves an accepted token on two links, and the second proof
+/// comes after the offer's time is up. The first link has stored the token,
+/// so the second is not turned away: the device would drop a token the agent
+/// holds.
+#[tokio::test]
+async fn a_late_second_proof_of_a_token_that_is_stored_by_now_is_trusted() {
+    let waits = Waits {
+        pairing: Duration::from_millis(300),
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    agent.memory.open();
+    let mut first = agent.connect().await;
+    let (offer_id, token) = first.offered().await;
+    first.answer(&offer_id, true).await;
+    let first_challenge = first.expect("auth.challenge").await;
+    let mut second = agent.connect().await;
+    second.hello().await;
+    let second_challenge = second.expect("auth.challenge").await;
+
+    first.answer_challenge(&first_challenge, &token).await;
+    first.expect("hello").await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    second.answer_challenge(&second_challenge, &token).await;
+    assert_is_agent_hello(&second.expect("hello").await);
+    assert_eq!(agent.kept(), [token.as_str()]);
+}
+
+/// Any peer can say hello while the config cannot be read. The line about
+/// the second try is under the log's limit like the refusals are.
+#[tokio::test]
+async fn the_second_try_of_a_read_is_logged_only_so_many_times_a_minute() {
+    let waits = Waits {
+        recheck: Duration::from_millis(1),
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    agent.memory.read_fails.store(true, Ordering::SeqCst);
+    for _ in 0..30 {
+        let mut link = agent.connect().await;
+        link.hello().await;
+        link.expect_refusal("unavailable", Some("h1")).await;
+    }
+    let lines = agent.lines.lock().unwrap().len();
+    assert!(
+        lines <= REFUSALS_LOGGED_PER_MINUTE as usize,
+        "{lines} lines"
+    );
+}
+
+/// A write that the disk does not finish does not hold the link, and when
+/// it gets its turn after all it stores nothing: the device has been told
+/// that pairing failed.
+#[tokio::test]
+async fn a_write_that_does_not_come_back_is_pairing_failed_and_stores_nothing_later() {
+    let waits = Waits {
+        hello: TOO_LONG * 6,
+        store: Duration::from_millis(100),
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    agent.memory.open();
+    let mut device = agent.connect().await;
+    let (offer_id, token) = device.offered().await;
+    device.answer(&offer_id, true).await;
+    agent.memory.keep_waits.store(true, Ordering::SeqCst);
+    device.prove(&token, "p1").await;
+    device.expect_refusal("pairing_failed", Some("x1")).await;
+    assert!(agent.log().contains("the disk did not answer in time"));
+
+    // The disk wakes up. The write that was waiting is too late to count.
+    agent.memory.keep_waits.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(agent.kept().is_empty());
+    assert!(agent.memory.token.lock().unwrap().is_none());
+    // And that pairing is over.
+    let mut again = agent.connect().await;
+    again.hello().await;
+    again.expect_refusal("not_paired", Some("h1")).await;
 }
