@@ -31,8 +31,12 @@ RDEPENDS:${PN} += " \
 
 # Updates: the board layer's script that installs a .swu into the slot that
 # is not running. It brings in swupdate-client. The runtime group above
-# already carries SWUpdate itself.
-RDEPENDS:${PN} += "superbird-ota"
+# already carries SWUpdate itself; our drop-in closes its sockets to
+# everyone but root.
+RDEPENDS:${PN} += " \
+    superbird-ota \
+    sidething-swupdate-socket \
+"
 
 # Ours.
 RDEPENDS:${PN} += " \
