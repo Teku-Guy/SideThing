@@ -531,14 +531,15 @@ def notes(folder, hashes, boot):
         for name in ('boot0.raw', 'boot1.raw'):
             if name in hashes and 'user-start.raw' in hashes and \
                     head(name, boot * SECTOR) == head('user-start.raw', boot * SECTOR):
-                lines.append(f'NOTE: {name} holds the same bytes as the start of user-start.raw. The vendor writes '
-                             f'the same image to all three places, so this can be genuine, and the device refused '
-                             f'the sector past the end of the boot partition. Only the comparison with method B '
-                             f'settles it.')
+                lines.append(f'NOTE: {name} holds the same bytes as the start of user-start.raw, sector 0 included. '
+                             f'On the one device read so far (from Linux, 2026-12-22) a boot partition starts with '
+                             f'an info sector and the user area with a sector of zeros, so this looks like a select '
+                             f'that did not switch. Only the comparison with method B settles it.')
         if 'boot0.raw' in hashes and hashes['boot0.raw'] == hashes.get('boot1.raw'):
-            lines.append('NOTE: boot0.raw and boot1.raw are identical. The vendor writes the same image to both, so '
-                         'this is expected on a stock device. It is also what a device that switched to boot0 '
-                         'twice would give: only the comparison with method B settles it.')
+            lines.append('NOTE: boot0.raw and boot1.raw are identical. That can be genuine. It is also what a device '
+                         'that switched to boot0 twice would give, and on the one device read so far (from Linux, '
+                         '2026-12-22) the two differ. Only the comparison with method B settles it: if method B '
+                         'shows them different, this capture is wrong.')
     except OSError as ex:
         lines.append(f'NOTE: could not look into the finished files ({ex}).')
     return lines

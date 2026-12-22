@@ -587,12 +587,26 @@ class Notes(Base):
         lines = rc.notes(self._tmp.name, {name: name for name in names}, 4096)
         self.assertEqual(len(lines), 1)
         self.assertIn('boot0.raw holds the same bytes as the start of user-start.raw', lines[0])
+        self.assertIn('looks like a select that did not switch', lines[0])
+        self.assertNotIn('expected', lines[0])
         self.write('reserved.raw', bytes(100))
         lines = rc.notes(self._tmp.name, {'reserved.raw': 'x', 'boot1.raw': 'x'}, 4096)
         self.assertEqual(len(lines), 1)
         self.assertIn('does not start with MPT', lines[0])
         self.assertEqual(len(rc.notes(self._tmp.name, {'reserved.raw': 'x', 'gone.raw': 'x'}, 4096)), 1)
         self.assertIn('could not look', rc.notes(os.path.join(self._tmp.name, 'no'), {'reserved.raw': 'x'}, 4096)[0])
+
+    def test_identical_boot_files_are_pointed_out_and_never_called_expected(self):
+        image = os.urandom(4096 * 512)
+        self.write('boot0.raw', image)
+        self.write('boot1.raw', image)
+        lines = rc.notes(self._tmp.name, {'boot0.raw': 'same', 'boot1.raw': 'same'}, 4096)
+        self.assertEqual(len(lines), 1)
+        self.assertIn('boot0.raw and boot1.raw are identical', lines[0])
+        self.assertIn('if method B shows them different, this capture is wrong', lines[0])
+        self.assertNotIn('expected', lines[0])
+        # boot files that differ, as on the one device read so far, get no note at all
+        self.assertEqual(rc.notes(self._tmp.name, {'boot0.raw': 'one', 'boot1.raw': 'other'}, 4096), [])
 
     def test_notes_are_printed_and_do_not_stop_a_good_run(self):
         fake = FakeCarThing(FakeEmmc(END, 4096))

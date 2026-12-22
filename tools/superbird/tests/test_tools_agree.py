@@ -86,6 +86,140 @@ def stock_like_emmc(key_byte=None):
     return emmc
 
 
+def device_like_emmc():
+    """A fake eMMC shaped like the one device read so far (2026-12-22), with made-up bytes.
+
+    The user area holds zeros in sector 0, a bootloader in sectors 1 to 2551 and zeros up to
+    `reserved`. `reserved` holds the stock table, a key area of zeros, the three test patterns
+    and the area at 4 MiB, and zeros elsewhere. The gaps are zeros, and data ends where the
+    device ends. boot0 holds an info sector and the user area's bootloader. boot1 holds the same
+    info sector and another, longer bootloader. Both boot partitions end in zeros.
+    """
+    image_sectors, other_sectors = 2551, 2559
+    zeros = [(0, 0, 1), (0, 1 + image_sectors, 73728 - 1 - image_sectors)]
+    cursor = 3                                           # the table fills the first three sectors of `reserved`
+    for first, sectors in ((6144, 256), (8192, 1024), (12288, 256), (14336, 256), (131072, 0)):
+        zeros.append((0, 73728 + cursor, first - cursor))
+        cursor = first + sectors
+    zeros += [(0, a.first, a.sectors) for a in rc.choose_areas(BOOT, END, END) if a.name.startswith('gap-')]
+    zeros += [(1, 1 + image_sectors, BOOT - 1 - image_sectors), (2, 1 + other_sectors, BOOT - 1 - other_sectors)]
+    emmc = FakeEmmc(END, BOOT, zeros)
+    table = layout.build_mpt(layout.stock_mpt_entries(END))
+    table += bytes(-len(table) % 512)
+    for at in range(0, len(table), 512):
+        emmc.patches[(0, 73728 + at // 512)] = table[at:at + 512]
+    info = b'made-up!' + bytes(504)
+    emmc.patches[(1, 0)] = emmc.patches[(2, 0)] = info
+    image = emmc.read(0, 1, image_sectors)
+    for at in range(image_sectors):
+        emmc.patches[(1, 1 + at)] = image[at * 512:(at + 1) * 512]
+    return emmc
+
+
+class DeviceShapedEndToEnd(unittest.TestCase):
+    """Capture (fake), compare, restore folder, check and read-back for a unit shaped like the one
+    device read so far: boot1 different, boot selection 0, key area zeros, no tail gap."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix='superbird-shaped-')
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
+        cls.emmc = device_like_emmc()
+        cls.notes = []
+        cls.first = cls.capture('raw-method-b')                    # stands in for the other method's folder
+        cls.second = cls.capture('raw-method-a')
+        cls.dump = cls.write('bootloader.dump', cls.emmc.read(0, 1, 4096))
+        cls.boot_bin = cls.write('superbird-boot.bin', bytes(512) + cls.emmc.read(0, 1, 128) + b'\x01' * (2097152 - 512 - 65536))
+        cls.env_bytes = cls.emmc.read(0, 237568, 16384)
+        cls.env = cls.write('env.dump', cls.env_bytes)
+        cls.sizes = ['--boot-sectors', BOOT, '--user-sectors', END, '--end-sectors', END]
+
+    @classmethod
+    def write(cls, name, data):
+        path = os.path.join(cls.tmp, name)
+        with open(path, 'wb') as handle:
+            handle.write(data)
+        return path
+
+    @classmethod
+    def capture(cls, name, *extra):
+        folder = os.path.join(cls.tmp, name)
+        lines = []
+        fake = FakeCarThing(cls.emmc)
+        code = rc.main(['--boot', str(BOOT), '--end', str(END), '--size', str(END), *extra, folder],
+                       open_device=lambda: fake, say=lines.append)
+        assert code == 0, '\n'.join(lines)
+        assert fake.forbidden == [] and cls.emmc.writes == []
+        cls.notes += [line for line in lines if line.startswith('NOTE')]
+        return folder
+
+    def test_1_the_fake_is_shaped_like_that_device(self):
+        boot0, boot1 = self.emmc.read(1, 0, BOOT), self.emmc.read(2, 0, BOOT)
+        self.assertEqual(boot0[:512], boot1[:512])
+        self.assertNotEqual(boot0[512:512 + 65536], boot1[512:512 + 65536])
+        self.assertEqual(boot0[512:], self.emmc.read(0, 1, BOOT - 1))
+        self.assertEqual(self.emmc.read(0, rc.KEY_FIRST, 512), bytes(512 * 512))
+        self.assertEqual(len(boot0.rstrip(b'\0')) + 8 * 512, len(boot1.rstrip(b'\0')))
+        self.assertNotIn('gap-tail.raw', os.listdir(self.second))
+        self.assertEqual(len(os.listdir(self.second)), 19 + 1)
+        self.assertEqual(self.notes, [])
+
+    def test_2_compare_records_boot1_and_asks_only_about_the_key_area(self):
+        stage = ['--bootloader-dump', self.dump, '--boot-bin', self.boot_bin, '--ext-csd-179', '0x00']
+        status, out = run(compare_captures, [self.second, self.first] + self.sizes + stage)
+        self.assertEqual(status, compare_captures.EXIT_DECISION, out)
+        self.assertNotIn('STOP', out)
+        self.assertEqual(out.count('DECISION NEEDED'), 1)
+        for line in ('EXT_CSD byte 179 as given: 0x00. Boot-enable bits: 0 (none)',
+                     'DECISION NEEDED: the key area is one repeated byte value (0x00 in',
+                     'boot0 and boot1 DIFFER in their first 2 MiB',
+                     'first stage in the user area (sector 1): same as bootloader.dump and the boot file',
+                     'first stage in boot0: same as bootloader.dump and the boot file',
+                     "RECORDED: first stage in boot1: DIFFERENT from boot0's",
+                     "RECORDED: bundle after the first stage in boot1: DIFFERENT from boot0's",
+                     'bootloader.dump matches the user area', 'bootloader.dump matches boot0',
+                     'gap-before-data.raw are all zeros'):
+            self.assertIn(line, out)
+        self.assertNotIn('bootloader.dump matches boot1', out)
+
+    def test_3_restore_folder_is_built_checked_and_read_back(self):
+        out_folder, gaps = os.path.join(self.tmp, 'restore'), os.path.join(self.tmp, 'restore-gaps')
+        digest = hashlib.sha256(self.env_bytes).hexdigest()
+        build = [self.first, out_folder, '--cross-check', self.second, '--gaps-out', gaps, '--env-dump', self.env,
+                 '--env-dump-sha256', digest] + self.sizes
+        status, out = run(make_restore_folder, build)
+        self.assertEqual(status, compare_captures.EXIT_STOP, out)
+        self.assertIn('--accept blank-key-area was not given', out)
+        status, out = run(make_restore_folder, build + ['--accept', 'blank-key-area'])
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+        self.assertNotIn('gap-tail', out)
+        for name, hwpart in (('boot0.raw', 1), ('boot1.raw', 2)):
+            with open(os.path.join(out_folder, name), 'rb') as handle:
+                self.assertTrue(handle.read() == self.emmc.read(hwpart, 0, BOOT), name)
+        status, out = run(make_restore_folder, ['--check', out_folder, '--boot-sectors', BOOT, '--capture', self.first,
+                                                '--env-dump-sha256', digest])
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+        self.assertIn('boot0.raw and boot1.raw hold DIFFERENT bytes', out)
+        self.assertIn('writeBootPartition boot0.raw -> boot0 (hwpart 1), sectors 0 to 4095', out)
+        self.assertIn('writeBootPartition boot1.raw -> boot1 (hwpart 2), sectors 0 to 4095', out)
+        status, out = run(make_restore_folder, ['--check-gaps', gaps, '--user-sectors', END, '--end-sectors', END])
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+        self.assertEqual(out.count(' -> user area'), 15)
+        back = self.capture('raw-readback-1', '--only', 'user-start.raw,reserved.raw,env.raw,boot0.raw,boot1.raw')
+        status, out = run(compare_captures, ['--readback', out_folder, back, '--boot-sectors', BOOT])
+        self.assertEqual(status, compare_captures.EXIT_MATCH, out)
+        self.assertIn('OK: THE READ-BACK MATCHES THE RESTORE FOLDER', out)
+        # a read-back in which the device holds boot0's image in boot1 too is not a match
+        swapped = os.path.join(self.tmp, 'raw-readback-2')
+        shutil.copytree(back, swapped)
+        shutil.copyfile(os.path.join(swapped, 'boot0.raw'), os.path.join(swapped, 'boot1.raw'))
+        os.remove(os.path.join(swapped, layout.MANIFEST_NAME))
+        layout.write_manifest(swapped, sorted(os.listdir(swapped)))
+        status, out = run(compare_captures, ['--readback', out_folder, swapped, '--boot-sectors', BOOT])
+        self.assertEqual(status, compare_captures.EXIT_STOP, out)
+        self.assertIn('boot1.raw: first stage (64 KiB):', out)
+
+
 class EndToEnd(unittest.TestCase):
     """One capture set, made once, at the real sector size (about 232 MiB a capture)."""
 

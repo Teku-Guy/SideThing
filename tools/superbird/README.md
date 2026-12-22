@@ -98,7 +98,7 @@ exceeds max") (guess, like all of that source).
 - **Stale reads are caught at the first and last sector of each read, not in between.** If `mmc read` fails without
   saying so, the RAM buffer still holds the previous chunk. The script (1) stops on any answer that is not `success`;
   (2) keeps a copy of what the buffer held, and after each read compares the first and the last sector with it; (3) if
-  either is unchanged (two chunks of zeros in a row, identical `boot0` and `boot1`), reads a different single sector
+  either is unchanged (two chunks of zeros in a row, the zeros that end both boot partitions), reads a different single sector
   over that spot until the RAM there changes, repeats the real read, and requires the old bytes back. A read that does
   nothing fails (2) and (3). **Not caught:** a read that fills the first and last sector, skips sectors in between and
   still answers `success`. Comparing with method B is what catches that. If every sector tried in step (3) holds
@@ -109,9 +109,13 @@ exceeds max") (guess, like all of that source).
   the run, and so does a `--boot` smaller than the real partition (a larger one fails at the read itself). **Not
   caught:** a device that switches to the *other* boot partition, or to anything else of the stated size; and a card
   that reports the switch as done but did not switch (the refusal comes from the size the vendor program believes,
-  not from the card). The contents cannot decide it: the vendor writes the same image to `boot0`,
-  `boot1` and the start of the user area, so identical files can be genuine. The script prints a `NOTE` when a boot
-  file equals the start of `user-start.raw` or the other boot file, and does not stop. Only method B settles it.
+  not from the card). The contents alone cannot decide it. On the one device read so far (method B, 2026-12-22)
+  `boot0` holds the same image as the user area from sector 1, behind an info sector of its own, and `boot1` holds
+  another bootloader; the vendor's writer is meant to put one image in all three places, so on another device
+  identical boot files can be genuine. The script prints a `NOTE` when a boot file equals the start of
+  `user-start.raw`, sector 0 included, or the other boot file, and does not stop. Only method B settles it: if method
+  B shows `boot0` and `boot1` different and this capture shows them identical, this capture is wrong, and
+  `compare_captures.py` stops on it.
 - **Bit errors the eMMC reports only in its status are not seen.** In the vendor source `mmc_read_blocks` checks that
   the read command went through and does not look at the card-status bits of the answer, so an ECC error reported only
   there would pass as a good read, twice in a row and with a correct proof. Only the comparison with method B, which
