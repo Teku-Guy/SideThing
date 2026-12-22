@@ -433,7 +433,7 @@ What each proves: 1 and 2 prove the bytes are stable and really came from storag
 | Terbium "Factory Reset to Spotify" archive, stock 8.2.5, run by `flashthing-cli` | 20 raw writes, listed below: recovery image at sector 0, every stock partition by sector, zeroed `settings` and `data`, the stock partition table, a stock bootloader to the user area, `boot0` and `boot1` | nothing on the device: all raw sectors | yes by design, **but it carries a first stage that is not this unit's** | over fastboot: yes. Over burn mode: not stated |
 | `flashthing-cli --stock <dump folder>` in burn mode | each partition by name, then env | the stock partition table | probably not by itself | not stated |
 | `flashthing-cli --unbrick` in burn mode | a bundled recovery image from sector 0, over the table, key area and our image | nothing | yes (raw), but **not for us**: it overwrites the owner's `reserved` with generic bytes and the flag wins over every other argument (section 4) | PR #4 gives a burn-mode timing for it, no pass mark |
-| A restore folder of the owner's own copies, run by `flashthing-cli` | `reserved.raw` at sector 73728, `bootloader.dump` at 0, `boot0.raw`, `boot1.raw` | the raw copies from section 1 | yes (raw), then `--restore_device` | none: our assembly (section 6) |
+| A restore folder of the owner's own copies, run by `flashthing-cli` | `reserved.raw` at sector 73728, `bootloader.dump` at sector 1, `boot0.raw`, `boot1.raw` | the raw copies from section 1 | yes (raw), then `--restore_device` | none: our assembly (section 6) |
 | `superbird-tool --restore_device <folder>` | env, named partitions, bootloader | the stock partition table | no, until the table is back | used by this project on a stock-layout device |
 | `flash_boot_partition.py stock` | a stock image to `boot0` and `boot1` only | burn mode | yes (raw, separate hardware partitions) | "the proven flash path" |
 
@@ -1098,14 +1098,27 @@ A folder on the PC holding the four files and this `meta.json`. Nothing else goe
   "description": "Put back reserved, the user-area bootloader, boot0 and boot1 from the owner's copies",
   "steps": [
     { "type": "writeUserArea", "value": { "lba": 73728, "data": { "filePath": "reserved.raw" } } },
-    { "type": "writeUserArea", "value": { "lba": 0, "data": { "filePath": "bootloader.dump" } } },
+    { "type": "writeUserArea", "value": { "lba": 1, "data": { "filePath": "bootloader.dump" } } },
     { "type": "writeBootPartition", "value": { "hwpart": 1, "data": { "filePath": "boot0.raw" } } },
     { "type": "writeBootPartition", "value": { "hwpart": 2, "data": { "filePath": "boot1.raw" } } }
   ]
 }
 ```
 
-Why it should work, from flashthing's source:
+**`bootloader.dump` goes to sector 1, never 0.** The dump has no info sector in front: it
+starts with the first stage itself. On this chip the vendor program reads the bootloader
+from 512 bytes in ([UB: common/store_interface.c#L1588-L1589](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/store_interface.c#L1588-L1589))
+and writes it from sector 1
+([UB: common/cmd_aml_mmc.c#L373-L374](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L373-L374)). Terbium's build
+script refuses to write a bare `bootloader.dump` for the same reason
+([T: scripts/build-stock-archive.mjs#L165-L169](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/scripts/build-stock-archive.mjs#L165-L169)). At sector 0 every byte would sit one
+sector early and that copy would not start. `boot0.raw` and `boot1.raw` are different: they
+are raw copies from sector 0, info sector included, so they go back at sector 0, which is
+where `writeBootPartition` puts them. Sector 0 of the user area itself is in
+no dump: only the optional whole user-area copy in section 1 has it. Without that copy it
+keeps our image's bytes, believed harmless `(guess)`.
+
+Why the rest should work, from flashthing's source:
 
 - Both step types are handled by the burn-mode runner, which needs only these fields:
   `lba`, `data` and an optional `sparse` for a user-area write; `hwpart` (1 for `boot0`,
