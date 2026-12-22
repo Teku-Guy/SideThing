@@ -3,13 +3,13 @@
 Our Yocto image for the Car Thing. This folder is GPL-3.0 (see [LICENSE](LICENSE)); the
 rest of the repo is MIT.
 
-- `kas/sidething.yml` builds the images. It pulls the board support layer `meta-superbird`
+- `kas/sidething.yml` builds the two images and an update bundle for each. It pulls the board support layer `meta-superbird`
   from [yocto-superbird](https://github.com/JoeyEamigh/yocto-superbird), pinned to the same
   commit Nocturne pins, and adds our layer.
 - `kas/lowmem.yml` lowers build parallelism to 4 so the PC keeps RAM for other work.
 - `kas/from-source.yml` turns off the upstream binary caches (see below).
-- `meta-sidething/` is our layer: the `sidething` distro, the images, the placeholder page
-  and the state directory. Its own [README](meta-sidething/README.md) lists every file.
+- `meta-sidething/` is our layer: the `sidething` distro, the images, the update bundles,
+  the placeholder page and the state directory. Its own [README](meta-sidething/README.md) lists every file.
 
 yocto-superbird is referenced by URL and commit, never copied: we inherit the board layer's
 classes and install its packages. The `includes` and `repos` blocks of `kas/sidething.yml`
@@ -20,6 +20,11 @@ follow Nocturne's
 
 Links marked `B:` below point into yocto-superbird at the pinned commit
 (`https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/`).
+`S:` is meta-swupdate, `O:` meta-openembedded and `U:` the board layer's U-Boot, each at the
+commit the build pins.
+
+Nothing here has run on a Car Thing yet. What we checked, we checked in the files the build
+produced; everything about what the device then does is marked (guess).
 
 ## What the images are
 
@@ -28,34 +33,90 @@ opens a placeholder page stored on the device: "Side Thing", a running clock and
 counter, with a mark in each corner of the 800x480 panel. `device-core` and the real UI
 replace the page with #28.
 
-| Image | Adds |
-| --- | --- |
-| `sidething-image` | nothing: this is the one that becomes the release image |
-| `sidething-dev-image` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`; states the SSH root login itself |
+| Image | Logins | Adds |
+| --- | --- | --- |
+| `sidething-image` | none: no SSH server, no ADB, no password that works | nothing: this is the one that becomes the release image |
+| `sidething-dev-image` | open: SSH and ADB as root with no password, root shell on the serial console | `rsync`, `evtest`, `htop`, `strace`, `iproute2` |
 
-What both carry: the board runtime (USB gadget with a CDC-NCM network function and an ADB
-function; Windows 10 and 11 should drive NCM without an extra driver (guess); first-boot data partition; A/B slots), Mesa, Weston in
-kiosk mode, the board layer's Chromium build (`cast_shell`) and its `chromium-kiosk`
-launcher. The root filesystem is ext4, mounted read-only; everything writable is under
-`/var`.
+What both carry: the board runtime (USB gadget with a CDC-NCM network function; Windows 10
+and 11 should drive NCM without an extra driver (guess); first-boot data partition; A/B
+slots and the updater), Mesa, Weston in kiosk mode, the board layer's Chromium build
+(`cast_shell`) and its `chromium-kiosk` launcher. The root filesystem is ext4, mounted
+read-only; everything writable is under `/var`.
 
-**Both are bring-up images today: `root` has no password and SSH accepts it.** The board
-layer's kas file adds that to every image through `EXTRA_IMAGE_FEATURES`
-([B: kas/base.yml#L85](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/kas/base.yml#L85)),
-so `sidething-image` has it too. The only network is the USB link to the PC, but don't put
-either image on a device you lend out. **#26 must lock `sidething-image` down before a
-release** (override `EXTRA_IMAGE_FEATURES`, keys instead of an empty password, or no SSH at
-all) and leave the open login to the dev image.
+### Logins: what `sidething-image` closes
+
+The board layer's kas file gives every image an SSH server, an empty root password and a
+root shell on the serial console through `EXTRA_IMAGE_FEATURES`
+([B: kas/base.yml#L85](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/kas/base.yml#L85)). Its USB gadget package also depends on `adbd`
+([B: superbird-usb-gadget_0.1.bb#L75](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-usb-gadget/superbird-usb-gadget_0.1.bb#L75)),
+which meta-openembedded builds to run as root
+([O: adbd.mk#L124](https://github.com/openembedded/meta-openembedded/blob/420222862f5a6d95023b8f5f3b7e1808b2264ef9/meta-oe/recipes-devtools/android-tools/android-tools/adbd.mk#L124))
+and which asks for no key (guess, from the source: its key check is switched on by an
+Android system property that does not exist here).
+
+`sidething-image.bb` takes all of that out, in our layer:
+
+- `IMAGE_FEATURES:remove` drops the five login features. Without `empty-root-password`,
+  the build replaces root's empty password with `*`, which no password matches.
+- **No SSH server at all**, not key-only. A key-only server needs a public key in the
+  read-only root, so someone has to decide whose key that is and how it is replaced, and
+  the release image has no job for a shell: `device-core` will talk to the PC over its own
+  token-protected link. Development happens on the dev image.
+- `adbd`, the file that switches it on (`/etc/usb-debugging-enabled`) and its boot link are
+  deleted from the root filesystem. The package itself cannot be left out without changing
+  the board layer's recipe.
+- The mDNS advert for SSH is deleted.
+- A check at the end of the root filesystem build stops the build if an account has an
+  empty password, an SSH server or `adbd` is present, or a console logs in by itself.
+
+One thing had to be added. The board layer leaves the last step of USB bring-up, binding
+the gadget to the USB controller, to `adbd`'s unit
+([B: superbird-usb-gadget.sh#L84](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-usb-gadget/superbird-usb-gadget/superbird-usb-gadget.sh#L84),
+[B: adbd-superbird.conf#L31](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-usb-gadget/superbird-usb-gadget/adbd-superbird.conf#L31)).
+Without `adbd` there would be no USB network either. `sidething-usb-ncm` (ours, only in
+`sidething-image`) removes the ADB function from the gadget and does the bind. **This is
+the least proven part of the release image: if it fails on the device, the release image
+has no USB link and no way in, and the fix is a new flash.** (guess)
+
+Checked in the root filesystems built on 2026-12-22 (read with `debugfs` from the `.ext4`):
+
+| | `sidething-image` | `sidething-dev-image` |
+| --- | --- | --- |
+| `root` line in `/etc/shadow` | `root:*:15069:0:99999:7:::` | `root::15069:0:99999:7:::` |
+| `/usr/sbin/sshd` | absent, and no `openssh` package in the manifest | present; `PermitRootLogin yes`, `PermitEmptyPasswords yes` |
+| `/usr/bin/adbd`, `/etc/usb-debugging-enabled`, boot link | absent | present |
+| `sidething-usb-ncm.service` | present and enabled | absent |
+| Serial console | `agetty` with no `--autologin` | `agetty --autologin root` |
+| `/etc/avahi/services/ssh.service` | absent | present |
+
+What that leaves on `sidething-image`: the serial pads still show a login prompt, but no
+account can log in. U-Boot's own console and USB modes are not changed by any of this.
+With no shell, the only ways to change a `sidething-image` device today are a full flash,
+or an update channel in `device-core` that does not exist yet (see Updates). **Start on the
+dev image.**
+
+`sidething-dev-image` is wide open on purpose. Its only network is the USB link to the PC,
+but any program on that PC can reach it. Don't put it on a device you lend out.
 
 Chromium's DevTools port listens on the device's loopback only. To inspect the page from
-the PC, forward it over SSH: `ssh -L 9223:127.0.0.1:9223 root@sidething.local`, then open
+the PC, forward it over SSH (dev image only): `ssh -L 9223:127.0.0.1:9223 root@sidething.local`, then open
 `chrome://inspect`. (guess)
 
 ## Writable data: what survives which flash
 
 `device-core` will keep its config and the pairing token in **`/var/lib/sidething`**
-(mode 0700, root). `sidething-state-dirs` creates it at boot through `systemd-tmpfiles`,
-so it also comes back empty after a wipe.
+(mode 0700, root). `sidething-state-dirs` creates it at every boot if it is missing,
+so it also comes back empty after a wipe. The unit that makes it,
+`sidething-state-dirs.service`, waits for the data partition: the board layer mounts it
+with `nofail`
+([B: fstab#L1](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/base-files/base-files/fstab#L1)),
+so the usual `tmpfiles.d` run is not ordered after it and, on a first boot, would come while
+the partition is still being formatted. The board layer's own users of `/var` wait the same
+way ([B: superbird-init.service#L6](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-init/files/superbird-init.service#L6)).
+`device-core`'s unit (#28) must do the same: `RequiresMountsFor=/var/lib/sidething` and
+`After=sidething-state-dirs.service`. Without the first it could start before the partition
+is there and fail to read its token. (guess)
 
 `/var` is the `data` partition. How the board layer makes it:
 
@@ -79,7 +140,8 @@ and the journal.
 | What you do | `/var/lib/sidething` | Why |
 | --- | --- | --- |
 | Reboot, power loss | kept | it is a normal ext4 partition |
-| Flash `…-flashthing-env-only.zip` | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
+| Install an update bundle (`.swu`) | kept (guess) | it writes `boot_X` and `root_X` of the slot that is not running, and two variables in `env` (see Updates) |
+| Flash `…-flashthing-env-only.zip` (we don't use it, see Output) | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
 | Flash the full `…-flashthing.zip` | **wiped** (guess) | see below |
 | Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** | the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
 | Going back to stock or the Debian kiosk | gone | those layouts put other partitions there |
@@ -95,17 +157,102 @@ on the build PC with the built image: an ext4 filesystem is no longer recognised
 34 blocks are copied over its start, so `x-systemd.makefs` formats the partition. Not
 checked on a device. (guess)
 
-So today **no flash keeps `/var/lib/sidething`**: before a full flash of a paired device,
-copy it off first. An update path that keeps `data` is still to do for #26. The board layer
-already carries an A/B updater (`superbird-ota`, SWUpdate) that writes only the inactive
-slot from the running system (guess, from its README, not read line by line); that is the route to look at first, because it writes nothing
-over USB and leaves one bootable slot. A flashthing zip that writes only the system
-partitions at fixed block numbers was tried and dropped in review: on a device with any other
-partition layout it would land on the wrong partitions.
+So **no flash keeps `/var/lib/sidething`**: before a full flash of a paired device, copy
+it off first. An update bundle does keep it; that is the next section. A flashthing zip
+that writes only the system partitions at fixed block numbers was tried and dropped in
+review: on a device with any other partition layout it would land on the wrong partitions.
 
 `bandaid` (192 MiB, mounted at `/var/lib/bandaid`) is the board layer's place for app files
 that can be updated without a new root filesystem. We don't use it yet. The full zip
 overwrites it with an empty filesystem.
+
+## Updates that keep the data partition
+
+The board layer has an A/B updater built on [SWUpdate](https://sbabic.github.io/swupdate/),
+and our images now use it as it is. Nothing in it is ours except two four-line recipes.
+None of it has run on a device. (guess, all of this section)
+
+**What the build makes.** `sidething-update` and `sidething-dev-update` each produce a
+`.swu` (608 MB): the board layer's `boot.vfat` (kernel, device tree, boot config; 64 MiB),
+our root filesystem as `system.img` (516 MiB, the same `.ext4` the build also deploys) and
+the board layer's `sw-description`
+([B: full/sw-description#L12-L53](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-bsp-update/files/full/sw-description#L12-L53)).
+The recipes `require` the board layer's
+[`superbird-bsp-update.inc`](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-bsp-update/superbird-bsp-update.inc)
+and name the image. We checked that `system.img` in each bundle has the same SHA-256 as the
+image's `.ext4`.
+
+**How a device installs one.**
+
+1. Get the `.swu` onto the device and run `superbird-ota <file>.swu` as root. On the dev
+   image that is `scp` and `ssh` over the USB link; put the file under `/var`, which has
+   the room. `sidething-image` has no way to do this yet.
+2. `superbird-ota` reads `slot_active` from the U-Boot environment and asks SWUpdate for
+   the other slot
+   ([B: superbird-ota.sh#L8-L16](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-ota/files/superbird-ota.sh#L8-L16)).
+3. SWUpdate writes `boot.vfat` to `boot_X` and `system.img` to `root_X` of that slot, found
+   by partition name. Only if both writes succeed does it set `slot_active` to the new slot
+   and `slot_X_tries` to 3. The running slot, `data` and `bandaid` are not written.
+4. Nothing reboots the device: do it by hand. **Reboot before installing a second
+   bundle.** `superbird-ota` picks its target from `slot_active`, which already names the
+   new slot, so a second run would write over the slot that is still running.
+
+**How a bad update rolls back.** The logic is in the board layer's U-Boot
+([U: spotify-carthing.c#L880-L922](https://github.com/ThingLabsOSS/superbird-uboot/blob/89aaad01944b8f9c3962b6a5695b453e5d5e1bb7/board/amlogic/spotify-carthing/spotify-carthing.c#L880-L922)).
+On every boot it takes one try off the active slot's counter and saves that before starting
+Linux. Linux puts the counter back to 3 once it has been up for 60 seconds
+([B: superbird-slot-ok.timer#L5](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-slot-ok/files/superbird-slot-ok.timer#L5),
+[B: superbird-slot-ok.sh#L25](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-slot-ok/files/superbird-slot-ok.sh#L25)).
+A slot that fails to stay up for 60 seconds three times in a row reaches zero, and U-Boot
+switches back to the other slot, which still holds the image from before the update.
+
+What that does and does not cover:
+
+- It catches an image that does not boot or that crashes in the first minute. It does not
+  catch one that boots and shows a broken kiosk: after 60 seconds the slot counts as good.
+  Nothing checks that the kiosk or `device-core` is running.
+- Power loss while SWUpdate writes: the environment still names the old slot, so the
+  device boots it. The half-written slot is simply written again next time.
+- The environment is one file on a FAT partition with no second copy
+  ([B: fw_env.config#L4](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-base-files/files/fw_env.config#L4)),
+  and it is rewritten on every boot. If it is ever lost, U-Boot falls back to slot `a` with
+  3 tries, by its own defaults.
+- If both slots are bad the device alternates between them forever. It is not bricked:
+  USB burn mode is in the boot ROM and a full flash still works. That wipes `data`.
+- An update cannot change U-Boot, the partition table or the partition sizes. Those need a
+  full flash.
+- After one update the two slots hold different images. A dev bundle installed on a
+  `sidething-image` device turns it into a dev device, and the other way round.
+
+**Who may install.** The bundles are not signed and the device does not check signatures:
+meta-swupdate's default build has `CONFIG_SIGNED_IMAGES` off
+([S: defconfig#L58](https://github.com/sbabic/meta-swupdate/blob/48b1bf09b565f9927d7b52d48703028ba6c29526/recipes-support/swupdate/swupdate/defconfig#L58)), the board
+layer's fragment does not turn it on, its config sets an empty `public-key-file`
+([B: swupdate.cfg#L8](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-extended/swupdate-config/files/swupdate.cfg#L8))
+and its recipe leaves `SWUPDATE_SIGNING` empty
+([B: superbird-bsp-update.inc#L8](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-bsp-update/superbird-bsp-update.inc#L8)).
+The `sw-description` carries no hash of the two images either, so only the archive's own
+checksums catch a damaged file. SWUpdate listens on two Unix sockets in `/tmp`, and
+meta-swupdate's socket unit sets no mode
+([S: swupdate.socket.tmpl#L6-L8](https://github.com/sbabic/meta-swupdate/blob/48b1bf09b565f9927d7b52d48703028ba6c29526/recipes-support/swupdate/swupdate/swupdate.socket.tmpl#L6-L8)),
+which with systemd means mode 0666: every local process could install a root filesystem.
+Our `sidething-swupdate-socket` drop-in sets them to 0600, so it takes root. SWUpdate's web
+server is not installed (no `swupdate-www` in the manifest), so nothing listens on the
+network.
+
+That is enough for a desk device whose only link is one USB cable. It is not enough to let
+anything other than root on the device start an update. Signed bundles would need: a key
+pair and somewhere safe to keep the private half, the public key in the image, SWUpdate
+rebuilt with signature checking (a `bbappend`; it changes only that package, not
+Chromium), and our own `sw-description` with hashes. Nocturne does this with its own
+key and files
+([N: nocturne-keys.bb](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/recipes-core/nocturne-keys/nocturne-keys.bb)).
+That is an owner decision and nothing here prepares it.
+
+**Still open.** How a `sidething-image` device gets a bundle at all: through `device-core`
+and the agent (which then needs signing, because the agent would be starting updates), or
+key-only SSH. And a health check that holds back the 60-second "good" mark until the kiosk
+is up.
 
 ## Build (Windows 11 with WSL2)
 
@@ -131,15 +278,15 @@ kas container, so no other Yocto host packages are needed.
    cd SideThing/image
    ```
 
-3. Build both images, from the `image/` folder (the kas files resolve `sources/` and our
+3. Build both images and both update bundles, from the `image/` folder (the kas files resolve `sources/` and our
    layer against the folder you run kas in):
 
    ```bash
    KAS_CONTAINER_ENGINE=podman ~/.local/bin/kas-container build kas/sidething.yml:kas/lowmem.yml
    ```
 
-   Leave out `:kas/lowmem.yml` on a machine with RAM to spare. To build one image, add
-   `--target sidething-image`.
+   Leave out `:kas/lowmem.yml` on a machine with RAM to spare. To build one thing, add
+   `--target sidething-image` (or `sidething-update`, which builds its image first).
 
 ### Where things go
 
@@ -161,7 +308,11 @@ project's public mirror and the Yocto Project's mirror, and uses its hash-equiva
 server. Chromium comes from there as a finished package, which is what keeps the build to
 minutes instead of many hours. That means trusting binaries built by that project, the same
 trust as flashing Nocturne. To build everything from source instead, add
-`:kas/from-source.yml` to the build command. It replaces the board layer's
+`:kas/from-source.yml` to the build command **and start from an empty build folder**. The
+kas file only stops new downloads: shared state already fetched into `build/sstate-cache/`
+is still used, so in a folder that has built before most of the image would still come from
+the mirror's binaries. Move `build/` away first, or point `KAS_BUILD_DIR` at a new folder
+inside the WSL filesystem. The kas file replaces the board layer's
 `cache-bridgething` and `hashequiv` blocks by name; a block with another name would leave
 the upstream settings in the config next to ours, and the upstream ones could win. Plan for
 a day and 100 GB free. Not run yet. (guess)
@@ -172,33 +323,47 @@ build:
 
 ```bash
 KAS_CONTAINER_ENGINE=podman ~/.local/bin/kas-container shell kas/sidething.yml:kas/lowmem.yml \
-  -c 'bitbake -n sidething-image sidething-dev-image' | grep 'do_compile)'
+  -c 'bitbake -n sidething-image sidething-dev-image sidething-update sidething-dev-update' | grep 'do_compile)'
 ```
 
 If `chromium-ozone-wayland` is in that list, stop: it would compile from source.
 
 ### Measured
 
-Both images, 2026-12-21, 4 threads, with the first build's cache already in place:
+2026-12-22, 4 threads, everything already in the local cache, both images and both bundles
+rebuilt after a recipe change: about 2 minutes. The first build with the mirror took
+12 min 24 s and left `build/` at 19 GB.
 
-| What | Value |
-| --- | --- |
-| Build time | 12 min 24 s |
-| Tasks | 6,152; 1,024 shared-state objects fetched from the mirror; 11 small recipes compiled (scripts and config, no Chromium) |
-| `build/` after | 19 GB (5.4 GB before): `sstate-cache/` 6.4 GB, `tmp/` 12 GB, `downloads/` 0.6 GB |
-| `sources/` | 450 MB |
-| Disk image (`.wic`) | 1.43 GB each (1,430,275,072 bytes), the same as the first image: the partition sizes are fixed |
-| Full zip | `sidething-image` 360 MB, `sidething-dev-image` 363 MB (the image without Chromium was 125 MB) |
-| Root filesystem, `sidething-image` | 448.6 MiB used of the 516 MiB slot (87%), 67.4 MiB free |
-| Root filesystem, `sidething-dev-image` | 452.4 MiB used (88%), 63.6 MiB free |
+| What | `sidething-image` | `sidething-dev-image` |
+| --- | --- | --- |
+| Disk image (`.wic`) | 1.43 GB (1,430,275,072 bytes) | the same: the partition sizes are fixed |
+| Full zip | 357 MB | 363 MB |
+| Root filesystem (`.ext4`) | 516 MiB, the whole slot | the same |
+| Free in the root filesystem | 96.3 MiB (24,641 blocks) | 87.8 MiB (22,468 blocks) |
+| Update bundle (`.swu`) | 608 MB | 608 MB |
 
 The biggest parts of the root filesystem are Chromium (176 MB, of which the `cast_shell`
 binary is 154 MB), the fonts the kiosk launcher depends on (41 MB), ICU data (32 MB) and
-Mesa (21 MB). About 65 MiB is left for `device-core` and the UI. If that gets tight, the
-filesystem wic builds still has a journal and 5% reserved blocks (26 MiB)
-that a read-only root does not need; Nocturne turns both off with its own partition layout
-file. Raising `SUPERBIRD_ROOT_PART_SIZE` also works but changes the partition table, so it
-needs a full flash.
+Mesa (21 MB).
+
+Where the free space came from. Before this change `sidething-image` had 67.4 MiB free, of
+which 25.8 MiB was held back for root. Leaving out the SSH server gave 4.5 MiB. The rest is
+the filesystem itself: a root that is never written needs no journal (16 MiB) and no blocks
+held back for root, and one inode per 16 KiB is still four times what the image uses
+(8,268 of 33,040), which gives back 8 MiB of inode tables. `e2fsck -fn` passes on the
+result.
+
+Nocturne gets the same from its own copy of the partition layout file
+([N: nocturne-mainline.wks.in#L7](https://github.com/usenocturne/nocturne/blob/fda77b69735f5be8c82d99898adacb749baa85ba/image/meta-nocturne/files/wic/nocturne-mainline.wks.in#L7)).
+We did not copy it. The board layer's layout file writes one variable straight after
+`--fstype=` on its two root lines
+([B: superbird-mainline.wks.in#L5-L7](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/files/wic/superbird-mainline.wks.in#L5-L7),
+[B: superbird.conf#L54](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/conf/distro/superbird.conf#L54)), so
+`sidething-image-base.inc` sets that variable to `ext4 --mkfs-extraopts='…'`. It is a trick,
+it depends on that one line of the board layer, and the build shows the result in
+`<image>-superbird-mainline.wks`. Every partition starts where it did and is as big as it was. If the board layer changes that line, we write our own layout file.
+Raising `SUPERBIRD_ROOT_PART_SIZE` also makes room but changes the partition table, so it
+needs a full flash and makes old update bundles unusable.
 
 A build without the mirror takes far longer and far more space. The WSL disk lives on `C:`
 by default and does not shrink by itself when files are deleted; `build/tmp/` can be
@@ -215,7 +380,17 @@ In `build/tmp/deploy/images/superbird/`, for each image (`sidething-image`,
 - `<image>-superbird-flashthing.zip`: the full image for `flashthing-cli`. It holds
   `superbird-boot.bin` (2 MiB), `superbird.wic` (1.43 GB) and `meta.json`, the list of
   flash steps.
-- `<image>-superbird-flashthing-env-only.zip`: rewrites only the `env` partition.
+- `<image>-superbird.ext4`: the root filesystem alone, one slot big. The update bundle
+  carries it; it is not flashed by itself.
+- `sidething-update-superbird.swu` and `sidething-dev-update-superbird.swu`: the update
+  bundles (see Updates).
+- `<image>-superbird-flashthing-env-only.zip`: the board layer's class always makes this.
+  **We do not use it.** It writes a small FAT image to a block number worked out from this
+  build's partition table, and nothing checks what is at that block on the device
+  ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)).
+  It is only right on a device that already runs an image with exactly this partition
+  layout; on stock firmware or the Debian kiosk it would overwrite part of something else.
+  It also resets the slot choice to `a`.
 
 The file names without a timestamp are links to the newest build.
 
@@ -242,8 +417,28 @@ stays recoverable (#25). AGENTS.md rule 2 still applies: the flash needs the own
 everything it overwrites must be restorable from checked copies. Steps 2 and 3 above are not
 done yet, so the full zip must not be flashed yet.
 
-Not verified on hardware yet: that these images boot, that the kiosk shows the page, that
-touch reaches it, that SSH answers over USB, the boot time, and the way back. (guess)
+**A known problem with the full zip as built.** Its `meta.json` marks the disk image step
+`sparse: true`; the board layer's class hard-codes that
+([B: mainline-flashthing.bbclass#L91](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L91)).
+[flashthing issue #5](https://github.com/JoeyEamigh/flashthing/issues/5) (open, one
+reporter, one device, macOS) describes what happened with an archive the same size as ours:
+flashthing 0.6.0 wrote `boot0` and `boot1`, started one erase of the whole image range,
+timed out after 10 seconds, and exited with status 0. At that point the device has the new
+bootloader and a partly erased user area, so it does not boot, but burn mode still worked
+and a second flash succeeded. The reporter's way through was to unpack the zip, change only
+that one field to `false`, and give `flashthing-cli` the folder; the write then took about
+four minutes.
 
-Not done yet for #26: `device-core` in the image (waits on #28), the dev sync mode, locking
-down the root login, and an update that keeps `data`.
+We do not change the zip in the build: a flash archive that differs from the board layer's
+is the owner's call, not a build script's. Before the first flash, decide between (a) trying
+the zip as it is, knowing the failure above leaves the device needing a second flash from
+burn mode, and (b) unpacking it and setting `sparse` to `false` by hand, after checking that
+the three other files still match the zip. Either way, do not trust the exit status: read
+the log to the last line. Whether the same timeout happens on Windows is not known. (guess)
+
+Not verified on hardware yet: that these images boot, that the kiosk shows the page, that
+touch reaches it, that SSH answers over USB on the dev image, that `sidething-image` brings its USB link up
+without ADB, that an update installs and rolls back, the boot time, and the way back. (guess)
+
+Not done yet for #26: `device-core` in the image (waits on #28), the dev sync mode, a way
+to deliver updates to `sidething-image`, and signed updates if the owner wants them.

@@ -14,13 +14,16 @@ How to build and flash, and what survives a flash: [../README.md](../README.md).
 | Path | What it does |
 | --- | --- |
 | `conf/distro/sidething.conf` | The `sidething` distro: `superbird.conf` plus our hostname, USB names, kiosk URL and state directory |
-| `recipes-core/images/sidething-image-base.inc` | Shared image settings: package list, read-only ext4 root, partition layout, the flashthing zip |
-| `recipes-core/images/sidething-image.bb` | The image that boots into the kiosk |
-| `recipes-core/images/sidething-dev-image.bb` | The same plus SSH root login and `packagegroup-sidething-dev` |
-| `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, our page and state directory |
+| `recipes-core/images/sidething-image-base.inc` | Shared image settings: package list, read-only ext4 root and its mkfs options, partition layout, the flashthing zip |
+| `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, the SSH advert and `adbd`, and fails the build if any open login is left |
+| `recipes-core/images/sidething-dev-image.bb` | The same root plus SSH and ADB as root with no password, and `packagegroup-sidething-dev` |
+| `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, the updater script, our page and state directory |
 | `recipes-core/packagegroups/packagegroup-sidething-dev.bb` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`. Why each: `rsync` for the coming dev sync mode, `evtest` to read dial, button and touch events (#3), the rest to measure memory and debug |
 | `recipes-sidething/sidething-placeholder-ui/` | The static 800x480 page the kiosk opens until `device-core` serves the real UI (#28) |
-| `recipes-sidething/sidething-state-dirs/` | A `tmpfiles.d` entry that creates `/var/lib/sidething` (mode 0700) on the data partition |
+| `recipes-sidething/sidething-state-dirs/` | A unit, ordered after the data partition's mount, that creates `/var/lib/sidething` (mode 0700) |
+| `recipes-sidething/sidething-update/` | `sidething-update` and `sidething-dev-update`: A/B update bundles (`.swu`). They `require` the board layer's `superbird-bsp-update.inc` and only name the image |
+| `recipes-sidething/sidething-usb-ncm/` | Only in `sidething-image`: removes the ADB function from the board layer's USB gadget and binds it, which `adbd`'s unit does elsewhere. Depends on the board layer's names `c.1` and `ffs.adb` (guess: not run on a device) |
+| `recipes-sidething/sidething-swupdate-socket/` | A drop-in that makes SWUpdate's two control sockets mode 0600 instead of systemd's default 0666 |
 
 ## Settings
 
@@ -35,16 +38,32 @@ Set in `conf/distro/sidething.conf`:
 | `SIDETHING_PLACEHOLDER_DIR` | `/usr/share/sidething/placeholder` | `sidething-placeholder-ui` |
 | `SIDETHING_STATE_DIR` | `/var/lib/sidething` | `sidething-state-dirs`; `device-core` will read its config and token here |
 
+Set in `recipes-core/images/sidething-image-base.inc`:
+
+| Variable | Value | Why |
+| --- | --- | --- |
+| `SIDETHING_ROOT_MKFS_OPTS` | `-i 16384 -m 0 -O ^has_journal` | a read-only root needs no journal and no reserved blocks; used for both the disk image's slots and the `.ext4` |
+| `SUPERBIRD_WKS_ROOTFS_FSTYPE` | `ext4 --mkfs-extraopts='-F …'` | the board layer's variable for the root type; we use it to hand wic the options above without copying the layout file. A trick: see [../README.md](../README.md), Measured |
+| `IMAGE_ROOTFS_SIZE`, `IMAGE_ROOTFS_MAXSIZE` | the slot size | the `.ext4` is one slot big and the build fails if the files outgrow it |
+
 Everything else (partition sizes, Chromium build options, boot policy) is inherited from
 `superbird.conf` unchanged, which is also what lets the build reuse the board layer's
-prebuilt shared state instead of compiling Chromium.
+prebuilt shared state instead of compiling Chromium. The layer now also depends on
+meta-swupdate, for the class that packs the bundles; the board layer's kas file already
+pulls it in at a pinned commit.
 
 ## Adding to it
 
 - A new recipe goes under `recipes-sidething/<name>/`. Add its package to
   `packagegroup-sidething-core` (or `-dev`), not to the image recipes.
 - `device-core` (#28) will be a Rust recipe here plus a systemd unit; the kiosk URL then
-  changes from the placeholder file to its local address.
+  changes from the placeholder file to its local address. Its unit needs
+  `RequiresMountsFor=/var/lib/sidething` and `After=sidething-state-dirs.service`.
+- Anything that opens a login or a shell goes in `sidething-dev-image.bb` only. The check
+  in `sidething-image.bb` knows about empty passwords, SSH servers, `adbd` and console
+  autologin; teach it about any new door.
+- A new image needs its own two-line recipe in `recipes-sidething/sidething-update/` to get
+  an update bundle.
 - If a file is ever adapted from Nocturne's `meta-nocturne`, keep its `COPYING.MIT` notice
   next to it. Never copy from yocto-superbird: it has no licence file
   ([flash-licences.md](../../docs/research/flash-licences.md)).
