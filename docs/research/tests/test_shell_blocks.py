@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import wayback as w
+from shellwords import commands
 
 NEEDED = ("bash", "cmp", "sha256sum", "wc", "cut", "mkdir")
 if sys.platform != "linux":
@@ -77,7 +78,7 @@ def make_device(folder, boot, end, size):
     if size > end:
         stamp(folder / "mmcblk0", end, size - end, "user")
     for name in ("mmcblk0boot0", "mmcblk0boot1"):
-        stamp(folder / name, 0, boot, "boot")
+        stamp(folder / name, 0, boot, name)  # not the same bytes, so a swap shows
     return folder
 
 
@@ -401,7 +402,7 @@ class FirstStage(Shell):
         self.dump, self.ours = self.cwd / "bootloader.dump", self.cwd / "superbird-boot.bin"
         self.dump.write_bytes(source[512:512 + (2 << 20)])
         self.ours.write_bytes(image[:512 + 65536] + b"our bundle".ljust((2 << 20) - 66048, b"\0"))
-        self.boot0 = folder / "boot0.raw"
+        self.boot0, self.user = folder / "boot0.raw", folder / "user-start.raw"
 
     def check(self, boot):
         body = fill(w.block("first_stage"), boot=boot)
@@ -450,10 +451,54 @@ class FirstStage(Shell):
         self.assertEqual(done.returncode, 0, done.text)
         self.assertIn("first stage in boot0: DIFFERENT. Go on only if the boot selection was read as boot1", done.lines)
 
+    def test_boot0_first_stage_edges(self):
+        """All 65,536 bytes count, and nothing after them."""
+        for offset, same in ((511, True), (512, False), (512 + 65535, False), (512 + 65536, True)):
+            with self.subTest(offset):
+                self.prepare(8192, "boot1")
+                change(self.boot0, offset)
+                done = self.check(8192)
+                self.assertEqual(done.returncode, 0, done.text)
+                self.assertEqual("first stage in boot0: the same" in done.lines, same)
+
     def test_dump_that_matches_no_area_stops(self):
+        for boot, source in ((8192, "boot1"), (4096, "user")):
+            for offset in (65536, -1):
+                with self.subTest(boot=boot, offset=offset):
+                    self.prepare(boot, source)
+                    change(self.dump, offset)
+                    self.assertStopped(self.check(boot))
+
+    def test_user_area_with_another_first_stage_stops(self):
+        """2 MiB part: the dump is the user area, but boot1 differs in the last byte."""
+        self.prepare(4096, "user")
+        change(self.user, 512 + 65535)
+        change(self.dump, 65535)
+        self.assertEqual(self.user.read_bytes()[512:512 + (2 << 20)], self.dump.read_bytes())
+        self.assertStopped(self.check(4096))
+
+    def test_short_files(self):
+        def cut(path, length):
+            path.write_bytes(path.read_bytes()[:length])  # prepare() made it, nothing is linked
+
+        for boot, source, name, length in (
+            (8192, "boot1", "dump", (2 << 20) - 1), (4096, "user", "dump", (2 << 20) - 1),
+            (8192, "boot1", "dump", 65535), (8192, "boot1", "ours", 512 + 65535),
+            (4096, "user", "user", 512 + (2 << 20) - 1),
+        ):
+            with self.subTest(name=name, boot=boot, length=length):
+                self.prepare(boot, source)
+                cut(getattr(self, name), length)
+                self.assertStopped(self.check(boot))
+        # The one gap, named in the README: all copies alike on a 2 MiB part.
+        self.prepare(4096, "user", same=True)
+        cut(self.dump, (2 << 20) - 512)
+        self.assertIn("FIRST STAGE CHECKED", self.check(4096).text)
+        cut(self.dump, (2 << 20) - 513)
+        self.assertStopped(self.check(4096))
         self.prepare(8192, "boot1")
-        change(self.dump, -1)
-        self.assertStopped(self.check(8192))
+        cut(self.boot0, 512 + 65535)
+        self.assertIn("first stage in boot0: DIFFERENT", self.check(8192).text)
 
     def test_missing_files_and_placeholders(self):
         self.prepare(8192, "boot1")
@@ -467,47 +512,109 @@ class Static(unittest.TestCase):
     """What the blocks could do to the device, read without running them."""
 
     # Every command that may be sent to the device. Anything else fails, whatever it is.
-    ALLOWED = {
-        "true",
-        "ls -l /dev/mmcblk*",
-        "cat /sys/block/mmcblk0boot0/size",
-        "cat /sys/block/mmcblk0boot1/size",
-        "cat /sys/block/mmcblk0/size",
-        "cat /sys/block/mmcblk0/device/name",
-        "sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4",
-        "sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4 | sha256sum",
-        "sudo -n sh -c 'cat /sys/kernel/debug/mmc*/mmc*/ext_csd'",
+    REMOTE = {
+        "login": ["true"],
+        "sizes": ['"ls -l /dev/mmcblk*"', '"cat /sys/block/mmcblk0boot0/size"', '"cat /sys/block/mmcblk0boot1/size"',
+                  '"cat /sys/block/mmcblk0/size"', '"cat /sys/block/mmcblk0/device/name"'],
+        "capture": ['"$1"'],  # inside run(); what run() gets is RUN
+        "ext_csd": ["\"sudo -n sh -c 'cat /sys/kernel/debug/mmc*/mmc*/ext_csd'\""],
+        "compare": [],
+        "first_stage": [],
+    }
+    RUN = ['"sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4"',
+           '"sudo -n dd if=/dev/$2 bs=512 skip=$3 count=$4 | sha256sum"']
+    # Every command word on the PC side, whether its branch is ever taken or not.
+    LOCAL = {
+        "login": {"ssh-copy-id", "ssh", "echo"},
+        "sizes": {"export", "ssh"},
+        "capture": {"set", "trap", "[", "echo", ":", "mkdir", "cd", "ssh", "run", "sha256sum", "wc", "exit", "grab"},
+        "ext_csd": {"ssh", "cut"},
+        "compare": {"set", "trap", "[", "echo", "for", "wc", "exit", "sizes", "cmp", "cd", "sha256sum", "piece", "check"},
+        "first_stage": {"set", "trap", "[", "echo", "cmp"},
+    }
+    # Names a block may set. PATH, for one, would change what every word above means.
+    NAMES = {
+        "login": {"port", "dev"},
+        "sizes": set(),
+        "capture": {"boot", "end", "size", "there", "here", "bytes"},
+        "ext_csd": set(),
+        "compare": {"boot", "end", "size", "A", "B", "n", "bytes"},
+        "first_stage": {"boot", "dump", "ours", "n", "found"},
+    }
+    # Commands that make, enter or set something: the whole command is fixed.
+    WHOLE = {
+        "login": {'ssh-copy-id -p "$port" "$dev"'},
+        "sizes": {"export MSYS_NO_PATHCONV=1"},
+        "capture": {"set -euC -o pipefail", "mkdir raw-method-b", "cd raw-method-b",
+                    """trap '[ $? -eq 0 ] || echo "STOPPED: this capture is not usable"' EXIT"""},
+        "ext_csd": set(),
+        "compare": {"set -eu -o pipefail", 'cd "$B"', 'set -- "$d"/*.raw',
+                    """trap '[ $? -eq 0 ] || echo "STOP: do not flash"' EXIT"""},
+        "first_stage": {"set -eu", """trap '[ $? -eq 0 ] || echo "STOP: do not flash"' EXIT"""},
     }
 
-    def test_only_known_reads_reach_the_device(self):
-        sent, calls = [], 0
-        for name in w.SHELL:
-            body = w.block(name).replace('run() { ssh -n -o BatchMode=yes -p "$port" "$dev" "$1"; }', "")
-            calls += len(re.findall(r"\b(?:ssh|run) ", body))
-            sent += re.findall(r'\bssh -n (?:-o BatchMode=yes )?-p "\$port" "\$dev" (?:"([^"]*)"|(true)\b)', body)
-        sent = [a or b for a, b in sent]
-        sent += re.findall(r'\brun "([^"]*)"', w.block("capture"))
-        self.assertEqual(len(sent), calls, "an ssh or run call has a form this test does not know")
-        self.assertEqual(set(sent), self.ALLOWED)
-        for command in sent:
-            self.assertNotRegex(command, r">|\btee\b|\bof=|;|&")
+    @staticmethod
+    def parsed(name):
+        body = w.block(name)
+        for placeholder in ("<port>", "<user>@<device>", *EDIT.values(), "<backup>", "<our folder>"):
+            body = body.replace(placeholder, "1")
+        return commands(body)
 
-    def test_no_writing_words_in_any_block(self):
-        banned = re.compile(r"\bof=|\bmmc (?:write|erase)|\berase\b|fw_setenv|setenv|saveenv|flashthing|fastboot|"
-                            r"\bstore\b|\befuse\b|\btee\b|mkfs|blkdiscard|\bscp\b|\brm\b|ext_csd \d|ssh[^\n]* -t\b")
-        for language, body in w.fenced_blocks():
-            if language != "json":
-                self.assertIsNone(banned.search(body), body)
+    def test_the_reader_sees_hidden_commands(self):
+        """The checks below are worth what shellwords.py finds, so try it on hard cases."""
+        for text, want in (
+            ("if false; then rsync a b; fi", ["false", "rsync"]),
+            ('x=$(wipefs a) y="$(sgdisk b)"', ["wipefs", "sgdisk"]),
+            ('[ 1 ] || (cd a && $s "$dev" b)', ["[", "cd", "$s"]),
+            ('f() { "sftp" a; }; f  # cp a b', ['"sftp"', "f"]),
+            ("a | cp b c", ["a", "cp"]),
+            ("X=1 cp b c", ["cp"]),
+            ("while ! cp a b; do c; done", ["cp", "c"]),
+        ):
+            with self.subTest(text):
+                self.assertEqual([c.words[0] for c in commands(text) if c.words], want)
+        for text in ("`cp a b`", "cat <<E", "cp a b &", "a >(cp b)", "a 2>b", "c\\p a b"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                commands(text)
+
+    def test_only_known_commands_on_the_pc(self):
+        for name in w.SHELL:
+            with self.subTest(name):
+                found = self.parsed(name)
+                self.assertEqual({c.words[0] for c in found if c.words}, self.LOCAL[name])
+                self.assertEqual({a.split("=")[0] for c in found for a in c.assigned}, self.NAMES[name])
+                whole = {" ".join(c.words) for c in found
+                         if c.words and c.words[0] in ("set", "trap", "mkdir", "cd", "export", "ssh-copy-id")}
+                self.assertEqual(whole, self.WHOLE[name])
+
+    def test_only_known_reads_reach_the_device(self):
+        for name in w.SHELL:
+            with self.subTest(name):
+                found = self.parsed(name)
+                sent = []
+                for command in found:
+                    if command.words[:1] == ("ssh",):
+                        words = " ".join(command.words[:-1])
+                        self.assertRegex(words, r'^ssh -n (-o BatchMode=yes )?-p "\$port" "\$dev"$')
+                        sent.append(command.words[-1])
+                self.assertEqual(sent, self.REMOTE[name])
+                run = [c.words[1:] for c in found if c.words[:1] == ("run",)]
+                self.assertEqual(run, [(x,) for x in self.RUN] if name == "capture" else [])
+
+    def test_redirects(self):
+        """The one file each copy goes to and the manifest; no device, no other file."""
+        got = {name: [r for c in self.parsed(name) for r in c.redirects] for name in w.SHELL}
+        want = {name: [] for name in w.SHELL}
+        want["capture"] = [(">", '"$1"'), ("<", '"$1"'), (">", "SHA256SUMS")]
+        want["compare"] = [("<", '"$d/$1"')]
+        self.assertEqual(got, want)
 
     def test_every_dd_reads(self):
         found = [line for _, body in w.fenced_blocks() for line in body.splitlines() if re.search(r"\bdd\b", line)]
         self.assertEqual(len(found), 2)
         for line in found:
             self.assertRegex(line, r"\bdd if=/dev/\S+ bs=512 skip=\S+ count=\S+")
-
-    def test_local_redirects_never_name_a_device(self):
-        targets = [t for name in w.SHELL for t in re.findall(r"[^<\d]> ?(\S+)", re.sub(r"<[^<>\n]*>", "", w.block(name)))]
-        self.assertEqual(sorted(targets), sorted(['"$1"', "SHA256SUMS"]))
+            self.assertNotIn("of=", line)
 
     def test_stop_switches_are_on(self):
         self.assertIn("\nset -euC -o pipefail\n", w.block("capture"))
