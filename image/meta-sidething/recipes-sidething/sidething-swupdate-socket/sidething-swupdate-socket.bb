@@ -1,16 +1,18 @@
 SUMMARY = "Keep SWUpdate's control sockets to root"
-DESCRIPTION = "meta-swupdate's socket unit sets no mode, so systemd creates \
-both sockets world-writable, and the board layer's SWUpdate accepts unsigned \
-bundles. Any local process could then install a root filesystem. This \
-drop-in makes the sockets root-only; superbird-ota runs as root and is not \
-affected."
+DESCRIPTION = "The board layer's runtime packagegroup installs SWUpdate, \
+which accepts unsigned bundles. meta-swupdate's socket unit sets no mode, so \
+systemd creates both sockets world-writable, and any local process could \
+install a root filesystem. This drop-in makes the sockets root-only. Side \
+Thing ships no update path yet; this only closes the door the board layer \
+leaves open."
 LICENSE = "GPL-3.0-only"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 
 SRC_URI = "file://root-only.conf"
 S = "${UNPACKDIR}"
 
-inherit allarch
+# Not allarch: it depends at run time on swupdate, which is built for the
+# target, so the package takes the target's architecture as well.
 
 do_install() {
     install -d ${D}${systemd_system_unitdir}/swupdate.socket.d

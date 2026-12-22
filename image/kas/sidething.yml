@@ -17,11 +17,10 @@ header:
 distro: sidething
 machine: superbird
 
+# The dev image first: it is the one to flash first (see image/README.md).
 target:
-  - sidething-image
   - sidething-dev-image
-  - sidething-update
-  - sidething-dev-update
+  - sidething-image
 
 repos:
   yocto-superbird:
