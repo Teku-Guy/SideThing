@@ -18,7 +18,8 @@ distro: sidething
 machine: superbird
 
 target:
-  - superbird-bsp-image
+  - sidething-image
+  - sidething-dev-image
 
 repos:
   yocto-superbird:

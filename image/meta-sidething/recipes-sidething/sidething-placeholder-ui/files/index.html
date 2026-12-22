@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Side Thing placeholder page. Shown by the kiosk until device-core serves
+     the real UI (#28). Self-contained: no network, no external files. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800, height=480, initial-scale=1, user-scalable=no">
+<title>Side Thing</title>
+<style>
+  html, body {
+    width: 800px; height: 480px; margin: 0; overflow: hidden;
+    background: #101418; color: #e8edf2;
+    font-family: system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  main {
+    width: 800px; height: 480px; box-sizing: border-box; padding: 28px 36px;
+    display: grid; grid-template-rows: auto 1fr auto;
+  }
+  h1 { margin: 0; font-size: 44px; font-weight: 600; letter-spacing: 0.5px; }
+  h1 span { color: #4fd1a5; }
+  #clock {
+    align-self: center; justify-self: center;
+    font-size: 132px; font-weight: 300; font-variant-numeric: tabular-nums;
+  }
+  footer {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 20px; color: #8a96a3;
+  }
+  #touch { color: #e8edf2; }
+  /* corner marks: all four must be visible if the page fills the panel */
+  .corner { position: absolute; width: 14px; height: 14px; background: #4fd1a5; }
+  .tl { left: 0; top: 0; } .tr { right: 0; top: 0; }
+  .bl { left: 0; bottom: 0; } .br { right: 0; bottom: 0; }
+</style>
+</head>
+<body>
+<div class="corner tl"></div><div class="corner tr"></div>
+<div class="corner bl"></div><div class="corner br"></div>
+<main>
+  <h1>Side <span>Thing</span></h1>
+  <div id="clock">--:--:--</div>
+  <footer>
+    <span>Placeholder page. The real UI is on its way.</span>
+    <span id="touch">Touch the screen</span>
+  </footer>
+</main>
+<script>
+  // A running clock shows that JavaScript works; the device has no clock
+  // battery, so the time itself is wrong until the PC agent sets it.
+  var clock = document.getElementById('clock');
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function tick() {
+    var t = new Date();
+    clock.textContent = pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds());
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  // Touch test: count presses and show where the last one landed.
+  var touch = document.getElementById('touch');
+  var presses = 0;
+  document.addEventListener('pointerdown', function (e) {
+    presses += 1;
+    touch.textContent = 'Touch ' + presses + ' at ' + Math.round(e.clientX) + ', ' + Math.round(e.clientY);
+  });
+</script>
+</body>
+</html>
