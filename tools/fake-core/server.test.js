@@ -304,13 +304,15 @@ test("9: the most recent switch wins for every page, open or reconnecting", asyn
   assert.equal(await profile(other), "default");
 
   // A switch reaches both open pages at once, whatever they chose.
-  first.frames.length = 0;
-  other.frames.length = 0;
   await fetch(`http://${host}/_fake/state?set=offline`);
   for (const link of [first, other]) {
-    assert.equal(await profile(link), "default");
-    await sleep(50);
-    assert.deepEqual(types(link.frames), ["deck.layout", "pomodoro.state"]);
+    // Only hello and a switch send deck.layout, so the second one marks the switch.
+    // Nothing after it may be agent data, whenever a once-a-second repeat lands.
+    await link.until(() => link.frames.filter((f) => f.type === "deck.layout").length === 2);
+    await sleep(1100);
+    const after = link.frames.slice(link.frames.findLastIndex((f) => f.type === "deck.layout"));
+    assert.equal(after[0].payload.profile, "default");
+    assert.deepEqual(types(after), ["deck.layout", "pomodoro.state"]);
   }
   // And the old choice does not come back when that page reconnects.
   const again = await ui(host, { cookie });
@@ -354,4 +356,88 @@ test("11: a frame before hello gets an error and is not acted on", async (t) => 
 
 test("13: the key help lists every key", () => {
   assert.equal(KEY_HELP, "1 normal, 2 empty, 3 offline, 4 core-offline, d dial turn, s settings press, q quit");
+});
+
+// ---- Second review ----
+
+test("cross-site requests without Origin are refused; plain ones still work", async (t) => {
+  const { core, port } = await start(t, "normal");
+  const crossSite = { "sec-fetch-site": "cross-site" };
+  assert.equal(await get(port, "/_fake/state?set=empty", crossSite), 403);
+  assert.equal(await get(port, "/_fake/send?fixture=input-event-dial-turn", crossSite), 403);
+  assert.equal(await get(port, "/ws", { ...UPGRADE, ...crossSite }), 403);
+  assert.equal(core.state, "normal");
+  for (const site of ["same-origin", "none"]) {
+    assert.equal(await get(port, "/_fake/state", { "sec-fetch-site": site }), 200, site);
+    assert.equal(await get(port, "/ws", { ...UPGRADE, "sec-fetch-site": site }), 101, site);
+  }
+  assert.equal(await get(port, "/_fake/state"), 200);
+  assert.equal(await get(port, "/ws", UPGRADE), 101);
+});
+
+test("a frame that breaks the envelope rules gets an error and is not acted on", async (t) => {
+  const { host } = await start(t, "normal");
+  const link = await ui(host);
+  await link.until((f) => f.type === "media.state");
+  const good = { v: 0, type: "pomodoro.command", ts: 1766140000141, from: "ui", payload: { command: "reset" } };
+  const bad = {
+    "ts is a float": { ts: 1.5 },
+    "ts is a string": { ts: "1766140000141" },
+    "ts is negative": { ts: -1 },
+    "ts is missing": { ts: undefined },
+    "from is the device": { from: "device" },
+    "from is an agent": { from: "agent:desktop" },
+    "from is missing": { from: undefined },
+    "payload is an array": { payload: [] },
+    "payload is null": { payload: null },
+    "re is a number": { re: 5 },
+    "another version": { v: 1 },
+    "an unknown top-level field": { extra: true },
+  };
+  for (const [name, change] of Object.entries(bad)) {
+    const id = `bad ${name}`;
+    link.ws.send(JSON.stringify({ ...good, id, ...change }));
+    assert.equal((await link.until((f) => f.re === id)).type, "error", name);
+  }
+  link.ws.send("[]");
+  link.ws.send("null");
+  await link.until(() => link.frames.filter((f) => f.type === "error").length === Object.keys(bad).length + 2);
+  // None of the resets ran: the timer never went idle.
+  assert.deepEqual(link.frames.filter((f) => f.type === "pomodoro.state" && f.payload.phase === "idle"), []);
+  // A frame that keeps every rule, with the optional `re`, still works.
+  link.ws.send(JSON.stringify({ ...good, id: "good", re: "x" }));
+  await link.until((f) => f.type === "pomodoro.state" && f.payload.phase === "idle");
+});
+
+test("a bad port gives one line and no stack trace", async () => {
+  for (const port of ["70000", "-1", "1.5", "abc"]) {
+    const { code, stderr } = await new Promise((resolve) => {
+      execFile(process.execPath, [path.join(__dirname, "server.js"), "--port", port], { timeout: 10000 }, (err, stdout, stderr) =>
+        resolve({ code: err ? err.code : 0, stderr }));
+    });
+    assert.equal(code, 2, port);
+    assert.match(stderr, /0 to 65535/, port);
+    assert.equal(stderr.trim().split("\n").length, 1, stderr);
+  }
+});
+
+test("a page that stops reading is dropped instead of queued for without end", async (t) => {
+  const { core, port } = await start(t, "normal");
+  const socket = net.connect(port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  socket.pause(); // never read
+  socket.write(Buffer.concat([Buffer.from(HANDSHAKE), helloFrame()]));
+  for (let i = 0; i < 100 && core.connections.size === 0; i += 1) await sleep(10);
+  assert.equal(core.connections.size, 1);
+  const [conn] = core.connections;
+  let most = 0;
+  // Up to about 250 MB of frames: far more than the kernel will hold for a stalled reader.
+  for (let batch = 0; batch < 500 && core.connections.size > 0; batch += 1) {
+    for (let i = 0; i < 1000; i += 1) core.sendFixture("stats-snapshot-full");
+    most = Math.max(most, conn.socket.writableLength);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(core.connections.size, 0);
+  assert.ok(most < 4 << 20, `queue reached ${most} bytes`);
 });

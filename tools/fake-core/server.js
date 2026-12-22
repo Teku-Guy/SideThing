@@ -15,6 +15,8 @@ const FIXTURE_DIR = path.join(ROOT, "protocol", "fixtures", "valid");
 const COOKIE = "fake_core_state";
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_FRAME = 1 << 20;
+const MAX_QUEUED = 1 << 20; // bytes waiting for a page that has stopped reading
+const ENVELOPE_FIELDS = new Set(["v", "type", "id", "re", "ts", "from", "payload"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 // What the core sends in each state. An entry is a fixture name from
@@ -56,9 +58,22 @@ const KEY_HELP = [
 // Own keys only: "constructor" and the like are not states.
 const isState = (name) => typeof name === "string" && Object.hasOwn(STATES, name);
 
-// A request from a web page carries Origin. Only pages served from this machine may
-// open the link or use the control URLs; tools that send no Origin are let through.
+// The envelope rules of messages.schema.json and protocol/SPEC.md, for a frame from the
+// UI. The type is not checked: an unknown one is ignored later, as PROTOCOL.md says.
+function validEnvelope(msg) {
+  return msg !== null && typeof msg === "object" && !Array.isArray(msg) &&
+    Object.keys(msg).every((field) => ENVELOPE_FIELDS.has(field)) &&
+    msg.v === 0 && typeof msg.type === "string" && typeof msg.id === "string" &&
+    (msg.re === undefined || typeof msg.re === "string") &&
+    Number.isInteger(msg.ts) && msg.ts >= 0 && msg.from === "ui" &&
+    msg.payload !== null && typeof msg.payload === "object" && !Array.isArray(msg.payload);
+}
+
+// Refuses a request that a browser marks as coming from another site: by Origin when
+// it sends one, and by Sec-Fetch-Site for the requests that carry no Origin, such as
+// an <img>. A request with neither header (curl, a script) is let through.
 function originAllowed(req) {
+  if (req.headers["sec-fetch-site"] === "cross-site") return false;
   const origin = req.headers.origin;
   if (origin === undefined) return true;
   try {
@@ -67,6 +82,7 @@ function originAllowed(req) {
     return false;
   }
 }
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -189,6 +205,13 @@ class Connection {
   send(frame, re) {
     if (this.dead || this.socket.destroyed) return;
     this.socket.write(encodeFrame(0x1, Buffer.from(JSON.stringify(fresh(frame, re)))));
+    // A page that stopped reading must not make the queue grow without end.
+    if (this.socket.writableLength > MAX_QUEUED) {
+      this.log("closing link: the page is not reading");
+      this.dead = true;
+      clearInterval(this.timer);
+      this.socket.destroy();
+    }
   }
 
   sendAll() {
@@ -241,9 +264,7 @@ class Connection {
     } catch {
       msg = null;
     }
-    const ok = msg && typeof msg === "object" && msg.v === 0 && typeof msg.type === "string" &&
-      typeof msg.id === "string" && msg.payload && typeof msg.payload === "object";
-    if (!ok) {
+    if (!validEnvelope(msg)) {
       this.log("ui -> bad frame");
       const re = msg && typeof msg.id === "string" ? msg.id : undefined;
       return this.send(fixture("error-minimal"), re);
@@ -460,21 +481,29 @@ function main() {
   };
   const port = Number(arg("--port", "8765"));
   const state = arg("--state", "normal");
-  if (args.includes("--help") || !isState(state) || !Number.isInteger(port)) {
-    console.log(`usage: node tools/fake-core/server.js [--port 8765] [--state ${Object.keys(STATES).join("|")}]`);
-    process.exit(args.includes("--help") ? 0 : 2);
+  const usage = `usage: node tools/fake-core/server.js [--port 8765] [--state ${Object.keys(STATES).join("|")}]`;
+  if (args.includes("--help")) {
+    console.log(usage);
+    process.exit(0);
+  }
+  if (!isState(state) || !Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error(`${usage} (the port is a whole number from 0 to 65535)`);
+    process.exit(2);
   }
 
   const log = (line) => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
   const core = createFakeCore({ state, log });
   core.server.on("error", (err) => {
-    if (err.code !== "EADDRINUSE") throw err;
-    console.error(`Port ${port} is already in use. Stop what holds it, or pick another with --port <n>.`);
+    console.error(
+      err.code === "EADDRINUSE"
+        ? `Port ${port} is already in use. Stop what holds it, or pick another with --port <n>.`
+        : `Cannot listen on port ${port} (${err.code || err.message}). Pick another with --port <n>.`,
+    );
     process.exit(1);
   });
   // Loopback only: this is a development tool and has no auth.
   core.server.listen(port, "127.0.0.1", () => {
-    console.log(`Fake core: http://localhost:${port}/?state=${state}`);
+    console.log(`Fake core: http://localhost:${core.server.address().port}/?state=${state}`);
     console.log(`Keys: ${KEY_HELP}`);
   });
 

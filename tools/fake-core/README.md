@@ -13,8 +13,9 @@ node tools/fake-core/server.js
 ```
 
 Then open `http://localhost:8765/?state=normal` in a browser window sized 800x480. `--port <n>` changes the port and
-`--state <name>` the state it starts in. It listens on loopback only, and a web page from any other origin is refused
-on `/ws` and `/_fake/*`.
+`--state <name>` the state it starts in. It listens on loopback only. On `/ws` and `/_fake/*` it refuses a request
+whose `Origin` is not this machine or whose `Sec-Fetch-Site` is `cross-site`, which is how browsers mark requests from
+other sites. A request with neither header is let through, so it is not a defence against other programs on the PC.
 
 ## States
 
@@ -48,7 +49,10 @@ Pick one in any of these ways. One rule covers them all: **the most recent switc
   `action_id` it gets the `error-payload-re` fixture instead.
 - In `offline`, `action.run` and `media.command` get no reply: an offline agent cannot answer, and `PROTOCOL.md`
   defines no reply from the core for a command it could not pass on. The server log says when this happens.
-- A frame that is not a v0 envelope: `error`. Any other type is ignored.
+- A frame that is not a v0 envelope from the UI: `error`, and it is not acted on. The rules are those of
+  `messages.schema.json`: `v` 0, text `type` and `id`, a whole `ts` of 0 or more, `from` exactly `ui`, an object
+  `payload`, an optional text `re`, and no other top-level field. Any type it does not know is ignored.
+- A page that stops reading is dropped once 1 MB is waiting for it.
 - A WebSocket protocol error (unmasked, split or binary frame, reserved bits, oversized control frame) closes the link.
 
 ## Owns
