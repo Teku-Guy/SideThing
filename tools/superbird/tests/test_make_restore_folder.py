@@ -161,6 +161,100 @@ class FourMibTest(MakeCase):
         self.assertCheckFails(self.check(boot=4096), "boot0.raw is %d bytes, expected %d" % (B(8192), B(4096)))
 
 
+class DeviceShapedTest(MakeCase):
+    """A unit shaped like the one device read so far: boot1 holds another bootloader than boot0,
+    the key area is zeros, and there is no tail gap. See fixtures.World, shape "read"."""
+
+    source_args = {"shape": "read"}
+    accept = {"--accept": "blank-key-area"}
+
+    def swap(self, folder):
+        boot0, boot1 = os.path.join(folder, "boot0.raw"), os.path.join(folder, "boot1.raw")
+        os.rename(boot0, boot0 + ".x")
+        os.rename(boot1, boot0)
+        os.rename(boot0 + ".x", boot1)
+
+    def test_the_empty_key_area_is_the_only_thing_to_accept(self):
+        self.assertRefused(self.build(), "not accepted (--accept blank-key-area was not given)")
+        out = self.assertBuilt(self.build(**self.accept))
+        self.assertIn("RECORDED: %s: boot0 and boot1 DIFFER" % self.b, out)
+
+    def test_each_boot_file_goes_back_to_its_own_partition_unchanged(self):
+        self.assertNotEqual(self.source.files["boot0.raw"], self.source.files["boot1.raw"])
+        out = self.assertBuilt(self.build(**self.accept))
+        self.assertEqual(fixtures.read(os.path.join(self.out, "meta.json")), SPEC_E1_META.encode("utf-8"))
+        for name in E1_FILES:
+            want = self.source.env if name == "env.dump" else self.source.files[name]
+            self.assertEqual(fixtures.read(os.path.join(self.out, name)), want, name)
+        steps = {s["value"]["data"]["filePath"]: s["value"].get("hwpart") for s in self.meta()["steps"]}
+        self.assertEqual((steps["boot0.raw"], steps["boot1.raw"]), (1, 2))
+        hashes = layout.read_manifest(self.out)
+        self.assertIn("writeBootPartition boot0.raw -> boot0 (hwpart 1), sectors 0 to 4095 (4096 sectors, 2.00 MiB), sha256 " + hashes["boot0.raw"], out)
+        self.assertIn("writeBootPartition boot1.raw -> boot1 (hwpart 2), sectors 0 to 4095 (4096 sectors, 2.00 MiB), sha256 " + hashes["boot1.raw"], out)
+        self.assertEqual(hashes["boot0.raw"], layout.sha256_file(os.path.join(self.b, "boot0.raw")))
+        self.assertEqual(hashes["boot1.raw"], layout.sha256_file(os.path.join(self.b, "boot1.raw")))
+        status, out = self.check(extra=["--capture", self.b, "--env-dump-sha256", layout.sha256_file(self.env)])
+        self.assertEqual(status, 0, out)
+        self.assertIn("boot0.raw and boot1.raw hold DIFFERENT bytes: each goes back to its own partition and to no other.", out)
+        self.assertIn("the raw files carry the hashes recorded in", out)
+
+    def test_boot_files_swapped_in_the_restore_folder(self):
+        self.assertBuilt(self.build(**self.accept))
+        self.swap(self.out)
+        self.assertCheckFails(self.check(), "boot0.raw does not match its hash", "boot1.raw does not match its hash")
+        # with the manifest rewritten to match, only the capture's recorded hashes can tell
+        fixtures.rehash(self.out)
+        status, out = self.check()
+        self.assertEqual(status, 0, out)
+        self.assertIn("Only --capture can tell whether the two were swapped.", out)
+        self.assertIn("were NOT compared with the hashes recorded in a capture", out)
+        self.assertCheckFails(
+            self.check(extra=["--capture", self.b]),
+            "boot0.raw does not have the hash recorded for it",
+            "boot1.raw does not have the hash recorded for it",
+        )
+
+    def test_boot_steps_swapped_in_meta_json(self):
+        self.assertBuilt(self.build(**self.accept))
+        swapped = SPEC_E1_META.replace('"hwpart": 1', '"hwpart": 9').replace('"hwpart": 2', '"hwpart": 1').replace('"hwpart": 9', '"hwpart": 2')
+        self.set_meta(swapped)
+        self.assertCheckFails(self.check(), "step 4: boot0.raw hwpart is 2, it must be 1", "step 5: boot1.raw hwpart is 1, it must be 2")
+        renamed = SPEC_E1_META.replace("boot0.raw", "bootX.raw").replace("boot1.raw", "boot0.raw").replace("bootX.raw", "boot1.raw")
+        self.set_meta(renamed)
+        self.assertCheckFails(self.check(), "(steps reordered or changed)")
+
+    def test_boot_files_swapped_in_one_capture_are_refused_at_build(self):
+        self.swap(self.b)
+        self.assertRefused(self.build(**self.accept), "boot0.raw does not match its hash", "boot1.raw does not match its hash")
+        fixtures.rehash(self.b)
+        self.assertRefused(self.build(**self.accept), "boot0.raw: first stage (64 KiB):", "boot1.raw: signed bundle and the rest:")
+
+    def test_one_boot_file_copied_over_the_other_is_refused(self):
+        self.assertBuilt(self.build(**self.accept))
+        shutil.copyfile(os.path.join(self.out, "boot0.raw"), os.path.join(self.out, "boot1.raw"))
+        fixtures.rehash(self.out)
+        status, out = self.check()
+        self.assertIn("boot0.raw and boot1.raw hold the same bytes", out)
+        self.assertCheckFails(self.check(extra=["--capture", self.b]), "boot1.raw does not have the hash recorded for it")
+
+    def test_no_tail_gap_in_the_summary_or_the_gaps_folder(self):
+        gaps = self.path("restore-gaps")
+        out = self.assertBuilt(self.build(**dict(self.accept, **{"--gaps-out": gaps})))
+        self.assertNotIn("gap-tail", out)
+        self.assertIn("step 15: writeUserArea gap-before-data.raw -> user area, sectors 3240112 to 3256495 (16384 sectors, 8.00 MiB)", out)
+        self.assertNotIn("step 16", out)
+        self.assertEqual(len([n for n in os.listdir(gaps) if n.startswith("gap-")]), 15)
+        sizes = ["--user-sectors", self.source.spec.user_sectors, "--end-sectors", self.source.spec.end_sectors]
+        status, out = run(tool, ["--check-gaps", gaps] + sizes)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(out.count(" -> user area"), 15)
+        self.assertNotIn("gap-tail", out)
+        # the same folder is not the gaps folder of a device with a tail
+        status, out = run(tool, ["--check-gaps", gaps, "--user-sectors", self.source.spec.user_sectors + 8, "--end-sectors", self.source.spec.end_sectors])
+        self.assertEqual(status, 1, out)
+        self.assertIn("gap-tail.raw is missing", out)
+
+
 class RefusalTest(MakeCase):
     def test_output_path_that_exists(self):
         os.mkdir(self.out)

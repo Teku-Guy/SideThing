@@ -257,6 +257,14 @@ def check_restore_folder(folder, boot_sectors, capture=None, env_sha256=None):
         return (problems, [])
     ours = layout.read_manifest(folder)
     env_name = layout.env_spec().name
+    boot0, boot1 = (spec.name for spec in layout.boot_specs(boot_sectors))
+    if ours[boot0] == ours[boot1]:
+        summary.append("%s and %s hold the same bytes" % (boot0, boot1))
+    else:
+        summary.append(
+            "%s and %s hold DIFFERENT bytes: each goes back to its own partition and to no other."
+            " Only --capture can tell whether the two were swapped." % (boot0, boot1)
+        )
     if env_sha256 is None:
         summary.append("env.dump was NOT compared with the hash recorded for the backup (no --env-dump-sha256)")
     elif ours[env_name] != env_sha256.strip().lower():
