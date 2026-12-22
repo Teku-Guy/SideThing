@@ -21,7 +21,8 @@ const BUTTON_MAP = {
 // Dev mode, and the device until the core reads /dev/input: what Chromium itself
 // receives, as input.event controls. On the Car Thing the buttons 1 to 4 send the keys
 // 1 to 4, the settings button sends `m`, the back button by the dial sends Escape and
-// the dial press sends Enter (recorded on the device, see docs/input-map.md). The
+// the dial press sends Enter (kernel codes recorded on the device, see docs/input-map.md;
+// that Chromium passes them on as these keys is a guess). The
 // protocol has no control for the back button yet, so it counts as `settings`.
 const KEYS = { 1: "b1", 2: "b2", 3: "b3", 4: "b4", Escape: "settings", m: "settings", Enter: "dial_press" };
 const HOLD_MS = 600; // a key held this long is a hold, not a press
