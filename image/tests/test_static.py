@@ -191,8 +191,10 @@ class UnitTest(unittest.TestCase):
         (self.dir / "swupdate.service").write_text("[Service]\nExecStart=/bin/true\n")
         (self.dir / "swupdate.socket").write_text("[Socket]\nListenStream=/tmp/sockinstctrl\n")
         (self.dir / "swupdate.socket.d").mkdir()
-        shutil.copy(LAYER / "recipes-sidething/sidething-swupdate-socket/files/root-only.conf",
-                    self.dir / "swupdate.socket.d")
+        # Not copy(): under /mnt/c every file has mode 777, which systemd reports.
+        drop_in = self.dir / "swupdate.socket.d/root-only.conf"
+        shutil.copyfile(LAYER / "recipes-sidething/sidething-swupdate-socket/files/root-only.conf", drop_in)
+        drop_in.chmod(0o644)
         self.assertEqual(self.complaints("swupdate.socket"), [])
 
     def test_a_wrong_unit_is_noticed(self):
