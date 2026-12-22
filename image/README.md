@@ -6,7 +6,8 @@ rest of the repo is MIT.
 - `kas/sidething.yml` builds the images. It pulls the board support layer `meta-superbird`
   from [yocto-superbird](https://github.com/JoeyEamigh/yocto-superbird), pinned to the same
   commit Nocturne pins, and adds our layer.
-- `kas/lowmem.yml` lowers build parallelism to 4 so the PC keeps RAM for other work.
+- `kas/lowmem.yml` limits the build to 4 BitBake tasks with 4 compile jobs each, so the PC
+  keeps RAM for other work.
 - `kas/from-source.yml` turns off the upstream binary caches (see below).
 - `meta-sidething/` is our layer: the `sidething` distro, the images, the placeholder page
   and the state directory. Its own [README](meta-sidething/README.md) lists every file.
@@ -47,6 +48,14 @@ either image on a device you lend out. **#26 must lock `sidething-image` down be
 release** (override `EXTRA_IMAGE_FEATURES`, keys instead of an empty password, or no SSH at
 all) and leave the open login to the dev image.
 
+SSH is not the only door. The board layer's USB gadget also carries ADB, switched on by
+`/etc/usb-debugging-enabled`, and that is a root shell with no password too; the serial
+console logs in as root by itself. One trap for the lock-down: the gadget is bound to the
+USB controller by a step of the ADB service
+([B: adbd-superbird.conf](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-usb-gadget/superbird-usb-gadget/adbd-superbird.conf)),
+so turning ADB off without replacing that step also takes away the USB network and SSH.
+The only way back in would then be USB recovery mode and a full flash.
+
 Chromium's DevTools port listens on the device's loopback only. To inspect the page from
 the PC, forward it over SSH: `ssh -L 9223:127.0.0.1:9223 root@sidething.local`, then open
 `chrome://inspect`. (guess)
@@ -55,7 +64,10 @@ the PC, forward it over SSH: `ssh -L 9223:127.0.0.1:9223 root@sidething.local`, 
 
 `device-core` will keep its config and the pairing token in **`/var/lib/sidething`**
 (mode 0700, root). `sidething-state-dirs` creates it at boot through `systemd-tmpfiles`,
-so it also comes back empty after a wipe.
+so it also comes back empty after a wipe. (guess) The board layer mounts `/var` with
+`nofail`, so on a slow first boot `systemd-tmpfiles` may run before the mount and the
+directory may be missing until the next boot; `device-core`'s unit should own the directory
+with `StateDirectory=` and `RequiresMountsFor=/var` (#28).
 
 `/var` is the `data` partition. How the board layer makes it:
 
@@ -79,7 +91,7 @@ and the journal.
 | What you do | `/var/lib/sidething` | Why |
 | --- | --- | --- |
 | Reboot, power loss | kept | it is a normal ext4 partition |
-| Flash `…-flashthing-env-only.zip` | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
+| Flash `…-flashthing-env-only.zip` (we don't use it, see Output) | kept (guess) | writes only the `env` partition ([B: mainline-flashthing.bbclass#L125-L134](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/classes/mainline-flashthing.bbclass#L125-L134)) |
 | Flash the full `…-flashthing.zip` | **wiped** (guess) | see below |
 | Factory reset (`factory_reset=1` in the U-Boot env) | **wiped** | the board layer erases the filesystem signature on `data` at the next boot ([B: superbird-factory-reset.sh#L7-L19](https://github.com/JoeyEamigh/yocto-superbird/blob/bcba74441aa9e35b3a07cc8f087277e8281a5a46/meta-superbird/recipes-core/superbird-factory-reset/files/superbird-factory-reset.sh#L7-L19)) |
 | Going back to stock or the Debian kiosk | gone | those layouts put other partitions there |
@@ -95,10 +107,12 @@ on the build PC with the built image: an ext4 filesystem is no longer recognised
 34 blocks are copied over its start, so `x-systemd.makefs` formats the partition. Not
 checked on a device. (guess)
 
-So today **no flash keeps `/var/lib/sidething`**: before a full flash of a paired device,
+So today **no full flash keeps `/var/lib/sidething`**: before a full flash of a paired device,
 copy it off first. An update path that keeps `data` is still to do for #26. The board layer
-already carries an A/B updater (`superbird-ota`, SWUpdate) that writes only the inactive
-slot from the running system (guess, from its README, not read line by line); that is the route to look at first, because it writes nothing
+has an A/B updater (`superbird-ota` on top of SWUpdate) that writes only the inactive
+slot from the running system (guess, from its README, not read line by line). Our images
+install SWUpdate but not `superbird-ota`, its config accepts unsigned updates, and we build
+no standalone root image for it yet, so this is real work for #26. It is still the route to look at first, because it writes nothing
 over USB and leaves one bootable slot. A flashthing zip that writes only the system
 partitions at fixed block numbers was tried and dropped in review: on a device with any other
 partition layout it would land on the wrong partitions.
@@ -189,7 +203,7 @@ Both images, 2026-12-21, 4 threads, with the first build's cache already in plac
 | `sources/` | 450 MB |
 | Disk image (`.wic`) | 1.43 GB each (1,430,275,072 bytes), the same as the first image: the partition sizes are fixed |
 | Full zip | `sidething-image` 360 MB, `sidething-dev-image` 363 MB (the image without Chromium was 125 MB) |
-| Root filesystem, `sidething-image` | 448.6 MiB used of the 516 MiB slot (87%), 67.4 MiB free |
+| Root filesystem, `sidething-image` (files, by `du`) | 448.6 MiB used of the 516 MiB slot (87%), 67.4 MiB free |
 | Root filesystem, `sidething-dev-image` | 452.4 MiB used (88%), 63.6 MiB free |
 
 The biggest parts of the root filesystem are Chromium (176 MB, of which the `cast_shell`
@@ -215,7 +229,11 @@ In `build/tmp/deploy/images/superbird/`, for each image (`sidething-image`,
 - `<image>-superbird-flashthing.zip`: the full image for `flashthing-cli`. It holds
   `superbird-boot.bin` (2 MiB), `superbird.wic` (1.43 GB) and `meta.json`, the list of
   flash steps.
-- `<image>-superbird-flashthing-env-only.zip`: rewrites only the `env` partition.
+- `<image>-superbird-flashthing-env-only.zip`: rewrites only the `env` partition. The board
+  layer makes it; we don't use it. It checks nothing and writes a fixed block range taken
+  from this build's partition table, so it is only for a device already running a Side
+  Thing image, only with the owner's go (`env` is a rule 2 area), and never for a stock or
+  Debian kiosk device.
 
 The file names without a timestamp are links to the newest build.
 
@@ -225,7 +243,9 @@ The file names without a timestamp are links to the newest build.
 [AGENTS.md](../AGENTS.md) and [docs/setup-device.md](../docs/setup-device.md) first.
 
 The full zip is not like the Debian kiosk. Its `meta.json` has four steps: `amlmmc key`
-(writes nothing to storage; it switches off the vendor program's guard on the key area in RAM), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
+(writes nothing to storage; it switches off the vendor program's guard on the key area in
+RAM, [source](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L1612-L1626),
+which is what lets the last step overwrite `reserved`), then `superbird-boot.bin` to `boot0` and to `boot1` (signed mainline U-Boot
 behind the stock first stages), then `superbird.wic` to the user area from block 0: a new partition table that replaces
 `reserved`, the stock env area, both bootloader copies and every stock partition. Details
 and sources: [nocturne-flash.md](../docs/research/nocturne-flash.md). So before the first
@@ -237,10 +257,11 @@ flash of this image:
 3. The way back from this image to the backup is written down. After this image, name-based
    restore commands cannot find partitions, so going back means raw writes.
 
-The owner decided on 2026-12-21 that these writes are acceptable as long as the device
-stays recoverable (#25). AGENTS.md rule 2 still applies: the flash needs the owner's go, and
-everything it overwrites must be restorable from checked copies. Steps 2 and 3 above are not
-done yet, so the full zip must not be flashed yet.
+#25 requires that the device stays recoverable (owner decision, 2026-12-21), not that
+these areas stay untouched: no image built on this board layer can leave them alone.
+AGENTS.md rule 2 allows these writes only when the owner approves that flash and everything
+it overwrites can be put back from checked copies. Steps 2 and 3 above are not done, so
+**do not flash these images yet.**
 
 Not verified on hardware yet: that these images boot, that the kiosk shows the page, that
 touch reaches it, that SSH answers over USB, the boot time, and the way back. (guess)
