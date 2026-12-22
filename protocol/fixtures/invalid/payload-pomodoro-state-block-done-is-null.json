@@ -1,0 +1,14 @@
+{
+  "v": 0,
+  "type": "pomodoro.state",
+  "id": "i9",
+  "ts": 1766140000142,
+  "from": "device",
+  "payload": {
+    "phase": "work",
+    "block_index": 0,
+    "blocks_total": 4,
+    "remaining_s": 1500,
+    "block_done": null
+  }
+}

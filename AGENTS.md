@@ -44,7 +44,7 @@ The Car Thing's USB recovery mode lives in its read-only boot ROM, so a bad flas
 5. Flashing is done by a human, never by a coding agent.
 
 ## v1 decisions
-The v1 spec is issue #13. Highlights: the Car Thing is the hub; one Rust workspace (`protocol`, `device-core`, `agent`) replaces the Python core; plain JS UI with no build step; the agent listens only on the USB link and requires a token; our own Yocto image on Nocturne's board support layer.
+The v1 spec is issue #13. Highlights: the Car Thing is the hub; one Rust workspace (`protocol`, `device-core`, `agent`), which replaced the Python scaffold core; plain JS UI with no build step; the agent listens only on the USB link and requires a token; our own Yocto image on Nocturne's board support layer.
 
 ## Skills (Claude Code)
 This repo enables two skill packs in `.claude/settings.json`. Trust the folder when Claude Code asks, then install each once:
@@ -59,7 +59,7 @@ Suggested flow per feature:
 5. `/review` and `/code-review` on the diff, then `/gstack-ship` to open the PR.
 
 ## Commands
-- Device core tests: `cd device/core && python3 -m unittest discover -s tests`
+- Device core tests: `cargo test -p sidething-device-core`. Run it: `cargo run -p sidething-device-core`, then open `http://localhost:8765/`
 - Rust, from the repo root: `cargo build --workspace` and `cargo test --workspace` (Windows-only features are behind `cfg(windows)`)
 - UI in a desktop browser, no device or agent needed: `node tools/fake-core/server.js`, then open `http://localhost:8765/?state=normal` at 800x480 (states: `normal`, `empty`, `offline`, `core-offline`; see [`tools/fake-core/README.md`](tools/fake-core/README.md))
 - Fake core tests: `node --test tools/fake-core/server.test.js`

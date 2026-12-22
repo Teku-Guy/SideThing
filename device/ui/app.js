@@ -53,7 +53,7 @@ function connect() {
   };
   ws.onmessage = (e) => {
     let msg;
-    try { msg = JSON.parse(e.data); } catch { return; }
+    try { msg = JSON.parse(e.data); } catch (err) { console.warn("core sent a frame that is not JSON:", err); return; }
     if (!msg || typeof msg !== "object" || !msg.payload || typeof msg.payload !== "object") return;
     // A payload that is not what PROTOCOL.md says must not stop the page.
     try { receive(msg.type, msg.payload); } catch (err) { console.warn("bad frame from core:", msg.type, String(err)); }
