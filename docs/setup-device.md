@@ -174,8 +174,11 @@ The tool then skips loading it again, so the write itself goes through `superbir
    - What this cannot fix: a hardware fault, or a Car Thing that never shows up in step 2 again.
 
 Before any image that writes `reserved`, such as Nocturne, raw copies of `reserved`, `boot0` and `boot1` are needed too.
-[`tools/superbird/raw_capture.py`](../tools/superbird/raw_capture.py) is a read-only script for that. It has only been
-tested against a fake device, never run on a Car Thing (guess): read [its notes](../tools/superbird/README.md) first.
+[`tools/superbird/raw_capture.py`](../tools/superbird/raw_capture.py) reads them in USB burn mode without sending a write
+command. **It is not enough alone.** Copy the same areas from the running system first ("method B" in the way-back
+research, `docs/research/yocto-way-back.md`), because a burn-mode session may itself change `reserved`; then run the
+script, and rely on the copies only if both sets agree. The script has only been tested against a fake device, never run
+on a Car Thing (guess): read [its notes](../tools/superbird/README.md) first.
 
 ## Part 2: set up hello world
 
