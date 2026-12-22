@@ -14,11 +14,12 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
 use sidething_device_core::clock::{FakeClock, SystemClock};
-use sidething_device_core::hub::Hub;
+use sidething_device_core::hub::{Hub, MAX_FRAME_BYTES};
 use sidething_device_core::pomodoro::{Block, BlockPhase, Pomodoro};
 
 /// How long a frame is allowed to take to arrive. A right answer that comes late
@@ -123,17 +124,37 @@ struct Client {
 type TcpStream = tokio::net::TcpStream;
 
 impl Client {
+    /// Connect and say hello, the way `device/ui/app.js` does. `first` is the
+    /// state the core answers with.
     async fn open(addr: SocketAddr) -> Self {
+        let mut client = Self::silent(addr).await;
+        client.hello("ui", "0").await;
+        client.first = client.next().await;
+        client
+    }
+
+    /// Connect and send nothing.
+    async fn silent(addr: SocketAddr) -> Self {
         let (socket, _response) = connect_async(format!("ws://{addr}/ws"))
             .await
             .expect("the socket opened");
-        let mut client = Self {
+        Self {
             socket,
             first: Value::Null,
             sent: 0,
-        };
-        client.first = client.next().await;
-        client
+        }
+    }
+
+    async fn hello(&mut self, role: &str, version: &str) {
+        self.send(json!({
+            "v": 0,
+            "type": "hello",
+            "id": "hello1",
+            "ts": 1,
+            "from": "ui",
+            "payload": { "role": role, "version": version },
+        }))
+        .await;
     }
 
     async fn text(&mut self, text: String) {
@@ -378,21 +399,128 @@ async fn start_after_the_last_block_begins_the_session_again() {
 }
 
 #[tokio::test]
-async fn the_hello_the_ui_sends_is_taken_without_an_answer() {
+async fn nothing_is_sent_or_acted_on_before_hello() {
     let core = Core::start().await;
-    let mut browser = core.connect().await;
-    // The frame `device/ui/app.js` sends when its socket opens.
-    browser
+    let mut early = Client::silent(core.addr).await;
+    early.expect_silence().await;
+
+    // A command before hello is refused, and the timer does not start.
+    early
         .send(json!({
             "v": 0,
-            "type": "hello",
-            "id": "1a2b3c4d",
+            "type": "pomodoro.command",
+            "id": "early1",
             "ts": 1,
             "from": "ui",
-            "payload": { "role": "ui", "version": "0" },
+            "payload": { "command": "start" },
         }))
         .await;
+    let refused = early.next().await;
+    assert_eq!(refused["type"], "error");
+    assert_eq!(refused["payload"]["code"], "hello_required");
+    assert_eq!(refused["re"], "early1");
+    assert_eq!(refused["payload"]["re"], "early1");
+
+    // Another screen's command changes the state; the silent one is not told.
+    let mut other = core.connect().await;
+    assert_eq!(other.first["payload"]["phase"], "idle", "start was not run");
+    other.command("start").await;
+    early.expect_silence().await;
+
+    // After hello it gets the state as it is now.
+    early.hello("ui", "0").await;
+    let state = early.next().await;
+    assert_eq!(state["type"], "pomodoro.state");
+    assert_eq!(state["payload"]["phase"], "work");
+    assert!(state.get("re").is_none(), "state is not a reply: {state}");
+}
+
+#[tokio::test]
+async fn a_hello_with_the_wrong_role_or_no_version_is_refused() {
+    let core = Core::start().await;
+    let mut browser = Client::silent(core.addr).await;
+    for (role, version) in [("agent", "0.1.0"), ("ui", ""), ("ui", "  ")] {
+        browser.hello(role, version).await;
+        let refused = browser.next().await;
+        assert_eq!(refused["type"], "error", "{role} {version:?}");
+        assert_eq!(refused["payload"]["code"], "bad_hello", "{refused}");
+        assert_eq!(refused["re"], "hello1");
+        assert_eq!(refused["payload"]["re"], "hello1");
+    }
+    // Still not greeted.
+    browser.input_event().await;
+    assert_eq!(browser.next().await["payload"]["code"], "hello_required");
+    // A good hello is still welcome, and a second one is ignored.
+    browser.hello("ui", "0").await;
+    assert_eq!(browser.next().await["type"], "pomodoro.state");
+    browser.hello("ui", "0").await;
     browser.expect_silence().await;
+}
+
+#[tokio::test]
+async fn a_block_that_ends_just_before_a_command_is_announced() {
+    let core = Core::start().await;
+    let mut browser = core.connect().await;
+    browser.command("start").await;
+    // The block ends between two ticks, then skip arrives.
+    core.clock.advance(50 * 60 * 1_000 + 300);
+    let state = browser.command("skip").await;
+    assert_eq!(state["block_done"], true, "the notice is up: {state}");
+    assert_eq!(state["block_index"], 1, "skip did not also skip the break");
+    assert_eq!(state["phase"], "break");
+}
+
+#[tokio::test]
+async fn the_timer_counts_with_nobody_connected() {
+    let core = Core::start().await;
+    {
+        let mut browser = core.connect().await;
+        browser.command("start").await;
+    }
+    // The only screen is gone. Ticks have nobody to send to, and still count.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    core.tick(20);
+    core.tick(30);
+    let back = core.connect().await;
+    assert_eq!(back.first["payload"]["phase"], "break");
+    assert_eq!(back.first["payload"]["block_done"], true);
+    assert_eq!(minutes_left(&back.first["payload"]), 10);
+}
+
+/// Open `/ws` with an `Origin` header, the way a page in a browser does.
+async fn connect_from(addr: SocketAddr, origin: &str) -> Result<(), String> {
+    let mut request = format!("ws://{addr}/ws")
+        .into_client_request()
+        .expect("a request");
+    request
+        .headers_mut()
+        .insert("origin", origin.parse().expect("an origin"));
+    match connect_async(request).await {
+        Ok(_) => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tokio::test]
+async fn a_page_from_another_origin_cannot_open_the_socket() {
+    let core = Core::start().await;
+    let own = format!("http://{}", core.addr);
+    connect_from(core.addr, &own)
+        .await
+        .expect("the core's own page is let in");
+    for origin in [
+        "http://example.com".to_string(),
+        "https://example.com".to_string(),
+        format!("http://localhost:{}", core.addr.port() + 1),
+        "null".to_string(),
+    ] {
+        let refused = connect_from(core.addr, &origin)
+            .await
+            .expect_err("another origin is refused");
+        assert!(refused.contains("403"), "{origin}: {refused}");
+    }
+    // No Origin at all is not a browser page: every other test connects so.
+    core.connect().await;
 }
 
 #[tokio::test]
@@ -436,6 +564,7 @@ async fn a_frame_that_is_not_valid_gets_one_error_back() {
         "it says what is wrong: {bad}"
     );
     assert!(bad.get("re").is_none(), "there was no id to answer");
+    assert!(bad["payload"].get("re").is_none(), "in the payload either");
     browser.expect_silence().await;
 
     // A real frame with a command that does not exist: the payload is the
@@ -454,6 +583,7 @@ async fn a_frame_that_is_not_valid_gets_one_error_back() {
     assert_eq!(bad["type"], "error");
     assert_eq!(bad["payload"]["code"], "bad_payload");
     assert_eq!(bad["re"], "ui77");
+    assert_eq!(bad["payload"]["re"], "ui77", "PROTOCOL.md: both carry it");
     browser.expect_silence().await;
 
     // The link survived both of them.
@@ -556,21 +686,81 @@ async fn the_timer_moves_on_its_own_once_the_tick_loop_is_running() {
 #[tokio::test]
 async fn a_frame_over_the_limit_ends_that_link_and_nothing_else() {
     let core = Core::start().await;
+    // Just over the 8 KiB of PROTOCOL.md, and far over it. The far one is a
+    // single frame of several megabytes: the core must refuse it from the
+    // frame header, not read it all first.
+    for size in [MAX_FRAME_BYTES + 1, 4 * 1024 * 1024] {
+        let mut browser = core.connect().await;
+        let junk = json!({ "junk": "x".repeat(size) }).to_string();
+        // The core may close the link while this is still being written.
+        let _may_fail = browser.socket.send(Message::text(junk)).await;
+        browser.expect_close().await;
+    }
+
+    // A frame of exactly the limit is read (and refused as a bad frame).
     let mut browser = core.connect().await;
+    let padding = MAX_FRAME_BYTES - json!({ "junk": "" }).to_string().len();
+    let at_limit = json!({ "junk": "x".repeat(padding) }).to_string();
+    assert_eq!(at_limit.len(), MAX_FRAME_BYTES);
+    browser.text(at_limit).await;
+    assert_eq!(browser.next().await["payload"]["code"], "bad_frame");
 
-    // Well past MAX_FRAME_BYTES, and not one of ours. The size check happens
-    // before any of our code sees the frame, so the only honest answer is to
-    // drop that one link; the hub and every other screen are untouched.
-    let junk = "x".repeat(64 * 1024);
-    browser.text(json!({ "junk": junk }).to_string()).await;
-    browser.expect_close().await;
-
-    let mut fresh = core.connect().await;
     assert_eq!(
-        fresh.command("start").await["phase"],
+        browser.command("start").await["phase"],
         "work",
         "the hub is still the hub"
     );
+}
+
+#[tokio::test]
+async fn a_huge_frame_is_refused_from_its_header() {
+    let core = Core::start().await;
+    // Speak WebSocket by hand, to announce a frame without sending its body.
+    let mut stream = TcpStream::connect(core.addr).await.expect("the server");
+    let upgrade = format!(
+        "GET /ws HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        core.addr
+    );
+    stream.write_all(upgrade.as_bytes()).await.expect("sent");
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        let byte = timeout(WAIT, stream.read_u8()).await.expect("in time");
+        answer.push(byte.expect("the upgrade answer"));
+    }
+    assert!(answer.starts_with(b"HTTP/1.1 101"), "upgraded");
+
+    // One final text frame, masked, 4 MB long by its header. No body follows:
+    // a core that only limits whole messages would wait here for the body.
+    let mut header = vec![0x81, 0x80 | 127];
+    header.extend_from_slice(&(4u64 * 1024 * 1024).to_be_bytes());
+    header.extend_from_slice(&[1, 2, 3, 4]);
+    stream.write_all(&header).await.expect("sent");
+
+    let mut rest = Vec::new();
+    timeout(WAIT, stream.read_to_end(&mut rest))
+        .await
+        .expect("the core ended the link without waiting for 4 MB")
+        .ok();
+}
+
+#[tokio::test]
+async fn what_a_client_sends_back_in_an_error_is_cut_and_escaped() {
+    let core = Core::start().await;
+    let mut browser = core.connect().await;
+    // An unknown envelope field name comes back in the error message.
+    let field = format!("evil\nline{}", "x".repeat(2_000));
+    browser
+        .send(json!({
+            "v": 0, "type": "hello", "id": "e1", "ts": 1, "from": "ui",
+            "payload": {}, field: 1,
+        }))
+        .await;
+    let refused = browser.next().await;
+    let message = refused["payload"]["message"].as_str().expect("a message");
+    assert!(message.contains("evil\\nline"), "escaped: {message}");
+    assert!(!message.contains('\n'), "no raw newline: {message}");
+    assert!(message.len() < 200, "cut short: {} bytes", message.len());
 }
 
 /// The clock the hub counts on is the one it was given, not a global one. Two

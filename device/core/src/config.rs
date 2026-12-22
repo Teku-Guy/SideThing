@@ -40,7 +40,7 @@ struct RawPomodoro {
 
 #[derive(Debug, Deserialize)]
 struct RawBlock {
-    phase: String,
+    phase: BlockPhase,
     minutes: u64,
 }
 
@@ -100,19 +100,6 @@ impl Config {
         }
         let mut pomodoro = Vec::with_capacity(raw.pomodoro.blocks.len());
         for (position, block) in raw.pomodoro.blocks.iter().enumerate() {
-            let phase = match block.phase.as_str() {
-                "work" => BlockPhase::Work,
-                "break" => BlockPhase::Break,
-                other => {
-                    return Err(ConfigError::Block(
-                        path.into(),
-                        format!(
-                            "pomodoro block {} has phase \"{other}\"; write \"work\" or \"break\"",
-                            position + 1
-                        ),
-                    ))
-                }
-            };
             if block.minutes == 0 || block.minutes > MAX_BLOCK_MINUTES {
                 return Err(ConfigError::Block(
                     path.into(),
@@ -124,7 +111,7 @@ impl Config {
                 ));
             }
             pomodoro.push(Block {
-                phase,
+                phase: block.phase,
                 minutes: block.minutes,
             });
         }
@@ -226,14 +213,16 @@ minutes = 50
     }
 
     #[test]
-    fn a_phase_that_is_not_work_or_break_is_refused_by_number() {
+    fn a_phase_that_is_not_work_or_break_is_refused() {
         let error = Config::load(&temp(
             "phase.toml",
             "[[pomodoro.blocks]]\nphase = \"work\"\nminutes = 25\n[[pomodoro.blocks]]\nphase = \"nap\"\nminutes = 5\n",
         ))
         .expect_err("nap is not a phase");
-        assert!(error.to_string().contains("block 2"), "{error}");
-        assert!(error.to_string().contains("nap"));
+        assert!(matches!(error, ConfigError::Parse(..)), "{error:?}");
+        let said = error.to_string();
+        assert!(said.contains("phase.toml"), "{said}");
+        assert!(said.contains("nap") && said.contains("break"), "{said}");
     }
 
     #[test]

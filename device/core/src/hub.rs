@@ -1,14 +1,17 @@
 //! Everything that touches a socket: the HTTP server for the UI files, the UI
-//! WebSocket at `/ws`, and the handling of each frame.
+//! WebSocket at `/ws`, and the handling of each frame. The rules of the UI link
+//! are in `protocol/PROTOCOL.md`.
 //!
 //! A state frame goes out through one broadcast channel, so every connected UI
 //! gets the same frame once, including the one whose command caused it. It is
-//! the state, not a reply, so it has no `re`. Only an `error` goes to one
-//! client, with `re` set to the id of the frame it refuses.
+//! the state, not a reply, so it has no `re`. Only an `error`, and the first
+//! state after `hello`, go to one client.
 //!
 //! The only clock is the one the hub was given. [`Hub::tick`] is public and
 //! synchronous so a test can move a [`crate::clock::FakeClock`] and call it.
 
+use std::fmt;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,7 +19,9 @@ use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::response::IntoResponse;
+use axum::http::header::{HOST, ORIGIN};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
 use tokio::sync::broadcast;
@@ -24,22 +29,32 @@ use tokio::time::{interval_at, Instant, MissedTickBehavior};
 use tower_http::services::ServeDir;
 
 use sidething_protocol::{
-    DecodeError, Envelope, ErrorKind, ErrorPayload, Payload, PomodoroCommandKind,
-    PomodoroStatePayload, Source,
+    DecodeError, Envelope, ErrorKind, ErrorPayload, HelloPayload, Payload, PomodoroCommandKind,
+    Source,
 };
 
-use crate::clock::{Clock, SystemClock};
+use crate::clock::Clock;
 use crate::note;
 use crate::pomodoro::Pomodoro;
 
-/// The most a browser may send in one frame. PROTOCOL.md sets no limit, so this
-/// is ours: the biggest frame this device speaks is a few hundred bytes, so
-/// anything near this is not one of ours and is not worth reading.
-const MAX_FRAME_BYTES: usize = 8 * 1024;
+/// The most a browser may send in one frame or one message: the 8 KiB that
+/// PROTOCOL.md gives the UI link. The biggest frame the UI sends is a few
+/// hundred bytes.
+pub const MAX_FRAME_BYTES: usize = 8 * 1024;
 
-/// How far behind a browser may get before we stop chasing it. The timer sends
-/// one small frame a second at most, so this is a lot of seconds.
+/// How far behind a browser may get before it is sent the current state
+/// instead. The timer sends at most one small frame a second.
 const OUT_QUEUE: usize = 32;
+
+/// How many log lines one connection may cause. Whatever a client sends, it
+/// cannot fill the service log.
+const LOG_LINES_PER_LINK: u8 = 5;
+
+/// The longest piece of client text that goes into a log line or an `error`.
+const MAX_QUOTED_CHARS: usize = 120;
+
+/// The `role` a `hello` on the UI link must carry.
+const UI_ROLE: &str = "ui";
 
 /// The timer, the browsers watching it, and the clock they all count on.
 #[derive(Debug)]
@@ -50,13 +65,43 @@ pub struct Hub {
     next: AtomicU64,
 }
 
-impl Hub {
-    /// A hub that counts on the real clock.
-    pub fn new(pomodoro: Pomodoro) -> Arc<Self> {
-        Self::with_clock(pomodoro, Arc::new(SystemClock::new()))
-    }
+/// What the hub remembers about one connection.
+#[derive(Debug, Default)]
+struct Link {
+    /// Whether a valid `hello` has arrived. Nothing is acted on before it.
+    greeted: bool,
+    /// Log lines this connection has caused so far.
+    logged: u8,
+}
 
-    /// A hub that counts on a clock the caller controls, so a test never waits.
+impl Link {
+    /// Log a line this client caused, up to [`LOG_LINES_PER_LINK`] of them.
+    fn log(&mut self, line: fmt::Arguments<'_>) {
+        if self.logged < LOG_LINES_PER_LINK {
+            note!("{line}");
+        } else if self.logged == LOG_LINES_PER_LINK {
+            note!("this connection logged {LOG_LINES_PER_LINK} lines; the rest are dropped");
+        }
+        self.logged = self.logged.saturating_add(1);
+    }
+}
+
+/// Client text made safe for one log line: cut short, with control characters
+/// (newlines included) and quotes escaped.
+fn quoted(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .take(MAX_QUOTED_CHARS)
+        .flat_map(char::escape_debug)
+        .collect();
+    if text.chars().nth(MAX_QUOTED_CHARS).is_some() {
+        out.push_str("...");
+    }
+    out
+}
+
+impl Hub {
+    /// A hub that counts on `clock`. A test passes a fake one.
     pub fn with_clock(pomodoro: Pomodoro, clock: Arc<dyn Clock>) -> Arc<Self> {
         let (out, _nobody_yet) = broadcast::channel(OUT_QUEUE);
         Arc::new(Self {
@@ -67,10 +112,8 @@ impl Hub {
         })
     }
 
-    /// The HTTP side of the device: `/ws` for the UI, and `ui_dir` as the files.
-    ///
-    /// A path that is missing answers 404, which is the honest answer: the device
-    /// core has no page of its own to show instead.
+    /// The HTTP side: `/ws` for the UI, and `ui_dir` as static files. A missing
+    /// file answers 404.
     pub fn router(self: &Arc<Self>, ui_dir: impl Into<PathBuf>) -> Router {
         Router::new()
             .route("/ws", any(accept_socket))
@@ -80,10 +123,11 @@ impl Hub {
 
     /// The timer's own task: one tick a second, forever.
     ///
-    /// `MissedTickBehavior::Delay` matters here. If the device sleeps or the CPU
-    /// starves this task, the ticks come later rather than all at once, and
-    /// [`Pomodoro::advance`] still counts the real elapsed time, so the timer is
-    /// late but never wrong about where it is.
+    /// With `MissedTickBehavior::Delay`, a starved task ticks late instead of in
+    /// a burst, and [`Pomodoro::advance`] counts what the clock says has passed,
+    /// so a late tick loses no time. Time the device spends suspended is not
+    /// counted (guess): the real clock is a `std::time::Instant`, which on Linux
+    /// normally stops during suspend.
     pub async fn run_ticks(self: &Arc<Self>) {
         let mut ticker = interval_at(
             Instant::now() + Duration::from_secs(1),
@@ -96,68 +140,72 @@ impl Hub {
         }
     }
 
-    /// Let one second of the timer pass, and send the state if anything moved.
-    ///
-    /// Public for the tests in `tests/`: they move a fake clock and call this,
-    /// instead of sleeping for twenty minutes.
+    /// Let the timer catch up with the clock, and send the state if it is
+    /// running or a block ended. Public so a test can call it after moving a
+    /// fake clock.
     pub fn tick(&self) {
-        let (finished, frame) = {
+        self.change(|timer, clock| {
+            let finished = timer.advance(clock);
+            let moved = timer.running() || !finished.is_empty();
+            (finished, moved)
+        });
+    }
+
+    /// The one way the timer changes. `act` returns the blocks that ended by
+    /// themselves and whether the state is worth sending; the blocks are logged
+    /// and the state goes to every connected UI.
+    fn change(&self, act: impl FnOnce(&mut Pomodoro, &dyn Clock) -> (Vec<usize>, bool)) {
+        let (finished, publish) = {
             let mut timer = self.lock();
-            let finished = timer.advance(self.clock.as_ref());
-            // A finished block is a screen change even when the timer stopped with
-            // it; otherwise only a running timer has anything to report.
-            let worth_sending = timer.running() || !finished.is_empty();
-            let frame = if worth_sending {
-                self.state_frame(&timer.state())
-            } else {
-                None
-            };
-            (finished, frame)
+            act(&mut timer, self.clock.as_ref())
         };
         for index in finished {
             note!("block {} ended by itself", index + 1);
         }
-        if let Some(frame) = frame {
-            self.publish(&frame);
+        // Nobody connected is normal, and then there is nothing to encode.
+        if publish && self.out.receiver_count() > 0 {
+            if let Some(frame) = self.state_frame() {
+                let _nobody_listening = self.out.send(frame);
+            }
         }
     }
 
-    /// One browser, from hello to goodbye.
+    /// The current state as a frame, or `None` if it could not be written.
+    fn state_frame(&self) -> Option<String> {
+        let state = self.lock().state();
+        self.frame(Payload::PomodoroState(state), None)
+    }
+
+    /// One browser, from connect to close.
     async fn serve(&self, mut socket: WebSocket) {
         let mut watch = self.out.subscribe();
-        // Say where the timer stands before being asked: the UI draws its first
-        // screen from this frame, and a page reload finds the same timer.
-        let first = {
-            let timer = self.lock();
-            self.state_frame(&timer.state())
-        };
-        let Some(first) = first else { return };
-        if socket.send(Message::text(first)).await.is_err() {
-            return;
-        }
+        let mut link = Link::default();
         loop {
             let out = tokio::select! {
                 inbound = socket.recv() => match inbound {
-                    Some(Ok(Message::Text(frame))) => self.handle(frame.as_str()),
+                    Some(Ok(Message::Text(frame))) => self.handle(&mut link, frame.as_str()),
                     Some(Ok(Message::Binary(_))) => {
-                        note!("ignored a binary frame; a frame is JSON text");
+                        link.log(format_args!("ignored a binary frame; a frame is JSON text"));
                         None
                     }
                     Some(Ok(Message::Close(_))) | None => return,
-                    // A browser cannot send a ping, pong or protocol frame, so
-                    // there is nothing to do with one.
+                    // Ping and pong are answered by the WebSocket layer.
                     Some(Ok(_)) => None,
                     Some(Err(error)) => {
-                        note!("the UI link broke: {error}");
+                        link.log(format_args!("the UI link broke: {}", quoted(&error.to_string())));
                         return;
                     }
                 },
                 next = watch.recv() => match next {
+                    // PROTOCOL.md: nothing but `error` before the UI's `hello`.
+                    Ok(_) if !link.greeted => None,
                     Ok(frame) => Some(frame),
                     Err(broadcast::error::RecvError::Lagged(lost)) => {
-                        note!("a browser fell {lost} frame(s) behind; sending it where the timer is now");
-                        let timer = self.lock();
-                        self.state_frame(&timer.state())
+                        link.log(format_args!("a browser fell {lost} frame(s) behind"));
+                        match link.greeted {
+                            true => self.state_frame(),
+                            false => None,
+                        }
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
@@ -170,86 +218,97 @@ impl Hub {
     }
 
     /// Handle one frame from a browser. Returns the frame to send back to that
-    /// browser alone, which is only ever an `error`.
-    fn handle(&self, frame: &str) -> Option<String> {
+    /// browser alone: an `error`, or the first state after its `hello`.
+    fn handle(&self, link: &mut Link, frame: &str) -> Option<String> {
         let envelope = match Envelope::decode(frame) {
             Ok(envelope) => envelope,
-            Err(failure) => return self.refuse(&failure),
+            Err(failure) => return self.refuse(link, &failure),
         };
-        match &envelope.payload {
-            Payload::PomodoroCommand(command) => {
-                self.command(command.command);
-                None
-            }
-            Payload::InputEvent(_) => {
-                self.input();
-                None
-            }
-            Payload::Hello(_) => {
-                note!("hello from a browser ({})", envelope.id);
-                None
-            }
-            Payload::Unknown { name, .. } => {
-                note!("ignored a message this build does not know: {name}");
-                None
-            }
-            other => {
-                note!(
-                    "ignored {} from {}: the device core takes commands, input and hello",
-                    other.message_type().as_str(),
-                    envelope.from.as_str()
-                );
-                None
-            }
+        if !link.greeted {
+            return match &envelope.payload {
+                Payload::Hello(hello) => self.greet(link, hello, &envelope.id),
+                _ => {
+                    link.log(format_args!("refused a frame that came before hello"));
+                    self.error(
+                        "hello_required",
+                        "send hello first; this frame was not acted on",
+                        Some(&envelope.id),
+                    )
+                }
+            };
         }
+        match &envelope.payload {
+            Payload::PomodoroCommand(command) => self.command(command.command),
+            // Until the core reads the input device, input from the UI only
+            // clears the "block done" notice (SPEC.md, interim input rule). Not
+            // logged: a turning dial sends many of these.
+            Payload::InputEvent(_) => self.change(|timer, _| (Vec::new(), timer.note_input())),
+            Payload::Hello(_) => link.log(format_args!("ignored a second hello")),
+            Payload::Unknown { name, .. } => link.log(format_args!(
+                "ignored a message of unknown type \"{}\"",
+                quoted(name)
+            )),
+            other => link.log(format_args!(
+                "ignored {}: the device core does not handle it yet",
+                other.message_type().as_str()
+            )),
+        }
+        None
+    }
+
+    /// Take a `hello`, or refuse it. A good one is answered with the state.
+    fn greet(&self, link: &mut Link, hello: &HelloPayload, id: &str) -> Option<String> {
+        if hello.role != UI_ROLE {
+            link.log(format_args!(
+                "refused a hello with role \"{}\"",
+                quoted(&hello.role)
+            ));
+            return self.error("bad_hello", "role must be \"ui\" on this link", Some(id));
+        }
+        if hello.version.trim().is_empty() {
+            link.log(format_args!("refused a hello with an empty version"));
+            return self.error("bad_hello", "version must not be empty", Some(id));
+        }
+        link.greeted = true;
+        link.log(format_args!(
+            "a UI connected, version \"{}\"",
+            quoted(&hello.version)
+        ));
+        self.state_frame()
     }
 
     fn command(&self, command: PomodoroCommandKind) {
-        let frame = {
-            let mut timer = self.lock();
-            timer.command(command, self.clock.as_ref());
-            self.state_frame(&timer.state())
-        };
         note!("pomodoro {command:?} from the UI");
-        if let Some(frame) = frame {
-            self.publish(&frame);
-        }
+        self.change(|timer, clock| (timer.command(command, clock), true));
     }
 
-    /// The browser reported input. Until the core reads the input device, all
-    /// it does with one is clear the "block done" notice (SPEC.md, interim input
-    /// rule). Not logged: a turning dial sends many of these.
-    fn input(&self) {
-        let cleared = self.lock().note_input();
-        if cleared {
-            note!("input cleared the block done notice");
-            self.publish_state();
-        }
-    }
-
-    /// The frame for a state, or `None` if it could not be written.
-    fn state_frame(&self, state: &PomodoroStatePayload) -> Option<String> {
-        self.frame(Payload::PomodoroState(state.clone()), None)
-    }
-
-    fn publish_state(&self) {
-        let frame = {
-            let timer = self.lock();
-            self.state_frame(&timer.state())
+    /// The `error` for a frame the protocol crate refused: `bad_payload` when
+    /// the payload is what is wrong, `bad_frame` for anything else.
+    fn refuse(&self, link: &mut Link, failure: &DecodeError) -> Option<String> {
+        let reason = quoted(&failure.to_string());
+        link.log(format_args!("refused a frame: {reason}"));
+        let code = match failure.kind() {
+            ErrorKind::InvalidPayload => "bad_payload",
+            _ => "bad_frame",
         };
-        if let Some(frame) = frame {
-            self.publish(&frame);
-        }
+        self.error(code, &reason, failure.id.as_deref())
+    }
+
+    /// An `error` frame. PROTOCOL.md: when it answers a frame, that frame's id
+    /// goes in both the envelope's `re` and the payload's `re`.
+    fn error(&self, code: &str, message: &str, re: Option<&str>) -> Option<String> {
+        let payload = Payload::Error(ErrorPayload {
+            code: code.to_owned(),
+            message: message.to_owned(),
+            re: re.map(str::to_owned),
+        });
+        self.frame(payload, re)
     }
 
     fn frame(&self, payload: Payload, in_reply_to: Option<&str>) -> Option<String> {
         let kind = payload.message_type();
-        let mut envelope = Envelope::new(
-            self.next_id(),
-            self.clock.unix_ms(),
-            Source::Device,
-            payload,
-        );
+        let id = format!("{:08x}", self.next.fetch_add(1, Ordering::Relaxed));
+        let mut envelope = Envelope::new(id, self.clock.unix_ms(), Source::Device, payload);
         envelope.re = in_reply_to.map(str::to_owned);
         match envelope.encode() {
             Ok(frame) => Some(frame),
@@ -258,34 +317,6 @@ impl Hub {
                 None
             }
         }
-    }
-
-    /// The `error` frame for a frame we could not take. `re` is the sender's own
-    /// id when it had a readable one, so it knows which message this answers.
-    ///
-    /// The two codes are the ones `protocol/fixtures` already uses: `bad_payload`
-    /// when the payload is what is wrong, `bad_frame` for anything else.
-    fn refuse(&self, failure: &DecodeError) -> Option<String> {
-        note!("refused a frame: {failure}");
-        let code = match failure.kind() {
-            ErrorKind::InvalidPayload => "bad_payload",
-            _ => "bad_frame",
-        };
-        let payload = Payload::Error(ErrorPayload {
-            code: code.to_owned(),
-            message: failure.to_string(),
-            re: None,
-        });
-        self.frame(payload, failure.id.as_deref())
-    }
-
-    fn publish(&self, frame: &str) {
-        // Nobody watching is normal: the UI is a page the user may never open.
-        let _nobody_listening = self.out.send(frame.to_owned());
-    }
-
-    fn next_id(&self) -> String {
-        format!("{:08x}", self.next.fetch_add(1, Ordering::Relaxed))
     }
 
     /// Take the timer. A poisoned lock is recovered: the timer holds no
@@ -297,8 +328,134 @@ impl Hub {
     }
 }
 
-/// Hand a browser's socket to the hub.
-async fn accept_socket(ws: WebSocketUpgrade, State(hub): State<Arc<Hub>>) -> impl IntoResponse {
+/// Hand a browser's socket to the hub, unless another site's page opened it.
+async fn accept_socket(
+    ws: WebSocketUpgrade,
+    State(hub): State<Arc<Hub>>,
+    headers: HeaderMap,
+) -> Response {
+    if !origin_allowed(&headers) {
+        let origin = headers.get(ORIGIN).map(|value| value.as_bytes());
+        note!(
+            "refused a socket from origin \"{}\"",
+            quoted(&String::from_utf8_lossy(origin.unwrap_or_default()))
+        );
+        return StatusCode::FORBIDDEN.into_response();
+    }
     ws.max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| async move { hub.serve(socket).await })
+}
+
+/// Whether the page that opened the socket is the core's own UI.
+///
+/// A browser always sends `Origin` with a WebSocket request, and any page on
+/// any site may try to open one to localhost. The origin is accepted only when
+/// it is `http://` plus the very `Host` the request was sent to, and that host
+/// is `localhost` or an IP address: another site's page has another origin, and
+/// a DNS name pointed at this device is not an IP address. A request with no
+/// `Origin` is not from a browser page (tests, command-line tools) and is let in.
+fn origin_allowed(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(ORIGIN) else {
+        return true;
+    };
+    let host = headers.get(HOST).and_then(|value| value.to_str().ok());
+    let authority = origin
+        .to_str()
+        .ok()
+        .and_then(|origin| origin.strip_prefix("http://"));
+    match (authority, host) {
+        (Some(authority), Some(host)) => {
+            authority.eq_ignore_ascii_case(host) && is_local_authority(authority)
+        }
+        _ => false,
+    }
+}
+
+/// `localhost` or an IP address, with or without a port.
+fn is_local_authority(authority: &str) -> bool {
+    if authority.parse::<SocketAddr>().is_ok() || authority.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    let bare_v6 = authority
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    if bare_v6.is_some_and(|address| address.parse::<Ipv6Addr>().is_ok()) {
+        return true;
+    }
+    let (name, port) = match authority.rsplit_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (authority, None),
+    };
+    name.eq_ignore_ascii_case("localhost") && port.is_none_or(|port| port.parse::<u16>().is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(origin: Option<&str>, host: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(HOST, host.parse().expect("a host"));
+        if let Some(origin) = origin {
+            headers.insert(ORIGIN, origin.parse().expect("an origin"));
+        }
+        headers
+    }
+
+    #[test]
+    fn the_cores_own_page_and_no_origin_are_let_in() {
+        for (origin, host) in [
+            (None, "localhost:8765"),
+            (Some("http://localhost:8765"), "localhost:8765"),
+            (Some("http://LOCALHOST:8765"), "localhost:8765"),
+            (Some("http://127.0.0.1:8765"), "127.0.0.1:8765"),
+            (Some("http://[::1]:8765"), "[::1]:8765"),
+            (Some("http://192.0.2.7:9000"), "192.0.2.7:9000"),
+            (Some("http://localhost"), "localhost"),
+        ] {
+            assert!(origin_allowed(&headers(origin, host)), "{origin:?} {host}");
+        }
+    }
+
+    #[test]
+    fn another_sites_page_is_kept_out() {
+        for (origin, host) in [
+            // Another site's page opening a socket to this device.
+            (Some("http://example.com"), "localhost:8765"),
+            (Some("https://example.com"), "localhost:8765"),
+            // Another port on this device is another origin.
+            (Some("http://localhost:3000"), "localhost:8765"),
+            // A DNS name pointed at this device (DNS rebinding).
+            (Some("http://example.com:8765"), "example.com:8765"),
+            (
+                Some("http://localhost.example.com:8765"),
+                "localhost.example.com:8765",
+            ),
+            (Some("https://localhost:8765"), "localhost:8765"),
+            (Some("null"), "localhost:8765"),
+            (Some("http://localhost:99999"), "localhost:99999"),
+        ] {
+            assert!(!origin_allowed(&headers(origin, host)), "{origin:?} {host}");
+        }
+    }
+
+    #[test]
+    fn client_text_is_cut_and_cannot_break_a_log_line() {
+        assert_eq!(quoted("plain"), "plain");
+        assert_eq!(quoted("one\ntwo\r\u{1b}[31m"), "one\\ntwo\\r\\u{1b}[31m");
+        let long = quoted(&"x".repeat(5_000));
+        assert_eq!(long.len(), MAX_QUOTED_CHARS + 3);
+        assert!(long.ends_with("..."));
+        assert!(!quoted(&"\n".repeat(5_000)).contains('\n'));
+    }
+
+    #[test]
+    fn a_connection_stops_logging_after_its_share() {
+        let mut link = Link::default();
+        for _ in 0..1_000 {
+            link.log(format_args!("(test) one line a client caused"));
+        }
+        assert_eq!(link.logged, u8::MAX, "counted, and never wrapped to zero");
+    }
 }

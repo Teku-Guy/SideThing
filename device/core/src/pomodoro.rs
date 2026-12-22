@@ -10,9 +10,11 @@ use sidething_protocol::{PomodoroCommandKind, PomodoroPhase, PomodoroStatePayloa
 
 use crate::clock::Clock;
 
-/// What kind of time a block is. The protocol's own name for it, `idle`, is not a
-/// kind of block: it is what the state says before a block has been started.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What kind of time a block is, spelled `work` or `break` in the config. The
+/// protocol's `idle` is not a kind of block: it is what the state says before a
+/// block has been started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum BlockPhase {
     /// Heads-down time.
     Work,
@@ -108,21 +110,35 @@ impl Pomodoro {
         &self.blocks
     }
 
-    /// Apply one of the four commands at the time `clock` reads.
+    /// Apply one of the four commands at the time `clock` reads. Returns the
+    /// blocks that ended by themselves before the command, oldest first.
     ///
     /// The time since the last [`Pomodoro::advance`] is settled first, under the
     /// old state, so a pause keeps what ran before it and a start does not count
-    /// the time spent paused. A command is input, so it also clears the "block
-    /// done" notice.
-    pub fn command(&mut self, command: PomodoroCommandKind, clock: &dyn Clock) {
-        self.advance(clock);
-        self.block_done = false;
+    /// the time spent paused.
+    ///
+    /// A command is input, so it clears a "block done" notice that was already
+    /// showing. If a block ended in that settled time, nobody has seen its
+    /// notice yet: it stays up, and the command applies to the timer as it was
+    /// when it was sent. So `skip` does not also skip the block that just
+    /// began, and `start` does not restart a session that just ended. `reset`
+    /// always goes back to the start and clears the notice.
+    pub fn command(&mut self, command: PomodoroCommandKind, clock: &dyn Clock) -> Vec<usize> {
+        let finished = self.advance(clock);
+        let ended_now = !finished.is_empty();
+        if !ended_now {
+            self.block_done = false;
+        }
+        let session_over = self.index >= self.blocks.len();
         match command {
+            PomodoroCommandKind::Start if ended_now && session_over => {}
             PomodoroCommandKind::Start => self.start(),
             PomodoroCommandKind::Pause => self.running = false,
+            PomodoroCommandKind::Skip if ended_now => {}
             PomodoroCommandKind::Skip => self.skip(),
             PomodoroCommandKind::Reset => self.reset(),
         }
+        finished
     }
 
     /// Count down. After the last block has ended, start the session again from
@@ -220,7 +236,7 @@ impl Pomodoro {
             block_index: self.index as u64,
             blocks_total: self.blocks.len() as u64,
             remaining_s: self.remaining_ms.div_ceil(1_000),
-            block_done: self.block_done.then_some(true),
+            block_done: self.block_done,
         }
     }
 
@@ -299,7 +315,7 @@ mod tests {
         assert_eq!(state.block_index, 0);
         assert_eq!(state.blocks_total, 3);
         assert_eq!(state.remaining_s, 50 * 60);
-        assert_eq!(state.block_done, None, "nothing has ended");
+        assert!(!state.block_done, "nothing has ended");
     }
 
     #[test]
@@ -311,7 +327,7 @@ mod tests {
         let state = timer.state();
         assert_eq!(state.phase, PomodoroPhase::Work);
         assert_eq!(state.remaining_s, 30 * 60);
-        assert_eq!(state.block_done, None);
+        assert!(!state.block_done);
     }
 
     #[test]
@@ -344,7 +360,7 @@ mod tests {
         assert_eq!(state.phase, PomodoroPhase::Break);
         assert_eq!(state.block_index, 1);
         assert_eq!(state.remaining_s, 10 * 60);
-        assert_eq!(state.block_done, Some(true));
+        assert!(state.block_done);
     }
 
     #[test]
@@ -354,14 +370,10 @@ mod tests {
         timer.command(PomodoroCommandKind::Start, &clock);
         run(&mut timer, &clock, 50);
         run(&mut timer, &clock, 4);
-        assert_eq!(
-            timer.state().block_done,
-            Some(true),
-            "time passing does not clear it"
-        );
+        assert!(timer.state().block_done, "time passing does not clear it");
         assert!(timer.note_input(), "input says: I saw it");
         assert!(!timer.note_input(), "there is nothing left to clear");
-        assert_eq!(timer.state().block_done, None);
+        assert!(!timer.state().block_done);
         assert_eq!(timer.state().phase, PomodoroPhase::Break, "still resting");
         assert_eq!(timer.state().remaining_s, 6 * 60);
     }
@@ -390,8 +402,61 @@ mod tests {
         timer.command(PomodoroCommandKind::Start, &clock);
         run(&mut timer, &clock, 50);
         timer.command(PomodoroCommandKind::Pause, &clock);
-        assert_eq!(timer.state().block_done, None);
+        assert!(!timer.state().block_done);
         assert_eq!(timer.state().phase, PomodoroPhase::Break);
+    }
+
+    #[test]
+    fn a_block_that_ends_just_before_a_command_is_still_announced() {
+        for command in [
+            PomodoroCommandKind::Pause,
+            PomodoroCommandKind::Start,
+            PomodoroCommandKind::Skip,
+        ] {
+            let clock = FakeClock::new();
+            let mut timer = timer(&clock);
+            timer.command(PomodoroCommandKind::Start, &clock);
+            run(&mut timer, &clock, 49);
+            // The work block ends between two ticks, and then the command lands.
+            clock.advance(60 * 1_000 + 200);
+            assert_eq!(timer.command(command, &clock), vec![0], "{command:?}");
+            let state = timer.state();
+            assert!(state.block_done, "{command:?} must not hide the notice");
+            assert_eq!(state.block_index, 1, "{command:?} stays on the break");
+            assert_eq!(state.phase, PomodoroPhase::Break);
+            assert_eq!(state.remaining_s, 10 * 60, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_ends_just_before_start_is_not_restarted() {
+        let clock = FakeClock::new();
+        let mut timer = timer(&clock);
+        timer.command(PomodoroCommandKind::Start, &clock);
+        run(&mut timer, &clock, 109);
+        clock.advance(60 * 1_000 + 200);
+        assert_eq!(timer.command(PomodoroCommandKind::Start, &clock), vec![2]);
+        let state = timer.state();
+        assert!(state.block_done);
+        assert_eq!(state.phase, PomodoroPhase::Idle);
+        assert_eq!(state.block_index, 3);
+        // The next start is a new decision, and begins the session again.
+        assert!(timer.command(PomodoroCommandKind::Start, &clock).is_empty());
+        assert_eq!(timer.state().block_index, 0);
+        assert!(!timer.state().block_done);
+    }
+
+    #[test]
+    fn reset_just_after_a_block_ended_still_resets() {
+        let clock = FakeClock::new();
+        let mut timer = timer(&clock);
+        timer.command(PomodoroCommandKind::Start, &clock);
+        clock.advance(50 * 60 * 1_000 + 200);
+        assert_eq!(timer.command(PomodoroCommandKind::Reset, &clock), vec![0]);
+        let state = timer.state();
+        assert_eq!(state.phase, PomodoroPhase::Idle);
+        assert_eq!(state.block_index, 0);
+        assert!(!state.block_done);
     }
 
     #[test]
@@ -429,7 +494,7 @@ mod tests {
         assert_eq!(state.phase, PomodoroPhase::Work);
         assert_eq!(state.block_index, 0);
         assert_eq!(state.remaining_s, 50 * 60);
-        assert_eq!(state.block_done, None);
+        assert!(!state.block_done);
         assert!(timer.running());
     }
 
@@ -447,10 +512,7 @@ mod tests {
             10 * 60,
             "a whole break, not the rest of it"
         );
-        assert_eq!(
-            state.block_done, None,
-            "you chose to leave, so nothing ended"
-        );
+        assert!(!state.block_done, "you chose to leave, so nothing ended");
         assert!(timer.running(), "and the new block is counting");
     }
 
@@ -464,7 +526,7 @@ mod tests {
         assert_eq!(state.phase, PomodoroPhase::Idle);
         assert_eq!(state.block_index, 3, "past the last block");
         assert_eq!(state.remaining_s, 0);
-        assert_eq!(state.block_done, Some(true));
+        assert!(state.block_done);
         assert!(!timer.running());
         assert_eq!(
             run(&mut timer, &clock, 30).len(),
@@ -497,7 +559,7 @@ mod tests {
         assert_eq!(state.phase, PomodoroPhase::Idle);
         assert_eq!(state.block_index, 0);
         assert_eq!(state.remaining_s, 50 * 60);
-        assert_eq!(state.block_done, None, "reset is not a finished block");
+        assert!(!state.block_done, "reset is not a finished block");
         assert!(!timer.running());
     }
 
@@ -512,7 +574,7 @@ mod tests {
         assert_eq!(state.phase, PomodoroPhase::Work);
         assert_eq!(state.block_index, 2);
         assert_eq!(state.remaining_s, 45 * 60);
-        assert_eq!(state.block_done, Some(true));
+        assert!(state.block_done);
     }
 
     #[test]
