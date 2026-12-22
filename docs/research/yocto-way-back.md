@@ -296,7 +296,7 @@ as text and re-encode it, which corrupts a binary file without any error. First 
 the device names:
 
 ```
-ssh -n <user>@<device> "ls -l /dev/mmcblk*"
+ssh -n -p <port> <user>@<device> "ls -l /dev/mmcblk*"
 ```
 
 Expect a whole-disk device (`mmcblk0` below) with `mmcblk0boot0` and `mmcblk0boot1`
@@ -304,14 +304,17 @@ beside it. If the names differ, use the ones shown, and if the boot devices are 
 see the note below. Then:
 
 ```
-ssh -n <user>@<device> "sudo -n dd if=/dev/mmcblk0 bs=512 skip=73728 count=131072" > reserved.raw
-ssh -n <user>@<device> "sudo -n dd if=/dev/mmcblk0boot0 bs=512" > boot0.raw
-ssh -n <user>@<device> "sudo -n dd if=/dev/mmcblk0boot1 bs=512" > boot1.raw
-ssh -n <user>@<device> "sudo -n dd if=/dev/mmcblk0 bs=512 skip=73728 count=131072 | sha256sum"
+ssh -n -p <port> <user>@<device> "sudo -n dd if=/dev/mmcblk0 bs=512 skip=73728 count=131072" > reserved.raw
+ssh -n -p <port> <user>@<device> "sudo -n dd if=/dev/mmcblk0boot0 bs=512" > boot0.raw
+ssh -n -p <port> <user>@<device> "sudo -n dd if=/dev/mmcblk0boot1 bs=512" > boot1.raw
+ssh -n -p <port> <user>@<device> "sudo -n dd if=/dev/mmcblk0 bs=512 skip=73728 count=131072 | sha256sum"
 sha256sum reserved.raw boot0.raw boot1.raw
 ```
 
-`-n` keeps `ssh` from reading the keyboard. Never add `-t`: a terminal in the path
+Before pressing Enter, check that every `dd` says `if=` and none says `of=`: `of=` would
+open the eMMC for writing. `-n` keeps `ssh` from reading the keyboard, so even then there
+should be nothing to write; never drop it. `<port>` is the SSH port from
+`docs/setup-device.md`. Never add `-t`: a terminal in the path
 changes the bytes. `dd`'s own summary goes to the screen, not into the file. If
 `sudo -n` says a password is required, stop and ask rather than working around it. The
 fourth line is a second read, hashed on the device: it must equal the SHA-256 of
@@ -568,9 +571,9 @@ How to explain it, PC only (checklist step 2):
      one this unit has never been shown to accept.
    - If it equals neither, there are at least three variants; treat every first stage
      except the owner's own as unproven on this unit.
-3. Record which stock firmware version the owner's backup holds, from the backup's
-   files (where the version string sits was not researched). A version other than 8.2.5
-   would explain the mismatch without anything being wrong `(guess)`.
+3. Which stock firmware version the owner's backup holds: 8.9.2, from
+   `/etc/superbird/version` in both system slots (check P). A version other than 8.2.5
+   explains the mismatch without anything being wrong `(guess)`.
 4. Compare the owner's 2 MiB `bootloader.dump` with the first 2 MiB of fip-tools'
    `stock.bootloader.bin`. Identical means the owner's whole stock bootloader is the
    common one, not only its first stage.
@@ -1105,7 +1108,7 @@ A folder on the PC holding the four files and this `meta.json`. Nothing else goe
 starts with the first stage itself. On this chip the vendor program reads the bootloader
 from 512 bytes in ([UB: common/store_interface.c#L1588-L1589](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/store_interface.c#L1588-L1589))
 and writes it from sector 1
-([UB: common/cmd_aml_mmc.c#L373-L374](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L373-L374)). Terbium's build
+([UB: common/cmd_aml_mmc.c#L487-L507](https://github.com/spsgsb/uboot/blob/fd61b37038ab815bf62a62fc1231f3df2ff68334/common/cmd_aml_mmc.c#L487-L507)). Terbium's build
 script refuses to write a bare `bootloader.dump` for the same reason
 ([T: scripts/build-stock-archive.mjs#L165-L169](https://github.com/addidotlol/terbium/blob/419da73c8f6f9103e52fa64bf64db7408522c183/scripts/build-stock-archive.mjs#L165-L169)). At sector 0 every byte would sit one
 sector early and that copy would not start. `boot0.raw` and `boot1.raw` are different: they
@@ -1140,12 +1143,14 @@ Why the rest should work, from flashthing's source:
 Before running it: each file's size is what section 1 says (`reserved.raw` 67,108,864
 bytes, `bootloader.dump` 2,097,152, the boot files the recorded boot-partition size), and
 each hash matches the one recorded when the copy was taken. Read the `meta.json` once
-more against the block above. A cut during (e1) leaves a device that the ROM still
-starts from `boot1`, with the stock table back or partly back and our image's bytes in
-the named partitions; recovery is buttons 1+4 and (e1) again, or our archive `(guess)`.
-Leaving `bootloader.dump` out would keep the first 2 MiB of our image where the stock
-user-area bootloader copy was; the stock first stage looks there only if the table and
-`fip_a`/`fip_b` fail (section 4), but there is no reason to leave it out.
+more against the block above. A cut before the `boot1` write leaves
+`boot1` startable. A cut during it may leave no valid first stage there: the ROM then goes
+to USB mode by itself or needs buttons 1+4. Recovery is buttons 1+4 and (e1) again, or our
+archive `(guess)`. **Do not expect a finished (e1) to boot:** `fip_a` and `fip_b` still hold
+our image's bytes until (e2) writes them, and what the first stage does with those is
+untested. A black screen between (e1) and (e2) is normal; go straight on to (e2). Leaving
+`bootloader.dump` out would keep the first 2 MiB of our image where the stock user-area
+bootloader copy was; there is no reason to leave it out.
 
 Notes:
 
