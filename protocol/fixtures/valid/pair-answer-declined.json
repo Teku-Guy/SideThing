@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "pair.answer",
+  "id": "p3",
+  "ts": 1766140000152,
+  "from": "device",
+  "re": "p1",
+  "payload": {
+    "accepted": false
+  }
+}

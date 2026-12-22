@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "pair.offer",
+  "id": "p4",
+  "ts": 1766140000153,
+  "from": "agent:desktop",
+  "payload": {
+    "rig": "desktop"
+  }
+}

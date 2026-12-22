@@ -8,9 +8,9 @@ use sidething_protocol::{
     ActionResultPayload, ActionRunPayload, CpuStats, DeckLayoutPayload, DeckPage, DeckTile,
     EngineKind, EngineStatusPayload, Envelope, ErrorKind, GpuStats, HelloPayload, InputAction,
     InputEventPayload, MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload,
-    MessageType, Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase,
-    PomodoroStatePayload, PowerCommandKind, PowerCommandPayload, RamStats, Source,
-    StatsSnapshotPayload,
+    MessageType, PairAnswerPayload, PairOfferPayload, Payload, PomodoroCommandKind,
+    PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload, PowerCommandKind,
+    PowerCommandPayload, RamStats, Source, StatsSnapshotPayload, Token,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
@@ -33,6 +33,9 @@ fn sample(kind: &MessageType) -> Payload {
             role: "core".to_string(),
             rig: None,
             version: "0.1.0".to_string(),
+            token: Some(Token::new("0123456789abcdef")),
+            time_ms: None,
+            utc_offset_min: Some(-480),
         }),
         MessageType::InputEvent => Payload::InputEvent(InputEventPayload {
             control: sidething_protocol::Control::Dial,
@@ -99,6 +102,11 @@ fn sample(kind: &MessageType) -> Payload {
             target_rig: "desktop".to_string(),
             command: PowerCommandKind::Wake,
         }),
+        MessageType::PairOffer => Payload::PairOffer(PairOfferPayload {
+            rig: "desktop".to_string(),
+            token: Token::new("0123456789abcdef"),
+        }),
+        MessageType::PairAnswer => Payload::PairAnswer(PairAnswerPayload { accepted: true }),
         MessageType::Error => Payload::Error(sidething_protocol::ErrorPayload {
             code: "bad_frame".to_string(),
             message: "Example frame rejected".to_string(),

@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sidething_protocol::{
     Control, DecodeError, EngineKind, Envelope, ErrorKind, InputAction, MediaCommandKind,
-    MediaSource, MessageType, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind,
+    MediaSource, MessageType, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind, Token,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
@@ -21,7 +21,7 @@ const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid
 
 /// The message types v1 uses, in the order of the table in protocol/PROTOCOL.md.
 /// `notify` and `companion.mood` are v2, so they belong in `Unknown`, not here.
-const V1_TYPES: [&str; 13] = [
+const V1_TYPES: [&str; 15] = [
     "hello",
     "input.event",
     "media.state",
@@ -34,14 +34,19 @@ const V1_TYPES: [&str; 13] = [
     "pomodoro.state",
     "pomodoro.command",
     "power.command",
+    "pair.offer",
+    "pair.answer",
     "error",
 ];
 
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 14] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 17] = [
     ("hello", "/rig"),
+    ("hello", "/token"),
+    ("hello", "/time_ms"),
+    ("hello", "/utc_offset_min"),
     ("input.event", "/delta"),
     ("media.state", "/art_url"),
     ("media.command", "/value"),
@@ -60,7 +65,7 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 14] = [
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 55] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 59] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -147,6 +152,26 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 55] = [
     ),
     (
         "payload-hello-role-is-number",
+        ErrorKind::InvalidPayload,
+        Some("invalid type"),
+    ),
+    (
+        "payload-hello-token-is-number",
+        ErrorKind::InvalidPayload,
+        Some("invalid type"),
+    ),
+    (
+        "payload-hello-utc-offset-is-float",
+        ErrorKind::InvalidPayload,
+        Some("invalid type"),
+    ),
+    (
+        "payload-pair-offer-missing-token",
+        ErrorKind::InvalidPayload,
+        Some("`token`"),
+    ),
+    (
+        "payload-pair-answer-accepted-is-string",
         ErrorKind::InvalidPayload,
         Some("invalid type"),
     ),
@@ -703,4 +728,29 @@ fn an_optional_field_is_left_out_and_never_null() {
         let error = with_payload(kind, payload).expect_err(&format!("{kind} {pointer}"));
         assert_eq!(error.kind(), ErrorKind::InvalidPayload, "{kind} {pointer}");
     }
+}
+
+#[test]
+fn a_token_is_never_shown_and_only_equals_the_same_secret() {
+    let token = Token::new("0123456789abcdef");
+    assert_eq!(format!("{token:?}"), "Token(..)");
+
+    let frame = json!({"role": "core", "version": "0.1.0", "token": token.expose()});
+    let hello = with_payload("hello", frame).unwrap();
+    let shown = format!("{hello:?}");
+    assert!(!shown.contains(token.expose()), "the token is in {shown}");
+    // It still goes out on the wire, where the other side needs it.
+    assert!(hello.encode().unwrap().contains(token.expose()));
+
+    assert_eq!(token, Token::new("0123456789abcdef"));
+    for other in [
+        "",
+        "0123456789abcde",
+        "0123456789abcdef0",
+        "1123456789abcdef",
+    ] {
+        assert_ne!(token, Token::new(other), "{other:?}");
+    }
+    assert_ne!(token, Token::new("0123456789abcdeF"));
+    assert_eq!(Token::new(""), Token::new(""));
 }

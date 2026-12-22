@@ -33,9 +33,9 @@ pub use messages::{
     ActionResultPayload, ActionRunPayload, Control, CpuStats, DeckLayoutPayload, DeckPage,
     DeckTile, EngineKind, EngineStatusPayload, ErrorPayload, GpuStats, HelloPayload, InputAction,
     InputEventPayload, LiveField, MediaCommandKind, MediaCommandPayload, MediaSource,
-    MediaStatePayload, MessageType, Payload, PomodoroCommandKind, PomodoroCommandPayload,
-    PomodoroPhase, PomodoroStatePayload, PowerCommandKind, PowerCommandPayload, RamStats,
-    StatsSnapshotPayload,
+    MediaStatePayload, MessageType, PairAnswerPayload, PairOfferPayload, Payload,
+    PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload,
+    PowerCommandKind, PowerCommandPayload, RamStats, StatsSnapshotPayload, Token,
 };
 
 /// The protocol version this crate speaks, sent as the envelope's `v`. It goes

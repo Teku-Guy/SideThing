@@ -1,5 +1,8 @@
 //! The `type` values and the payload shape PROTOCOL.md gives each of them.
 
+use std::fmt;
+use std::hint::black_box;
+
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -67,6 +70,10 @@ pub enum MessageType {
     PomodoroCommand,
     /// `power.command`
     PowerCommand,
+    /// `pair.offer`
+    PairOffer,
+    /// `pair.answer`
+    PairAnswer,
     /// `error`
     Error,
     /// A `type` this build does not speak, name kept verbatim. PROTOCOL.md says
@@ -99,13 +106,15 @@ impl MessageType {
             Self::PomodoroState => "pomodoro.state",
             Self::PomodoroCommand => "pomodoro.command",
             Self::PowerCommand => "power.command",
+            Self::PairOffer => "pair.offer",
+            Self::PairAnswer => "pair.answer",
             Self::Error => "error",
             Self::Unknown(_) => "",
         }
     }
 
     /// Every type v1 uses, in the order of the table in PROTOCOL.md.
-    pub fn known() -> [Self; 13] {
+    pub fn known() -> [Self; 15] {
         [
             Self::Hello,
             Self::InputEvent,
@@ -119,6 +128,8 @@ impl MessageType {
             Self::PomodoroState,
             Self::PomodoroCommand,
             Self::PowerCommand,
+            Self::PairOffer,
+            Self::PairAnswer,
             Self::Error,
         ]
     }
@@ -139,6 +150,8 @@ impl MessageType {
             "pomodoro.state" => Self::PomodoroState,
             "pomodoro.command" => Self::PomodoroCommand,
             "power.command" => Self::PowerCommand,
+            "pair.offer" => Self::PairOffer,
+            "pair.answer" => Self::PairAnswer,
             "error" => Self::Error,
             other => Self::Unknown(other.to_string()),
         }
@@ -232,7 +245,50 @@ pub enum PowerCommandKind {
     Wake,
 }
 
-/// `hello` payload: the first frame on a link.
+/// The secret a device core and an agent share once they are paired.
+///
+/// It is never shown: `{:?}` prints `Token(..)`, so a payload that holds one
+/// can go to a log. Two tokens are compared without stopping at the first
+/// byte that differs, so the time it takes says nothing about the secret.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct Token(String);
+
+impl Token {
+    pub fn new(secret: impl Into<String>) -> Self {
+        Self(secret.into())
+    }
+
+    /// The secret itself, for the wire and the local config. Never log it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token(..)")
+    }
+}
+
+impl PartialEq for Token {
+    /// The length is not a secret, the bytes are: every byte is looked at.
+    fn eq(&self, other: &Self) -> bool {
+        let (ours, theirs) = (self.0.as_bytes(), other.0.as_bytes());
+        if ours.len() != theirs.len() {
+            return false;
+        }
+        let mut difference = 0u8;
+        for (a, b) in ours.iter().zip(theirs) {
+            difference |= black_box(a ^ b);
+        }
+        black_box(difference) == 0
+    }
+}
+
+impl Eq for Token {}
+
+/// `hello` payload: the first frame on a link, and the server's answer to it.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct HelloPayload {
     pub role: String,
@@ -243,6 +299,27 @@ pub struct HelloPayload {
     )]
     pub rig: Option<String>,
     pub version: String,
+    /// The shared token, from a device core that is paired with this agent.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub token: Option<Token>,
+    /// In an agent's answer: the PC's clock, in Unix milliseconds.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_ms: Option<u64>,
+    /// In an agent's answer: minutes the PC's local time is ahead of UTC.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub utc_offset_min: Option<i32>,
 }
 
 /// `input.event` payload: one dial or button move.
@@ -463,6 +540,19 @@ pub struct PowerCommandPayload {
     pub command: PowerCommandKind,
 }
 
+/// `pair.offer` payload: an agent with no token offers one to a device core.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PairOfferPayload {
+    pub rig: String,
+    pub token: Token,
+}
+
+/// `pair.answer` payload: whether the person at the device took the offer.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PairAnswerPayload {
+    pub accepted: bool,
+}
+
 /// `error` payload: something went wrong.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ErrorPayload {
@@ -491,6 +581,8 @@ pub enum Payload {
     PomodoroState(PomodoroStatePayload),
     PomodoroCommand(PomodoroCommandPayload),
     PowerCommand(PowerCommandPayload),
+    PairOffer(PairOfferPayload),
+    PairAnswer(PairAnswerPayload),
     Error(ErrorPayload),
     /// A `type` this build does not know, kept as it arrived so it can be logged
     /// or relayed.
@@ -517,6 +609,8 @@ impl Payload {
             MessageType::PomodoroState => Self::PomodoroState(typed(&kind, value)?),
             MessageType::PomodoroCommand => Self::PomodoroCommand(typed(&kind, value)?),
             MessageType::PowerCommand => Self::PowerCommand(typed(&kind, value)?),
+            MessageType::PairOffer => Self::PairOffer(typed(&kind, value)?),
+            MessageType::PairAnswer => Self::PairAnswer(typed(&kind, value)?),
             MessageType::Error => Self::Error(typed(&kind, value)?),
             MessageType::Unknown(name) => Self::Unknown { name, value },
         })
@@ -537,6 +631,8 @@ impl Payload {
             Self::PomodoroState(_) => MessageType::PomodoroState,
             Self::PomodoroCommand(_) => MessageType::PomodoroCommand,
             Self::PowerCommand(_) => MessageType::PowerCommand,
+            Self::PairOffer(_) => MessageType::PairOffer,
+            Self::PairAnswer(_) => MessageType::PairAnswer,
             Self::Error(_) => MessageType::Error,
             Self::Unknown { name, .. } => MessageType::Unknown(name.clone()),
         }
@@ -558,6 +654,8 @@ impl Payload {
             Self::PomodoroState(_) => MessageType::PomodoroState.wire_name(),
             Self::PomodoroCommand(_) => MessageType::PomodoroCommand.wire_name(),
             Self::PowerCommand(_) => MessageType::PowerCommand.wire_name(),
+            Self::PairOffer(_) => MessageType::PairOffer.wire_name(),
+            Self::PairAnswer(_) => MessageType::PairAnswer.wire_name(),
             Self::Error(_) => MessageType::Error.wire_name(),
         }
     }
@@ -604,6 +702,8 @@ impl Payload {
             | Self::PomodoroState(_)
             | Self::PomodoroCommand(_)
             | Self::PowerCommand(_)
+            | Self::PairOffer(_)
+            | Self::PairAnswer(_)
             | Self::Error(_)
             | Self::Unknown { .. } => Ok(()),
         }
@@ -633,6 +733,8 @@ impl Serialize for Payload {
             Self::PomodoroState(payload) => payload.serialize(serializer),
             Self::PomodoroCommand(payload) => payload.serialize(serializer),
             Self::PowerCommand(payload) => payload.serialize(serializer),
+            Self::PairOffer(payload) => payload.serialize(serializer),
+            Self::PairAnswer(payload) => payload.serialize(serializer),
             Self::Error(payload) => payload.serialize(serializer),
             Self::Unknown { value, .. } => value.serialize(serializer),
         }

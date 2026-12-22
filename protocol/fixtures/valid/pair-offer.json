@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "pair.offer",
+  "id": "p1",
+  "ts": 1766140000150,
+  "from": "agent:desktop",
+  "re": "a1",
+  "payload": {
+    "rig": "desktop",
+    "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+}

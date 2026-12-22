@@ -9,6 +9,8 @@ Reads and writes Side Thing protocol v0 in Rust, for the device core and the age
 - The envelope, and the rule that it has no other top-level fields.
 - The payload of every v1 message type and its named values.
 - `Envelope::new`, `encode` and `decode`, and the errors they return.
+- `Token`, the pairing secret: `{:?}` never shows it, and `==` looks at every byte so the
+  time a comparison takes says nothing about it.
 
 ## Must not
 
@@ -26,6 +28,7 @@ Reads and writes Side Thing protocol v0 in Rust, for the device core and the age
 
 - **Type and version** are not fields of `Envelope`. The payload decides the type, and
   `encode` writes version 0.
+- **Token:** compare with `==`, write with `expose()`, and never put `expose()` in a log.
 - **Unknown type:** decodes to `Payload::Unknown`. Log it and ignore it. `notify` and
   `companion.mood` are v2, so they land here.
 - **Unknown field:** ignored inside a payload, refused at the top level.

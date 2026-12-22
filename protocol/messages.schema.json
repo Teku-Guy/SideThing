@@ -30,6 +30,8 @@
         "pomodoro.command",
         "notify",
         "power.command",
+        "pair.offer",
+        "pair.answer",
         "companion.mood",
         "error"
       ]
