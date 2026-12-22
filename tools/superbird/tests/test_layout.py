@@ -328,6 +328,8 @@ class FileHelperTest(ToolTestCase):
         self.assertIsNone(layout.repeated_byte(path, 299, 2))
         self.assertIsNone(layout.repeated_byte(path, 300, 301))
         self.assertEqual(layout.repeated_byte(path, 600, 1), 1)
+        middle = self.write("mid", b"\xff" * 10 + b"\0" + b"\xff" * 10)
+        self.assertIsNone(layout.repeated_byte(middle, 0, 21))
         with self.assertRaises(ValueError):
             layout.repeated_byte(path, 600, 2)
 
