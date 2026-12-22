@@ -1,7 +1,8 @@
 SUMMARY = "Side Thing image"
 DESCRIPTION = "Boots into the Chromium kiosk on the Car Thing's screen. \
 Read-only root, writable state on the data partition. No SSH server, no \
-ADB and no password login."
+ADB and no password login. Flash sidething-dev-image first: see \
+image/README.md."
 
 require sidething-image-base.inc
 
@@ -20,23 +21,39 @@ SIDETHING_OPEN_LOGIN_FEATURES = " \
 "
 IMAGE_FEATURES:remove = "${SIDETHING_OPEN_LOGIN_FEATURES}"
 
-# ADB is the other open door: the board layer's USB gadget package depends on
-# adbd, which gives a root shell over the cable to anyone, with no key or
-# password. The package cannot be left out without changing the board layer's
-# recipe, so take the daemon, the file that switches it on and its place in
-# the boot out of this image. sidething-usb-ncm then brings the USB network
-# link up, which adbd's unit would otherwise have done.
-IMAGE_INSTALL:append = " sidething-usb-ncm"
-
+# ADB is the other open door: adbd gives a root shell over the cable to
+# anyone, with no key or password. The board layer's USB gadget package has a
+# hard runtime dependency on it, so the package cannot be kept out:
+# PACKAGE_EXCLUDE would stop the root filesystem build, and a bbappend would
+# change the package for sidething-dev-image too, which must keep ADB. So
+# the files are deleted here, in this image's own root filesystem step, and
+# the dev image is built exactly as before. The package manifest still lists
+# android-tools-adbd; the build check below proves the files are gone.
+# Without /etc/usb-debugging-enabled, sidething-usb-ncm (in both images)
+# brings the USB network link up in adbd's place.
 sidething_drop_adbd() {
     rm -f ${IMAGE_ROOTFS}${bindir}/adbd
     rm -f ${IMAGE_ROOTFS}${sysconfdir}/usb-debugging-enabled
     find ${IMAGE_ROOTFS}${sysconfdir}/systemd/system -name android-tools-adbd.service -delete
 }
 
-# Nothing listens for SSH here, so mDNS must not announce it.
-sidething_drop_ssh_advert() {
+# The board layer can save "host" as the USB port's role on the data
+# partition and apply it at every boot (superbird-usb-role.service). In host
+# role there is no gadget, so this image would have no USB link and no way to
+# change the role back. Mask the unit so this image always boots in device
+# role. The role can still be switched by hand at run time, but this image
+# has no shell to do it from.
+sidething_mask_usb_role() {
+    find ${IMAGE_ROOTFS}${sysconfdir}/systemd/system -name superbird-usb-role.service -delete
+    ln -s /dev/null ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/superbird-usb-role.service
+}
+
+# mDNS adverts for services that do not run in this image: SSH (no server)
+# and the board layer's web advert (nothing listens on its port; device-core
+# will add its own advert with #28).
+sidething_drop_adverts() {
     rm -f ${IMAGE_ROOTFS}${sysconfdir}/avahi/services/ssh.service
+    rm -f ${IMAGE_ROOTFS}${sysconfdir}/avahi/services/http.service
 }
 
 # Fail the build if an open login comes back, whatever brought it in.
@@ -61,11 +78,17 @@ sidething_check_locked_down() {
     if [ ! -e ${IMAGE_ROOTFS}${systemd_system_unitdir}/sidething-usb-ncm.service ]; then
         bbfatal "sidething-image: nothing would bind the USB gadget without adbd"
     fi
-    if grep -rqs -e '--autologin' \
-        ${IMAGE_ROOTFS}${systemd_system_unitdir}/serial-getty@.service \
-        ${IMAGE_ROOTFS}${systemd_system_unitdir}/getty@.service; then
+    if [ "$(readlink ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/superbird-usb-role.service)" != /dev/null ]; then
+        bbfatal "sidething-image: a saved USB host role could still be applied at boot"
+    fi
+    # Every agetty line in both unit trees, drop-ins included, for the long
+    # and the short autologin option.
+    if grep -rhs -e 'getty' \
+            ${IMAGE_ROOTFS}${systemd_system_unitdir} \
+            ${IMAGE_ROOTFS}${sysconfdir}/systemd/system \
+        | grep -qE -e '(--autologin|[[:space:]]-a[[:space:]])'; then
         bbfatal "sidething-image: a console logs in without a password"
     fi
 }
 
-ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_drop_ssh_advert; sidething_check_locked_down; "
+ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_mask_usb_role; sidething_drop_adverts; sidething_check_locked_down; "
