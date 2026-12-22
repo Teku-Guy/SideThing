@@ -1,9 +1,50 @@
 /* 800x480, no GPU acceleration: keep effects flat, avoid blur and big shadows. */
 html, body { margin: 0; width: 800px; height: 480px; overflow: hidden; background: #111; color: #f2f2f2; font-family: system-ui, sans-serif; }
-main { height: 100%; display: grid; place-content: center; text-align: center; gap: 12px; }
-h1 { margin: 0; font-size: 40px; }
-#status { margin: 0; font-size: 16px; opacity: .6; }
-#event { margin: 0; font-size: 22px; }
-#pomodoro { display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 24px; }
-button { font-size: 20px; padding: 10px 18px; border: 0; border-radius: 10px; background: #2a2a2a; color: inherit; }
+body { display: grid; grid-template-rows: 60px 392px 28px; }
+p { margin: 0; }
+button { font: inherit; font-size: 20px; padding: 10px 18px; border: 0; border-radius: 10px; background: #2a2a2a; color: inherit; }
 button:active { background: #444; }
+
+/* Tabs: one under each preset button. */
+#tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px 4px 0; }
+.tab { padding: 0; border-radius: 10px 10px 0 0; font-size: 18px; background: #1c1c1c; color: #9a9a9a; }
+.tab[aria-current="page"] { background: #2f6fed; color: #fff; }
+.tab-key { display: inline-block; width: 24px; margin-right: 8px; border-radius: 6px; background: rgba(255, 255, 255, .14); font-size: 15px; line-height: 24px; }
+
+/* Screens: only one is shown. */
+main { position: relative; overflow: hidden; }
+.screen { height: 100%; box-sizing: border-box; padding: 20px 40px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; text-align: center; }
+.screen[hidden] { display: none; }
+.label { font-size: 18px; color: #9a9a9a; }
+.big { max-width: 720px; font-size: 44px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { max-width: 720px; min-height: 30px; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row { max-width: 720px; min-height: 28px; font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint { font-size: 15px; color: #6f6f6f; }
+.bar { width: 560px; height: 8px; border-radius: 4px; background: #2a2a2a; overflow: hidden; }
+#media-bar { width: 0; height: 100%; background: #2f6fed; }
+
+#pomodoro { display: flex; flex-direction: column; align-items: center; }
+#pomo-phase { font-size: 26px; text-transform: uppercase; letter-spacing: 4px; color: #9a9a9a; }
+#pomo-time { font-size: 120px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#pomo-buttons { display: flex; gap: 12px; }
+
+#deck-grid { display: grid; grid-template-columns: repeat(4, 170px); grid-template-rows: repeat(2, 130px); gap: 10px; }
+.tile { display: grid; place-content: center; padding: 8px; border-radius: 12px; background: #1c1c1c; color: #9a9a9a; font-size: 18px; overflow: hidden; overflow-wrap: anywhere; }
+.tile:empty { background: #161616; }
+
+footer { display: flex; justify-content: space-between; align-items: center; padding: 0 12px; font-size: 14px; color: #6f6f6f; white-space: nowrap; overflow: hidden; }
+footer.offline #status { color: #f2b632; }
+
+#toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); padding: 8px 20px; border-radius: 20px; background: #f2f2f2; color: #111; font-size: 20px; }
+#toast[hidden] { display: none; }
+
+/* Block done: covers the whole screen in a colour the idle screen never uses. */
+#done { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 16px; background: #f2b632; color: #111; }
+#done[hidden] { display: none; }
+#done-what { font-size: 96px; font-weight: 700; }
+#done-next { font-size: 32px; }
+#done-hint { font-size: 20px; opacity: .7; }
+
+/* Screen off: plain black over everything, until the next input. */
+#screen-off { position: fixed; inset: 0; background: #000; }
+#screen-off[hidden] { display: none; }
