@@ -21,7 +21,8 @@ local_conf_header:
   sidething-identity: |
     SUPERBIRD_HOSTNAME = "sidething"
     SUPERBIRD_MDNS_SERVICE_NAME = "Side Thing"
-    SUPERBIRD_USB_GADGET_NAME = "Side Thing"
+    # A configfs directory name, used unquoted by the board layer: no spaces.
+    SUPERBIRD_USB_GADGET_NAME = "sidething"
     SUPERBIRD_USB_GADGET_PRODUCT = "Side Thing"
     SUPERBIRD_USB_GADGET_MANUFACTURER = "Side Thing"
 
