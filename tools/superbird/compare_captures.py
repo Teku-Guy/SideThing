@@ -250,9 +250,11 @@ def compare_capture_folders(folder_a, folder_b, spec, report):
 def _boot_copies(folder, report):
     """Are the first 2 MiB of boot0 and boot1 the same? A fact to write down, never a stop.
 
-    They differ on the one device read so far (2026-12-22). A cause that fits the vendor source:
-    its bootloader writer goes user area, boot0, boot1 and stops at the first failed write, and a
-    2 MiB image written from sector 1 runs one sector past the end of a 2 MiB boot0 (guess).
+    They differ on the one device read so far (2026-12-22). A cause that fits the vendor source
+    (spsgsb/uboot at fd61b37): its bootloader writer goes user area, boot0, boot1 and stops at the
+    first failed write (common/cmd_aml_mmc.c, amlmmc_write_bootloader), and a 2 MiB image written
+    from sector 1 ends one sector past a 2 MiB boot0, where the write of its last chunk is refused
+    (drivers/mmc/mmc_write.c, mmc_write_blocks). So boot1 would never be reached (guess).
     """
     length = layout.BOOT_IMAGE_SECTORS * layout.SECTOR_BYTES
     diff = layout.compare_span(os.path.join(folder, "boot0.raw"), 0, os.path.join(folder, "boot1.raw"), 0, length)
