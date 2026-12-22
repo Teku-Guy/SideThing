@@ -1,0 +1,39 @@
+name: Docs tests
+
+# The way-back document holds sector numbers and shell blocks a person will follow
+# on the device. These tests check them, offline and against a fake device.
+on:
+  pull_request:
+    paths:
+      - docs/research/**
+      - .github/workflows/docs-tests.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/research/**
+      - .github/workflows/docs-tests.yml
+
+# Only the repository contents are read. No secrets, and no pull_request_target.
+permissions:
+  contents: read
+
+# The same pattern as ci.yml: a new commit cancels the older run of the same pull
+# request, and runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  research:
+    name: Research docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The link check stays off here: it needs a token and the network.
+      - name: Test the way-back document
+        env:
+          REQUIRE_SHELL_TESTS: '1'
+        run: python3 -W error -m unittest discover -s docs/research/tests
