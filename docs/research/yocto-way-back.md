@@ -434,7 +434,8 @@ as text and re-encode it, which corrupts a binary file without any error.
 **First set up a login that asks for no password.** `docs/setup-device.md` step 10 uses a
 password, and each copy below logs in twice: a password prompt would swallow the next pasted
 lines, and `ssh -n` does not prevent the prompt. Replace the placeholders and run these one
-at a time (if you have no SSH key yet, run `ssh-keygen -t ed25519` before them):
+at a time (if you have no SSH key yet, run `ssh-keygen -t ed25519` before them, and leave the
+passphrase empty or load the key into `ssh-agent`; Git Bash and WSL keep separate keys):
 
 ```
 port=<port>; dev=<user>@<device>
@@ -445,7 +446,9 @@ ssh -n -o BatchMode=yes -p "$port" "$dev" true && echo "login OK"    # must prin
 If it does not print `login OK`, stop. `ssh-copy-id` is one small write to the running
 system: it adds one line to a file in that user's home folder, in the kiosk's own file
 system. That is acceptable because it is outside every area copied here, and the kiosk can be
-installed again. Nothing else in this method writes to the device.
+installed again. No other command here writes to the device on purpose. The running system
+still writes its own logs inside its file systems; none of the areas copied here is one of
+those.
 
 Then, in the same window, confirm the device names and record the sizes (checklist step 3):
 
@@ -463,7 +466,9 @@ beside it. If the names differ, use the ones shown; if the boot devices are miss
 Then, in the same window, from the folder that holds the backups (not inside a backup), paste
 this whole block at once. **Change only the line marked `EDIT`**: `boot` is the boot partition
 size recorded above, `end` and `size` are the numbers worked out above. The brackets matter:
-they make the block stop at the first failure without closing the window.
+they make the block stop at the first failure without closing the window. If you see
+`syntax error`, a placeholder was left in, and the window may close: open a new one, set
+`port`, `dev` and `MSYS_NO_PATHCONV` again, and paste the corrected block.
 
 ```
 (
@@ -746,7 +751,7 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
 
    ```
    (
-   boot=<4096 or 8192>; dump=<backup>/bootloader.dump; ours=<our folder>/superbird-boot.bin   # EDIT
+   boot=<4096 or 8192>; dump="<backup>/bootloader.dump"; ours="<our folder>/superbird-boot.bin"   # EDIT; forward slashes, e.g. C:/folder
    set -eu
    trap '[ $? -eq 0 ] || echo "STOP: do not flash"' EXIT
    cmp -i 512:0   -n 65536 raw-method-b/boot1.raw "$dump"
@@ -762,7 +767,7 @@ still holds the previous chunk, and two runs would agree on the same wrong bytes
    if cmp -s -i 512:0 -n $n raw-method-b/boot1.raw "$dump"; then echo "dump matches boot1"; found=yes; fi
    if cmp -s -i 512:0 -n 2097152 raw-method-b/user-start.raw "$dump"; then echo "dump matches the user area"; found=yes; fi
    [ $found = yes ]
-   echo "FIRST STAGE CHECKED"
+   echo "FIRST STAGE CHECKED (if boot0 was reported DIFFERENT above, read that line again)"
    )
    ```
 
