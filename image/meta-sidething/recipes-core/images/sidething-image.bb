@@ -58,6 +58,15 @@ sidething_mask_swupdate() {
     done
 }
 
+# systemd's debug-shell.service is a root shell on /dev/tty9 with no password.
+# It is installed but not enabled; masked, nothing can start it either, not
+# even systemd.debug_shell on the kernel command line. (That command line is in
+# the board layer's extlinux.conf; image/tests/check_built_images.py reads it.)
+sidething_mask_debug_shell() {
+    find ${IMAGE_ROOTFS}${sysconfdir}/systemd/system -name debug-shell.service -delete
+    ln -s /dev/null ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/debug-shell.service
+}
+
 # mDNS adverts for services that do not run in this image: SSH (no server)
 # and the board layer's web advert (nothing listens on its port; device-core
 # will add its own advert with #28).
@@ -77,7 +86,7 @@ sidething_check_locked_down() {
     fi
 }
 
-ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_mask_usb_role; sidething_mask_swupdate; sidething_drop_adverts; sidething_check_locked_down; "
+ROOTFS_POSTPROCESS_COMMAND:append = " sidething_drop_adbd; sidething_mask_usb_role; sidething_mask_swupdate; sidething_mask_debug_shell; sidething_drop_adverts; sidething_check_locked_down; "
 
 # BitBake does not look inside the functions a command list names, so without
 # this an edit to one of them would not rebuild the root filesystem and the
@@ -86,6 +95,7 @@ do_rootfs[vardeps] += " \
     sidething_drop_adbd \
     sidething_mask_usb_role \
     sidething_mask_swupdate \
+    sidething_mask_debug_shell \
     sidething_drop_adverts \
     sidething_check_locked_down \
 "

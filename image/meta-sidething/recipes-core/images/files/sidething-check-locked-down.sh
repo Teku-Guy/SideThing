@@ -64,19 +64,38 @@ if present "$bin/adbd" || present "$etc/usb-debugging-enabled"; then
     fail "adbd is installed or switched on"
 fi
 
-if [ ! -e "$units/sidething-usb-ncm.service" ]; then
-    fail "nothing would bind the USB gadget without adbd"
-fi
-# Being installed is not enough: with the unit switched off or its script
-# gone, the device would boot with no USB link and no way in.
-if [ ! -L "$etc_units/multi-user.target.wants/sidething-usb-ncm.service" ]; then
-    fail "sidething-usb-ncm.service is not enabled"
-fi
-# Anything of that name under /etc replaces the unit: a link to /dev/null
-# or an empty file masks it.
-if present "$etc_units/sidething-usb-ncm.service"; then
-    fail "sidething-usb-ncm.service is masked or replaced"
-fi
+# The USB link needs three units: one builds the gadget, one binds it, one
+# configures the network on it. If any does not run, the device boots with no
+# USB link and no way in.
+for unit in sidething-usb-ncm superbird-usb-gadget systemd-networkd; do
+    if [ ! -f "$units/$unit.service" ] || [ ! -s "$units/$unit.service" ]; then
+        fail "$unit.service is missing, so there would be no USB link"
+    fi
+    if [ ! -L "$etc_units/multi-user.target.wants/$unit.service" ]; then
+        fail "$unit.service is not enabled"
+    fi
+    # Anything of that name under /etc replaces the unit: a link to /dev/null
+    # or an empty file masks it.
+    if present "$etc_units/$unit.service"; then
+        fail "$unit.service is masked or replaced"
+    fi
+    # A drop-in can switch a unit off too. systemd reads them from NAME.service.d,
+    # from the shorter names that end in a dash (sidething-.service.d), and from
+    # service.d for every service. We ship none of these.
+    for tree in "$units" "$etc_units"; do
+        name=$unit
+        drop_ins="service.d $unit.service.d"
+        while [ "$name" != "${name%-*}" ]; do
+            name=${name%-*}
+            drop_ins="$drop_ins $name-.service.d"
+        done
+        for drop_in in $drop_ins; do
+            if present "$tree/$drop_in"; then
+                fail "$unit.service is changed by a drop-in in $drop_in"
+            fi
+        done
+    done
+done
 if [ ! -f "$rootfs$ncm_script" ] || [ ! -x "$rootfs$ncm_script" ]; then
     fail "$ncm_script is missing or not executable"
 fi
@@ -84,23 +103,60 @@ fi
 if [ "$(readlink "$etc_units/superbird-usb-role.service")" != /dev/null ]; then
     fail "a saved USB host role could still be applied at boot"
 fi
-for unit in swupdate.service swupdate.socket; do
+for unit in swupdate.service swupdate.socket debug-shell.service; do
     if [ "$(readlink "$etc_units/$unit")" != /dev/null ]; then
         fail "$unit is not masked"
     fi
 done
 
-# Every getty line in both unit trees, drop-ins included, comments left
-# out. agetty takes the user name after --autologin (or a shortened form:
-# no other long option starts with "a"), after -a with or without a space,
-# after -a behind other one-letter flags (-Ja), or as the credential
+# The getty units import every credential named agetty.* or login.*, and
+# systemd-sysusers can take a password from one. We ship none, so any file in
+# the folders systemd searches for them is a mistake.
+for store in "$etc/credstore" "$etc/credstore.encrypted" \
+        "${units%/systemd/system}/credstore" "${units%/systemd/system}/credstore.encrypted"; do
+    if [ -L "$store" ]; then
+        fail "a credential store is a link: ${store#"$rootfs"}"
+    fi
+    if [ -d "$store" ]; then
+        found=$(find "$store" ! -type d)
+        if [ -n "$found" ]; then
+            fail "a credential is installed: ${found#"$rootfs"}"
+        fi
+    fi
+done
+
+# Every line of every unit, drop-ins included. systemd drops comment lines
+# first, also between the parts of a continued line, and then joins a line
+# ending in a backslash with the next one. Do the same, in that order: an
+# option may sit on a continuation line.
+unit_lines() {
+    find "$units" "$etc_units" -type f -exec grep -ahvE -e '^[[:space:]]*[#;]' '{}' + \
+        | sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta'
+}
+
+# agetty: --autologin (-a), --skip-login (-n) and --login-program (-l), each
+# also in its shortest unique long form, with or without quotes, and behind
+# other one-letter flags (-Ja). "autologin" alone also finds the credential
 # agetty.autologin.
-# systemd drops comment lines first, also between the parts of a continued
-# line, and then joins a line ending in a backslash with the next one. Do the
-# same, in that order: the option may sit on a continuation line.
-if find "$units" "$etc_units" -type f -exec grep -ahvE -e '^[[:space:]]*[#;]' '{}' + \
-    | sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta' \
-    | grep -a -e 'getty' \
-    | grep -aqE -e "autologin|[[:space:]\"'](--a|-[8cEhiJmnNpRsUw]*a)"; then
+flags='[8cEhiJmnNpRsUw]*'
+if unit_lines | grep -a -e 'getty' \
+    | grep -aqE -e "autologin|[[:space:]\"'](--a|--sk|--login-pr|-${flags}[anl])"; then
     fail "a console logs in without a password"
+fi
+# agetty -o hands its value to login, where -f means "already logged in".
+if unit_lines | grep -a -e 'getty' \
+    | grep -aqE -e "[[:space:]\"'](--login-o[a-z-]*|-${flags}o)[=[:space:]]*[\"']?[^\"']*-[pH]*f"; then
+    fail "a console logs in without a password"
+fi
+# The same -f where a unit runs login itself, and the credential for it.
+if unit_lines | grep -aqE \
+    -e "^[[:space:]]*Exec.*[^[:alnum:]_]login(\.[[:alnum:]-]+)?[\"']?[[:space:]].*-[pH]*f" \
+    -e 'login\.noauth'; then
+    fail "a console logs in without a password"
+fi
+# Emergency and rescue mode ask for root's password. With root locked they
+# give no shell, unless sulogin is told to do it anyway.
+if unit_lines | grep -aqE -e 'SYSTEMD_SULOGIN_FORCE' \
+    -e "sulogin(\.[[:alnum:]-]+)?[\"']?[[:space:]].*(--f|-p?e)"; then
+    fail "emergency or rescue mode gives a shell without a password"
 fi

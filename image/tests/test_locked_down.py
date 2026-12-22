@@ -1,71 +1,26 @@
 """The release image's lock-down check, run on small fake root filesystems.
 
-setUp builds a tree that passes. Each test makes one change and says what the
-check must answer. To add a case, copy a test, change the tree, change the text.
+FakeRootfs builds a tree that passes. Each test makes one change and says what
+the check must answer. To add a case, copy a test, change the tree, change the text.
 """
 import os
 import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
+from fake_rootfs import ETC_UNITS, GETTY, LINK_UNITS, UNITS, WANTS, FakeRootfs
 from layer import DIRS, LOCK_CHECK
 
-UNITS = "usr/lib/systemd/system"
-ETC_UNITS = "etc/systemd/system"
 CONSOLE = "a console logs in without a password"
-
-GETTY = """\
-[Service]
-ExecStart=-/usr/sbin/agetty --noreset --noclear --issue-file=/etc/issue:/run/issue.d --keep-baud 115200,9600 - ${TERM}
-ImportCredential=agetty.*
-"""
+SULOGIN = "emergency or rescue mode gives a shell without a password"
 
 
-class LockedDownTest(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.write("etc/passwd", "root:x:0:0:root:/root:/bin/sh\ndaemon:x:1:1::/:/bin/false\n")
-        self.write("etc/shadow", "root:*:15069:0:99999:7:::\ndaemon:*:15069:0:99999:7:::\n")
-        self.write("usr/sbin/agetty", "")
-        self.write("usr/libexec/sidething-usb-ncm", "#!/bin/sh\n", mode=0o755)
-        self.write(f"{UNITS}/sidething-usb-ncm.service", "[Service]\n")
-        self.write(f"{UNITS}/serial-getty@.service", GETTY)
-        self.link(f"{ETC_UNITS}/multi-user.target.wants/sidething-usb-ncm.service",
-                  f"/{UNITS}/sidething-usb-ncm.service")
-        for unit in ("superbird-usb-role.service", "swupdate.service", "swupdate.socket"):
-            self.link(f"{ETC_UNITS}/{unit}", "/dev/null")
-
-    # Tools for changing the tree. Paths are relative to its root.
-
-    def write(self, path, text, mode=0o644):
-        file = self.root / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text)
-        file.chmod(mode)
-
-    def link(self, path, target):
-        file = self.root / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.symlink_to(target)
-
-    def remove(self, path):
-        (self.root / path).unlink()
-
-    def add_line(self, path, line):
-        with open(self.root / path, "a") as file:
-            file.write(line + "\n")
-
-    def getty(self, command):
-        self.write(f"{UNITS}/serial-getty@.service", f"[Service]\nExecStart=-{command}\n")
-
+class LockedDownTest(FakeRootfs):
     # What the check must say.
 
     def check(self):
-        return subprocess.run(["sh", str(LOCK_CHECK), str(self.root)],
-                              env={**os.environ, **DIRS}, capture_output=True, text=True)
+        # In a UTF-8 locale, as on a build PC: the check must not depend on it.
+        return subprocess.run(["sh", str(LOCK_CHECK), str(self.root)], capture_output=True, text=True,
+                              env={**os.environ, **DIRS, "LC_ALL": "C.UTF-8"})
 
     def assert_passes(self):
         result = self.check()
@@ -105,11 +60,38 @@ class LockedDownTest(unittest.TestCase):
         self.write(f"{UNITS}/other.service", "[Service]\nExecStart=/usr/bin/mount -a\n")
         self.assert_passes()
 
+    def test_login_options_without_f(self):
+        self.getty("/usr/sbin/agetty -o '-p -- \\\\u' -f /etc/issue --login-pause --show-issue - ${TERM}")
+        self.assert_passes()
+
+    def test_harmless_uses_of_login(self):
+        self.write(f"{UNITS}/other.service", "[Unit]\nDescription=Show the login prompt -f\n"
+                   "[Service]\nExecStart=/usr/lib/systemd/systemd-logind -f\nExecStop=/usr/bin/login -p\n")
+        self.assert_passes()
+
+    def test_harmless_drop_in(self):
+        self.write(f"{ETC_UNITS}/avahi-daemon.service.d/x.conf", "[Service]\nNice=1\n")
+        self.write(f"{ETC_UNITS}/systemd-timedated.service.d/x.conf", "[Service]\nNice=1\n")
+        self.assert_passes()
+
     # Accounts.
 
     def test_no_shadow_file(self):
         self.remove("etc/shadow")
         self.assert_fails("no passwd or shadow file to check")
+
+    def test_no_passwd_file(self):
+        self.remove("etc/passwd")
+        self.assert_fails("no passwd or shadow file to check")
+
+    def test_x_in_shadow(self):
+        # Not a lock: only * and ! are.
+        self.write("etc/shadow", "root:x:15069:0:99999:7:::\n")
+        self.assert_fails("accounts with a password that works: root")
+
+    def test_hash_with_a_star_inside(self):
+        self.write("etc/shadow", "root:$6$a*b!c$hash:15069:0:99999:7:::\n")
+        self.assert_fails("accounts with a password that works: root")
 
     def test_empty_password_in_shadow(self):
         self.write("etc/shadow", "root::15069:0:99999:7:::\n")
@@ -156,21 +138,48 @@ class LockedDownTest(unittest.TestCase):
 
     # The USB link, the only way in.
 
-    def test_usb_ncm_unit_missing(self):
-        self.remove(f"{UNITS}/sidething-usb-ncm.service")
-        self.assert_fails("nothing would bind the USB gadget without adbd")
+    def test_link_unit_missing(self):
+        for unit in LINK_UNITS:
+            with self.subTest(unit), self.changed(f"{UNITS}/{unit}"):
+                self.assert_fails(f"{unit} is missing, so there would be no USB link")
 
-    def test_usb_ncm_not_enabled(self):
-        self.remove(f"{ETC_UNITS}/multi-user.target.wants/sidething-usb-ncm.service")
-        self.assert_fails("sidething-usb-ncm.service is not enabled")
+    def test_link_unit_empty(self):
+        for unit in LINK_UNITS:
+            with self.subTest(unit), self.changed(f"{UNITS}/{unit}"):
+                self.write(f"{UNITS}/{unit}", "")
+                self.assert_fails(f"{unit} is missing, so there would be no USB link")
 
-    def test_usb_ncm_masked(self):
-        self.link(f"{ETC_UNITS}/sidething-usb-ncm.service", "/dev/null")
-        self.assert_fails("sidething-usb-ncm.service is masked or replaced")
+    def test_link_unit_not_enabled(self):
+        for unit in LINK_UNITS:
+            with self.subTest(unit), self.changed(f"{WANTS}/{unit}"):
+                self.assert_fails(f"{unit} is not enabled")
 
-    def test_usb_ncm_replaced_by_an_empty_file(self):
-        self.write(f"{ETC_UNITS}/sidething-usb-ncm.service", "")
-        self.assert_fails("sidething-usb-ncm.service is masked or replaced")
+    def test_link_unit_enabled_by_a_file_instead_of_a_link(self):
+        for unit in LINK_UNITS:
+            with self.subTest(unit), self.changed(f"{WANTS}/{unit}"):
+                self.write(f"{WANTS}/{unit}", "[Service]\n")
+                self.assert_fails(f"{unit} is not enabled")
+
+    def test_link_unit_masked(self):
+        for unit in LINK_UNITS:
+            with self.subTest(unit), self.changed(f"{ETC_UNITS}/{unit}"):
+                self.link(f"{ETC_UNITS}/{unit}", "/dev/null")
+                self.assert_fails(f"{unit} is masked or replaced")
+
+    def test_link_unit_replaced_by_an_empty_file(self):
+        for unit in LINK_UNITS:
+            with self.subTest(unit), self.changed(f"{ETC_UNITS}/{unit}"):
+                self.write(f"{ETC_UNITS}/{unit}", "")
+                self.assert_fails(f"{unit} is masked or replaced")
+
+    def test_link_unit_changed_by_a_drop_in(self):
+        for folder in ("sidething-usb-ncm.service.d", "sidething-usb-.service.d", "sidething-.service.d",
+                       "service.d", "superbird-usb-gadget.service.d", "systemd-networkd.service.d"):
+            for tree in (UNITS, ETC_UNITS):
+                with self.subTest(folder=folder, tree=tree), self.changed(f"{tree}/{folder}"):
+                    self.write(f"{tree}/{folder}/off.conf", "[Unit]\nConditionPathExists=/no\n")
+                    self.assert_fails("")
+                    self.assertIn(f"is changed by a drop-in in {folder}", self.check().stderr)
 
     def test_usb_ncm_script_missing(self):
         self.remove("usr/libexec/sidething-usb-ncm")
@@ -180,19 +189,50 @@ class LockedDownTest(unittest.TestCase):
         (self.root / "usr/libexec/sidething-usb-ncm").chmod(0o644)
         self.assert_fails("/usr/libexec/sidething-usb-ncm is missing or not executable")
 
+    def test_usb_ncm_script_is_a_folder(self):
+        self.remove("usr/libexec/sidething-usb-ncm")
+        (self.root / "usr/libexec/sidething-usb-ncm").mkdir()
+        self.assert_fails("/usr/libexec/sidething-usb-ncm is missing or not executable")
+
     # Units that must be masked.
 
+    def assert_must_be_masked(self, unit, message):
+        path = f"{ETC_UNITS}/{unit}"
+        with self.changed(path):
+            self.assert_fails(message)
+        with self.changed(path):
+            self.link(path, f"/{UNITS}/{unit}")
+            self.assert_fails(message)
+
     def test_usb_role_not_masked(self):
-        self.remove(f"{ETC_UNITS}/superbird-usb-role.service")
-        self.assert_fails("a saved USB host role could still be applied at boot")
+        self.assert_must_be_masked("superbird-usb-role.service",
+                                   "a saved USB host role could still be applied at boot")
 
     def test_swupdate_service_not_masked(self):
-        self.remove(f"{ETC_UNITS}/swupdate.service")
-        self.assert_fails("swupdate.service is not masked")
+        self.assert_must_be_masked("swupdate.service", "swupdate.service is not masked")
 
     def test_swupdate_socket_not_masked(self):
-        self.remove(f"{ETC_UNITS}/swupdate.socket")
-        self.assert_fails("swupdate.socket is not masked")
+        self.assert_must_be_masked("swupdate.socket", "swupdate.socket is not masked")
+
+    def test_debug_shell_not_masked(self):
+        self.assert_must_be_masked("debug-shell.service", "debug-shell.service is not masked")
+
+    # Credentials: files systemd hands to the units that import them.
+
+    def test_credential_files(self):
+        for path in ("etc/credstore/agetty.autologin", "etc/credstore.encrypted/tty.serial.ttyAML0.agetty.autologin",
+                     "usr/lib/credstore/login.noauth", "usr/lib/credstore.encrypted/agetty.autologin"):
+            with self.subTest(path), self.changed(path):
+                self.write(path, "root")
+                self.assert_fails(f"a credential is installed: /{path}")
+
+    def test_credential_link(self):
+        self.link("etc/credstore/agetty.autologin", "/etc/somewhere")
+        self.assert_fails("a credential is installed: /etc/credstore/agetty.autologin")
+
+    def test_credential_store_is_a_link(self):
+        self.link("usr/lib/credstore.encrypted", "/etc/somewhere")
+        self.assert_fails("a credential store is a link: /usr/lib/credstore.encrypted")
 
     # Consoles that log in by themselves.
 
@@ -215,6 +255,51 @@ class LockedDownTest(unittest.TestCase):
     def test_autologin_dash_a_behind_a_flag(self):
         self.getty("/usr/sbin/agetty -Jaroot - ${TERM}")
         self.assert_fails(CONSOLE)
+
+    def test_autologin_dash_a_behind_every_flag(self):
+        # All of agetty's one-letter options that take no value.
+        for flag in "8cEhiJmnNpRsUw":
+            with self.subTest(flag):
+                self.getty(f"/usr/sbin/agetty -{flag}a root - ${{TERM}}")
+                self.assert_fails(CONSOLE)
+
+    def test_no_password_options(self):
+        for options in ('"-a" root', "'--autologin' root", "-n", "-Jn", "--skip-login", "--skip",
+                        "-l /bin/sh", "-Jl /bin/sh", "-l/bin/sh", "--login-program /bin/sh", "--login-prog=/bin/sh",
+                        "-o '-f root'", "-o '-p -f root'", '-o "-pf root"', "-o -f", "-Jo '-f root'",
+                        "--login-options '-f root'", "--login-options='-p -- -f root'"):
+            with self.subTest(options):
+                self.getty(f"/usr/sbin/agetty --noclear {options} - ${{TERM}}")
+                self.assert_fails(CONSOLE)
+
+    def test_login_without_a_password(self):
+        for command in ("/bin/login -f root", "/usr/bin/login.shadow -p -f root", "/bin/login -pf root",
+                        "/bin/sh -c 'exec login -f root'", '"/bin/login" -f root', "/bin/login -froot"):
+            with self.subTest(command):
+                self.getty(command)
+                self.assert_fails(CONSOLE)
+
+    def test_login_credential(self):
+        self.write(f"{ETC_UNITS}/serial-getty@.service.d/credential.conf",
+                   "[Service]\nSetCredential=login.noauth:yes\n")
+        self.assert_fails(CONSOLE)
+
+    def test_sulogin_forced(self):
+        for line in ("Environment=SYSTEMD_SULOGIN_FORCE=1", 'Environment="SYSTEMD_SULOGIN_FORCE=yes"',
+                     "ExecStart=-/sbin/sulogin --force", "ExecStart=-/usr/sbin/sulogin.util-linux -e"):
+            for unit in ("emergency", "rescue"):
+                with self.subTest(line=line, unit=unit), self.changed(f"{ETC_UNITS}/{unit}.service.d"):
+                    self.write(f"{ETC_UNITS}/{unit}.service.d/x.conf", f"[Service]\n{line}\n")
+                    self.assert_fails(SULOGIN)
+
+    def test_odd_bytes_do_not_hide_a_line(self):
+        # A zero byte makes grep treat the file as binary; 0xff is not UTF-8.
+        for name, line in (("zero", b"# \0\nExecStart=-/sbin/agetty -a root"),
+                           ("not UTF-8", b"ExecStart=-/sbin/agetty -o '-h \xff -f root'"),
+                           ("zero in the line", b"ExecStart=-/sbin/agetty \0 -a root")):
+            with self.subTest(name):
+                self.write(f"{UNITS}/serial-getty@.service", b"[Service]\n" + line + b"\n")
+                self.assert_fails(CONSOLE)
 
     def test_autologin_on_a_continued_line(self):
         self.getty("/usr/sbin/agetty --noclear \\\n    --autologin root - ${TERM}")
