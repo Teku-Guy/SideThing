@@ -61,6 +61,8 @@ Suggested flow per feature:
 ## Commands
 - Device core tests: `cd device/core && python3 -m unittest discover -s tests`
 - Rust, from the repo root: `cargo build --workspace` and `cargo test --workspace` (Windows-only features are behind `cfg(windows)`)
+- UI in a desktop browser, no device or agent needed: `node tools/fake-core/server.js`, then open `http://localhost:8765/?state=normal` at 800x480 (states: `normal`, `empty`, `offline`, `core-offline`; see [`tools/fake-core/README.md`](tools/fake-core/README.md))
+- Fake core tests: `node --test tools/fake-core/server.test.js`
 - Before a PR: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 
 ## Machines
