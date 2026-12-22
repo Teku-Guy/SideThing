@@ -1,0 +1,52 @@
+name: Tools tests
+
+# The device tools under tools/ are tested against a fake device: no USB, and no
+# pyusb or pyamlboot. A pull request runs this once, on the pull request; the
+# push trigger is for main only, as in ci.yml.
+on:
+  pull_request:
+    paths:
+      - 'tools/**'
+      - '.github/workflows/tools-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/**'
+      - '.github/workflows/tools-tests.yml'
+
+# Only the repository contents are read. No secrets, and no pull_request_target,
+# so code from a fork runs with a read-only token and nothing else to reach.
+permissions:
+  contents: read
+
+# A new commit cancels the older run of the same pull request. Runs on main have
+# no pull request number, so each gets its own group and finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  superbird:
+    name: tools/superbird (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+
+    strategy:
+      # Both operating systems run to the end: the tool is run on Windows, and
+      # file handling there differs from Linux.
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 3.11 is one of the two versions superbird-tool's authors tested.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
+      - name: Test the capture tool against the fake device, with warnings as errors
+        run: python -W error -m unittest discover -s tools/superbird/tests
