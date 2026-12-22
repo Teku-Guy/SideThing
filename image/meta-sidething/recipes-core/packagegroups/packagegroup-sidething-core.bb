@@ -29,11 +29,6 @@ RDEPENDS:${PN} += " \
     chromium-kiosk \
 "
 
-# SWUpdate comes with the runtime group above. v1 ships no update path
-# (image/README.md, "Updates that keep data"), but the daemon is there, so
-# our drop-in keeps its control sockets to root.
-RDEPENDS:${PN} += "sidething-swupdate-socket"
-
 # Ours.
 RDEPENDS:${PN} += " \
     sidething-placeholder-ui \

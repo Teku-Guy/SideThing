@@ -105,7 +105,7 @@ Checked in the root filesystems built on 2026-12-22 (read with `debugfs` from th
 | `superbird-usb-role.service` | masked (link to `/dev/null`) | enabled, as upstream |
 | Serial console | `agetty` with no `--autologin` | `agetty --autologin root` |
 | `/etc/avahi/services/ssh.service`, `http.service` | absent | present |
-| `swupdate` daemon and socket units | masked (links to `/dev/null`) | enabled, socket made root-only by our drop-in |
+| `swupdate` daemon and socket units | masked (links to `/dev/null`); our socket drop-in is not installed | enabled, socket made root-only by our drop-in |
 | `superbird-ota`, `swupdate-client` | absent | absent |
 
 What that leaves on `sidething-image`: the serial pads should still show a login prompt
@@ -243,7 +243,7 @@ and `sidething-image` masks SWUpdate's daemon and socket. On the dev image it ru
 SWUpdate listens on two Unix sockets in `/tmp`, and meta-swupdate's socket unit sets no
 mode ([S: swupdate.socket.tmpl#L6-L8](https://github.com/sbabic/meta-swupdate/blob/48b1bf09b565f9927d7b52d48703028ba6c29526/recipes-support/swupdate/swupdate/swupdate.socket.tmpl#L6-L8)),
 which with systemd means 0666: any local process could install a root filesystem. Our
-`sidething-swupdate-socket` drop-in sets them to 0600. That covers only sockets systemd
+`sidething-swupdate-socket` drop-in, in the dev image only, sets them to 0600. That covers only sockets systemd
 creates: if the daemon is ever started without socket activation, SWUpdate creates the
 sockets itself and sets them to 0666
 ([SWUpdate 2025.12: core/network_utils.c#L75](https://github.com/sbabic/swupdate/blob/2025.12/core/network_utils.c#L75)).

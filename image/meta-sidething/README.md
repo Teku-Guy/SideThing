@@ -20,12 +20,12 @@ How to build and flash, and what survives a flash: [../README.md](../README.md).
 | `recipes-core/images/sidething-image-base.inc` | Shared image settings: package list, read-only ext4 root and its mkfs options, partition layout, the flashthing zip |
 | `recipes-core/images/sidething-image.bb` | The release image. Removes the login features, `adbd`, the SSH and web mDNS adverts, masks the saved USB host role, and fails the build if any open login is left or the USB link unit would not run |
 | `recipes-core/images/sidething-dev-image.bb` | The same root plus SSH and ADB as root with no password, and `packagegroup-sidething-dev` |
-| `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, our page, state directory, USB link unit and SWUpdate socket drop-in |
-| `recipes-core/packagegroups/packagegroup-sidething-dev.bb` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`. Why each: `rsync` for the coming dev sync mode, `evtest` to read dial, button and touch events (#3), the rest to measure memory and debug |
+| `recipes-core/packagegroups/packagegroup-sidething-core.bb` | Board runtime, Weston, Chromium kiosk, our page, state directory and USB link unit |
+| `recipes-core/packagegroups/packagegroup-sidething-dev.bb` | `rsync`, `evtest`, `htop`, `strace`, `iproute2`. Why each: `rsync` for the coming dev sync mode, `evtest` to read dial, button and touch events (#3), the rest to measure memory and debug. Also the SWUpdate socket drop-in, because SWUpdate runs in the dev image |
 | `recipes-sidething/sidething-placeholder-ui/` | The static 800x480 page the kiosk opens until `device-core` serves the real UI (#28) |
 | `recipes-sidething/sidething-state-dirs/` | A unit, ordered after the data partition's mount, that creates `/var/lib/sidething` (mode 0700) |
 | `recipes-sidething/sidething-usb-ncm/` | In both images, inert while `/etc/usb-debugging-enabled` exists: removes the ADB function from the board layer's USB gadget and binds it, which `adbd`'s unit does otherwise. Retries on failure. If the gadget is already bound with ADB still in it, it fails and leaves the link alone. Depends on the board layer's names `c.1` and `ffs.adb` (guess: not run on a device) |
-| `recipes-sidething/sidething-swupdate-socket/` | A drop-in that makes SWUpdate's two control sockets mode 0600 instead of systemd's default 0666. SWUpdate itself comes from the board layer; we ship no update path |
+| `recipes-sidething/sidething-swupdate-socket/` | Dev image only (`sidething-image` masks SWUpdate): a drop-in that makes SWUpdate's two control sockets mode 0600 instead of systemd's default 0666. SWUpdate itself comes from the board layer; we ship no update path |
 
 ## Settings
 
