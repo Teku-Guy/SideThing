@@ -71,6 +71,7 @@ BURN_MODE_POLLS = 10             # superbird-tool looks once a second for ten se
 USB_ID = (0x1b8e, 0xc003)        # the chip in ROM USB Mode and in burn mode alike (superbird-tool)
 ROM_PRODUCT = 'GX-CHIP'          # its USB product string in ROM USB Mode
 BURN_PRODUCT = 'M8-CHIP'         # and once the vendor program runs
+PRODUCT_READS = 5                # tries at the product string in burn mode, one second apart
 MIN_ZEROS_IN_SECTOR_0 = 256      # a boot image starts with a sector that is mostly zeros; a first stage does not
 
 EXIT_BURN_MODE, EXIT_NOT_PROVEN, EXIT_REFUSED = 0, 1, 2
@@ -234,6 +235,20 @@ def wait_for_burn_mode(find_mode, sleep):
     return mode
 
 
+def read_burn_product(read_product, sleep):
+    """The product string once burn mode is reported. superbird-tool notes that it sometimes cannot be
+    read then, so it is asked for up to PRODUCT_READS times, a second apart. Each try reads the USB
+    string descriptor and nothing else. Returns the last answer."""
+    product = None
+    for attempt in range(PRODUCT_READS):
+        if attempt:
+            sleep(1)
+        product = read_product()
+        if product == BURN_PRODUCT:
+            break
+    return product
+
+
 class CarThing:
     """What main() needs of the real device: the mode `--find_device` reports, the USB product string,
     and pyamlboot's object."""
@@ -347,7 +362,7 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
             f'burn mode.')
         mode = wait_for_burn_mode(device.find_mode, sleep)
         if mode == 'usb-burn':
-            product = device.product()
+            product = read_burn_product(device.product, sleep)
     except BaseException as ex:  # noqa: B902  (Ctrl+C must reach the unplug line too)
         say(f'STOPPED: {ex.__class__.__name__}: {ex}')
     if mode == 'usb-burn' and product == BURN_PRODUCT:
@@ -361,7 +376,10 @@ def main(argv=None, open_device=open_car_thing, say=_say, sleep=time.sleep, prog
     if mode == 'usb-burn':
         say(f'NOT PROVEN: superbird-tool would call this burn mode, but the USB product string reads {product!r}, '
             f'not {BURN_PRODUCT!r}. Its find_device counts a string that cannot be read as burn mode; this script '
-            f'does not.')
+            f'does not. It was asked for {PRODUCT_READS} times.')
+        say(f'The first stage asked for the vendor program {link.requests} times, so it appears to have started '
+            f'(guess). This is not a failure of the first stage: unplug the Car Thing for ten seconds and repeat '
+            f'the run.')
     elif not link.loaded:
         say('NOT PROVEN: nothing was sent.')
     elif link.requests == 0:

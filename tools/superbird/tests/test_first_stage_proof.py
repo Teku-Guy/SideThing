@@ -332,7 +332,23 @@ class NotProven(Base):
         for product in (None, 'GX-CHIP', ''):
             fake = self.fake(products={'usb-burn': product})
             self.assert_not_proven(fake, self.run_default(fake), 'superbird-tool would call this burn mode',
-                                   f"the USB product string reads {product!r}, not 'M8-CHIP'")
+                                   f"the USB product string reads {product!r}, not 'M8-CHIP'", 'It was asked for 5 times.',
+                                   'The first stage asked for the vendor program 7 times, so it appears to have started (guess).',
+                                   'This is not a failure of the first stage: unplug the Car Thing for ten seconds and repeat')
+            self.assertEqual(fake.log[-5:], [('product',)] * 5)           # string reads only, and five of them
+            self.assertEqual(fake.log.count(('product',)), 1 + 5)
+            self.assertEqual(self.slept[-4:], [1] * 4)                    # one second apart
+
+    def test_a_product_string_that_can_be_read_at_a_later_try_is_a_pass(self):
+        for unreadable in range(5):
+            fake = self.fake(products={'usb-burn': [None] * unreadable + ['M8-CHIP']})
+            self.assertEqual(self.run_default(fake), 0, self.text())
+            self.assertIn('BURN MODE REACHED', self.text())
+            self.assertEqual(fake.log.count(('product',)), 1 + unreadable + 1)
+            self.assertEqual(self.slept, [2] + [0.1] * 6 + [5] + [1] * 3 + [1] * unreadable)
+            self.assert_only_the_handshake(fake)
+        fake = self.fake(products={'usb-burn': [None] * 5 + ['M8-CHIP']})   # readable only at a sixth try
+        self.assert_not_proven(fake, self.run_default(fake), "reads None, not 'M8-CHIP'")
 
     def test_a_first_stage_that_never_stops_asking(self):
         fake = self.fake(endless=True)

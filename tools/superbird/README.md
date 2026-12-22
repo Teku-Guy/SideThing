@@ -223,7 +223,9 @@ reads the request) and no data.
 
 `BURN MODE REACHED` (exit status 0) is printed only if `--find_device`'s rule says burn mode **and** the USB product
 string reads `M8-CHIP`; the string is printed. superbird-tool also counts a string it cannot read as burn mode; this
-script calls that `NOT PROVEN`. A pass shows, for this unit `(guess, until it has run once)`:
+script reads the string up to five times, a second apart (descriptor reads only), and if it still cannot be read
+says `NOT PROVEN`, adds that the first stage appears to have started and that this is not its failure, and asks for
+a repeat after ten seconds unplugged. A pass shows, for this unit `(guess, until it has run once)`:
 
 - the ROM took these exact 64 KiB over USB and ran them. If this unit's ROM checks a first stage's signature, it
   accepted this one `(guess: whether it checks, and whether the check is the same from USB and from eMMC)`;

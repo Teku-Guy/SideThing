@@ -227,7 +227,10 @@ class FakeUsbModeCarThing:
 
     def product(self):
         self.log.append(('product',))
-        return self.products.get(self.mode)
+        answer = self.products.get(self.mode)
+        if isinstance(answer, list):         # one answer per read; the last one stays
+            return answer.pop(0) if len(answer) > 1 else answer[0]
+        return answer
 
     def open_soc(self):
         self.opened += 1
