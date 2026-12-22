@@ -141,6 +141,8 @@ function flushVolume() {
 // Every input ends up here, from the core (input.event) or from the browser (below).
 // `press` is a short press and `hold` a long one. A `hold` with no action does nothing.
 function handleInput(control, action, delta) {
+  // Letting go is not an input: the release after a settings hold must not undo "screen off".
+  if (action === "release") return;
   // The first input after "screen off" or "block done" only clears the cover.
   if (!$("screen-off").hidden) { $("screen-off").hidden = true; return; }
   if (!$("done").hidden) return;
