@@ -1,0 +1,15 @@
+[Unit]
+Description=Create the Side Thing state directory
+# The data partition is mounted with nofail, so nothing at boot waits for it,
+# and on the first boot it is still being formatted when systemd-tmpfiles
+# runs. This unit waits for the mount and fails if there is none, so the
+# directory is never looked for on the read-only root.
+RequiresMountsFor=@STATE_DIR@
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@BINDIR@/systemd-tmpfiles --create @CONF@
+
+[Install]
+WantedBy=multi-user.target

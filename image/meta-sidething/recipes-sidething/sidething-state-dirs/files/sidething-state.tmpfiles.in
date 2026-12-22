@@ -1,3 +1,4 @@
 # Side Thing state on the data partition (/var). See tmpfiles.d(5).
 # Only root may read it: the pairing token lives here.
+# Applied by sidething-state-dirs.service, not from tmpfiles.d: see the unit.
 d @STATE_DIR@ 0700 root root - -
