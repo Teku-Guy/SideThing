@@ -12,6 +12,11 @@
   --st-faint: #7d746a;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
+  /* The Stats gauges: the arc's colour, and the hotter one a hard-working gauge takes.
+     The slice paints both in dark hexes that its .light rules never change, so they
+     stay these values in light mode too. */
+  --st-gauge: #ff8a4c;
+  --st-hot: #ffd27a;
   --st-rad: 14px;
   --st-font: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
   /* A warm glow low on the left, behind every screen. */

@@ -58,6 +58,8 @@
   --color-knob-b: var(--st-knob-b);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
+  --color-gauge: var(--st-gauge);
+  --color-hot: var(--st-hot);
   --radius-look: var(--st-rad);
   --font-look: var(--st-font);
 }
