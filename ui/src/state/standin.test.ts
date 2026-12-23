@@ -27,6 +27,8 @@ describe("the stand-in state", () => {
     expect(restarted.media.title).toBe(SAMPLE.media.title);
     expect(restarted.media.positionSec).toBe(0);
     expect(reduce(restarted, { type: "previousTrack" }).media.title).toBe(TRACKS[TRACKS.length - 1]!.title);
+    const justBegun = { ...SAMPLE, media: { ...SAMPLE.media, positionSec: 3 } };
+    expect(reduce(justBegun, { type: "previousTrack" }).media.title).toBe(TRACKS[TRACKS.length - 1]!.title);
   });
 
   it("keeps seeking and volume inside their ranges", () => {
@@ -36,12 +38,21 @@ describe("the stand-in state", () => {
     expect(reduce(SAMPLE, { type: "volumeBy", share: 5 }).media.volume).toBe(1);
     expect(reduce(SAMPLE, { type: "volumeBy", share: -5 }).media.volume).toBe(0);
     expect(reduce(SAMPLE, { type: "volumeBy", share: Number.NaN }).media.volume).toBe(SAMPLE.media.volume);
+    // Ordinary steps land on whole percents, with no drift after many of them.
+    expect(reduce(SAMPLE, { type: "volumeBy", share: 0.05 }).media.volume).toBe(0.65);
+    let down = SAMPLE;
+    for (let i = 0; i < 12; i++) down = reduce(down, { type: "volumeBy", share: -0.05 });
+    expect(down.media.volume).toBe(0);
   });
 
   it("moves through the blocks: on to the next when one ends, skip, and reset", () => {
     const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
     expect(ended.pomodoro.current).toBe(1);
     expect(ended.pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[1]!.minutes * 60);
+    // The same tick also ended the track: neither change may drop the other.
+    expect(ended.media.title).toBe(TRACKS[1].title);
+    // The stand-in cannot know when the new block ends, so it must not keep the old time.
+    expect(ended.pomodoro.endsAt).toBe("");
     const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
     expect(last.pomodoro.current).toBe(2);
     expect(reduce(last, { type: "skipBlock" }).pomodoro.current).toBe(0);
@@ -51,7 +62,9 @@ describe("the stand-in state", () => {
   it("does not break with no blocks", () => {
     const empty = { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, blocks: [] } };
     expect(reduce(empty, { type: "skipBlock" })).toBe(empty);
-    expect(reduce(empty, { type: "tick", seconds: 99999 }).pomodoro.blocks).toEqual([]);
+    const ticked = reduce(empty, { type: "tick", seconds: 99999 });
+    expect(ticked.pomodoro.blocks).toEqual([]);
+    expect(Number.isFinite(ticked.pomodoro.leftSec)).toBe(true);
   });
 
   it("marks the tile that ran and puts it first in recent, without repeats", () => {
@@ -59,6 +72,8 @@ describe("the stand-in state", () => {
     expect(after.deck.tiles.filter((tile) => tile.result).map((tile) => tile.id)).toEqual(["terminal"]);
     expect(after.deck.recent).toEqual(["Terminal", "Record", "Mute Discord", "Screenshot"]);
     expect(reduce(SAMPLE, { type: "runTile", id: "nope" })).toBe(SAMPLE);
+    // Sleep and Shut down need a full hold: a plain run changes nothing.
+    expect(reduce(SAMPLE, { type: "runTile", id: "shutdown" })).toBe(SAMPLE);
   });
 
   it("only shows deck pages that exist", () => {

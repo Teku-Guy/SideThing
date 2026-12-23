@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 
 /**
- * The Car Thing's controls, as the page hears them. On the device the dial and buttons arrive
- * as keys; on a PC the same keys and the mouse wheel stand in for them.
+ * The Car Thing's controls, as the page hears them. On the device the buttons arrive as keys
+ * and the dial as a wheel, as recorded for `device/ui` in docs/input-map.md (guess: not yet
+ * rechecked with this app). On a PC the same keys and the mouse wheel stand in for them.
  *
  *   dial turn     ArrowLeft / ArrowRight, or the mouse wheel
  *   dial press    Enter
@@ -19,6 +20,8 @@ export interface CarThingInput {
 }
 
 export const HOLD_MS = 600;
+/** How far a wheel must move, in pixels, to count as one step of the dial. */
+export const WHEEL_STEP = 100;
 
 export function useCarThingInput(handlers: CarThingInput): void {
   // The latest handlers, without re-attaching the listeners every time a screen redraws.
@@ -57,18 +60,38 @@ export function useCarThingInput(handlers: CarThingInput): void {
       clearTimeout(holdTimer);
       if (!held) latest.current.onPress?.();
     };
+    // A mouse wheel sends one big move per click and a trackpad many small ones, so moves are
+    // added up and one step is taken per WHEEL_STEP. The device's dial is expected to arrive
+    // as a sideways wheel (guess: not rechecked for this app), so both directions count.
+    let wheel = 0;
     const onWheel = (event: WheelEvent) => {
-      if (event.deltaY !== 0) latest.current.onTurn?.(event.deltaY > 0 ? 1 : -1);
+      if (event.ctrlKey) return; // Pinch to zoom on a trackpad arrives as ctrl + wheel.
+      const move = event.deltaMode === 0 ? event.deltaY + event.deltaX : (event.deltaY + event.deltaX) * WHEEL_STEP;
+      wheel += move;
+      const steps = Math.trunc(wheel / WHEEL_STEP);
+      if (steps !== 0) {
+        wheel -= steps * WHEEL_STEP;
+        latest.current.onTurn?.(steps);
+      }
+    };
+    // If the window loses focus while the dial is down, its release never arrives: forget the
+    // press, so no hold fires later and the next press is not swallowed.
+    const onBlur = () => {
+      down = false;
+      held = false;
+      clearTimeout(holdTimer);
     };
 
     addEventListener("keydown", onKeyDown);
     addEventListener("keyup", onKeyUp);
     addEventListener("wheel", onWheel, { passive: true });
+    addEventListener("blur", onBlur);
     return () => {
       clearTimeout(holdTimer);
       removeEventListener("keydown", onKeyDown);
       removeEventListener("keyup", onKeyUp);
       removeEventListener("wheel", onWheel);
+      removeEventListener("blur", onBlur);
     };
   }, []);
 }

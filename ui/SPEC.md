@@ -33,6 +33,7 @@ ui/
     data/media.ts, pomodoro.ts   formatting and sums shared by every look, with tests
     state/actions.ts      everything a screen can ask for (play, seek, skip a block, run a tile, ...)
     state/standin.ts      the stand-in for the backend: made-up data that reacts to those actions, with tests
+    state/useStandIn.ts   the hook that runs the stand-in and hands out the actions
     input.ts              the dial and buttons as the page hears them
   reference/
     prototype.html        the approved mock-up, whole. Do not edit it.
@@ -49,10 +50,12 @@ Looks are not colour swaps. Each look lays the same data out its own way, so eac
 - Until the backend is connected, `state/standin.ts` answers the actions with made-up data: the track plays through a short album, the timer counts down and moves through its blocks, a tile that runs says "Done". When the device core is connected, the same actions go to it and the screens do not change.
 - `?freeze=1` in the address stops the clock. `scripts/compare.mjs` adds it, so a screenshot shows the same moment every time.
 
+On the device the buttons are expected to arrive as these same keys and the dial as a sideways wheel, as recorded for `device/ui` in `docs/input-map.md` (guess: not rechecked with this app).
+
 | Control | On a PC | What it does |
 | --- | --- | --- |
 | Buttons 1 to 4 | keys 1 to 4 | Show Now playing, Pomodoro, Stats, Deck |
-| Dial turn | Left and Right arrows, or the mouse wheel | Volume |
+| Dial turn | Left and Right arrows, or the mouse wheel | Volume. Only Green Room's Now playing draws the level today; a volume overlay for every screen is a later ticket |
 | Dial press | Enter | Pause or resume the timer on Pomodoro; play or pause the music elsewhere |
 | Dial hold | Enter held for 0.6 s | Reserved for Settings. A hold never also counts as a press |
 | Back | Escape | Reserved for closing what is open |

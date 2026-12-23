@@ -37,7 +37,8 @@ export function PomodoroScreen({
   // apart from it. One string per line, so the screen writes it as one run of text.
   const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
   const sessionLine = running ? `${sessionName(running)} · block ${current + 1} of ${blocks.length}` : "No session";
-  const endsLine = `Ends ${pomodoro.endsAt}`;
+  // No end time known (the stand-in has none after a skip): show nothing, not a bare "Ends".
+  const endsLine = pomodoro.endsAt.trim() ? `Ends ${pomodoro.endsAt.trim()}` : "";
   const cardLine = `Session · ${sessionLength(blocks)}`;
 
   return (
