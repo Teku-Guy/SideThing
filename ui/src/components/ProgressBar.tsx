@@ -6,6 +6,8 @@ const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok", hot: "
  * `knob` puts the round handle at the end of the filled part, as the track bar does.
  * `hairline` draws the quiet way: 2 px high, square ends, the empty part in `track`,
  * and a small handle with no shadow. Off by default, which keeps the roomy bar.
+ * `head` draws the wide one a look runs across the whole screen: 6 px high, square ends,
+ * and the filled part rounded only at its right end. Off by default, which keeps the roomy bar.
  */
 export function ProgressBar({
   value,
@@ -13,6 +15,7 @@ export function ProgressBar({
   knob = false,
   fill = "fg",
   hairline = false,
+  head = false,
   className = "",
 }: {
   value: number;
@@ -23,9 +26,16 @@ export function ProgressBar({
    *  or the colour it gives a bar whose reading has run hot. */
   fill?: keyof typeof FILLS;
   hairline?: boolean;
+  head?: boolean;
   className?: string;
 }) {
   const share = Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 10000) / 100 : 0;
+  const track = head
+    ? "h-[6px] rounded-none bg-fg/20"
+    : hairline
+      ? "h-[2px] rounded-none bg-track"
+      : "h-1 rounded-[2px] bg-fg/20";
+  const filled = head ? "rounded-l-none rounded-r-[3px]" : hairline ? "rounded-none" : "rounded-[2px]";
   return (
     <div
       role="progressbar"
@@ -33,10 +43,10 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(share)}
-      className={`relative ${hairline ? "h-[2px] rounded-none bg-track" : "h-1 rounded-[2px] bg-fg/20"} ${className}`}
+      className={`relative ${track} ${className}`}
     >
       <div
-        className={`absolute inset-y-0 left-0 ${hairline ? "rounded-none" : "rounded-[2px]"} ${FILLS[fill]}`}
+        className={`absolute inset-y-0 left-0 ${filled} ${FILLS[fill]}`}
         style={{ width: `${share}%` }}
       >
         {knob && (

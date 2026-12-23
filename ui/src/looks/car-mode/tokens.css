@@ -20,6 +20,14 @@
   /* The outline of a quiet pill, and the hairline under a row. */
   --st-control: #4d4d4d;
   --st-rule: #1c1c1c;
+  /* Now playing: the cover, drawn as gradients, and the warm lift under it. Both stay the
+     same in light mode. */
+  --st-cover: radial-gradient(circle at 68% 36%, #fff3d6 0, #fff3d6 10.5%, rgb(255 226 170 / 0.42) 11.5%,
+      rgb(255 226 170 / 0.42) 19%, transparent 31%),
+    linear-gradient(166deg, transparent 0, transparent 63%, #2a0f2e 63.4%),
+    linear-gradient(193deg, transparent 0, transparent 71%, #55183c 71.4%),
+    linear-gradient(#ff6f3c, #ffa85c 58%, #ffd9a0);
+  --st-art-shadow: 0 20px 60px rgb(255 110 50 / 0.22);
 }
 
 [data-look="car-mode"][data-mode="light"] {
