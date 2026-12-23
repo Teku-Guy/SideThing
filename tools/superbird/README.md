@@ -17,11 +17,13 @@ Helpers for running [superbird-tool](https://github.com/ThingLabsOSS/superbird-t
 
 ## raw_capture.py
 
-**Run twice on a device, and it stopped both times (2026-12-22 and 2026-12-23 UTC).** The handshake, `mmc read` and
-the 64-byte RAM reads worked and the bytes it saved were correct; both times a RAM read timed out after 8 to 10 MiB
-("The first real run" and "The second real run" below). The upload RAM read that is now the default, the bulk RAM
-read, `--resume` and everything else added since were written from source and tested against a fake device only
-(`tests/fake_device.py`) (guess). A person runs it; a coding agent never does.
+**Run three times on one device; the third run, with the default upload RAM read, finished (2026-12-23 UTC).**
+All 19 files, `ALL OK`, 232 MiB in about four and a half minutes in one session, and every file has the same
+SHA-256 as the method B capture of the same device. The first two runs read RAM 64 bytes a request and both stopped
+on a USB timeout after 8 to 10 MiB, with the bytes saved so far correct ("The first real run" and "The second real
+run" below). Still tested against a fake device only (`tests/fake_device.py`) (guess): the bulk RAM read, `--resume`
+on real hardware, a device with 8192-sector boot partitions, and a device whose key area is not blank. The owner
+puts the device in USB Mode for every run.
 
 - **Owns:** copying the raw eMMC areas that `--dump_device` skips, in USB burn mode, into a new folder: the start of the
   user area, `reserved`, the gaps between the stock partitions, `boot0` and `boot1`. It is "method A" of the way-back
@@ -90,7 +92,7 @@ functions, with these differences:
   PC sends to that address. The allow-list matches the whole text, so `download`, `upload store` and every other
   form are refused; the tests try them.
 
-Whether the device runs that source is a (guess), and reading RAM this way has not been run on a device.
+Whether the device runs that source is a (guess). The upload read has completed one full capture on one device.
 
 `amlmmc key` writes nothing to storage: it sets a flag in the vendor program's RAM that lets `mmc read` cross the key
 area.
@@ -252,7 +254,7 @@ What was changed:
   source reading). These are the requests of superbird-tool's default dump, with the same values and the same 10 s
   waits, and that dump moved gigabytes over minutes on the owner's PC, device and hub, several times. A full
   capture is then about 3,700 `0x33` requests and about 250 commands instead of 3.8 million control reads, and
-  (guess) takes a minute or two instead of nine.
+  took about four and a half minutes on the third run instead of an estimated nine.
 - **It is the same code path as that dump on the USB side, and not the same use of it** (all from source; none of it
   run on a device, so guess):
   - the same: the command parser, request `0x33`, the code that sends a piece on bulk IN and counts it;
@@ -354,9 +356,8 @@ ever added. Keep the ledger with the folder.
 
 ### How long it takes
 
-- With the default upload read: not measured (guess). superbird-tool's dump, which sends the same requests, moved
-  gigabytes in minutes on the owner's PC; this script also pauses 0.2 s after each of its two commands per 2 MiB,
-  so a minute or two for 232 MiB.
+- With the default upload read: measured once, about 0.9 MiB/s (36 MiB in 39 s, 64 MiB in 69 s, 2 MiB in 2 s), so
+  about four and a half minutes for 232 MiB.
 - With `--ram-read control`: about 0.45 MiB/s measured on both runs, so about nine minutes for 232 MiB, in
   3.8 million transfers that all have to work. Neither run got past 10 MiB.
 - With `--ram-read bulk`: not measured, and expected to stall (above).
