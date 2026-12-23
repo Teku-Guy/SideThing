@@ -31,6 +31,9 @@ ui/
     data/types.ts         what the screens show
     data/sample.ts        made-up data, the same values as the prototype
     data/media.ts, pomodoro.ts   formatting and sums shared by every look, with tests
+    state/actions.ts      everything a screen can ask for (play, seek, skip a block, run a tile, ...)
+    state/standin.ts      the stand-in for the backend: made-up data that reacts to those actions, with tests
+    input.ts              the dial and buttons as the page hears them
   reference/
     prototype.html        the approved mock-up, whole. Do not edit it.
     <look>/               that look cut into small files: a picture, the markup and the CSS per screen
@@ -39,6 +42,20 @@ ui/
 ```
 
 Looks are not colour swaps. Each look lays the same data out its own way, so each has its own tab bar and four screens in `looks/<id>/`. What they share is the data, the helpers in `data/`, and the components. A piece first written for one look moves to `components/` when a second look needs it.
+
+## Data and controls
+
+- A screen is handed the data to show and an `actions` object. Its buttons call `actions.togglePlay()`, `actions.runTile(id)` and so on. A screen never changes data itself and keeps none of its own.
+- Until the backend is connected, `state/standin.ts` answers the actions with made-up data: the track plays through a short album, the timer counts down and moves through its blocks, a tile that runs says "Done". When the device core is connected, the same actions go to it and the screens do not change.
+- `?freeze=1` in the address stops the clock. `scripts/compare.mjs` adds it, so a screenshot shows the same moment every time.
+
+| Control | On a PC | What it does |
+| --- | --- | --- |
+| Buttons 1 to 4 | keys 1 to 4 | Show Now playing, Pomodoro, Stats, Deck |
+| Dial turn | Left and Right arrows, or the mouse wheel | Volume |
+| Dial press | Enter | Pause or resume the timer on Pomodoro; play or pause the music elsewhere |
+| Dial hold | Enter held for 0.6 s | Reserved for Settings. A hold never also counts as a press |
+| Back | Escape | Reserved for closing what is open |
 
 ## The token contract
 

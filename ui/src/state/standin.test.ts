@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { SAMPLE } from "../data/sample";
+import { reduce, TRACKS } from "./standin";
+
+describe("the stand-in state", () => {
+  it("moves the track and the timer on a tick, and only while they run", () => {
+    const after = reduce(SAMPLE, { type: "tick", seconds: 1 });
+    expect(after.media.positionSec).toBe(SAMPLE.media.positionSec + 1);
+    expect(after.pomodoro.leftSec).toBe(SAMPLE.pomodoro.leftSec - 1);
+
+    const paused = reduce(reduce(SAMPLE, { type: "togglePlay" }), { type: "togglePomodoro" });
+    const still = reduce(paused, { type: "tick", seconds: 5 });
+    expect(still.media.positionSec).toBe(SAMPLE.media.positionSec);
+    expect(still.pomodoro.leftSec).toBe(SAMPLE.pomodoro.leftSec);
+  });
+
+  it("goes to the next track when one ends, and round to the first after the last", () => {
+    const ended = reduce(SAMPLE, { type: "tick", seconds: 1000 });
+    expect(ended.media.title).toBe(TRACKS[1].title);
+    expect(ended.media.positionSec).toBe(0);
+    const round = reduce(reduce(ended, { type: "nextTrack" }), { type: "nextTrack" });
+    expect(round.media.title).toBe(TRACKS[0].title);
+  });
+
+  it("goes back to the start of a track before going to the one before it", () => {
+    const restarted = reduce(SAMPLE, { type: "previousTrack" });
+    expect(restarted.media.title).toBe(SAMPLE.media.title);
+    expect(restarted.media.positionSec).toBe(0);
+    expect(reduce(restarted, { type: "previousTrack" }).media.title).toBe(TRACKS[TRACKS.length - 1]!.title);
+  });
+
+  it("keeps seeking and volume inside their ranges", () => {
+    expect(reduce(SAMPLE, { type: "seekBy", seconds: -10 }).media.positionSec).toBe(SAMPLE.media.positionSec - 10);
+    expect(reduce(SAMPLE, { type: "seekBy", seconds: -9999 }).media.positionSec).toBe(0);
+    expect(reduce(SAMPLE, { type: "seekBy", seconds: 9999 }).media.positionSec).toBe(SAMPLE.media.durationSec);
+    expect(reduce(SAMPLE, { type: "volumeBy", share: 5 }).media.volume).toBe(1);
+    expect(reduce(SAMPLE, { type: "volumeBy", share: -5 }).media.volume).toBe(0);
+    expect(reduce(SAMPLE, { type: "volumeBy", share: Number.NaN }).media.volume).toBe(SAMPLE.media.volume);
+  });
+
+  it("moves through the blocks: on to the next when one ends, skip, and reset", () => {
+    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
+    expect(ended.pomodoro.current).toBe(1);
+    expect(ended.pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[1]!.minutes * 60);
+    const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
+    expect(last.pomodoro.current).toBe(2);
+    expect(reduce(last, { type: "skipBlock" }).pomodoro.current).toBe(0);
+    expect(reduce(SAMPLE, { type: "resetBlock" }).pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[0]!.minutes * 60);
+  });
+
+  it("does not break with no blocks", () => {
+    const empty = { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, blocks: [] } };
+    expect(reduce(empty, { type: "skipBlock" })).toBe(empty);
+    expect(reduce(empty, { type: "tick", seconds: 99999 }).pomodoro.blocks).toEqual([]);
+  });
+
+  it("marks the tile that ran and puts it first in recent, without repeats", () => {
+    const after = reduce(SAMPLE, { type: "runTile", id: "terminal" });
+    expect(after.deck.tiles.filter((tile) => tile.result).map((tile) => tile.id)).toEqual(["terminal"]);
+    expect(after.deck.recent).toEqual(["Terminal", "Record", "Mute Discord", "Screenshot"]);
+    expect(reduce(SAMPLE, { type: "runTile", id: "nope" })).toBe(SAMPLE);
+  });
+
+  it("only shows deck pages that exist", () => {
+    expect(reduce(SAMPLE, { type: "showDeckPage", index: 2 }).deck.page).toBe(2);
+    expect(reduce(SAMPLE, { type: "showDeckPage", index: 9 })).toBe(SAMPLE);
+    expect(reduce(SAMPLE, { type: "showDeckPage", index: -1 })).toBe(SAMPLE);
+  });
+
+  it("never changes the data it was given", () => {
+    const before = JSON.stringify(SAMPLE);
+    reduce(SAMPLE, { type: "runTile", id: "terminal" });
+    reduce(SAMPLE, { type: "tick", seconds: 99999 });
+    expect(JSON.stringify(SAMPLE)).toBe(before);
+  });
+});
