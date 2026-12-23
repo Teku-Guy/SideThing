@@ -13,6 +13,7 @@
  *   --st-surf, --st-line   a panel and its border
  *   --st-card, --st-card-shadow   a flat list card and its whole shadow
  *   --st-chip          the fill of a quiet pill or chip
+ *   --st-off           the dot that means "this engine is not running"
  *   --st-wash          a background image for the whole screen, or none; may change per screen
  *   --st-cover         the now playing cover art as a background image, or none
  *   --st-sub           secondary text
@@ -32,6 +33,7 @@
   --color-card: var(--st-card);
   --shadow-card: var(--st-card-shadow);
   --color-chip: var(--st-chip);
+  --color-off: var(--st-off);
   --color-mini: var(--st-mini);
   --shadow-mini: var(--st-mini-shadow);
   --color-sub: var(--st-sub);

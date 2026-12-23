@@ -18,11 +18,17 @@ export const textsOf = (rootSelector) => `(() => {
   for (let node; (node = walker.nextNode()); ) {
     const text = node.nodeValue.trim();
     if (!text) continue;
-    const box = node.parentElement.getBoundingClientRect();
+    // The box of the words themselves, not of the element around them, so wrapping the
+    // words in another element does not move them in the report.
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const box = range.getBoundingClientRect();
     const style = getComputedStyle(node.parentElement);
     if (!box.width || style.visibility === "hidden") continue;
     found.push({ text, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height),
-      size: style.fontSize, weight: style.fontWeight, color: rgba(style.color) });
+      size: style.fontSize, weight: style.fontWeight, color: rgba(style.color),
+      // True when the words do not fit their box and the reader sees them cut short.
+      cut: node.parentElement.scrollWidth > node.parentElement.clientWidth + 1 });
   }
   return found;
 })()`;
