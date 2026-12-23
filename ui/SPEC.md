@@ -6,7 +6,7 @@ The new front end, built on the branch `feat/frontend-ui`. It will replace `devi
 
 - One React app that draws the Car Thing's 800x480 screen, scaled to fit whatever window it is in. Keys 1 to 4 stand in for the four top buttons. The PC draws it first; the backend is connected later.
 - Built from small components, so a screen, a look or a mascot can be changed without touching the rest.
-- Every look is a file of colour tokens. Components use Tailwind classes that read those tokens, so a component never knows which look is on.
+- Every look is a folder: its colour tokens, its tab bar and its four screens. Components use Tailwind classes that read the tokens, so a shared component never knows which look is on.
 
 ## What it must not do
 
@@ -24,12 +24,13 @@ ui/
     main.tsx, App.tsx     the page and which screen shows
     settings.ts           look, mode, effects, screen: from the address, then saved in the browser
     styles/app.css        Tailwind and the token contract
-    looks/<id>.css        one look's tokens, dark and light
-    looks/index.ts        the list of looks
-    components/           shared pieces: Stage, Tabs, Icon, and what the tickets add
-    screens/              one file per screen
+    looks/ids.ts          the list of looks (no components, so anything may import it)
+    looks/registry.ts     each look's parts, by id
+    looks/<id>/           one look: tokens.css, Tabs.tsx and its four screens
+    components/           pieces any look may use: Stage, Icon, ProgressBar, MiniPlayer, ...
     data/types.ts         what the screens show
     data/sample.ts        made-up data, the same values as the prototype
+    data/media.ts, pomodoro.ts   formatting and sums shared by every look, with tests
   reference/
     prototype.html        the approved mock-up, whole. Do not edit it.
     <look>/               that look cut into small files: a picture, the markup and the CSS per screen
@@ -37,9 +38,11 @@ ui/
   tickets/                one small file per piece of work
 ```
 
+Looks are not colour swaps. Each look lays the same data out its own way, so each has its own tab bar and four screens in `looks/<id>/`. What they share is the data, the helpers in `data/`, and the components. A piece first written for one look moves to `components/` when a second look needs it.
+
 ## The token contract
 
-Set by every look on `[data-look="<id>"]`, with a second block for `[data-mode="light"]`. Use them through Tailwind only.
+Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a second block for `[data-mode="light"]`. A look sets the tokens its own screens use; it does not have to set another look's. A shared component that reads a token the look does not set draws nothing there, so a look that reuses `MiniPlayer`, `DeckTile` or `CoverArt` must set their tokens too. Use them through Tailwind only.
 
 | Token | Tailwind | Meaning |
 | --- | --- | --- |
@@ -59,6 +62,8 @@ Set by every look on `[data-look="<id>"]`, with a second block for `[data-mode="
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |
 | `--st-cover` | none: `CoverArt` applies it | The cover art of what is playing, drawn as gradients, or `none` |
 | `--st-sub` | `text-sub` | Secondary text |
+| `--st-faint` | `text-faint` | Text dimmer than secondary, such as a tab that is not the current one |
+| `--st-track`, `--st-control`, `--st-rule`, `--st-soft` | `bg-track`, `text-control`, `border-rule`, `text-soft` | Mono's greys: the empty part of a bar, the transport icons, the hairlines between tiles, a tile's name |
 | `--st-warn`, `--st-bad` | `text-warn`, `text-bad` | Warning and danger |
 | `--st-rad` | `rounded-look` | A panel's corner radius |
 | `--st-font` | `font-look` | The look's typeface |
@@ -88,7 +93,7 @@ Run these in `ui/`.
 | `tailwindcss`, `@tailwindcss/vite` | Styling, chosen by the owner. Version 4: configured in CSS, no config file. |
 | `typescript`, `@types/react`, `@types/react-dom` | Type checking, so mistakes are caught before review. |
 | `vitest` | Unit tests. |
-| `@fontsource-variable/figtree` | The Figtree typeface as files in the build, so nothing loads from the network. SIL Open Font License. |
+| `@fontsource-variable/figtree`, `@fontsource-variable/manrope` | The two typefaces the looks use, as files in the build, so nothing loads from the network. SIL Open Font License. |
 | `pngjs`, `pixelmatch` | Read and compare screenshots in `scripts/compare.mjs`. Development only. |
 
 A new dependency needs a line here saying why.
@@ -96,4 +101,4 @@ A new dependency needs a line here saying why.
 ## Not verified yet
 
 - Nothing in this folder has run on the Car Thing. The built app is expected to run unchanged in its browser (guess).
-- `reference/prototype.html` loads its fonts from Google Fonts, so `scripts/reference.mjs` needs the network to redraw the pictures. The app itself bundles Figtree. Manrope, which other looks use, is not bundled yet.
+- `reference/prototype.html` loads its fonts from Google Fonts, so `scripts/reference.mjs` needs the network to redraw the pictures. The app itself bundles its fonts.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elapsedShare, sessionLength, timeLeft } from "./pomodoro-time";
+import { elapsedShare, sessionLength, timeLeft } from "./pomodoro";
 
 describe("timeLeft", () => {
   it("writes minutes and two-digit seconds", () => {

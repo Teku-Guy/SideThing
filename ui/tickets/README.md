@@ -14,6 +14,12 @@ One file per piece of work, small enough for a local model to finish in one sitt
 4. Stop when the ticket's "Done when" is met, or after five rounds. Either way, end with the last compare report and a list of what still differs.
 5. Do not add a dependency. Do not copy code from any other project.
 
+## Where things go
+
+- A look's own screens and tab bar: `src/looks/<look>/`. Its colours: `src/looks/<look>/tokens.css`.
+- Before writing a piece, look in `src/components/` and `src/data/` for one that already does it, and reuse it. Tickets for the second look onward list the first look's version of the same screen as an example to read.
+- A shared component that needs one more option gets a new prop with a default that keeps today's behaviour. Run the compare for every look that uses it afterwards.
+
 ## Order
 
 Tickets run one at a time, in number order. Each starts from the branch with the one before it merged, because several of them add tokens to the same three files.
@@ -21,3 +27,7 @@ Tickets run one at a time, in number order. Each starts from the branch with the
 ## Sizes
 
 A ticket's reading list stays under about 40,000 tokens, so it fits a 128K context window with room to work.
+
+## Done
+
+Finished tickets move to `done/`. They are kept as a record: their file paths are the ones in use when they were written.

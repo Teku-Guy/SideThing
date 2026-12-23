@@ -1,6 +1,6 @@
-import { MiniPlayer } from "../components/MiniPlayer";
-import { Sparkline } from "../components/Sparkline";
-import type { Engine, Media, Stats } from "../data/types";
+import { MiniPlayer } from "../../components/MiniPlayer";
+import { Sparkline } from "../../components/Sparkline";
+import type { Engine, Media, Stats } from "../../data/types";
 
 /** A reading that is missing or not a number reads as 0, so the screen never prints NaN. */
 function reading(value: number | undefined): number {

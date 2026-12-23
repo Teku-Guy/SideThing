@@ -1,9 +1,17 @@
-import { DEFAULT_LOOK, isLook, type LookId } from "./looks";
+import { DEFAULT_LOOK, isLook, type LookId } from "./looks/ids";
 
 export type Mode = "dark" | "light";
 export type Effects = "rich" | "lite";
 export const SCREENS = ["now", "pomodoro", "stats", "deck"] as const;
 export type ScreenId = (typeof SCREENS)[number];
+
+export const SCREEN_NAMES: Record<ScreenId, string> = {
+  now: "Now playing",
+  pomodoro: "Pomodoro",
+  stats: "Stats",
+  deck: "Deck",
+};
+
 
 export interface Settings {
   look: LookId;

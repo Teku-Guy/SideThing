@@ -1,10 +1,10 @@
-import { Icon } from "../components/Icon";
-import { MiniPlayer } from "../components/MiniPlayer";
-import { PlayingBars } from "../components/PlayingBars";
-import { ProgressBar } from "../components/ProgressBar";
-import { trackClock } from "../data/media";
-import type { Media, Pomodoro, PomodoroBlock } from "../data/types";
-import { elapsedShare, sessionLength, timeLeft } from "./pomodoro-time";
+import { Icon } from "../../components/Icon";
+import { MiniPlayer } from "../../components/MiniPlayer";
+import { PlayingBars } from "../../components/PlayingBars";
+import { ProgressBar } from "../../components/ProgressBar";
+import { trackClock } from "../../data/media";
+import type { Media, Pomodoro, PomodoroBlock } from "../../data/types";
+import { elapsedShare, sessionLength, timeLeft } from "../../data/pomodoro";
 
 /** What a block is called in a line of text: "Work", "Break". */
 function blockName(block: PomodoroBlock): string {

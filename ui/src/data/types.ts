@@ -6,8 +6,10 @@ import type { IconName } from "../components/Icon";
 export interface Media {
   title: string;
   artist: string;
-  /** Where it is playing, such as "Desktop · Spotify". */
-  source: string;
+  /** The machine it is playing on, such as "Desktop". */
+  device: string;
+  /** The app playing it, such as "Spotify". Looks join the two in their own order. */
+  app: string;
   positionSec: number;
   durationSec: number;
   playing: boolean;
