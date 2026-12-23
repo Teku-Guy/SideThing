@@ -282,6 +282,7 @@ test("every link state of PROTOCOL.md has a state to see it in", async (t) => {
   const { host } = await start(t, "normal");
   const states = {
     normal: "online", offline: "offline", connecting: "connecting", pairing: "pairing", "pairing-not-loopback": "pairing",
+    "pairing-replaces": "pairing",
     "not-paired": "not_paired", "paired-elsewhere": "paired_elsewhere", "agent-unavailable": "agent_unavailable",
     "pairing-failed": "pairing_failed", "device-storage": "device_storage",
   };

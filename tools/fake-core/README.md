@@ -27,6 +27,7 @@ other sites. A request with neither header is let through, so it is not a defenc
 | `offline` | Agent offline (`agent.link` `offline`): only the deck and the Pomodoro, which the core owns. No frame from an agent is sent, and `action.run` and `media.command` get no reply. |
 | `connecting` | As `offline`, with `agent.link` `connecting`. It stays like that. |
 | `pairing` | As `offline`, but the agent offers to pair, so the UI shows its prompt. A yes gives `connecting` and half a second later `online` with data. A no gives `not_paired`. |
+| `pairing-replaces` | As `pairing`, with `replaces`: the device already has a pairing for this PC. |
 | `pairing-not-loopback` | As `pairing`, but a yes is ignored, as by a core that does not listen on loopback. |
 | `not-paired`, `paired-elsewhere`, `agent-unavailable`, `pairing-failed`, `device-storage` | As `offline`, with `agent.link` `attention` and that reason. |
 | `core-offline` | The WebSocket is refused, so the UI shows its own retry state. |

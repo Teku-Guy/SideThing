@@ -62,7 +62,9 @@ const STATES = {
   connecting: noAgent("agent-link-connecting"),
   // The agent offers to pair. A yes brings it online, a no gives not_paired.
   pairing: noAgent("agent-link-pairing"),
-  // The same from a core that other machines can reach: it ignores a yes.
+  // The same when the device already has a pairing with this PC, which a yes replaces.
+  "pairing-replaces": noAgent("agent-link-pairing-replaces"),
+  // As pairing, from a core that other machines can reach: it ignores a yes.
   "pairing-not-loopback": noAgent("agent-link-pairing"),
   // One state for each `attention` reason.
   "not-paired": noAgent("agent-link-not-paired"),
