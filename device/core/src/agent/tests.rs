@@ -774,6 +774,31 @@ async fn a_yes_that_could_not_be_saved_stays_on_the_screen() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_token_file_that_can_be_written_again_is_not_a_storage_problem_any_more() {
+    let mut core = Core::start(FakeDisk::default(), true);
+    core.disk.0.write_fails.store(true, Ordering::SeqCst);
+    let mut agent = core.greeted().await;
+    agent.offer(&new()).await;
+    let offer = core.prompt().await;
+    core.answer(&offer, true).unwrap();
+    agent.closed().await;
+    core.until(DEVICE_STORAGE).await;
+    // While it still fails, nothing changes.
+    let mut watch = core.hub.watch();
+    core.greeted().await.error("not_paired").await;
+    let mut agent = core.greeted().await;
+    assert_eq!(core.state(), DEVICE_STORAGE);
+    assert!(watch.try_recv().is_err());
+
+    core.disk.0.write_fails.store(false, Ordering::SeqCst);
+    agent.error("not_paired").await;
+    let mut agent = core.greeted().await;
+    assert_eq!(core.state(), AgentLinkState::Offline);
+    agent.error("not_paired").await;
+    core.until(NOT_PAIRED).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_token_file_that_can_be_read_again_is_not_a_storage_problem_any_more() {
     let disk = FakeDisk::default();
     disk.0.read_fails.store(true, Ordering::SeqCst);
@@ -1203,8 +1228,10 @@ async fn a_token_file_that_cannot_be_read_is_not_an_unpaired_core() {
     disk.0.read_fails.store(true, Ordering::SeqCst);
     let mut core = Core::start(disk, true);
     core.until(DEVICE_STORAGE).await;
+    let mut watch = core.hub.watch();
     sleep(Duration::from_secs(20)).await;
     assert!(core.dialled.lock().unwrap().is_empty(), "it does not guess");
+    assert!(watch.try_recv().is_err(), "and the screen does not flicker");
     core.disk.0.read_fails.store(false, Ordering::SeqCst);
     let _trusted = core.trusted(&old()).await;
     core.until(AgentLinkState::Online).await;

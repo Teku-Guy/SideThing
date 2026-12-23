@@ -215,14 +215,14 @@ impl<D: Dial> AgentLink<D> {
             trusted: false,
             show,
         };
-        let was_unread = self.keeper.held.is_none();
-        if let Err(problem) = self.keeper.settle().await {
-            self.log.say(format_args!("{problem}"));
-        }
-        // PROTOCOL.md: `device_storage` stays through `not_paired`, so it has to
-        // go when the file can be read after all.
-        if was_unread && self.hub.agent_state(&self.rig) == Some(DEVICE_STORAGE) {
-            self.show(AgentLinkState::Offline);
+        match self.keeper.settle().await {
+            // PROTOCOL.md: `device_storage` stays through `not_paired`, so it
+            // has to go when the file can be read and written after all.
+            Ok(()) if self.hub.agent_state(&self.rig) == Some(DEVICE_STORAGE) => {
+                self.show(AgentLinkState::Offline);
+            }
+            Ok(()) => {}
+            Err(problem) => self.log.say(format_args!("{problem}")),
         }
         // Without knowing what it holds, the core cannot tell this PC from
         // another one. What could not be written does not stop it.

@@ -191,6 +191,12 @@ impl Hub {
         }
     }
 
+    /// Every frame that goes to all UIs from now on.
+    #[cfg(test)]
+    pub(crate) fn watch(&self) -> broadcast::Receiver<String> {
+        self.out.subscribe()
+    }
+
     /// What the UIs are told about `rig` now.
     pub fn agent_state(&self, rig: &str) -> Option<AgentLinkState> {
         let agents = lock(&self.agents);
