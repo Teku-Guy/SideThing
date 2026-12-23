@@ -1,0 +1,43 @@
+/* Vinyl: warm paper and wood, an orange accent, a spinning record and round knobs. */
+[data-look="vinyl"] {
+  --st-fg: 245 239 230;
+  --st-bk: 18 16 16;
+  --st-shade: 0 0 0;
+  --st-acc: #ff8a4c;
+  --st-ink: #1a0f08;
+  --st-surf: #211a17;
+  --st-line: #3a332e;
+  --st-chip: rgb(245 239 230 / 0.08);
+  --st-sub: #a1978b;
+  --st-faint: #7d746a;
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-rad: 14px;
+  --st-font: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
+  /* A warm glow low on the left, behind every screen. */
+  --st-wash: radial-gradient(700px 420px at 20% 60%, #2a1a12 0, transparent 70%);
+  /* The hairline between rows of a list. */
+  --st-rule: #2a2522;
+  /* The two ends of the gradient on a round knob. */
+  --st-knob-a: #2a2522;
+  --st-knob-b: #171413;
+}
+
+[data-look="vinyl"][data-mode="light"] {
+  --st-fg: 42 31 24;
+  --st-bk: 246 241 234;
+  --st-shade: 255 255 255;
+  --st-acc: #e0622a;
+  --st-ink: #fff;
+  --st-surf: #fffaf4;
+  --st-line: #d6cabf;
+  --st-chip: rgb(42 31 24 / 0.06);
+  --st-sub: #6d645a;
+  --st-faint: #8a8177;
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+  --st-wash: radial-gradient(700px 420px at 20% 60%, #ffe3cf 0, transparent 70%);
+  --st-rule: #e6ddd3;
+  --st-knob-a: #e6ddd3;
+  --st-knob-b: #efe7df;
+}

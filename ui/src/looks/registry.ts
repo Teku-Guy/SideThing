@@ -5,6 +5,7 @@ import type { Actions } from "../state/actions";
 import type { LookId } from "./ids";
 import * as greenRoom from "./green-room";
 import * as mono from "./mono";
+import * as vinyl from "./vinyl";
 
 /**
  * What every look provides. Looks lay the same data out differently, so each has its own tab
@@ -23,4 +24,5 @@ export interface LookParts {
 export const LOOK_PARTS: Record<LookId, LookParts> = {
   "green-room": greenRoom,
   mono,
+  vinyl,
 };

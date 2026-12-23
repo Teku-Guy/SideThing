@@ -91,6 +91,7 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-cover` | none: `CoverArt` applies it | The cover art of what is playing, drawn as gradients, or `none` |
 | `--st-sub` | `text-sub` | Secondary text |
 | `--st-faint` | `text-faint` | Text dimmer than secondary, such as a tab that is not the current one |
+| `--st-knob-a`, `--st-knob-b` | `from-knob-a`, `to-knob-b` | Vinyl: the two ends of the gradient on a round knob |
 | `--st-track`, `--st-control`, `--st-rule`, `--st-soft` | `bg-track`, `text-control`, `border-rule`, `text-soft` | Mono's greys: the empty part of a bar, the transport icons, the hairlines between tiles, a tile's name |
 | `--st-warn`, `--st-bad` | `text-warn`, `text-bad` | Warning and danger |
 | `--st-rad` | `rounded-look` | A panel's corner radius |

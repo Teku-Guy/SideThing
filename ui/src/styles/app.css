@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "../looks/green-room/tokens.css";
 @import "../looks/mono/tokens.css";
+@import "../looks/vinyl/tokens.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.
@@ -50,6 +51,8 @@
   --color-control: var(--st-control);
   --color-rule: var(--st-rule);
   --color-soft: var(--st-soft);
+  --color-knob-a: var(--st-knob-a);
+  --color-knob-b: var(--st-knob-b);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
   --radius-look: var(--st-rad);

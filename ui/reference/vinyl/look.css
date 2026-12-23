@@ -1,0 +1,107 @@
+.st { width: 800px; height: 480px; overflow: hidden; position: relative; box-sizing: border-box; display: grid; grid-template-rows: 52px 428px; color: rgb(var(--fg)); -webkit-font-smoothing: antialiased; --g: #1ed760; --sub: var(--n-a7a7a7); }
+.st * { box-sizing: border-box; }
+.st .tabs { display: grid; grid-template-columns: repeat(4, 1fr); position: relative; z-index: 2; }
+.st .ind { display: none; }
+.st .tab { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.st svg.ic { width: 1em; height: 1em; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.st .main { position: relative; z-index: 1; display: flex; flex-direction: column; }
+.num { font-variant-numeric: tabular-nums; }
+.art { background: radial-gradient(circle at 68% 36%, rgb(255, 243, 214) 0px, rgb(255, 243, 214) 10.5%, rgba(255, 226, 170, 0.42) 11.5%, rgba(255, 226, 170, 0.42) 19%, transparent 31%), linear-gradient(166deg, transparent 0px, transparent 63%, rgb(42, 15, 46) 63.4%), linear-gradient(193deg, transparent 0px, transparent 71%, rgb(85, 24, 60) 71.4%), linear-gradient(rgb(255, 111, 60), rgb(255, 168, 92) 58%, rgb(255, 217, 160)); }
+.sbar { height: 4px; border-radius: 2px; background: rgba(var(--fg),.2); position: relative; }
+.sbar i { position: absolute; inset: 0px auto 0px 0px; border-radius: inherit; background: rgb(var(--fg)); }
+.sbar.knob i::after { content: ""; position: absolute; right: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: rgb(var(--fg)); box-shadow: 0 1px 4px rgba(var(--bk),.5); }
+.pp { width: 64px; height: 64px; border-radius: 50%; background: rgb(var(--fg)); color: rgb(var(--bk)); display: inline-grid; place-items: center; font-size: 26px; flex: 0 0 auto; }
+.F { font-family: Figtree, "Segoe UI", system-ui, sans-serif; background: radial-gradient(700px 420px at 20% 60%, var(--n-2a1a12) 0, transparent 70%), var(--n-121010); color: var(--n-f5efe6); --a: #ff8a4c; --sub: var(--n-a1978b); }
+.F .tab { font-size: 15px; font-weight: 600; color: var(--n-7d746a); }
+.F .tab.on { color: var(--n-f5efe6); }
+.F .tab.on span { padding-bottom: 5px; border-bottom: 2px solid var(--a); }
+.F .main { padding: 8px 36px 0px; justify-content: center; }
+.F .k { font-size: 14px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--a); }
+.F h3 { margin: 10px 0px 4px; font-size: 44px; font-weight: 800; letter-spacing: -1.3px; line-height: 1.05; }
+.F .by { font-size: 20px; color: var(--sub); font-weight: 500; }
+.F .disc { position: absolute; left: 104px; top: 0px; width: 232px; height: 232px; border-radius: 50%; background: radial-gradient(circle, var(--n-121010) 0 3%, transparent 3.5%), radial-gradient(circle, var(--a) 0 17%, transparent 17.5%), repeating-radial-gradient(circle, #1c1917 0 2px, #0c0a09 2px 4px); box-shadow: 0 10px 40px rgba(var(--bk),.6); }
+.F .disc::after { content: ""; position: absolute; inset: 0px; border-radius: 50%; background: conic-gradient(from 20deg, transparent 0 8%, rgba(var(--fg),.14) 12%, transparent 18% 58%, rgba(var(--fg),.1) 62%, transparent 68%); animation: 6s linear 0s infinite normal none running spin; }
+.F .disc::after { animation: auto ease 0s 1 normal none running none; }
+.F .sbar i { background: var(--a); }
+.F .pp { background: var(--a); color: rgb(26, 15, 8); }
+.F .ctl { display: flex; align-items: center; gap: 28px; font-size: 28px; }
+.F .t { font-size: 15px; font-weight: 700; color: var(--sub); width: 34px; text-align: center; }
+.F .knob { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; text-align: center; }
+.st .ctl > svg.ic, .st .mid > svg.ic, .st svg.ic.hit { box-sizing: content-box; padding: 16px; margin: -16px; }
+.st .t { min-width: 48px; height: 60px; display: inline-grid; place-items: center; margin: 0px -6px; }
+.F { --acc: #ff8a4c; --ink: #1a0f08; --surf: var(--n-211a17); --sb: var(--n-3a332e); --rad: 14px; }
+.st { --warn: #ffb347; --bad: #ff6b6b; }
+.st { --fg: 255,255,255; --bk: 0,0,0; --n-8b8b93: #8b8b93; --n-a7a7ad: #a7a7ad; --n-a7a7a7: #a7a7a7; --n-6f6f6f: #6f6f6f; --n-6b6b6b: #6b6b6b; --n-7d746a: #7d746a; --n-a1978b: #a1978b; --n-4d4d4d: #4d4d4d; --n-d9d9d9: #d9d9d9; --n-bdbdbd: #bdbdbd; --n-f5efe6: #f5efe6; --n-1a1a1a: #1a1a1a; --n-2a2522: #2a2522; --n-3a332e: #3a332e; --n-121010: #121010; --n-121212: #121212; --n-262626: #262626; --n-535353: #535353; --n-2a2a2a: #2a2a2a; --n-3a3a40: #3a3a40; --n-1c1c1c: #1c1c1c; --n-1b1b1f: #1b1b1f; --n-17171a: #17171a; --n-0c0c0e: #0c0c0e; --n-0d0d0d: #0d0d0d; --n-2c2c2c: #2c2c2c; --n-242424: #242424; --n-151515: #151515; --n-303030: #303030; --n-1d1d22: #1d1d22; --n-211a17: #211a17; --n-171413: #171413; --n-0b0918: #0b0918; --n-3b2317: #3b2317; --n-2a1a12: #2a1a12; --n-7a3d22: #7a3d22; --n-3a2015: #3a2015; }
+.light .st { --fg: 22,22,26; --bk: 255,255,255; --n-8b8b93: #63636b; --n-a7a7ad: #4f4f57; --n-a7a7a7: #5a5a5a; --n-6f6f6f: #8c8c8c; --n-6b6b6b: #7a7a7a; --n-7d746a: #8a8177; --n-a1978b: #6d645a; --n-4d4d4d: #b0b0b0; --n-d9d9d9: #2e2e2e; --n-bdbdbd: #444444; --n-f5efe6: #2a1f18; --n-1a1a1a: #ffffff; --n-2a2522: #e6ddd3; --n-3a332e: #d6cabf; --n-121010: #f6f1ea; --n-121212: #f3f3f3; --n-262626: #dcdcdc; --n-535353: #b8b8b8; --n-2a2a2a: #e2e2e2; --n-3a3a40: #cfcfd6; --n-1c1c1c: #e8e8e8; --n-1b1b1f: #ffffff; --n-17171a: #ffffff; --n-0c0c0e: #f1f1f4; --n-0d0d0d: #f6f6f6; --n-2c2c2c: #d9d9d9; --n-242424: #ffffff; --n-151515: #ffffff; --n-303030: #d8d8d8; --n-1d1d22: #ffffff; --n-211a17: #fffaf4; --n-171413: #efe7df; --n-0b0918: #f4f0ff; --n-3b2317: #f6e4d6; --n-2a1a12: #ffe3cf; --n-7a3d22: #ffcfae; --n-3a2015: #ffe9da; --g: #12a150; --warn: #c9780c; --bad: #d63a3a; }
+.light .F { --acc: #e0622a; --a: #e0622a; --ink: white; --surf: white; --sb: #d6cabf; }
+.light .F .pp { color: white; }
+.F { --c1: #f5e9d8; --c2: #d6bc9a; --cf: #2a1f18; --carm: #b89a78; --cglow: drop-shadow(0 10px 20px rgba(0,0,0,.35)); }
+.light .F { --cglow: drop-shadow(0 8px 16px rgba(120,80,40,.22)); }
+.light .F { --c1: #f0d9bc; --c2: #cfa77c; --carm: #a9825a; }
+@keyframes spin { 
+  100% { transform: rotate(360deg); }
+}
+@keyframes up { 
+  0% { transform: translateY(72px); }
+}
+@keyframes b1 { 
+  50% { transform: translate(190px, 110px) scale(1.25); }
+  100% { transform: translate(60px, 220px) scale(0.95); }
+}
+@keyframes b2 { 
+  50% { transform: translate(-230px, -90px) scale(1.2); }
+  100% { transform: translate(-80px, -230px) scale(1.05); }
+}
+@keyframes b3 { 
+  50% { transform: translate(-260px, 120px) scale(1.3); }
+  100% { transform: translate(-420px, 30px) scale(0.9); }
+}
+@keyframes glow { 
+  50% { opacity: 0.45; }
+}
+.F .dial { width: 316px; height: 316px; border-radius: 50%; position: relative; background: repeating-conic-gradient(from -0.6deg, rgba(245, 239, 230, 0.28) 0deg, rgba(245, 239, 230, 0.28) 1.2deg, transparent 1.2deg, transparent 6deg); }
+.F .dial::before { content: ""; position: absolute; inset: 0px; border-radius: 50%; background: conic-gradient(var(--a) 0 var(--f), transparent var(--f)); mask: radial-gradient(circle, transparent 0 146px, rgb(var(--bk)) 147px); }
+.F .dial > div { position: absolute; inset: 14px; border-radius: 50%; background: var(--n-121010); display: grid; place-content: center; text-align: center; }
+.F .ln { display: flex; justify-content: space-between; align-items: center; height: 48px; border-bottom: 1px solid var(--n-2a2522); font-size: 17px; font-weight: 500; color: var(--sub); }
+.F .ln.on { color: var(--n-f5efe6); font-weight: 700; }
+.F .rnd { width: 62px; height: 62px; border-radius: 50%; border: 1.5px solid var(--n-3a332e); display: inline-grid; place-items: center; font-size: 22px; flex: 0 0 auto; }
+.light .F .dial { background: repeating-conic-gradient(from -0.6deg, rgba(42, 31, 24, 0.32) 0deg, rgba(42, 31, 24, 0.32) 1.2deg, transparent 1.2deg, transparent 6deg); }
+.light .F.s-stats svg path:first-child { stroke: rgb(230, 221, 211); }
+.F .knobs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 0px; }
+.F .knob .c { width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; background: linear-gradient(160deg, var(--n-2a2522), var(--n-171413)); border: 1px solid var(--n-3a332e); box-shadow: 0 10px 24px rgba(var(--bk),.45), inset 0 1px 0 rgba(var(--fg),.08); position: relative; }
+.F .knob.ok .c { border-color: var(--a); color: var(--a); box-shadow: 0 0 0 3px rgba(255,138,76,.18), 0 10px 24px rgba(var(--bk),.45); }
+.F .knob.hold .c { border-style: dashed; }
+.F .knob small { display: block; font-size: 14px; font-weight: 500; color: var(--sub); }
+.light .F .knob .c { box-shadow: rgba(120, 80, 40, 0.16) 0px 8px 20px, white 0px 1px 0px inset; }
+.st .ov { position: absolute; inset: 0px; z-index: 5; }
+.st .mcard { background: var(--surf); border: 1px solid var(--sb); border-radius: var(--rad); backdrop-filter: var(--bl, none); }
+.st .ov .mcard { box-shadow: 0 24px 60px rgba(var(--bk),.55); }
+.st .cap2 { font-size: 14px; letter-spacing: 1.6px; text-transform: uppercase; font-weight: 700; color: var(--acc); }
+.st .sub2 { font-size: 15px; color: rgba(var(--fg),.68); font-weight: 500; }
+.ov * { animation: auto ease 0s 1 normal none running none !important; }
+.light .st .ov .mcard { box-shadow: rgba(30, 30, 60, 0.18) 0px 20px 50px; }
+.cn { width: 300px; height: 300px; flex: 0 0 auto; overflow: visible; }
+.cn * { transform-box: fill-box; }
+.cn .body { transform-origin: 50% 100%; animation: 3.6s cubic-bezier(0.65, 0, 0.35, 1) 0s infinite normal none running cn-breathe; }
+.cn .eyes { transform-origin: 50% 50%; animation: 4.5s ease 0s infinite normal none running cn-blink; }
+.cn * { animation: auto ease 0s 1 normal none running none !important; }
+.cn .acc { fill: var(--cacc, var(--acc)); }
+.cn .arm { fill: none; stroke: var(--carm, #7c746b); stroke-width: 7; stroke-linecap: round; }
+.cn .fc { fill: var(--cf, #2b2622); }
+.cn .fs { fill: none; stroke: var(--cf, #2b2622); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.cn .art2 { filter: var(--cglow, none); }
+.cn [transform] { transform-box: view-box; }
+.cn .sheen { transform-box: view-box; transform-origin: 120px 128px; animation: 12s linear 0s infinite normal none running cn-spin; }
+@keyframes breathe { 
+  100% { transform: scale(1.018); }
+}
+@keyframes cn-breathe { 
+  50% { transform: scale(1.025, 0.975); }
+}
+@keyframes cn-blink { 
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+@keyframes cn-spin { 
+  100% { transform: rotate(360deg); }
+}
