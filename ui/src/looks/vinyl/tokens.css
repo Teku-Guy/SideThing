@@ -26,6 +26,18 @@
   /* The two ends of the gradient on a round knob. */
   --st-knob-a: #2a2522;
   --st-knob-b: #171413;
+  /* A round knob: its face, and its whole shadow (the slice's light mode moves the drop,
+     lightens it and makes the inner highlight white, so the shadow is one token, not a
+     colour). The face is built from the two ends above, so light needs no second value. */
+  --st-knob-face: linear-gradient(160deg, var(--st-knob-a), var(--st-knob-b));
+  --st-knob-shadow:
+    0 10px 24px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(245 239 230 / 0.08);
+  /* The shadow a knob takes once it has run: a ring of the accent outside the drop.
+     The slice gives it no ring in light mode, so there the knob just lifts. */
+  --st-knob-ok-shadow:
+    0 0 0 3px rgb(255 138 76 / 0.18),
+    0 10px 24px rgb(0 0 0 / 0.45);
   /* The record: the light sweeping across it, the hole, the label, the grooves.
      The hole and the label follow the look, so light needs no second value. */
   --st-disc:
@@ -70,6 +82,14 @@
   --st-rule: #e6ddd3;
   --st-knob-a: #e6ddd3;
   --st-knob-b: #efe7df;
+  /* On paper the knob's drop is a warm brown and the highlight white, and a knob that ran
+     keeps no ring, so both shadows are the plain lift. */
+  --st-knob-shadow:
+    0 8px 20px rgb(120 80 40 / 0.16),
+    inset 0 1px 0 #fff;
+  --st-knob-ok-shadow:
+    0 8px 20px rgb(120 80 40 / 0.16),
+    inset 0 1px 0 #fff;
   /* The dial's ticks sit darker on the paper background. */
   --st-dial-ticks: repeating-conic-gradient(
     from -0.6deg,

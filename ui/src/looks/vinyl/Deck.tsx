@@ -1,8 +1,70 @@
-import { Placeholder } from "../../components/Placeholder";
-import type { Deck as DeckData, Media } from "../../data/types";
+import { Icon } from "../../components/Icon";
+import type { Deck as DeckData, DeckTile, Media } from "../../data/types";
 import type { Actions } from "../../state/actions";
 
-/** Vinyl's Deck screen. Not built yet: see tickets/. */
-export function Deck({ deck: _deck, media: _media, actions: _actions }: { deck: DeckData; media: Media; actions: Actions }) {
-  return <Placeholder name="Deck" />;
+/**
+ * The quiet line under a knob's name: what came back from the last run, or that the control
+ * needs a full hold. A run result reads in the accent, a hold hint in the quiet colour, and both
+ * in words, so neither state rests on a colour alone.
+ */
+function noteOf(tile: DeckTile): { text: string; ran: boolean } | undefined {
+  const result = tile.result && tile.result.trim() !== "" ? tile.result : undefined;
+  if (result) return { text: result, ran: true };
+  if (tile.hold) return { text: "Hold", ran: false };
+  return undefined;
+}
+
+/**
+ * Vinyl's Deck screen: two rows of round knobs, each a gradient face with its icon on it, the
+ * name underneath, and a quiet line for what ran or for a control that needs a full hold.
+ */
+export function Deck({ deck, media: _media, actions }: { deck: DeckData; media: Media; actions: Actions }) {
+  const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
+  // The screen has room for two rows of four knobs. More than that is a layout that does not
+  // exist yet, so the extra ones are left off instead of pushing a third row off the bottom.
+  const shown = tiles.slice(0, 8);
+
+  return (
+    // line-height: normal, as the slice has it, so each line sits where the picture does.
+    <div className="flex h-full flex-col justify-center overflow-hidden px-9 pt-2 leading-[normal]">
+      <div className="grid grid-cols-4 gap-y-[18px]">
+        {shown.map((tile, index) => {
+          const note = noteOf(tile);
+          return (
+            <button
+              key={`${tile.id}-${index}`}
+              type="button"
+              // A control that needs a full hold is left without a click: hold-to-confirm is a
+              // later ticket, so it must never run on a plain press.
+              onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
+              aria-label={tile.hold ? `${tile.label}, hold to run` : undefined}
+              className="flex min-w-0 flex-col items-center gap-[10px] text-center text-[15px] font-semibold"
+            >
+              <span
+                aria-hidden="true"
+                className={`grid size-[104px] flex-none place-items-center rounded-full border text-[34px] ${
+                  tile.hold ? "border-dashed" : ""
+                } ${note?.ran ? "border-acc text-acc shadow-knob-ok" : "border-line text-fg shadow-knob"}`}
+                style={{ backgroundImage: "var(--st-knob-face)" }}
+              >
+                <Icon name={tile.icon} />
+              </span>
+              {/* The name is one line of its own, and the note the line under it, so a long name
+                  trails off rather than pushing the rows apart. */}
+              <span className="w-full">
+                <span className="block truncate">{tile.label}</span>
+                {note && (
+                  <span
+                    className={`block truncate text-[14px] font-medium ${note.ran ? "text-acc" : "text-sub"}`}
+                  >
+                    {note.text}
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }

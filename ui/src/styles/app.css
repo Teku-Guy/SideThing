@@ -27,6 +27,9 @@
  *   --st-tile, --st-tile-shadow   a deck tile or a page chip and its whole shadow
  *   --st-tile-ink         the glyph drawn on a tile's gradient square
  *   --st-tile-1 to --st-tile-8    the eight icon-square gradients, applied by DeckTile
+ *   --st-knob-face, --st-knob-shadow, --st-knob-ok-shadow  Vinyl's round knob: its gradient face
+ *                      (no class: the Deck applies it), its whole shadow, and the whole shadow a
+ *                      knob takes once it has run
  *   --st-warn, --st-bad    warning and danger
  *   --st-rad           corner radius of a panel
  *   --st-font          the look's typeface
@@ -56,6 +59,8 @@
   --color-soft: var(--st-soft);
   --color-knob-a: var(--st-knob-a);
   --color-knob-b: var(--st-knob-b);
+  --shadow-knob: var(--st-knob-shadow);
+  --shadow-knob-ok: var(--st-knob-ok-shadow);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
   --color-gauge: var(--st-gauge);
