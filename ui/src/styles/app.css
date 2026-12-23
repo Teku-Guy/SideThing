@@ -82,6 +82,8 @@
   --shadow-tabs: var(--st-tabs-shadow);
   --color-tab-on: var(--st-tab-on);
   --shadow-tab-on: var(--st-tab-on-shadow);
+  --color-run: var(--st-run);
+  --color-run-ink: var(--st-run-ink);
   --color-blob-1: var(--st-blob-1);
   --color-blob-2: var(--st-blob-2);
   --color-blob-3: var(--st-blob-3);

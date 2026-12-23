@@ -45,6 +45,20 @@
   --st-blob-2: #12b3a6;
   --st-blob-3: #ff3d8a;
   --st-blob-opacity: 0.8;
+  /* Stats: the two ends of each of the four gauge arcs, in gauge order. The track under them
+     is --st-ring-track. The prototype keeps these same gradients over the pale sky. */
+  --st-gauge-1a: #7fd4ff;
+  --st-gauge-1b: #3f8cff;
+  --st-gauge-2a: #c4b0ff;
+  --st-gauge-2b: #8a63ff;
+  --st-gauge-3a: #ffb08a;
+  --st-gauge-3b: #ff5c8a;
+  --st-gauge-4a: #7dffbd;
+  --st-gauge-4b: #22c98a;
+  /* Stats: the chip that says an engine is running, and its ink. Both keep these colours in
+     light mode, as the prototype's chip is painted inline and never re-coloured. */
+  --st-run: #6dffb0;
+  --st-run-ink: #06331d;
 }
 
 /* Stats and Deck sit under a slightly deeper sky. */
