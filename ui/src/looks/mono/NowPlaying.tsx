@@ -14,7 +14,7 @@ export function NowPlaying({ media }: { media: Media }) {
     <div className="flex h-full flex-col px-12">
       <div className="flex-1" />
       <div className="truncate text-[14px] font-semibold uppercase tracking-[1.8px] text-sub">{`${media.app} · ${media.device}`}</div>
-      <h1 className="mb-1.5 mt-3 truncate text-[54px] font-semibold leading-[1.04] tracking-[-1.8px]">{media.title}</h1>
+      <h1 className="mt-3 truncate pb-1.5 text-[54px] font-semibold leading-[1.04] tracking-[-1.8px]">{media.title}</h1>
       <div className="truncate text-[24px] text-sub">{media.artist}</div>
       <div className="flex-1" />
       <ProgressBar value={playedShare(media)} label="Track position" knob hairline />
