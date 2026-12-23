@@ -118,7 +118,7 @@ test("normal: hello is answered with every kind of data, in the envelope", async
   const { host } = await start(t, "normal");
   const link = await ui(host);
   await link.until((f) => f.type === "engine.status" && f.payload.engine === "basalt");
-  assert.deepEqual(types(link.frames), ["deck.layout", "engine.status", "media.state", "pomodoro.state", "stats.snapshot"]);
+  assert.deepEqual(types(link.frames), ["agent.link", "deck.layout", "engine.status", "media.state", "pomodoro.state", "stats.snapshot"]);
   const stats = link.frames.find((f) => f.type === "stats.snapshot");
   const original = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, "stats-snapshot-full.json"), "utf8"));
   assert.deepEqual(stats.payload, original.payload);
@@ -146,7 +146,8 @@ test("offline: nothing from an agent, and commands that need it get no reply", a
   link.send("pomodoro.command", { command: "skip" });
   await link.until((f) => f.type === "pomodoro.state" && f.payload.phase === "break");
   await sleep(1200); // long enough for a repeat of agent data, if any were sent
-  assert.deepEqual(types(link.frames), ["deck.layout", "pomodoro.state"]);
+  assert.deepEqual(types(link.frames), ["agent.link", "deck.layout", "pomodoro.state"]);
+  assert.deepEqual(link.frames.filter((f) => f.type === "agent.link").map((f) => f.payload), [{ rig: "desktop", state: "offline" }], "sent once, not repeated");
   assert.deepEqual(link.frames.filter((f) => f.from !== "device"), []);
   assert.deepEqual(link.frames.filter((f) => f.re !== undefined), []);
 });
@@ -271,6 +272,80 @@ test("a sent block-done fixture ends a block in a running state and is not taken
   assert.equal(pomodoros(link).at(-1).payload.block_done, true);
 });
 
+// ---- The link to the agent, and pairing ----
+
+const linkStates = (link) => link.frames.filter((f) => f.type === "agent.link").map((f) => f.payload.reason || f.payload.state);
+const linkState = (link, state) => link.until(() => linkStates(link).at(-1) === state);
+const answer = (link, accepted, offer = "o1", id) => link.send("agent.pair", { rig: "desktop", offer, accepted }, id);
+
+test("every link state of PROTOCOL.md has a state to see it in", async (t) => {
+  const { host } = await start(t, "normal");
+  const states = {
+    normal: "online", offline: "offline", connecting: "connecting", pairing: "pairing", "pairing-not-loopback": "pairing",
+    "not-paired": "not_paired", "paired-elsewhere": "paired_elsewhere", "agent-unavailable": "agent_unavailable",
+    "pairing-failed": "pairing_failed", "device-storage": "device_storage",
+  };
+  const link = await ui(host);
+  for (const [state, expected] of Object.entries(states)) {
+    await fetch(`http://${host}/_fake/state?set=${state}`);
+    await linkState(link, expected);
+  }
+});
+
+test("pairing: a yes gives connecting, then online with the agent's data", async (t) => {
+  const { host } = await start(t, "pairing");
+  const link = await ui(host);
+  await linkState(link, "pairing");
+  link.send("action.run", { action_id: "a1" }, "early");
+  answer(link, true);
+  answer(link, false); // only the first answer counts
+  await linkState(link, "online");
+  assert.deepEqual(linkStates(link), ["pairing", "connecting", "online"]);
+  await link.until((f) => f.type === "stats.snapshot");
+  link.send("action.run", { action_id: "a1" }, "late");
+  await link.until((f) => f.re === "late");
+  assert.ok(!link.frames.some((f) => f.re === "early"), "no reply while the agent was not online");
+});
+
+test("pairing: a no gives not_paired; an answer to an old offer or another rig is ignored", async (t) => {
+  const { host } = await start(t, "pairing");
+  const link = await ui(host);
+  await linkState(link, "pairing");
+  answer(link, true, "o0");
+  link.send("agent.pair", { rig: "laptop", offer: "o1", accepted: true });
+  link.send("agent.pair", { rig: "desktop", offer: "o1", accepted: "yes" }, "bad");
+  assert.equal((await link.until((f) => f.re === "bad")).payload.code, "bad_payload");
+  await sleep(700);
+  assert.deepEqual(linkStates(link), ["pairing"]);
+  answer(link, false);
+  await linkState(link, "not_paired");
+  answer(link, true);
+  await sleep(700);
+  assert.deepEqual(linkStates(link), ["pairing", "not_paired"]);
+});
+
+test("pairing: a state that comes during the login is not taken back by it", async (t) => {
+  const { host } = await start(t, "pairing");
+  const link = await ui(host);
+  await linkState(link, "pairing");
+  answer(link, true);
+  await linkState(link, "connecting");
+  await fetch(`http://${host}/_fake/send?fixture=agent-link-pairing-failed`);
+  await sleep(700);
+  assert.deepEqual(linkStates(link), ["pairing", "connecting", "pairing_failed"]);
+});
+
+test("pairing-not-loopback: a yes is ignored and the prompt stays; a no is taken", async (t) => {
+  const { host } = await start(t, "pairing-not-loopback");
+  const link = await ui(host);
+  await linkState(link, "pairing");
+  answer(link, true);
+  await sleep(700);
+  assert.deepEqual(linkStates(link), ["pairing"]);
+  answer(link, false);
+  await linkState(link, "not_paired");
+});
+
 // ---- Review follow-ups, numbered as in the review ----
 
 test("1: a prototype key is not a state", async (t) => {
@@ -392,13 +467,13 @@ test("9: the most recent switch wins for every page, open or reconnecting", asyn
     await sleep(1100);
     const after = link.frames.slice(link.frames.findLastIndex((f) => f.type === "deck.layout"));
     assert.equal(after[0].payload.profile, "default");
-    assert.deepEqual(types(after), ["deck.layout", "pomodoro.state"]);
+    assert.deepEqual(types(after), ["agent.link", "deck.layout", "pomodoro.state"]);
   }
   // And the old choice does not come back when that page reconnects.
   const again = await ui(host, { cookie });
   assert.equal(await profile(again), "default");
   await sleep(50);
-  assert.deepEqual(types(again.frames), ["deck.layout", "pomodoro.state"]);
+  assert.deepEqual(types(again.frames), ["agent.link", "deck.layout", "pomodoro.state"]);
 
   // A page that chose core-offline is let in after a switch away from it.
   const offlineCookie = await cookieFor("core-offline");
