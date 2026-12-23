@@ -1,0 +1,10 @@
+# Lower build parallelism so the build PC keeps RAM for other work.
+# Used by default in image/README.md; leave it out on a machine with RAM
+# to spare.
+header:
+  version: 18
+
+local_conf_header:
+  lowmem: |
+    BB_NUMBER_THREADS = "4"
+    PARALLEL_MAKE = "-j 4"
