@@ -90,6 +90,7 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |
 | `--st-cover` | none: `CoverArt` applies it | The cover art of what is playing, drawn as gradients, or `none` |
 | `--st-disc` | none: a look's Now playing applies it | The record behind the cover, drawn as gradients, or `none` |
+| `--st-dial-ticks`, `--st-dial-sweep-mask` | none: Vinyl's Pomodoro applies them | The timer dial: its ticks, and the mask that keeps the accent sweep on the rim. The sweep itself is built by the screen from the share of the block gone |
 | `--st-sub` | `text-sub` | Secondary text |
 | `--st-faint` | `text-faint` | Text dimmer than secondary, such as a tab that is not the current one |
 | `--st-knob-a`, `--st-knob-b` | `from-knob-a`, `to-knob-b` | Vinyl: the two ends of the gradient on a round knob |

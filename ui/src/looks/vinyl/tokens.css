@@ -29,6 +29,16 @@
     radial-gradient(circle, rgb(var(--st-bk)) 0 3%, transparent 3.5%),
     radial-gradient(circle, var(--st-acc) 0 17%, transparent 17.5%),
     repeating-radial-gradient(circle, #1c1917 0 2px, #0c0a09 2px 4px);
+  /* The Pomodoro timer dial: ticks all round, and the mask that keeps the
+     screen's accent sweep of the part gone on the dial's rim rather than across the face. */
+  --st-dial-ticks: repeating-conic-gradient(
+    from -0.6deg,
+    rgb(var(--st-fg) / 0.28) 0deg,
+    rgb(var(--st-fg) / 0.28) 1.2deg,
+    transparent 1.2deg,
+    transparent 6deg
+  );
+  --st-dial-sweep-mask: radial-gradient(circle, transparent 0 146px, #000 147px);
   /* The cover: the same sunset the prototype draws, unchanged in light mode. */
   --st-cover:
     radial-gradient(circle at 68% 36%, rgb(255 243 214) 0, rgb(255 243 214) 10.5%, rgb(255 226 170 / 0.42) 11.5%,
@@ -55,4 +65,12 @@
   --st-rule: #e6ddd3;
   --st-knob-a: #e6ddd3;
   --st-knob-b: #efe7df;
+  /* The dial's ticks sit darker on the paper background. */
+  --st-dial-ticks: repeating-conic-gradient(
+    from -0.6deg,
+    rgb(var(--st-fg) / 0.32) 0deg,
+    rgb(var(--st-fg) / 0.32) 1.2deg,
+    transparent 1.2deg,
+    transparent 6deg
+  );
 }
