@@ -78,6 +78,7 @@
   --shadow-knob: var(--st-knob-shadow);
   --shadow-knob-ok: var(--st-knob-ok-shadow);
   --text-shadow-title: var(--st-title-shadow);
+  --text-shadow-num: var(--st-num-shadow);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
   --color-gauge: var(--st-gauge);
