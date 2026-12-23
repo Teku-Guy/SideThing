@@ -13,6 +13,19 @@
   --st-rad: 14px;
   --st-font: "Figtree Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --st-wash: none;
+  /* The cover is drawn, not a photo: the sunset the prototype paints. A picture of the look,
+     so it keeps the same colours in light mode too, where --st-wash alone changes. */
+  --st-cover: radial-gradient(
+      circle at 68% 36%,
+      rgb(255, 243, 214) 0,
+      rgb(255, 243, 214) 10.5%,
+      rgba(255, 226, 170, 0.42) 11.5%,
+      rgba(255, 226, 170, 0.42) 19%,
+      transparent 31%
+    ),
+    linear-gradient(166deg, transparent 0, transparent 63%, rgb(42, 15, 46) 63.4%),
+    linear-gradient(193deg, transparent 0, transparent 71%, rgb(85, 24, 60) 71.4%),
+    linear-gradient(rgb(255, 111, 60), rgb(255, 168, 92) 58%, rgb(255, 217, 160));
 }
 
 [data-look="green-room"][data-mode="light"] {

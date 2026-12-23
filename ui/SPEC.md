@@ -50,6 +50,7 @@ Set by every look on `[data-look="<id>"]`, with a second block for `[data-mode="
 | `--st-surf`, `--st-line` | `bg-surface`, `border-line` | A panel and its border |
 | `--st-chip` | `bg-chip` | The fill of a quiet pill or chip |
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |
+| `--st-cover` | none: `CoverArt` applies it | The now playing cover, drawn as gradients, or `none` |
 | `--st-sub` | `text-sub` | Secondary text |
 | `--st-warn`, `--st-bad` | `text-warn`, `text-bad` | Warning and danger |
 | `--st-rad` | `rounded-look` | A panel's corner radius |
