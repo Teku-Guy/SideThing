@@ -25,7 +25,13 @@ listen = "<desktop-usb-ip>:7420"
 
 [[rigs]]
 name = "desktop"
-host = "<desktop-usb-ip>"   # USB link address
+host = "<desktop-usb-ip>"   # USB link address. An IP address, because the rig has a port
+# The agent's port. The device core connects to the agent of every rig that has
+# one; leave it out for a rig the core does not reach itself. The core keeps
+# the tokens of the PCs it has paired with in a file next to this config, with
+# .tokens added to the name (config/local.toml.tokens). Never commit that file.
+# To unpair on the device, stop the core and delete it.
+port = 7420
 mac = "00:00:00:00:00:00"
 
 [[rigs]]
