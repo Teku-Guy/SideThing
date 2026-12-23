@@ -94,7 +94,7 @@ class Base(unittest.TestCase):
             if isinstance(fake, Exception):
                 raise fake
             return fake
-        if '--ram-read' not in args:        # most tests here are about the bulk read, which is not the default
+        if '--ram-read' not in args:        # most tests here read with the bulk read; test_raw_capture_upload.py has the default
             args = ('--ram-read', 'bulk', *args)
         code = rc.main(['--boot', str(boot), '--end', str(end), '--size', str(size), *args, self.folder],
                        open_device=open_device, say=self.lines.append)
@@ -411,7 +411,7 @@ class AllowList(unittest.TestCase):
 
     def test_bulk_ram_reads_are_whole_sectors_inside_the_buffer_64_kib_a_request(self):
         fake = FakeCarThing(FakeEmmc(END, 4096), large_block=0x1000000)     # a transport that would give more
-        self.assertEqual(rc.ReadOnlyLink(fake, 4096, END).ram_read, 'control')      # the default: the proven read
+        self.assertEqual(rc.ReadOnlyLink(fake, 4096, END).ram_read, 'upload')       # the default
         link = rc.ReadOnlyLink(fake, 4096, END, 'bulk')
         for address, length in ((0x13000000, 0), (0x13000000, 1), (0x13000000, 511), (0x13000000, 513),
                                 (0x13000001, 512), (0x130001ff, 512), (0x12fffe00, 512), (0x13200000, 512),
@@ -435,11 +435,11 @@ class AllowList(unittest.TestCase):
         rc.ReadOnlyLink(fake, 4096, END, 'bulk').read_ram(0x13000000, 2048)
         self.assertEqual(fake.log, [('large', 0x13000000, 1024), ('large', 0x13000400, 1024)])
 
-    def test_only_the_two_ways_of_reading_ram(self):
-        for ram_read in ('', 'both', 'BULK', None, 'write'):
+    def test_only_the_three_ways_of_reading_ram(self):
+        for ram_read in ('', 'both', 'BULK', None, 'write', 'download', 'Upload', 'upload '):
             with self.assertRaises(rc.UsageError):
                 rc.ReadOnlyLink(FakeCarThing(FakeEmmc(END, 4096)), 4096, END, ram_read)
-        self.assertEqual(rc.RAM_READS, ('control', 'bulk'))
+        self.assertEqual(rc.RAM_READS, ('upload', 'control', 'bulk'))
         self.lines = []
         import contextlib
         import io
@@ -698,7 +698,7 @@ class RealTransport(unittest.TestCase):
         self.assertEqual((self.pause, rc.BULK_REPLY_TIMEOUT_MS, rc.CONTROL_TIMEOUT_MS, rc.BULK_READ_TIMEOUT_MS),
                          (0.2, 5000, 5000, 10000))
         self.assertEqual((self.usb.mem_block, self.usb.large_block, rc.LARGE_PIECE_BYTES), (64, 0x10000, 0x4000))
-        self.assertEqual(rc.READ_REQUESTS, ((0xc0, 0x02), (0x40, 0x12)))
+        self.assertEqual(rc.READ_REQUESTS, ((0xc0, 0x02), (0x40, 0x12), (0xc0, 0x33)))
         self.assertEqual(rc.BULK_IN_ENDPOINT, 0x81)
 
     def test_bulk_command_goes_through_pyamlboot_with_a_timeout(self):
@@ -740,7 +740,8 @@ class RealTransport(unittest.TestCase):
 
     def test_no_other_usb_request_can_be_sent(self):
         # Every request number the vendor program knows (usb_pcd.c), in both directions. Only the
-        # two that read RAM get past _control(); 0x11, write large memory, is the neighbour of 0x12.
+        # two that read RAM get past _control() here; 0x11, write large memory, is the neighbour of
+        # 0x12. The third, 0x33, has one form only, and this is not it (test_raw_capture_upload.py).
         known = (0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x11, 0x12, 0x20, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
                  0x50, 0x60)
         sent = []
@@ -798,8 +799,9 @@ class RealTransport(unittest.TestCase):
         self.assertEqual(len(self.soc.dev.requests), 5)
 
     def test_a_capture_through_the_real_transport_class(self):
-        control = {(0x40, 0x34), (0xc0, 0x02)}
-        for ram_read, requests in (('bulk', {(0x40, 0x34), (0x40, 0x12)}), ('control', control), (None, control)):
+        upload = {(0x40, 0x34), (0xc0, 0x33)}
+        for ram_read, requests in (('bulk', {(0x40, 0x34), (0x40, 0x12)}), ('control', {(0x40, 0x34), (0xc0, 0x02)}),
+                                   ('upload', upload), (None, upload)):
             with self.subTest(ram_read=ram_read), tempfile.TemporaryDirectory() as tmp:
                 self.setUp()
                 folder = os.path.join(tmp, 'capture')

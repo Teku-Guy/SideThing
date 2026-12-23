@@ -7,26 +7,37 @@ NEW folder. It is "method A" of docs/research/yocto-way-back.md, the cross-check
 taken from the running system ("method B"); both produce the same file names and sizes.
 
 READ-ONLY BY CONSTRUCTION: every device command goes through ReadOnlyLink.check(), which lets
-through exactly three forms and refuses anything else:
+through exactly four forms and refuses anything else:
 
     mmc dev 1 <0|1|2>                 select the user area, boot0 or boot1
     amlmmc key                        RAM flag that lets `mmc read` cross the key area
     mmc read <address> <lba> <count>  sectors into the RAM buffer, every number range-checked
                                       (and the one sector just past a boot partition's stated end,
                                       sent only to see the device refuse it)
+    upload mem <address> normal <bytes>
+                                      only with --ram-read upload: makes the vendor program ready to
+                                      send that part of the RAM buffer; whole sectors, range-checked
 
-and two USB requests that read RAM, both limited to that RAM buffer (UsbTransport._control()):
+and three USB requests that read RAM, all limited to that RAM buffer (UsbTransport._control()):
 
-    0x02 "read memory"        the default: 64 bytes a request, the way the first real run read
-                              (pyamlboot's readSimpleMemory), now with a 5 s timeout
+    0x33 "upload"             the default (--ram-read upload): after `upload mem`, each request
+                              answers with a 16-byte header that announces up to 64 KiB, and those
+                              bytes then come from the bulk endpoint. The requests and the timeouts
+                              are the ones of superbird-tool's partition dump, which moved gigabytes
+                              on the owner's PC; reading RAM this way was never run on a device (guess)
+    0x02 "read memory"        with --ram-read control: 64 bytes a request (pyamlboot's
+                              readSimpleMemory). Both real runs read this way and both lost the
+                              device after about 20 seconds of it (README)
     0x12 "read large memory"  with --ram-read bulk: the address and length go out on the control
                               endpoint and the bytes come back on the bulk endpoint, 64 KiB a request.
                               Never seen working on a device, and a reading of the vendor source says
                               it stalls after the first 512 bytes (README)
 
-Neither changes anything on the device. Request 0x11, one number below, is the vendor program's
-"write large memory": this script has no code that sends it, and _control() refuses every request
-that is not one of the two above.
+None of them changes the eMMC, or any RAM but the vendor program's own book-keeping. Request 0x11
+is the vendor program's "write large memory", 0x32 its "download", and `download mem` the command
+that turns `upload mem` round: this script has no code that sends any of them, _control() refuses
+every request that is not one of the three above, and nothing is ever written to an endpoint (the
+vendor program wants no acknowledgement for an upload).
 
 NO RETRIES: in the vendor source a transfer the PC gives up on leaves the vendor program refusing
 every later read until the device loses power (README, "What a timeout does"). So a USB error ends
@@ -44,9 +55,10 @@ ONLY ON THE STOCK LAYOUT: once our own image is flashed, burn mode itself may wr
 table or test pattern into that install. Run this before flashing, or after the restore folder
 was written back, never in between.
 
-RUN ONCE ON A DEVICE (2026-12-22, Windows 11): the handshake, `mmc read` and the 64-byte RAM reads
-worked and the first 8 MiB were correct; then a RAM read timed out. The bulk RAM read, `--resume`
-and everything else added since were tested against a fake device only (guess).
+RUN TWICE ON A DEVICE (2026-12-22 and 2026-12-23 UTC, Windows 11): the handshake, `mmc read` and
+the 64-byte RAM reads worked and the bytes saved were correct; both times a RAM read timed out
+after 8 to 10 MiB. The upload RAM read, the bulk RAM read and `--resume` were tested against a fake
+device only (guess).
 
 Copy this file and windows_fix.py into the superbird-tool folder and run it from there:
 
@@ -65,7 +77,10 @@ layout and no code was copied. Reading eMMC into RAM and then RAM over USB in 64
 follows superbird-tool's legacy dump path (https://github.com/ThingLabsOSS/superbird-tool, whose
 authors release it with no restrictions); no code was copied from it either. The "read large
 memory" request is written from the vendor U-Boot source (spsgsb/uboot at fd61b370,
-drivers/usb/gadget/v2_burning/v2_usb_tool/usb_pcd.c) and pyamlboot's _readLargeMemory.
+drivers/usb/gadget/v2_burning/v2_usb_tool/usb_pcd.c) and pyamlboot's _readLargeMemory. The upload
+read is written from the same source (usb_pcd.c, v2_common/optimus_download.c and
+optimus_buffer_manager.c); the request values and timeouts are the ones superbird-tool's
+_fast_read_to_file sends, and no code was copied.
 """
 import argparse
 import datetime
@@ -129,20 +144,31 @@ ONLY_ON_REQUEST = ('env.raw',)
 BULK_REPLY_TIMEOUT_MS = 5000     # (guess) `mmc dev` restarts the eMMC before it answers
 BULK_PAUSE_S = 0.2               # superbird-tool pauses this long after every command
 
-# The two USB requests that read RAM. Numbers and directions from the vendor source (usb_pcd.c,
+# The three USB requests that read RAM. Numbers and directions from the vendor source (usb_pcd.c,
 # do_vendor_request): AM_REQ_READ_MEM answers on the control endpoint, AM_REQ_RD_LARGE_MEM takes
-# 16 bytes (address, length) and then sends `length` bytes on the bulk IN endpoint.
+# 16 bytes (address, length) and then sends `length` bytes on the bulk IN endpoint, AM_REQ_UPLOAD
+# answers with 16 bytes (0xefe8, the length of the next piece, 8 bytes that mean nothing) and then
+# sends that piece on the bulk IN endpoint.
 VENDOR_IN, VENDOR_OUT = 0xc0, 0x40
 REQ_READ_MEM = 0x02
 REQ_RD_LARGE_MEM = 0x12
-READ_REQUESTS = ((VENDOR_IN, REQ_READ_MEM), (VENDOR_OUT, REQ_RD_LARGE_MEM))
+REQ_UPLOAD = 0x33
+READ_REQUESTS = ((VENDOR_IN, REQ_READ_MEM), (VENDOR_OUT, REQ_RD_LARGE_MEM), (VENDOR_IN, REQ_UPLOAD))
 BULK_IN_ENDPOINT = 0x81          # where bulk-command replies come from too (pyamlboot's bulkCmdStat)
 LARGE_REQUEST_BYTES = 0x10000    # (guess) 64 KiB a request, the most the vendor's own tools move at once
 LARGE_PIECE_BYTES = 0x4000       # each read from the bulk endpoint, as superbird-tool's fast dump does
 # Without a timeout pyusb waits 1000 ms, which is what the first real run had for its RAM reads.
 CONTROL_TIMEOUT_MS = 5000        # (guess) flashthing waits 2 s on Windows; this is not known to be enough
 BULK_READ_TIMEOUT_MS = 10000     # superbird-tool's fast dump, which completed on the owner's PC, waits this long
-RAM_READS = ('control', 'bulk')  # --ram-read; the first is the default
+# The upload read. The vendor program cuts an upload into pieces of 64 KiB (OPTIMUS_DOWNLOAD_SLOT_SZ)
+# and ignores wValue and wIndex of the request; they, the header length and the timeout are the ones
+# superbird-tool's fast dump sends.
+UPLOAD_MAGIC = 0xefe8
+UPLOAD_HEADER_BYTES = 16
+UPLOAD_PIECE_BYTES = 0x10000
+UPLOAD_VALUE, UPLOAD_INDEX = 0x1000, 16
+UPLOAD_TIMEOUT_MS = 10000
+RAM_READS = ('upload', 'control', 'bulk')    # --ram-read; the first is the default
 
 LEDGER_SUFFIX = '.ledger.jsonl'  # next to the folder, not in it: the PC tools accept no extra file in a capture
 LEDGER_VERSION = 1
@@ -241,6 +267,10 @@ def cmd_read(address, lba, count):
     return f'mmc read {hex(address)} {hex(lba)} {hex(count)}'
 
 
+def cmd_upload(address, length):
+    return f'upload mem {hex(address)} normal {hex(length)}'
+
+
 def plan(areas):
     """The steps of a capture: ('select', hwpart), ('key',), ('read', area, lba, count), and around
     every boot partition ('inside', sectors) and ('end', sectors).
@@ -289,12 +319,15 @@ def step_command(step):
 _SELECT = re.compile(r'mmc dev 1 ([012])')
 _KEY = re.compile(r'amlmmc key')
 _READ = re.compile(r'mmc read (0x[0-9a-f]{1,8}) (0x[0-9a-f]{1,8}) (0x[0-9a-f]{1,8})')
+_UPLOAD = re.compile(r'upload mem (0x[0-9a-f]{1,8}) normal (0x[0-9a-f]{1,8})')
 
 
 class ReadOnlyLink:
     """The only code that talks to the device. THE ALLOW-LIST IS check() AND read_ram(), nowhere else.
 
     `transport` needs bulk_cmd(text) -> the raw reply bytes, and for the way RAM is read:
+    'upload':  upload_header() -> the 16 bytes that announce the next piece, and
+               upload_data(length) -> that piece
     'bulk':    read_large(address, length) -> bytes, and large_block, the most it returns per call
     'control': read_mem(address, length) -> bytes, and mem_block, the most it returns per call
 
@@ -339,6 +372,18 @@ class ReadOnlyLink:
             if self.selected == USER and touches_key_area(lba, count) and not self.key_sent:
                 raise Refused(f'this read crosses the key area and `amlmmc key` was not sent: {text!r}')
             return ('read', address, lba, count)
+        match = _UPLOAD.fullmatch(text)
+        if match:
+            address, length = (int(g, 16) for g in match.groups())
+            if self.ram_read != 'upload':
+                raise Refused(f'`upload mem` is only sent with --ram-read upload: {text!r}')
+            if text != cmd_upload(address, length):
+                raise Refused(f'not written the way this script writes it: {text!r}')
+            if address % SECTOR or length % SECTOR or length < SECTOR:
+                raise Refused(f'an upload of RAM is whole sectors only: {text!r}')
+            if address < RAM_BUFFER or address + length > RAM_BUFFER + CHUNK_BYTES:
+                raise Refused(f'upload of RAM outside the buffer: {text!r}')
+            return ('upload', address, length)    # only read_ram() sends this one
         raise Refused(f'not on the allow-list: {text!r}')
 
     def pretend(self, text):
@@ -350,6 +395,8 @@ class ReadOnlyLink:
         parsed = self.check(text)
         if parsed[0] == 'end':
             raise Refused(f'a read past the end is only sent to see it refused: {text!r}')
+        if parsed[0] == 'upload':
+            raise Refused(f'`upload mem` is only sent by read_ram(), which reads what it announces: {text!r}')
         if parsed[0] == 'select':
             self.selected = None          # unknown until the device confirms
             self.key_sent = False
@@ -392,11 +439,13 @@ class ReadOnlyLink:
     def read_ram(self, address, length):
         """Read `length` bytes of the RAM buffer. A short read raises DeviceError, a failed one UsbFailure.
 
-        With 'bulk' only whole sectors are read: that is all a capture needs, and the vendor
-        program then never has to end a transfer on a short packet.
+        With 'upload' and 'bulk' only whole sectors are read: that is all a capture needs, and the
+        vendor program then never has to end a transfer on a short packet.
         """
         if length < 1 or address < RAM_BUFFER or address + length > RAM_BUFFER + CHUNK_BYTES:
             raise Refused(f'RAM read outside the buffer: {hex(address)} + {length}')
+        if self.ram_read == 'upload':
+            return self._upload(address, length)
         if self.ram_read == 'bulk':
             if address % SECTOR or length % SECTOR:
                 raise Refused(f'a bulk RAM read is whole sectors only: {hex(address)} + {length}')
@@ -415,6 +464,46 @@ class ReadOnlyLink:
             want = min(block, length - done)
             try:
                 piece = bytes(read(address + done, want))
+            except Exception as ex:
+                raise UsbFailure(f'reading RAM at {hex(address + done)} failed on USB: '
+                                 f'{ex.__class__.__name__}: {ex}') from ex
+            if len(piece) != want:
+                raise DeviceError(f'short read of RAM at {hex(address + done)}: {len(piece)} bytes, not {want}')
+            pieces.append(piece)
+            done += want
+        return b''.join(pieces)
+
+
+    def _upload(self, address, length):
+        """One `upload mem`, then for every 64 KiB of it one header and the bytes it announces.
+
+        In the vendor source (optimus_download.c, optimus_buffer_manager.c at fd61b370) `upload mem
+        <address> normal <bytes>` only notes the address and the length: with `mem` nothing is read
+        from the eMMC and nothing is copied. Each 0x33 request then answers 0xefe8 and the length
+        of the next piece, at most 64 KiB, and puts that piece of RAM on the bulk IN endpoint. The
+        device wants no acknowledgement. A header that does not announce exactly the piece that is
+        due means the device is not where this script thinks it is, and ends the session.
+        """
+        text = cmd_upload(address, length)
+        if self.check(text) != ('upload', address, length):
+            raise Refused(f'not an upload of the RAM asked for: {text!r}')
+        shown = self._exchange(text)
+        if not shown.startswith(b'success') or b'fail' in shown.lower():
+            raise DeviceError(f'`{text}` was not answered with success but with {shown[:60]!r}')
+        pieces = []
+        done = 0
+        while done < length:
+            want = min(UPLOAD_PIECE_BYTES, length - done)
+            try:
+                header = bytes(self._transport.upload_header())
+            except Exception as ex:
+                raise UsbFailure(f'asking for the RAM at {hex(address + done)} failed on USB: '
+                                 f'{ex.__class__.__name__}: {ex}') from ex
+            if len(header) != UPLOAD_HEADER_BYTES or struct.unpack('<II', header[:8]) != (UPLOAD_MAGIC, want):
+                raise DeviceError(f'the device did not announce the {want} bytes of RAM at {hex(address + done)} '
+                                  f'but answered {header[:16].hex()}')
+            try:
+                piece = bytes(self._transport.upload_data(want))
             except Exception as ex:
                 raise UsbFailure(f'reading RAM at {hex(address + done)} failed on USB: '
                                  f'{ex.__class__.__name__}: {ex}') from ex
@@ -710,8 +799,9 @@ class Capture:
 
 
 class UsbTransport:
-    """The real device: pyamlboot's bulkCmd, and the two RAM-read requests sent through pyusb here,
-    because pyamlboot gives readSimpleMemory no timeout and its _readLargeMemory one of 100 ms.
+    """The real device: pyamlboot's bulkCmd, and the three RAM-read requests sent through pyusb
+    here, because pyamlboot gives readSimpleMemory no timeout, its _readLargeMemory one of 100 ms,
+    and has no upload read that this vendor program answers.
 
     THE ALLOW-LIST FOR USB REQUESTS IS _control(): it sends READ_REQUESTS and refuses the rest. This
     class never writes to an endpoint. Nothing is retried.
@@ -729,9 +819,37 @@ class UsbTransport:
 
     def _control(self, request_type, request, value, index, data_or_length):
         if (request_type, request) not in READ_REQUESTS:
-            raise Refused(f'USB request {hex(request_type)}/{hex(request)} is not one of the two that read RAM')
+            raise Refused(f'USB request {hex(request_type)}/{hex(request)} is not one of the three that read RAM')
+        timeout = CONTROL_TIMEOUT_MS
+        if request == REQ_UPLOAD:       # one fixed request: it carries no address and no data
+            if (value, index, data_or_length) != (UPLOAD_VALUE, UPLOAD_INDEX, UPLOAD_HEADER_BYTES):
+                raise Refused('the upload request is sent in one form only')
+            timeout = UPLOAD_TIMEOUT_MS
         return self._soc.dev.ctrl_transfer(bmRequestType=request_type, bRequest=request, wValue=value, wIndex=index,
-                                           data_or_wLength=data_or_length, timeout=CONTROL_TIMEOUT_MS)
+                                           data_or_wLength=data_or_length, timeout=timeout)
+
+    def _bulk_in(self, length):
+        """Read `length` bytes from the bulk IN endpoint, 16 KiB at a time. A read that comes back
+        short ends the loop, and the caller stops on the short total."""
+        data = bytearray()
+        while len(data) < length:
+            want = min(LARGE_PIECE_BYTES, length - len(data))
+            piece = self._soc.dev.read(BULK_IN_ENDPOINT, want, timeout=BULK_READ_TIMEOUT_MS)
+            data += bytes(piece)
+            if len(piece) != want:
+                break
+        return bytes(data)
+
+    def upload_header(self):
+        """Request 0x33: the 16 bytes that announce the next piece of the upload `upload mem` set up.
+        The same bytes on the wire, and the same 10 s, as superbird-tool's fast dump."""
+        return bytes(self._control(VENDOR_IN, REQ_UPLOAD, UPLOAD_VALUE, UPLOAD_INDEX, UPLOAD_HEADER_BYTES))
+
+    def upload_data(self, length):
+        """The piece a header announced, from the bulk IN endpoint."""
+        if not 1 <= length <= UPLOAD_PIECE_BYTES or length % SECTOR:
+            raise Refused(f'a piece of an upload is whole sectors up to {UPLOAD_PIECE_BYTES} bytes, not {length}')
+        return self._bulk_in(length)
 
     def read_mem(self, address, length):
         """Request 0x02: up to 64 bytes of RAM in the answer itself. The same bytes on the wire as
@@ -745,20 +863,12 @@ class UsbTransport:
 
         In the vendor source (usb_pcd.c, do_vendor_out_complete) the address and the length come
         from the 16 bytes sent with the request, and the block length and count in wValue and wIndex
-        are replaced by its own, so they are only filled in the way pyamlboot does. A read that
-        comes back short ends the loop, and the caller stops on the short total.
+        are replaced by its own, so they are only filled in the way pyamlboot does.
         """
         if not 1 <= length <= LARGE_REQUEST_BYTES or length % SECTOR:
             raise Refused(f'a bulk RAM read is whole sectors up to {LARGE_REQUEST_BYTES} bytes, not {length}')
         self._control(VENDOR_OUT, REQ_RD_LARGE_MEM, SECTOR, length // SECTOR, struct.pack('<IIII', address, length, 0, 0))
-        data = bytearray()
-        while len(data) < length:
-            want = min(LARGE_PIECE_BYTES, length - len(data))
-            piece = self._soc.dev.read(BULK_IN_ENDPOINT, want, timeout=BULK_READ_TIMEOUT_MS)
-            data += bytes(piece)
-            if len(piece) != want:
-                break
-        return bytes(data)
+        return self._bulk_in(length)
 
 
 def open_car_thing():
@@ -832,7 +942,7 @@ GO_ON = ('TO GO ON: 1. Unplug the Car Thing and leave it unplugged for ten secon
          '(hold buttons 1 and 4 while plugging in), on the powered hub. 3. Run the same command again with --resume '
          'added. Finished files are kept and checked against the ledger first; a file that was being read is read '
          'again from its start. Nothing is retried inside a session, because the device answers nothing more. If this '
-         'run used --ram-read bulk and stopped while reading RAM, leave --ram-read out of the next command.')
+         'run stopped while reading RAM, the README says which --ram-read to try next ("What a timeout does").')
 
 
 def _sessions_line(ledger):
@@ -861,7 +971,8 @@ def main(argv=None, open_device=open_car_thing, say=_say):
     parser.add_argument('--resume', action='store_true',
                         help='go on with the folder of a run that stopped on a USB error: same numbers, same --only')
     parser.add_argument('--ram-read', choices=RAM_READS, default=RAM_READS[0],
-                        help='how RAM is read back: control (default, 64 bytes a request) or bulk (64 KiB a request, unproven)')
+                        help='how RAM is read back: upload (default, 64 KiB a piece, the requests of superbird-tool\'s '
+                             'dump), control (64 bytes a request, lost the device twice) or bulk (64 KiB a request, unproven)')
     args = parser.parse_args(argv)
 
     ledger, done, leftovers = None, {}, []
@@ -895,7 +1006,8 @@ def main(argv=None, open_device=open_car_thing, say=_say):
             f'{len(todo)} to read.')
 
     if args.dry_run:
-        say('Dry run: nothing is sent. Commands, in order (every `mmc read` is followed by reading that RAM):')
+        say('Dry run: nothing is sent. Commands, in order (every `mmc read` is followed by reading that RAM'
+            + (', which starts with `upload mem <address> normal <bytes>`):' if args.ram_read == 'upload' else '):'))
         for step in steps:
             note = {'read': lambda: f'   -> {step[1].name}',
                     'inside': lambda: '   (the user area must have this sector)',
