@@ -56,11 +56,27 @@
       </div>
     </section>
   </main>
+  <!-- What is wrong with the link to a PC (agent.link). It has a row of its own, so it covers nothing. -->
+  <p id="pc-notice" hidden><b id="pc-what"></b><span id="pc-how"></span></p>
   <footer>
     <span id="status">connecting...</span>
     <span id="event">turn the dial, press a button, or tap</span>
   </footer>
   <p id="toast" hidden></p>
+  <!-- The pairing prompt (agent.link state "pairing"). Only the dial press says yes.
+       It comes before #done, so "Block done" is drawn over it. -->
+  <div id="pair" hidden>
+    <p id="pair-what">Pair with this PC?</p>
+    <p id="pair-rig"></p>
+    <p id="pair-replaces" hidden>This will replace the pairing this device already has</p>
+    <p id="pair-note"></p>
+    <div id="pair-ask">
+      <p id="pair-yes">Press the dial: pair</p>
+      <p>Settings or back button: do not pair</p>
+      <button id="pair-no">Do not pair</button>
+    </div>
+    <p id="pair-wait" hidden></p>
+  </div>
   <!-- Full-screen notice for a block that ended: the device has no speaker.
        Core shows it (pomodoro.state block_done) and clears it on any input. -->
   <div id="done" hidden>

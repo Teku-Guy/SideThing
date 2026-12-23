@@ -28,10 +28,16 @@ const BUTTON_MAP = {
 const KEYS = { 1: "b1", 2: "b2", 3: "b3", 4: "b4", Escape: "settings", m: "settings", Enter: "dial_press" };
 const HOLD_MS = 600; // a key held this long is a hold, not a press
 const TURN_GAP_MS = 300; // the dial has to rest this long before it acts again after clearing a cover
+// A pairing prompt takes no answer this soon after it comes into view: nobody has read it
+// yet. Longer than HOLD_MS, so a short press that began before the prompt is over by then,
+// also when the core reports it at its end.
+const PROMPT_SETTLE_MS = HOLD_MS + 100;
+const PROMPT_WAIT_MS = 4000; // the core answers an agent.pair at once; after this long it did not
 const SCREENS = ["now-playing", "pomodoro", "stats", "deck"];
 const MAX_BACK = 8; // screens remembered for "back"
 const MAX_RIGS = 4; // rigs and engines kept, so a noisy sender cannot grow the page
 const MAX_ENGINES = 8;
+const MAX_LINKS = 8; // agents whose agent.link is kept
 const MAX_TILES = 8; // one 4x2 page
 
 // ---- Link to the core ----
@@ -95,6 +101,10 @@ function receive(type, p) {
     showStats();
   }
   else if (type === "deck.layout") showDeck(p);
+  else if (type === "agent.link") {
+    if (!isAgentLink(p)) throw new Error("not an agent.link payload");
+    showLink(p);
+  }
   else if (type === "error") console.warn("core refused a frame:", p.code, p.message);
 }
 
@@ -142,7 +152,7 @@ const ACTIONS = {
     showStats();
     toast(names.length > 1 ? `Rig: ${rig}` : "No other rig");
   },
-  "media:play-pause": () => command("media.command", { source: mediaSource, command: "play_pause" }),
+  "media:play-pause": () => mediaCommand({ command: "play_pause" }),
   "media:volume": (delta) => {
     // A fast dial sends many events: add them up and send one command at most every 100 ms.
     // `value` is the number of steps, up or down: PROTOCOL.md does not say yet what volume takes.
@@ -151,6 +161,15 @@ const ACTIONS = {
   },
 };
 
+// The media controls are greyed out while no PC is online, and then they send nothing.
+function mediaCommand(payload) {
+  if (linkUp() && !pcUp()) {
+    toast(pcProblems()[0]?.what || "PC not connected");
+    return false;
+  }
+  return command("media.command", { source: mediaSource, ...payload });
+}
+
 let volumeSteps = 0;
 let volumeTimer = 0;
 function flushVolume() {
@@ -158,7 +177,7 @@ function flushVolume() {
   const value = volumeSteps;
   volumeSteps = 0;
   if (!value) return;
-  if (command("media.command", { source: mediaSource, command: "volume", value })) toast(`Volume ${value > 0 ? "+" : ""}${value}`);
+  if (mediaCommand({ command: "volume", value })) toast(`Volume ${value > 0 ? "+" : ""}${value}`);
 }
 
 // ---- The two covers: "screen off" and "block done" ----
@@ -176,6 +195,7 @@ function endGestures() {
     keysDown.set(id, { state: "consumed" });
   }
   swallowClick = true; // for a finger that is down; the next tap resets it
+  tapAsk = 0;
 }
 
 let ignoreTurnsUntil = 0;
@@ -187,15 +207,144 @@ function handleInput(control, action, delta) {
   if (action === "release") return;
   // One flick of the dial is many turns. If the first one cleared a cover, the rest of
   // that flick is used up too, until the dial has rested.
-  if (action === "turn" && (covered() || Date.now() < ignoreTurnsUntil)) {
+  if (action === "turn" && (covered() || promptUp() || Date.now() < ignoreTurnsUntil)) {
     ignoreTurnsUntil = Date.now() + TURN_GAP_MS;
     return wake();
   }
   if (covered()) return wake();
+  if (promptUp()) {
+    // An input.event says that a press happened, not when it began, so it can never be a
+    // yes. A no may come from any input.
+    if (control === "settings" && action === "press" && prompt.phase === "asking") answerPrompt(false);
+    return;
+  }
   if (control === "dial_press") control = "dial"; // the map lists it under the dial, as the config does
   const entry = Object.hasOwn(BUTTON_MAP, control) ? BUTTON_MAP[control] : null;
   const name = entry && Object.hasOwn(entry, action) ? entry[action] : null;
   if (name && Object.hasOwn(ACTIONS, name)) ACTIONS[name](delta);
+}
+
+// ---- The link to each PC (agent.link) ----
+const LINK_STATES = ["connecting", "offline", "pairing", "online", "attention"];
+// The texts of PROTOCOL.md, "Agent links on the UI link": what is wrong, and what to do.
+const REASONS = {
+  not_paired: { what: "Not paired with this PC", how: "Run side-agent-setup pair on the PC. After a no it can take 15 min to ask again" },
+  paired_elsewhere: { what: "This PC does not hold the device's token", how: "Run side-agent-setup unpair and then pair on the PC" },
+  agent_unavailable: { what: "The PC's agent cannot read its settings", how: "Its log on the PC says why" },
+  pairing_failed: { what: "Pairing did not finish on the PC", how: "Its log on the PC says why" },
+  device_storage: { what: "The device cannot read or save its pairing", how: "The core's log says why" },
+};
+const links = new Map(); // rig -> { rig, state, offer, replaces, reason, dismissed }
+
+const isAgentLink = (p) =>
+  typeof p.rig === "string" && p.rig !== "" && LINK_STATES.includes(p.state) &&
+  (p.state === "pairing" ? typeof p.offer === "string" : p.offer === undefined) &&
+  (p.replaces === undefined || (p.state === "pairing" && p.replaces === true)) &&
+  (p.state === "attention" ? typeof p.reason === "string" && Object.hasOwn(REASONS, p.reason) : p.reason === undefined);
+
+function showLink({ rig: name, state, offer, replaces, reason }) {
+  const old = links.get(name);
+  // The core repeats every state to a page that fell behind: the same prompt stays the same.
+  if (old && old.state === state && old.offer === offer && old.replaces === replaces && old.reason === reason) return;
+  // Not `keep`: a new rig must not push out one whose prompt is up.
+  if (!old && links.size >= MAX_LINKS) throw new Error("too many rigs");
+  links.set(name, { rig: name, state, offer, replaces, reason, dismissed: false });
+  drawLinks();
+  updatePrompt();
+}
+
+// Whether what a PC provides can be used. A rig with a link of its own goes by that link.
+// Anything else (a tile, the media controls, a rig that another PC relays) does not say
+// which PC it needs, so it counts as usable while at least one PC is online.
+const pcUp = (name) =>
+  links.has(name) ? links.get(name).state === "online" : [...links.values()].some((l) => l.state === "online");
+
+// What to tell the person, the links that need them first.
+const pcProblems = () => {
+  const all = [...links.values()];
+  return [
+    ...all.filter((l) => l.state === "attention").map((l) => ({ rig: l.rig, ...REASONS[l.reason] })),
+    ...all.filter((l) => l.state === "offline").map((l) => ({ rig: l.rig, what: "PC offline", how: "" })),
+  ];
+};
+
+function drawLinks() {
+  $("screen-now-playing").classList.toggle("pc-off", !pcUp());
+  $("screen-deck").classList.toggle("pc-off", !pcUp());
+  $("screen-stats").classList.toggle("pc-off", !pcUp(rig));
+  const problems = pcProblems();
+  $("pc-notice").hidden = problems.length === 0;
+  // With several PCs each text needs its name, and two or more problems leave no room for "how".
+  $("pc-what").textContent = problems.map((p) => (links.size > 1 ? `${p.rig}: ${p.what}` : p.what)).join(" · ");
+  $("pc-how").textContent = problems.length === 1 ? problems[0].how : "";
+}
+
+// ---- The pairing prompt: a state machine ----
+//   none      no prompt
+//   covered   "Block done" is over it: every input belongs to that notice
+//   settling  in view for less than PROMPT_SETTLE_MS: every input is used up
+//   asking    the only phase that takes an answer
+//   waiting   answered; the next agent.link takes the prompt away
+// `ask` numbers each stretch of asking. A key or a tap notes the number when it begins and
+// answers only if it is still the same when it ends. So a press that began before the
+// prompt, under a cover, or on another offer answers nothing.
+const prompt = { phase: "none", link: null, ask: 0, accepted: false, note: "", timer: 0 };
+const promptUp = () => ["settling", "asking", "waiting"].includes(prompt.phase);
+const PROMPT_NOTE = "Say yes only if you started pairing on that PC";
+
+function enterPhase(phase) {
+  clearTimeout(prompt.timer);
+  prompt.phase = phase;
+  if (phase === "none") prompt.link = null;
+  if (phase === "settling") prompt.timer = setTimeout(() => enterPhase("asking"), PROMPT_SETTLE_MS);
+  if (phase === "asking") prompt.ask += 1;
+  if (phase === "waiting") prompt.timer = setTimeout(promptUnanswered, PROMPT_WAIT_MS);
+  $("pair").hidden = phase === "none";
+  $("pair-rig").textContent = prompt.link ? prompt.link.rig : "";
+  const replaces = prompt.link?.replaces === true;
+  $("pair").classList.toggle("replaces", replaces);
+  $("pair-replaces").hidden = !replaces;
+  if (devKeys) $("pair-yes").textContent = replaces ? "Press the dial: replace the pairing" : "Press the dial: pair";
+  $("pair-note").textContent = phase === "waiting" ? "" : prompt.note;
+  $("pair-ask").hidden = phase === "waiting";
+  $("pair-wait").hidden = phase !== "waiting";
+  $("pair-wait").textContent = prompt.accepted ? "Waiting for the PC..." : "Not pairing. Waiting for the PC...";
+}
+
+const askPrompt = () => enterPhase($("done").hidden ? "settling" : "covered");
+
+// Runs after every change to `links` or to "Block done".
+function updatePrompt() {
+  if (prompt.link && links.get(prompt.link.rig) !== prompt.link) enterPhase("none"); // that offer is over
+  if (!prompt.link) {
+    const next = [...links.values()].find((l) => l.state === "pairing" && !l.dismissed);
+    if (!next) return;
+    prompt.link = next;
+    prompt.note = PROMPT_NOTE;
+    wake(); // the person has to see it
+    endGestures();
+    askPrompt();
+  } else if (prompt.phase === "covered" ? $("done").hidden : prompt.phase !== "waiting" && !$("done").hidden) askPrompt();
+}
+
+function answerPrompt(accepted) {
+  const { rig: name, offer } = prompt.link;
+  if (!send("agent.pair", { rig: name, offer, accepted })) return; // the link is closing, and the prompt with it
+  prompt.accepted = accepted;
+  enterPhase("waiting");
+}
+
+// The core said nothing. After a no there is nothing left to ask. After a yes the prompt
+// is still open: a core that other machines can reach ignores a yes.
+function promptUnanswered() {
+  if (prompt.accepted) {
+    prompt.note = "Not paired yet. Accept on the device itself, with the core listening on loopback";
+    askPrompt();
+  } else {
+    prompt.link.dismissed = true;
+    enterPhase("none");
+    updatePrompt(); // another PC may be asking too
+  }
 }
 
 // ---- Pomodoro ----
@@ -241,6 +390,7 @@ function showPomodoro(p) {
   const done = p.block_done === true;
   if (done && $("done").hidden) { wake(); endGestures(); } // a new notice must be seen, so it ends "screen off"
   $("done").hidden = !done;
+  updatePrompt();
 }
 
 // ---- Placeholders for the screens that later tickets build. Text only. ----
@@ -286,6 +436,7 @@ function showStats() {
     : "";
   $("stats-engines").textContent = [...engines.values()].filter((e) => e.rig === rig)
     .map((e) => `${e.engine} ${e.up ? (e.model ? `up: ${e.model}` : "up") : "down"}`).join(" · ");
+  drawLinks(); // the rig on this screen may be another one now
 }
 
 function showDeck(p) {
@@ -299,6 +450,7 @@ function showDeck(p) {
 
 // When the core goes away, what the screens show is no longer true.
 function clearData() {
+  links.clear();
   rigs.clear();
   engines.clear();
   rig = null;
@@ -316,6 +468,7 @@ function clearData() {
   $("pomo-time").textContent = "--:--";
   $("pomo-block").textContent = "";
   $("done").hidden = true;
+  updatePrompt();
 }
 
 // ---- Input from the browser ----
@@ -343,18 +496,26 @@ addEventListener("wheel", (e) => {
 // Keys that are down, each with what its release will do:
 //   { state: "down", control, timer }  not yet a hold: the release is a press
 //   { state: "held" }                  the hold has run: the release does nothing
+//   { state: "answer", accepted, ask } began on a pairing prompt that was asking: the release answers it
 //   { state: "consumed" }              a cover was or came up: neither hold nor release does anything
 // Listed by e.code, the physical key: e.key changes when Shift goes down in between.
 const keysDown = new Map();
 const keyId = (e) => e.code || e.key; // code is empty for some virtual keyboards
+
+// What a key that goes down on a pairing prompt will do. The dial press is the only yes.
+const PROMPT_KEYS = { dial_press: true, settings: false };
+const promptKey = (control) =>
+  devKeys && prompt.phase === "asking" && control && Object.hasOwn(PROMPT_KEYS, control)
+    ? { state: "answer", accepted: PROMPT_KEYS[control], ask: prompt.ask }
+    : { state: "consumed" };
 
 addEventListener("keydown", (e) => {
   const id = keyId(e);
   const control = Object.hasOwn(KEYS, e.key) ? KEYS[e.key] : null;
   const wasCovered = covered();
   // Before every return below: the browser must not click a focused button with a key
-  // that is a control, or with one that only cleared a cover.
-  if (control || wasCovered || keysDown.has(id)) e.preventDefault();
+  // that is a control, with one that only cleared a cover, or with one on a prompt.
+  if (control || wasCovered || promptUp() || keysDown.has(id)) e.preventDefault();
   if (e.repeat) return;
   $("event").textContent = `key ${e.key}`;
   report(control || "dial_press", "press");
@@ -363,6 +524,8 @@ addEventListener("keydown", (e) => {
   if (wasCovered && (devKeys || !linkUp())) {
     wake();
     keysDown.set(id, { state: "consumed" });
+  } else if (promptUp()) {
+    keysDown.set(id, promptKey(control));
   } else if (devKeys && control) {
     const timer = setTimeout(() => {
       keysDown.set(id, { state: "held" });
@@ -375,6 +538,7 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => {
   const key = keysDown.get(keyId(e));
   keysDown.delete(keyId(e));
+  if (key?.state === "answer" && prompt.phase === "asking" && key.ask === prompt.ask) answerPrompt(key.accepted);
   if (key?.state !== "down") return;
   clearTimeout(key.timer);
   handleInput(key.control, "press");
@@ -388,9 +552,14 @@ addEventListener("blur", () => {
 // A tap that starts under a cover is used up by clearing it. Its click comes after the
 // cover is gone and would land on what was underneath, so it is stopped here. Only the
 // next tap ends that, not a timer: a finger can rest on the glass for any time.
+// A tap on a pairing prompt is used up too. Its one use is the "Do not pair" button.
 let swallowClick = false;
+let tapAsk = 0; // the `ask` of the prompt the tap began on, 0 for none
 addEventListener("pointerdown", (e) => {
-  if (e.isPrimary) swallowClick = covered(); // a second finger makes no click
+  if (e.isPrimary) { // a second finger makes no click
+    swallowClick = covered() || promptUp();
+    tapAsk = !covered() && prompt.phase === "asking" ? prompt.ask : 0;
+  }
   $("event").textContent = `touch ${Math.round(e.clientX)},${Math.round(e.clientY)}`;
   report("dial_press", "press");
   wake();
@@ -399,6 +568,7 @@ addEventListener("click", (e) => {
   if (!swallowClick) return;
   e.preventDefault();
   e.stopImmediatePropagation();
+  if (e.target === $("pair-no") && prompt.phase === "asking" && tapAsk === prompt.ask) answerPrompt(false);
 }, true);
 // A tapped button must not keep the focus, or a later key would click it again.
 addEventListener("mousedown", (e) => e.preventDefault());
@@ -408,5 +578,7 @@ document.querySelectorAll(".tab").forEach((tab) =>
 document.querySelectorAll("#pomo-buttons button").forEach((b) =>
   b.addEventListener("click", () => pomodoroCommand(b.dataset.cmd)));
 
+if (!devKeys) $("pair-yes").textContent = "This page cannot accept: it was loaded with ?keys=off";
+drawLinks();
 show(SCREENS[0], false);
 connect();

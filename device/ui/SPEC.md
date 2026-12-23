@@ -11,10 +11,11 @@ framework and no dependency. It talks only to the device core, over `ws://<same 
 - For now, the button map and the current screen (see "Not decided yet").
 - Two covers over everything: "Block done" (`pomodoro.state` with `block_done`) and a black "screen off" (see
   "Covers").
+- The pairing prompt, and what is wrong with the link to a PC (see "The link to a PC" and "Pairing prompt").
 
 ## Must not
 - Put anything from the socket into `innerHTML`. Text goes in with `textContent`.
-- Poll, or keep a list that can grow: one frame of each kind is kept, with small limits on rigs, engines and tiles.
+- Poll, or keep a list that can grow: one frame of each kind is kept, with small limits on rigs, engines, links and tiles.
 - Take a dependency or a build step, or load anything from the network.
 - Talk to an agent directly.
 
@@ -44,10 +45,89 @@ map in the v1 spec. The table has the shape and the action names of `[buttons]` 
   used up, so the hold, the release and the click of that key or tap do nothing. A dial turn uses up the turns after
   it too, until the dial has rested for 300 ms (`TURN_GAP_MS`).
 - A key or tap that began before a cover came up does nothing either: it neither clears the cover nor acts under it.
+- What lies over what, from the top: "Block done", the pairing prompt, the screens. "Screen off" is never up together
+  with either of the first two: both end it when they come up, because the person has to see them.
 - "Screen off" is cleared by the UI. "Block done" is cleared by the core, when it hears of the input.
 - A new "Block done" ends "screen off", so the notice is seen. The two are never up together, so one press
   does not dismiss both. An input already on its way to the core when a block ends can still clear the notice unseen.
   The fix is in the core (ignore input for a moment after it sets `block_done`) and belongs to issue #53.
+
+## The link to a PC
+The UI keeps the last `agent.link` of each rig, at most 8 (`MAX_LINKS`; a ninth rig is dropped), and forgets them all
+when its link to the core closes. A payload that is not what `PROTOCOL.md` says (a missing or unknown `state` or
+`reason`, an `offer`, `replaces` or `reason` with a state that has none, or `replaces` that is not `true`) is dropped, and what was there stays. The UI shows what
+the core sent last, also when one state follows another quickly.
+
+| `state` | What the UI does |
+| --- | --- |
+| `online` | Nothing is greyed out, no text |
+| `connecting` | Greyed out, no text |
+| `offline` | Greyed out, "PC offline" |
+| `pairing` | Greyed out, under the pairing prompt |
+| `attention` | Greyed out, the text of `PROTOCOL.md` for the `reason`, and what to do about it |
+
+- The text has a row of its own above the footer. The row is there only while there is a text, and the screen above it
+  gets that much shorter, so it covers nothing.
+- With more than one linked rig each text starts with the name of its rig. With more than one text, those for
+  `attention` come first and what to do is left out. What to do goes on a second line when it does not fit
+  behind the text. A line that is still too long is cut off.
+- Greyed out are the Now playing, Stats and Deck screens. The Pomodoro never is. Which rig decides is under "Not
+  decided yet".
+- While Now playing is greyed out, the dial and the dial press send no `media.command` and show the text, or "PC not
+  connected" when there is none.
+
+## Pairing prompt
+"Pair with this PC?" with the name of the rig, over the whole screen, while an `agent.link` says `pairing`. It goes away
+with any other `agent.link` for that rig, and when the link to the core closes. A new `offer` is a new prompt. When two
+rigs ask, the prompt that is up stays and the other one comes after it. The core holds back prompts that would come too
+soon after a no; the UI has no rule of its own for that.
+
+With `replaces` the prompt is red instead of blue, says "This will replace the pairing this device already has", and the
+key hint is "Press the dial: replace the pairing". The input rules are the same.
+
+It is a small state machine, `prompt` in `app.js`:
+
+| Phase | When | Input |
+| --- | --- | --- |
+| `covered` | "Block done" is over it | Belongs to "Block done" |
+| `settling` | The first 700 ms in view (`PROMPT_SETTLE_MS`), also after "Block done" has gone | Used up, answers nothing |
+| `asking` | After that | Answers, see below |
+| `waiting` | An answer was sent. "Waiting for the PC...", with no button and no key hints | Used up, answers nothing |
+
+What answers, by the trust rule in `PROTOCOL.md` (only a press of a physical button that began while that prompt was on
+the screen says yes; a no may come from anything):
+
+| Input | Result |
+| --- | --- |
+| Dial press (`Enter`) that goes down and comes up while the same prompt is `asking` | Yes, sent when it comes up, however long it was held |
+| Settings (`m`) or back button (`Escape`), the same way | No |
+| Tap on "Do not pair" that begins and ends while the same prompt is `asking` | No |
+| Any other tap or click | Nothing. A touch never says yes |
+| Key repeat | Nothing |
+| A key or finger that was down before the prompt, or before "Block done" went away | Nothing, also when it is let go on the prompt |
+| Buttons 1 to 4, any other key, a dial turn | Nothing |
+| `input.event` from the core, `settings` `press` | No |
+| Any other `input.event` from the core | Nothing. It does not say when the press began, so it cannot be a yes |
+
+- The input that answered does nothing else, and neither does one that began on a prompt that has gone since.
+- The 700 ms are there because a press in the first moment was meant for what was on the screen before. They are longer
+  than a hold (`HOLD_MS`), so a short press that began before the prompt has ended by then.
+- With two answering keys down at once, the one that comes up first answers.
+- With `?keys=off` the browser's keys do not answer, so nothing can say yes, and the prompt says so.
+- When no `agent.link` has come 4 seconds after an answer (`PROMPT_WAIT_MS`): after a yes the prompt asks again and says
+  that the pairing has to be accepted on the device, with the core listening on loopback (a core that other machines can
+  reach ignores a yes). After a no the prompt goes away, and the same offer does not bring it back.
+
+**Why "Block done" is on top.** The core clears it on the first input of any kind. Under the prompt, the press that
+answers would also clear a notice nobody saw. On top, one press clears the notice and the next one answers.
+
+![The pairing prompt](../../docs/img/pair-prompt.png)
+![The prompt when a yes replaces a pairing](../../docs/img/pair-prompt-replaces.png)
+![The Deck while the PC is offline](../../docs/img/pc-offline.png)
+![The text for an attention reason](../../docs/img/pc-not-paired.png)
+
+None of this was tried on the Car Thing. That the dial press, the settings button and the back button reach the page as
+`Enter`, `m` and `Escape` is a (guess), see `docs/input-map.md`.
 
 ## Dev mode
 The same page works in a desktop browser, and on the device until the core reads `/dev/input`:
@@ -82,8 +162,22 @@ Every key, wheel turn and touch is also reported to the core as an `input.event`
   The real fix is a `running` field in `pomodoro.state`: protocol first, then the core.
 - Volume: `value` is sent as relative steps, up or down, added up over 100 ms. `PROTOCOL.md` does not define what
   `value` means for `volume` yet.
-- Known limit: the core logs and ignores `media.command` until it has an agent link, but the UI still shows
-  "Volume +3". The message means the command was sent, not that the volume changed.
+- Known limit: the core logs and ignores `media.command` and `action.run` until their tickets are built, also when the PC
+  is online, but the UI still shows "Volume +3". The message means the command was sent, not that the volume changed.
+- What to grey out. `PROTOCOL.md` says that only `online` means what an agent provides can be used, and that a deck tile
+  does not say which rig it needs. The media controls do not say it either. So for now:
+  - The Deck and Now playing are greyed out unless at least one linked rig is `online`. With one linked rig that is the
+    state of that rig. With several, a tile for a rig that is offline is not greyed out while another rig is online.
+    With none, both are greyed out.
+  - The Stats screen goes by the `agent.link` of the rig it shows. A rig without one (for example a laptop whose messages
+    the desktop's agent relays) goes by the rule above.
+  - Now playing is greyed out for every `source`, also `phone` and `spotify`. If the core provides those itself one day,
+    they do not need a PC and this has to change.
+- `stats.snapshot` and `engine.status` carry the name the agent gives itself, and `agent.link` the name in the core's
+  config. They match only when both configs use the same name. The core only logs a difference today. With different
+  names the Stats screen treats the rig as one without an `agent.link`.
+- How to accept a pairing once the core reads the buttons itself and sends `input.event` (issue #53): the message has to
+  say that the press began on the prompt, or the core has to decide it.
 - Screen off is only a black cover here. Turning the backlight off is the core's job.
 
 ## How to test
@@ -92,7 +186,7 @@ node --check device/ui/app.js
 node --test tools/ui-test/input.test.js
 node tools/fake-core/server.js
 ```
-The second line tests the input handling (covers, holds, dial, two keys, lost focus) in a real browser against the
+The second line tests the input handling (covers, holds, dial, two keys, lost focus), the pairing prompt and the greying out in a real browser against the
 fake core. It uses only Node 22 and a Chrome, Chromium or Edge already on the machine, which it starts headless with an
 empty profile. Set `CHROMIUM` to the program's path to choose one. With no browser it reports "skipped" and passes. CI
 does not run it. By hand:
@@ -101,4 +195,4 @@ Open `http://localhost:8765/?state=normal` at 800x480 and go through every scree
 `/_fake/send?fixture=input-event-b1-press` (and the other `input-event-*` fixtures), in each fake-core state. For
 the covers, send `input-event-settings-hold` and `pomodoro-state-block-done`, then clear them by key and by touch. The
 browser console must stay free of errors. A PR that changes a screen attaches its 800x480 screenshot; the current
-ones are `docs/img/screen-*.png`.
+ones are `docs/img/screen-*.png`, `pair-*.png` and `pc-*.png`. The fake core has a state for the prompt and for each text.
