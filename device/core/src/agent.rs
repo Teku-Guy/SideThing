@@ -45,6 +45,9 @@ const ANSWER_WAIT: Duration = Duration::from_secs(5);
 const TRUST_WAIT: Duration = Duration::from_secs(10);
 /// How long the person has to answer an offer.
 const OFFER_WAIT: Duration = Duration::from_secs(120);
+/// The agent counts the same time from a moment earlier and closes the link
+/// without a word, so a close this shortly before the end is the end.
+const OFFER_END: Duration = Duration::from_secs(2);
 /// A trusted link that is silent for this long is dead.
 const SILENCE: Duration = Duration::from_secs(45);
 /// One frame going out. An agent that stops reading is given up after this.
@@ -116,6 +119,8 @@ pub struct AgentLink<D> {
     clock: Arc<dyn SetClock>,
     keeper: Keeper,
     log: Log,
+    /// Where random bytes come from. A test puts a source that waits here.
+    random: fn() -> io::Result<[u8; 32]>,
     /// The number of the next frame. Its `id` is made from it.
     next: u64,
 }
@@ -147,6 +152,7 @@ impl<D: Dial> AgentLink<D> {
             dial,
             hub,
             clock,
+            random,
             next: 1,
         }
     }
@@ -168,12 +174,13 @@ impl<D: Dial> AgentLink<D> {
 
     /// Early after power-on Linux can hold up whoever asks for random bytes
     /// until it has gathered some. That happens here, once and off the
-    /// runtime's thread; after it no request for them waits.
+    /// runtime's thread; after it no request for them waits. The one request
+    /// is waited for again and again, and the UI is told `offline` meanwhile.
     async fn wait_for_random(&mut self) {
-        let mut first = spawn_blocking(random);
-        if timeout(CONNECT_WAIT, &mut first).await.is_err() {
+        let mut first = spawn_blocking(self.random);
+        while timeout(CONNECT_WAIT, &mut first).await.is_err() {
             self.log.say(format_args!("waiting for random bytes"));
-            let _ = first.await;
+            self.show(AgentLinkState::Offline);
         }
     }
 
@@ -244,7 +251,7 @@ impl<D: Dial> AgentLink<D> {
     /// From the core's `hello` to the agent's. After it the link is trusted,
     /// the clock is set and the token that was proved is the stored one.
     async fn log_in(&mut self, socket: &mut Socket<D::Io>) -> Login<()> {
-        let nonce = match random() {
+        let nonce = match (self.random)() {
             Ok(bytes) => Nonce::from_bytes(&bytes),
             Err(error) => {
                 return self.stop(AgentLinkState::Offline, format_args!("no nonce: {error}"))
@@ -332,15 +339,22 @@ impl<D: Dial> AgentLink<D> {
                 return self.stop(NOT_PAIRED, format_args!("nobody answered the offer"));
             }
             choice = &mut choice => choice.unwrap_or(false),
-            frame = socket.next_frame() => return self.interrupted(frame),
+            frame = socket.next_frame() => {
+                if frame.is_none() && Instant::now() + OFFER_END >= until {
+                    return self.stop(NOT_PAIRED, format_args!("nobody answered the offer"));
+                }
+                return self.interrupted(frame);
+            }
         };
         if !accepted {
             self.log.say(format_args!("declined on the device"));
             self.show(NOT_PAIRED);
             let answer = Payload::PairAnswer(PairAnswerPayload { accepted });
-            self.send(socket, answer, Some(offer_id)).await?;
-            // It says `pairing_declined`. Whatever it says, nothing is paired.
-            let _ = self.expect(socket, ANSWER_WAIT, "answer to a no").await;
+            // It says `pairing_declined`. Whatever it says, and also when the
+            // no does not reach it, nothing is paired.
+            if self.send(socket, answer, Some(offer_id)).await.is_ok() {
+                let _ = self.expect(socket, ANSWER_WAIT, "answer to a no").await;
+            }
             return Err(NOT_PAIRED);
         }
 

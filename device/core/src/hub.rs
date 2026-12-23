@@ -322,10 +322,7 @@ impl Hub {
                     Ok(frame) => vec![frame],
                     Err(broadcast::error::RecvError::Lagged(lost)) => {
                         link.log(format_args!("a browser fell {lost} frame(s) behind"));
-                        match link.greeted {
-                            true => self.all_frames(),
-                            false => Vec::new(),
-                        }
+                        self.catch_up(&link, &mut watch)
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
@@ -335,6 +332,17 @@ impl Hub {
                     return;
                 }
             }
+        }
+    }
+
+    /// What a browser that fell behind is sent: the states as they are now. The
+    /// older frames still queued in `watch` are dropped, so none follows them.
+    fn catch_up(&self, link: &Link, watch: &mut broadcast::Receiver<String>) -> Vec<String> {
+        // Before the states are read, as in `greet`.
+        *watch = watch.resubscribe();
+        match link.greeted {
+            true => self.all_frames(),
+            false => Vec::new(),
         }
     }
 
@@ -615,6 +623,35 @@ mod tests {
         hub.tick();
         let next = watch.try_recv().expect("the next state");
         assert!(next.contains("\"remaining_s\":2880"), "{next}");
+    }
+
+    #[test]
+    fn a_ui_that_fell_behind_gets_no_old_prompt_after_the_current_states() {
+        let clock = FakeClock::new();
+        let block = Block {
+            phase: BlockPhase::Work,
+            minutes: 50,
+        };
+        let timer = Pomodoro::new(vec![block], &clock).expect("one block");
+        let rigs = vec!["desktop".to_owned()];
+        let hub = Hub::with_agents(timer, Arc::new(clock), rigs, true);
+        let link = Link {
+            greeted: true,
+            logged: 0,
+        };
+        let mut watch = hub.out.subscribe();
+        for _ in 0..OUT_QUEUE {
+            let _prompt = hub.ask_to_pair("desktop");
+            hub.set_agent("desktop", AgentLinkState::Offline);
+        }
+        assert!(matches!(watch.try_recv(), Err(TryRecvError::Lagged(_))));
+
+        let frames = hub.catch_up(&link, &mut watch);
+        assert_eq!(frames.len(), 2, "the timer and the one agent");
+        assert!(frames[1].contains("\"offline\""), "{}", frames[1]);
+        assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "nothing old");
+        hub.set_agent("desktop", AgentLinkState::Online);
+        assert!(watch.try_recv().expect("news").contains("\"online\""));
     }
 
     #[test]

@@ -216,7 +216,9 @@ impl Agent {
     async fn start(address: &str, config: &Path) -> Agent {
         let address: SocketAddr = address.parse().expect("an address");
         let runtime = Runtime::new().expect("a runtime");
-        // The port of an agent that has just stopped can stay taken a moment.
+        // A restarted agent asks for the port it had, which can stay taken a
+        // moment. Another program could be given it in between: then this tries
+        // for ten seconds and the test fails, saying so.
         for _ in 0..100 {
             let settings = Settings {
                 rig: "desktop".to_owned(),

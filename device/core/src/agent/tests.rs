@@ -138,6 +138,10 @@ fn holding(stored: Option<Token>, pending: Option<Token>) -> FakeDisk {
 impl Core {
     /// `up` is whether the agent answers from the start.
     fn start(disk: FakeDisk, up: bool) -> Core {
+        Core::start_with(disk, up, random)
+    }
+
+    fn start_with(disk: FakeDisk, up: bool, random: fn() -> io::Result<[u8; 32]>) -> Core {
         let clock = FakeClock::new();
         let block = Block {
             phase: BlockPhase::Work,
@@ -158,13 +162,14 @@ impl Core {
             Arc::clone(&pipe.up),
             Arc::clone(&pipe.hangs),
         );
-        let link = AgentLink::new(
+        let mut link = AgentLink::new(
             "desktop".to_owned(),
             pipe,
             Arc::clone(&hub),
             Arc::new(clock.clone()),
             Arc::new(TokenStore::new(disk.clone())),
         );
+        link.random = random;
         Core {
             hub,
             clock,
@@ -502,6 +507,167 @@ async fn an_offer_nobody_answers_stores_nothing() {
     about(agent.closed().await, 120);
     core.until(NOT_PAIRED).await;
     assert_eq!(core.disk.text(), "", "nothing was written");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_that_ends_the_offer_first_is_still_not_answered() {
+    for (closes_after, shown) in [
+        (Duration::from_millis(119_990), NOT_PAIRED),
+        (Duration::from_secs(110), AgentLinkState::Offline),
+    ] {
+        let mut core = Core::start(FakeDisk::default(), true);
+        let mut agent = core.greeted().await;
+        agent.offer(&new()).await;
+        core.prompt().await;
+        sleep(closes_after).await;
+        drop(agent);
+        let _next = core.greeted().await;
+        assert_eq!(core.state(), shown, "{closes_after:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_that_does_not_reach_the_agent_is_still_a_no() {
+    let mut core = Core::start(FakeDisk::default(), true);
+    let mut agent = core.greeted().await;
+    agent.offer(&new()).await;
+    let offer = core.prompt().await;
+    core.answer(&offer, false).unwrap();
+    drop(agent);
+    let _next = core.greeted().await;
+    assert_eq!(core.state(), NOT_PAIRED);
+}
+
+/// The paused time stands still while the source holds its thread, so this
+/// test moves it by hand.
+#[tokio::test(start_paused = true)]
+async fn a_random_source_that_waits_is_shown_as_offline() {
+    static WAITS: AtomicBool = AtomicBool::new(true);
+    fn slow() -> io::Result<[u8; 32]> {
+        while WAITS.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        random()
+    }
+    /// Lets the thread go when the test fails too.
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            WAITS.store(false, Ordering::SeqCst);
+        }
+    }
+    let release = Release;
+    let mut core = Core::start_with(holding(Some(old()), None), true, slow);
+    for shown in [AgentLinkState::Connecting, AgentLinkState::Offline] {
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(core.state(), shown);
+        advance(CONNECT_WAIT + SOON).await;
+    }
+    drop(release);
+    let _trusted = core.trusted(&old()).await;
+    core.until(AgentLinkState::Online).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hello_after_the_proof_needs_the_right_re_and_sender() {
+    for (re, from) in [
+        (Some("another"), "agent:desktop"),
+        (None, "agent:desktop"),
+        (Some("c1"), "device"),
+        (Some("c1"), "ui"),
+    ] {
+        let mut core = Core::start(holding(Some(old()), Some(new())), true);
+        let mut agent = core.greeted().await;
+        assert_eq!(agent.hello, "c1");
+        agent.prove(&new(), "c1").await;
+        let mut hello = json!({
+            "v": 0, "type": "hello", "id": "x", "ts": 1, "from": from,
+            "payload": {"role": "agent", "rig": "desktop", "version": "1", "time_ms": NOW_MS},
+        });
+        if let Some(re) = re {
+            hello["re"] = json!(re);
+        }
+        agent.text(hello.to_string()).await;
+        assert!(agent.closed().await < SOON, "{re:?} {from}");
+        core.until(AgentLinkState::Offline).await;
+        assert_ne!(core.clock.unix_ms(), NOW_MS);
+        assert_eq!(core.disk.tokens().pending, Some(new()), "not settled");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_challenge_after_an_accepted_offer_answers_the_answer() {
+    let mut core = Core::start(FakeDisk::default(), true);
+    let mut agent = core.greeted().await;
+    agent.offer(&new()).await;
+    let offer = core.prompt().await;
+    core.answer(&offer, true).unwrap();
+    agent.next().await;
+    // The `id` of the hello, which is right only on a link with no offer.
+    let hello = agent.hello.clone();
+    agent.challenge(&new(), &hello).await;
+    assert!(agent.closed().await < SOON);
+    core.until(AgentLinkState::Offline).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reflected_proof_or_swapped_nonces_prove_nothing() {
+    let theirs = Nonce::from_bytes(&[0xa9; 32]);
+    let mut core = Core::start(holding(Some(old()), None), true);
+    // The core's own proof on an earlier link is sent back on the next one.
+    let mut agent = core.greeted().await;
+    let hello = agent.hello.clone();
+    let challenge = agent.challenge(&old(), &hello).await;
+    let earlier = agent.next().await;
+    assert_eq!(earlier["re"], challenge.as_str());
+    let earlier = earlier["payload"]["proof"].clone();
+    drop(agent);
+    for case in ["earlier", "this link's", "swapped"] {
+        let mut agent = core.greeted().await;
+        let proof = match case {
+            "earlier" => earlier.clone(),
+            "this link's" => json!(proof(&old(), Prover::Core, &agent.nonce, &theirs)),
+            _ => json!(proof(&old(), Prover::Agent, &theirs, &agent.nonce)),
+        };
+        let hello = agent.hello.clone();
+        let payload = json!({"nonce": theirs, "proof": proof});
+        agent.send("auth.challenge", Some(&hello), payload).await;
+        assert!(agent.closed().await < SOON, "{case}");
+        core.until(PAIRED_ELSEWHERE).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_that_is_too_large_before_trust_ends_the_link() {
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let mut agent = core.greeted().await;
+    // A good challenge but for its size: an unknown payload field is ignored.
+    let nonce = Nonce::from_bytes(&[0xa9; 32]);
+    let proof = proof(&old(), Prover::Agent, &agent.nonce, &nonce);
+    let frame = json!({
+        "v": 0, "type": "auth.challenge", "id": "x", "re": agent.hello, "ts": 1,
+        "from": "agent:desktop",
+        "payload": {"nonce": nonce, "proof": proof, "more": "x".repeat(MAX_FRAME_BYTES)},
+    });
+    // The core may close while this is still being written.
+    let _ = agent.socket.send(Message::text(frame.to_string())).await;
+    assert!(agent.closed().await < SOON);
+    core.until(AgentLinkState::Offline).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hello_without_a_time_leaves_the_clock_alone() {
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let before = core.clock.unix_ms();
+    let mut agent = core.greeted().await;
+    let hello = agent.hello.clone();
+    agent.prove(&old(), &hello).await;
+    let payload = json!({"role": "agent", "rig": "desktop", "version": "1"});
+    agent.send("hello", Some(&hello), payload).await;
+    core.until(AgentLinkState::Online).await;
+    assert_eq!(core.clock.unix_ms(), before);
 }
 
 #[tokio::test(start_paused = true)]
