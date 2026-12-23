@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "agent.link",
+  "id": "l8",
+  "ts": 1766140000170,
+  "from": "device",
+  "payload": {
+    "rig": "desktop",
+    "state": "attention",
+    "reason": "device_storage"
+  }
+}

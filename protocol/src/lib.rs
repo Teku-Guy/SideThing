@@ -30,13 +30,13 @@ mod messages;
 pub use envelope::{Envelope, Source, ENVELOPE_FIELDS};
 pub use error::{DecodeError, ErrorKind, ProtocolError};
 pub use messages::{
-    proof, ActionResultPayload, ActionRunPayload, AuthChallengePayload, AuthProofPayload, Control,
-    CpuStats, DeckLayoutPayload, DeckPage, DeckTile, EngineKind, EngineStatusPayload, ErrorPayload,
-    GpuStats, HelloPayload, InputAction, InputEventPayload, LiveField, MediaCommandKind,
-    MediaCommandPayload, MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload,
-    PairOfferPayload, Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase,
-    PomodoroStatePayload, PowerCommandKind, PowerCommandPayload, Proof, Prover, RamStats,
-    StatsSnapshotPayload, Token,
+    proof, ActionResultPayload, ActionRunPayload, AgentLinkPayload, AgentLinkState,
+    AgentPairPayload, AttentionReason, AuthChallengePayload, AuthProofPayload, Control, CpuStats,
+    DeckLayoutPayload, DeckPage, DeckTile, EngineKind, EngineStatusPayload, ErrorPayload, GpuStats,
+    HelloPayload, InputAction, InputEventPayload, LiveField, MediaCommandKind, MediaCommandPayload,
+    MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload, PairOfferPayload,
+    Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload,
+    PowerCommandKind, PowerCommandPayload, Proof, Prover, RamStats, StatsSnapshotPayload, Token,
 };
 
 /// The protocol version this crate speaks, sent as the envelope's `v`. It goes

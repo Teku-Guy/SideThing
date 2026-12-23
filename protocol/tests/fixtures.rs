@@ -12,9 +12,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sidething_protocol::{
-    proof, Control, DecodeError, EngineKind, Envelope, ErrorKind, InputAction, MediaCommandKind,
-    MediaSource, MessageType, Nonce, Payload, PomodoroCommandKind, PomodoroPhase, PowerCommandKind,
-    Proof, Prover, Token,
+    proof, AttentionReason, Control, DecodeError, EngineKind, Envelope, ErrorKind, InputAction,
+    MediaCommandKind, MediaSource, MessageType, Nonce, Payload, PomodoroCommandKind, PomodoroPhase,
+    PowerCommandKind, Proof, Prover, Token,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
@@ -22,7 +22,7 @@ const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid
 
 /// The message types v1 uses, in the order of the table in protocol/PROTOCOL.md.
 /// `notify` and `companion.mood` are v2, so they belong in `Unknown`, not here.
-const V1_TYPES: [&str; 17] = [
+const V1_TYPES: [&str; 19] = [
     "hello",
     "input.event",
     "media.state",
@@ -39,13 +39,15 @@ const V1_TYPES: [&str; 17] = [
     "auth.proof",
     "pair.offer",
     "pair.answer",
+    "agent.link",
+    "agent.pair",
     "error",
 ];
 
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 18] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 20] = [
     ("hello", "/rig"),
     ("hello", "/nonce"),
     ("hello", "/time_ms"),
@@ -63,13 +65,15 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 18] = [
     ("deck.layout", "/pages/0/tiles/0/live"),
     ("action.result", "/message"),
     ("pomodoro.state", "/block_done"),
+    ("agent.link", "/offer"),
+    ("agent.link", "/reason"),
     ("error", "/re"),
 ];
 
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 64] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 71] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -294,6 +298,41 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 64] = [
         ErrorKind::InvalidPayload,
         Some("`message`"),
     ),
+    (
+        "payload-agent-link-missing-rig",
+        ErrorKind::InvalidPayload,
+        Some("`rig`"),
+    ),
+    (
+        "payload-agent-link-unknown-state",
+        ErrorKind::InvalidPayload,
+        Some("unknown variant"),
+    ),
+    (
+        "payload-agent-link-pairing-missing-offer",
+        ErrorKind::InvalidPayload,
+        Some("`offer`"),
+    ),
+    (
+        "payload-agent-link-attention-missing-reason",
+        ErrorKind::InvalidPayload,
+        Some("`reason`"),
+    ),
+    (
+        "payload-agent-link-unknown-reason",
+        ErrorKind::InvalidPayload,
+        Some("unknown variant"),
+    ),
+    (
+        "payload-agent-pair-missing-offer",
+        ErrorKind::InvalidPayload,
+        Some("`offer`"),
+    ),
+    (
+        "payload-agent-pair-accepted-is-string",
+        ErrorKind::InvalidPayload,
+        Some("invalid type"),
+    ),
 ];
 
 fn json_files(dir: &str) -> Vec<PathBuf> {
@@ -465,6 +504,16 @@ fn every_enum_value_is_written_and_read_as_the_text_in_protocol_md() {
         (PowerCommandKind::Sleep, "sleep"),
         (PowerCommandKind::Shutdown, "shutdown"),
         (PowerCommandKind::Wake, "wake"),
+    ] {
+        check(value, text);
+    }
+    // reason: "not_paired"|"paired_elsewhere"|"agent_unavailable"|...
+    for (value, text) in [
+        (AttentionReason::NotPaired, "not_paired"),
+        (AttentionReason::PairedElsewhere, "paired_elsewhere"),
+        (AttentionReason::AgentUnavailable, "agent_unavailable"),
+        (AttentionReason::PairingFailed, "pairing_failed"),
+        (AttentionReason::DeviceStorage, "device_storage"),
     ] {
         check(value, text);
     }

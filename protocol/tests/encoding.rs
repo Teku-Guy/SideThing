@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use sidething_protocol::{
-    ActionResultPayload, ActionRunPayload, AuthChallengePayload, AuthProofPayload, CpuStats,
-    DeckLayoutPayload, DeckPage, DeckTile, EngineKind, EngineStatusPayload, Envelope, ErrorKind,
-    GpuStats, HelloPayload, InputAction, InputEventPayload, MediaCommandKind, MediaCommandPayload,
-    MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload, PairOfferPayload,
-    Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload,
-    PowerCommandKind, PowerCommandPayload, Proof, RamStats, Source, StatsSnapshotPayload, Token,
+    ActionResultPayload, ActionRunPayload, AgentLinkPayload, AgentLinkState, AgentPairPayload,
+    AuthChallengePayload, AuthProofPayload, CpuStats, DeckLayoutPayload, DeckPage, DeckTile,
+    EngineKind, EngineStatusPayload, Envelope, ErrorKind, GpuStats, HelloPayload, InputAction,
+    InputEventPayload, MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload,
+    MessageType, Nonce, PairAnswerPayload, PairOfferPayload, Payload, PomodoroCommandKind,
+    PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload, PowerCommandKind,
+    PowerCommandPayload, Proof, RamStats, Source, StatsSnapshotPayload, Token,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
@@ -115,6 +116,17 @@ fn sample(kind: &MessageType) -> Payload {
             token: Token::new("0123456789abcdef".repeat(4)).unwrap(),
         }),
         MessageType::PairAnswer => Payload::PairAnswer(PairAnswerPayload { accepted: true }),
+        MessageType::AgentLink => Payload::AgentLink(AgentLinkPayload {
+            rig: "desktop".to_string(),
+            state: AgentLinkState::Pairing {
+                offer: "o1".to_string(),
+            },
+        }),
+        MessageType::AgentPair => Payload::AgentPair(AgentPairPayload {
+            rig: "desktop".to_string(),
+            offer: "o1".to_string(),
+            accepted: true,
+        }),
         MessageType::Error => Payload::Error(sidething_protocol::ErrorPayload {
             code: "bad_frame".to_string(),
             message: "Example frame rejected".to_string(),
