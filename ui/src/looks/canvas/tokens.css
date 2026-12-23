@@ -35,6 +35,10 @@
   /* The same glow under Pomodoro's big time. A wider blur than the title's, so it is a token of
      its own; both modes take it from the screen's background, as the slice does. */
   --st-num-shadow: 0 2px 30px rgb(var(--st-bk) / 0.4);
+  /* Deck: the mint disc that marks a tile which has run, and the check drawn on it. The slice
+     paints both with these colours whatever the mode, so light below leaves them alone. */
+  --st-done: #7dffbd;
+  --st-done-ink: #06331d;
 }
 
 [data-look="canvas"][data-mode="light"] {
