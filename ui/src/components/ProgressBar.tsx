@@ -1,5 +1,5 @@
 /** The filled part of a bar, by the colour a look wants for it. */
-const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok" } as const;
+const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok", hot: "bg-hot-bar" } as const;
 
 /**
  * A share of a line, from 0 to 1: the track bar with its knob, and the volume bar.
@@ -19,7 +19,8 @@ export function ProgressBar({
   /** What the bar measures, read out by a screen reader. */
   label: string;
   knob?: boolean;
-  /** The filled part: the text colour, the look's accent, its warning colour, or its done colour. */
+  /** The filled part: the text colour, the look's accent, its warning colour, its done colour,
+   *  or the colour it gives a bar whose reading has run hot. */
   fill?: keyof typeof FILLS;
   hairline?: boolean;
   className?: string;

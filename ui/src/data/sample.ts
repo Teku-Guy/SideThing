@@ -39,8 +39,8 @@ export const SAMPLE: SampleData = {
     ramTotalGb: 32,
     ramHistory: wander(66, 0.4),
     gpus: [
-      { name: "GPU 0", history: wander(87, 1.3), load: 87, usedGb: 21.4, totalGb: 24, watts: 312 },
-      { name: "GPU 1", history: wander(12, 0.6), load: 12, usedGb: 2.1, totalGb: 16, watts: 38 },
+      { name: "GPU 0", history: wander(87, 1.3), load: 87, usedGb: 21.4, totalGb: 24, watts: 312, tempC: 71 },
+      { name: "GPU 1", history: wander(12, 0.6), load: 12, usedGb: 2.1, totalGb: 16, watts: 38, tempC: 44 },
     ],
     engines: [
       { name: "Basalt", running: true, tokensPerSec: 42.6, model: "coder-q4" },

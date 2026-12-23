@@ -1,5 +1,5 @@
 /** The line and its fill, by the colour a look wants for it. */
-const FILLS = { acc: "text-acc", warn: "text-warn", ok: "text-ok" } as const;
+const FILLS = { acc: "text-acc", warn: "text-warn", ok: "text-ok", spark: "text-spark" } as const;
 
 /**
  * A small line chart of a history, oldest first, drawn under a figure: the line itself and a
@@ -13,7 +13,8 @@ export function Sparkline({
 }: {
   history: number[];
   /** The line and its fill: the look's accent, its warning colour for a hot reading,
-   *  or its done colour. The accent is the default, so older calls do not change. */
+   *  its done colour, or its sparkline colour, for a line drawn for its own sake rather
+   *  than under a figure. The accent is the default, so older calls do not change. */
   fill?: keyof typeof FILLS;
   className?: string;
 }) {

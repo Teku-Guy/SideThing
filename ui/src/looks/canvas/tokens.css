@@ -19,6 +19,13 @@
   /* A frosted panel over the picture, and its edge. */
   --st-frost: rgb(255 255 255 / 0.12);
   --st-frost-line: rgb(255 255 255 / 0.16);
+  /* Stats: the mint of the wide sparkline across the picture, and of the dot of an engine that
+     is running. The slice paints both with this one colour in light mode too, so light below
+     leaves them alone. */
+  --st-spark: #7dffbd;
+  /* Stats: the bar of the one reading that has run hot, as the slice paints the busiest card's.
+     Also unchanged in light mode. */
+  --st-hot-bar: #ffd27a;
   /* The shade laid over every picture so words stay readable: dark at the bottom, clear in
      the middle, a little dark at the top where the tabs are. */
   --st-scrim: linear-gradient(0deg, rgb(var(--st-bk) / 0.9) 0, rgb(var(--st-bk) / 0.55) 38%, rgb(var(--st-bk) / 0.08) 68%, rgb(var(--st-bk) / 0.4) 100%);

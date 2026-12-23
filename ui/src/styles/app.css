@@ -72,6 +72,8 @@
   --color-ok: var(--st-ok);
   --color-frost: var(--st-frost);
   --color-frost-line: var(--st-frost-line);
+  --color-spark: var(--st-spark);
+  --color-hot-bar: var(--st-hot-bar);
   --color-idle: var(--st-idle);
   --color-knob-a: var(--st-knob-a);
   --color-knob-b: var(--st-knob-b);

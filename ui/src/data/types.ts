@@ -42,6 +42,8 @@ export interface Gpu {
   usedGb: number;
   totalGb: number;
   watts: number;
+  /** Temperature in degrees Celsius, when the machine reports one. Some looks show it. */
+  tempC?: number;
 }
 
 export interface Engine {
