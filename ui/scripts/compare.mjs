@@ -83,6 +83,7 @@ for (const w of wantTexts) {
   const dx = g.x - w.x, dy = g.y - w.y, problems = [];
   if (Math.abs(dx) > 4 || Math.abs(dy) > 4) problems.push(`moved ${dx >= 0 ? "+" : ""}${dx},${dy >= 0 ? "+" : ""}${dy} px (should be at ${w.x},${w.y}, is at ${g.x},${g.y})`);
   if (g.size !== w.size) problems.push(`size ${g.size}, should be ${w.size}`);
+  if (g.cut && !w.cut) problems.push("cut short: the words do not fit their box, the reader sees \"…\"");
   if (g.weight !== w.weight) problems.push(`weight ${g.weight}, should be ${w.weight}`);
   if (!sameColour(g.color, w.color)) problems.push(`colour rgba(${g.color}), should be rgba(${w.color})`);
   if (problems.length) off++;

@@ -51,6 +51,7 @@ Set by every look on `[data-look="<id>"]`, with a second block for `[data-mode="
 | `--st-surf`, `--st-line` | `bg-surface`, `border-line` | A panel and its border |
 | `--st-card`, `--st-card-shadow` | `bg-card`, `shadow-card` | A flat list card, and its whole shadow (none in dark, a lift in light) |
 | `--st-chip` | `bg-chip` | The fill of a quiet pill or chip |
+| `--st-off` | `bg-off` | The dot that means an engine is not running |
 | `--st-mini`, `--st-mini-shadow` | `bg-mini`, `shadow-mini` | The mini player bar and its whole shadow (offset, blur and colour) |
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |
 | `--st-cover` | none: `CoverArt` applies it | The cover art of what is playing, drawn as gradients, or `none` |

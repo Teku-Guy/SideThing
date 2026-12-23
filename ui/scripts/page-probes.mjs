@@ -22,7 +22,9 @@ export const textsOf = (rootSelector) => `(() => {
     const style = getComputedStyle(node.parentElement);
     if (!box.width || style.visibility === "hidden") continue;
     found.push({ text, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height),
-      size: style.fontSize, weight: style.fontWeight, color: rgba(style.color) });
+      size: style.fontSize, weight: style.fontWeight, color: rgba(style.color),
+      // True when the words do not fit their box and the reader sees them cut short.
+      cut: node.parentElement.scrollWidth > node.parentElement.clientWidth + 1 });
   }
   return found;
 })()`;
