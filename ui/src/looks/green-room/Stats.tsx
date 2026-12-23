@@ -1,6 +1,7 @@
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { Sparkline } from "../../components/Sparkline";
 import type { Engine, Media, Stats } from "../../data/types";
+import type { Actions } from "../../state/actions";
 
 /** A reading that is missing or not a number reads as 0, so the screen never prints NaN. */
 function reading(value: number | undefined): number {
@@ -87,7 +88,7 @@ function EngineCard({ engine }: { engine: Engine }) {
 }
 
 /** The Stats screen: the PC, what it is made of, and the engines on it, above the mini player. */
-export function StatsScreen({ stats, media }: { stats: Stats; media: Media }) {
+export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Media; actions: Actions }) {
   // The screen has room for four cards and two engines. More than that is a design that does
   // not exist yet, so the extra ones are left off instead of running under the mini player.
   const gpus = (Array.isArray(stats.gpus) ? stats.gpus : []).slice(0, 2);
@@ -144,7 +145,7 @@ export function StatsScreen({ stats, media }: { stats: Stats; media: Media }) {
           ))}
         </div>
       </div>
-      <MiniPlayer media={media} />
+      <MiniPlayer media={media} onToggle={() => actions.togglePlay()} />
     </div>
   );
 }

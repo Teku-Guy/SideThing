@@ -5,8 +5,12 @@ import { ProgressBar } from "./ProgressBar";
 import { playedShare, trackClock } from "../data/media";
 import type { Media } from "../data/types";
 
-/** The thin bar Pomodoro, Stats and Deck end with: what is playing, and the play button. */
-export function MiniPlayer({ media }: { media: Media }) {
+/**
+ * The thin bar Pomodoro, Stats and Deck end with: what is playing, and the play button.
+ * `onToggle` is the screen's play or pause, if it has one; without it the button draws as before
+ * and does nothing, so a look that has not wired its actions yet is unchanged.
+ */
+export function MiniPlayer({ media, onToggle }: { media: Media; onToggle?: () => void }) {
   const played = playedShare(media);
   return (
     <div
@@ -24,6 +28,7 @@ export function MiniPlayer({ media }: { media: Media }) {
       <button
         type="button"
         aria-label={media.playing ? "Pause" : "Play"}
+        onClick={onToggle}
         className="-m-3 box-content grid size-6 flex-none place-items-center p-3 text-[24px]"
       >
         <Icon name={media.playing ? "pause" : "play"} />

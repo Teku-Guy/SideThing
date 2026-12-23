@@ -3,11 +3,12 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { playedShare, trackClock } from "../../data/media";
 import type { Media } from "../../data/types";
+import type { Actions } from "../../state/actions";
 
 const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub";
 
 /** Now playing: the cover, what is playing where, the track bar and the transport. */
-export function NowPlayingScreen({ media }: { media: Media }) {
+export function NowPlayingScreen({ media, actions }: { media: Media; actions: Actions }) {
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col px-7 pt-2.5">
@@ -31,23 +32,24 @@ export function NowPlayingScreen({ media }: { media: Media }) {
       <div className="grid grid-cols-[1fr_auto_1fr] items-center">
         <span />
         <div className="flex items-center gap-[30px] text-[28px]">
-          <button type="button" aria-label="Back 10 seconds" className={JUMP}>
+          <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={JUMP}>
             −10
           </button>
-          <button type="button" aria-label="Previous" className="box-content -m-4 p-4">
+          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className="box-content -m-4 p-4">
             <Icon name="prev" />
           </button>
           <button
             type="button"
             aria-label={media.playing ? "Pause" : "Play"}
+            onClick={() => actions.togglePlay()}
             className="grid size-16 place-items-center rounded-full bg-fg text-[26px] text-shade"
           >
             <Icon name={media.playing ? "pause" : "play"} />
           </button>
-          <button type="button" aria-label="Next" className="box-content -m-4 p-4">
+          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className="box-content -m-4 p-4">
             <Icon name="next" />
           </button>
-          <button type="button" aria-label="Forward 10 seconds" className={JUMP}>
+          <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} className={JUMP}>
             +10
           </button>
         </div>
