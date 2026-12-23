@@ -45,6 +45,7 @@ Set by every look on `[data-look="<id>"]`, with a second block for `[data-mode="
 | --- | --- | --- |
 | `--st-fg` | `text-fg`, `bg-fg/8` | Text colour, as `r g b` |
 | `--st-bk` | `bg-bk` | Screen background, as `r g b` |
+| `--st-shade` | `shadow-shade/55` | What shadows are made of: black in dark, white in light, as `r g b` |
 | `--st-acc` | `bg-acc`, `text-acc` | The look's accent |
 | `--st-ink` | `text-ink` | Text on top of the accent |
 | `--st-surf`, `--st-line` | `bg-surface`, `border-line` | A panel and its border |

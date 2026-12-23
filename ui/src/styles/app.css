@@ -7,6 +7,7 @@
  * so a component never needs to know which look is on.
  *
  *   --st-fg, --st-bk   text and background, as "r g b" so opacity works: text-fg/70
+ *   --st-shade         what shadows are made of: black in dark, white in light, as "r g b"
  *   --st-acc           the look's accent
  *   --st-ink           text drawn on top of the accent
  *   --st-surf, --st-line   a panel and its border
@@ -21,6 +22,7 @@
 @theme inline {
   --color-fg: rgb(var(--st-fg));
   --color-bk: rgb(var(--st-bk));
+  --color-shade: rgb(var(--st-shade));
   --color-acc: var(--st-acc);
   --color-ink: var(--st-ink);
   --color-surface: var(--st-surf);
