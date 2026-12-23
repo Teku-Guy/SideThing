@@ -1,0 +1,33 @@
+/* Mono: black and white, thin type, no fills. The look for people who want nothing extra. */
+[data-look="mono"] {
+  --st-fg: 255 255 255;
+  --st-bk: 0 0 0;
+  --st-shade: 0 0 0;
+  --st-acc: #fff;
+  --st-ink: #000;
+  --st-surf: #0d0d0d;
+  --st-line: #2c2c2c;
+  --st-chip: rgb(255 255 255 / 0.08);
+  --st-sub: #6b6b6b;
+  --st-faint: #4d4d4d;
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-rad: 8px;
+  --st-font: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
+  --st-wash: none;
+}
+
+[data-look="mono"][data-mode="light"] {
+  --st-fg: 22 22 26;
+  --st-bk: 255 255 255;
+  --st-shade: 255 255 255;
+  --st-acc: #000;
+  --st-ink: #fff;
+  --st-surf: #fff;
+  --st-line: #d9d9d9;
+  --st-chip: rgb(0 0 0 / 0.06);
+  --st-sub: #7a7a7a;
+  --st-faint: #b0b0b0;
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+}

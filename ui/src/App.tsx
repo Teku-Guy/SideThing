@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { Stage } from "./components/Stage";
-import { Tabs } from "./components/Tabs";
 import { SAMPLE } from "./data/sample";
-import { DeckScreen } from "./screens/Deck";
-import { NowPlayingScreen } from "./screens/NowPlaying";
-import { PomodoroScreen } from "./screens/Pomodoro";
-import { StatsScreen } from "./screens/Stats";
+import { LOOK_PARTS } from "./looks/registry";
 import { loadSettings, saveSettings, SCREENS, type ScreenId } from "./settings";
 
 export function App() {
@@ -24,14 +20,16 @@ export function App() {
     return () => removeEventListener("keydown", onKey);
   }, []);
 
+  const { Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+
   return (
     <Stage settings={settings}>
       <Tabs current={settings.screen} onPick={show} />
       <main className="relative">
-        {settings.screen === "now" && <NowPlayingScreen media={SAMPLE.media} />}
-        {settings.screen === "pomodoro" && <PomodoroScreen pomodoro={SAMPLE.pomodoro} media={SAMPLE.media} />}
-        {settings.screen === "stats" && <StatsScreen stats={SAMPLE.stats} media={SAMPLE.media} />}
-        {settings.screen === "deck" && <DeckScreen deck={SAMPLE.deck} media={SAMPLE.media} />}
+        {settings.screen === "now" && <NowPlaying media={SAMPLE.media} />}
+        {settings.screen === "pomodoro" && <Pomodoro pomodoro={SAMPLE.pomodoro} media={SAMPLE.media} />}
+        {settings.screen === "stats" && <Stats stats={SAMPLE.stats} media={SAMPLE.media} />}
+        {settings.screen === "deck" && <Deck deck={SAMPLE.deck} media={SAMPLE.media} />}
       </main>
     </Stage>
   );

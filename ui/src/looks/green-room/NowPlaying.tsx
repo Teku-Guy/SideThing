@@ -1,8 +1,8 @@
-import { CoverArt } from "../components/CoverArt";
-import { Icon } from "../components/Icon";
-import { ProgressBar } from "../components/ProgressBar";
-import { playedShare, trackClock } from "../data/media";
-import type { Media } from "../data/types";
+import { CoverArt } from "../../components/CoverArt";
+import { Icon } from "../../components/Icon";
+import { ProgressBar } from "../../components/ProgressBar";
+import { playedShare, trackClock } from "../../data/media";
+import type { Media } from "../../data/types";
 
 const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub";
 

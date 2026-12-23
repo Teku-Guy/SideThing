@@ -13,6 +13,7 @@
   --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0), 0 8px 22px rgb(0 0 0 / 0);
   --st-chip: rgb(255 255 255 / 0.08);
   --st-sub: #a7a7a7;
+  --st-faint: #6f6f6f;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-rad: 14px;
@@ -67,6 +68,7 @@
   --st-chip: rgb(0 0 0 / 0.06);
   --st-off: #b8b8b8;
   --st-sub: #5a5a5a;
+  --st-faint: #8c8c8c;
   --st-warn: #c9780c;
   --st-bad: #d63a3a;
   --st-mini: #f6e4d6;

@@ -1,11 +1,4 @@
-import { SCREENS, type ScreenId } from "../settings";
-
-export const SCREEN_NAMES: Record<ScreenId, string> = {
-  now: "Now playing",
-  pomodoro: "Pomodoro",
-  stats: "Stats",
-  deck: "Deck",
-};
+import { SCREEN_NAMES, SCREENS, type ScreenId } from "../../settings";
 
 /** The four tabs under the Car Thing's four top buttons. Keys 1 to 4 stand in for the buttons. */
 export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: ScreenId) => void }) {

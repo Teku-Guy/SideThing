@@ -1,5 +1,5 @@
-import { trackClock } from "../data/media";
-import type { PomodoroBlock } from "../data/types";
+import { trackClock } from "./media";
+import type { PomodoroBlock } from "./types";
 
 /**
  * The big time left on a block, as the Pomodoro screen writes it: "37:42".

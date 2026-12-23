@@ -1,6 +1,6 @@
-import { DeckTile } from "../components/DeckTile";
-import { MiniPlayer } from "../components/MiniPlayer";
-import type { Deck, Media } from "../data/types";
+import { DeckTile } from "../../components/DeckTile";
+import { MiniPlayer } from "../../components/MiniPlayer";
+import type { Deck, Media } from "../../data/types";
 
 /**
  * The Deck screen: the greeting, the page it is on, the tiles of actions, and what ran last,
