@@ -1,11 +1,32 @@
 import type { PageEvent, PageState, Row } from "./model";
 
 /**
- * The Settings page, drawn over whatever screen is showing. It only draws the state it is
- * given and reports touches; `model.ts` decides what they mean.
+ * The Settings page, drawn over whatever screen is showing, as the prototype lays it out:
+ * the heading top left, the rows down the left side, and the look's card on the right. A row
+ * that opens its own page replaces all three with a grid of large cards.
  *
- * This is the plain first version. Ticket 016 gives it the prototype's layout.
+ * It only draws the state it is given and reports touches; `model.ts` decides what they mean.
  */
+
+/** What the dial does right now, as the line of help under the look's name. */
+const HELP = {
+  list: "Turn to move. Press to open. Back to close.",
+  editing: "Turn to change. Press to keep.",
+} as const;
+
+/** On a row's own page, back leaves the old value in place. */
+const PAGE_HELP = "Turn to point. Press to choose. Back to leave it as it was.";
+
+/** Four cards across, and only two rows of them fit above the help line. */
+const MAX_CARDS = 8;
+
+/** The chosen option of a row, or the first when the settings name nothing. */
+function chosen(row: Row, values: PageState["values"]): number {
+  const index = values[row.id] ?? 0;
+  if (!Number.isFinite(index) || row.options.length === 0) return 0;
+  return Math.max(0, Math.min(row.options.length - 1, Math.trunc(index)));
+}
+
 export function SettingsPage({
   rows,
   state,
@@ -17,52 +38,91 @@ export function SettingsPage({
 }) {
   const row = rows[state.row];
   const onOwnPage = state.mode === "editing" && row?.opens === "page";
+  const lookRow = rows.find((item) => item.id === "look");
+  const lookAt = lookRow ? chosen(lookRow, state.values) : 0;
+  const lookName = lookRow?.options[lookAt] ?? "";
+  const inUse = row ? chosen(row, state.values) : 0;
 
   return (
-    <div role="dialog" aria-label="Settings" className="absolute inset-0 z-10 bg-bk px-6 pt-4">
-      <h1 className="text-[26px] font-extrabold tracking-[-0.4px]">
+    <div
+      role="dialog"
+      aria-label="Settings"
+      className="absolute inset-0 z-10 overflow-hidden bg-bk text-fg"
+    >
+      <h1 className="absolute left-6 right-6 top-[18px] truncate text-[26px] font-extrabold tracking-[-0.4px]">
         {onOwnPage && row ? `Settings › ${row.label}` : "Settings"}
       </h1>
+
       {onOwnPage && row ? (
-        <div className="mt-4 grid grid-cols-4 gap-2.5">
-          {row.options.map((option, index) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={index === state.pointer}
-              onClick={() => onEvent({ type: "tapOption", option: index })}
-              className={`h-24 rounded-look border border-line bg-surface text-[16px] font-bold ${
-                index === state.pointer ? "ring-[3px] ring-acc" : ""
-              }`}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <ul className="mt-3 flex w-[420px] flex-col gap-1">
-          {rows.map((item, index) => {
-            const current = index === state.row;
-            const editing = current && state.mode === "editing";
-            return (
-              <li key={item.id}>
+        <>
+          <div className="absolute left-4 right-4 top-[66px] grid grid-cols-4 gap-2.5">
+            {row.options.slice(0, MAX_CARDS).map((option, index) => {
+              const pointed = index === state.pointer;
+              return (
                 <button
+                  key={option}
                   type="button"
-                  aria-current={current ? "true" : undefined}
-                  onClick={() => onEvent({ type: "tapRow", row: index })}
-                  className={`flex h-[52px] w-full items-center justify-between rounded-[10px] px-4 text-left ${
-                    editing ? "ring-[3px] ring-acc ring-inset" : current ? "bg-acc text-ink" : ""
+                  aria-pressed={pointed}
+                  onClick={() => onEvent({ type: "tapOption", option: index })}
+                  className={`flex h-[112px] min-w-0 flex-col items-center justify-center gap-1 rounded-look border border-line bg-surface ${
+                    pointed ? "ring-[3px] ring-acc ring-inset" : ""
                   }`}
                 >
-                  <span className="text-[17px] font-bold">{item.label}</span>
-                  <span className="text-[16px] font-semibold whitespace-nowrap">
-                    {editing ? `‹ ${item.options[state.values[item.id] ?? 0]} ›` : item.options[state.values[item.id] ?? 0]}
-                  </span>
+                  <span className="w-full truncate px-3 text-center text-[18px] font-bold">{option}</span>
+                  {index === inUse ? (
+                    <span className="text-[14px] font-semibold text-sub">Current</span>
+                  ) : null}
                 </button>
-              </li>
-            );
-          })}
-        </ul>
+              );
+            })}
+          </div>
+          <p className="absolute inset-x-0 bottom-6 text-center text-[15px] font-medium text-sub">
+            {PAGE_HELP}
+          </p>
+        </>
+      ) : (
+        <>
+          <ul className="absolute left-4 top-[66px] flex w-[404px] flex-col gap-1">
+            {rows.map((item, index) => {
+              const current = index === state.row;
+              const editing = current && state.mode === "editing";
+              const value = item.options[chosen(item, state.values)] ?? "";
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={current ? "true" : undefined}
+                    onClick={() => onEvent({ type: "tapRow", row: index })}
+                    className={`flex h-[54px] w-full items-center justify-between rounded-look px-4 ${
+                      editing ? "ring-[3px] ring-acc ring-inset" : ""
+                    } ${current && !editing ? "bg-acc text-ink" : ""}`}
+                  >
+                    <span className="min-w-0 truncate text-[18px] font-bold">{item.label}</span>
+                    <span className="ml-3 shrink-0 whitespace-nowrap text-[16px] font-semibold">
+                      {editing ? `‹ ${value} ›` : value}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="absolute right-5 top-5 flex h-[440px] w-[332px] flex-col items-center justify-center gap-2.5 rounded-look border border-line bg-surface text-center shadow-[0_24px_60px_black] shadow-shade/55">
+            {lookName ? (
+              <>
+                <div className="px-6 text-[14px] font-bold uppercase tracking-[1.6px] text-acc">
+                  {`${lookRow?.label ?? "Look"} ${lookAt + 1} of ${lookRow?.options.length ?? 0}`}
+                </div>
+                <div className="w-full truncate text-[34px] font-extrabold leading-none tracking-[-1px]">
+                  {lookName}
+                </div>
+              </>
+            ) : null}
+            <div className="text-[15px] font-medium text-sub">
+              {HELP[state.mode === "editing" ? "editing" : "list"]}
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
