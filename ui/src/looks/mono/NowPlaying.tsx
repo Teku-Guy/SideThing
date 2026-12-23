@@ -1,7 +1,48 @@
-import { Placeholder } from "../../components/Placeholder";
+import { Icon } from "../../components/Icon";
+import { ProgressBar } from "../../components/ProgressBar";
+import { playedShare, trackClock } from "../../data/media";
 import type { Media } from "../../data/types";
 
-/** Mono's Now playing screen. Not built yet: see tickets/. */
-export function NowPlaying({ media: _media }: { media: Media }) {
-  return <Placeholder name="Now playing" />;
+const JUMP = "-mx-1.5 grid h-[60px] min-w-12 place-items-center text-[15px] font-semibold text-sub";
+
+/**
+ * Mono's Now playing: words only, in Mono's own order (app first, then device),
+ * a hairline track bar, and the transport in one row along the bottom.
+ */
+export function NowPlaying({ media }: { media: Media }) {
+  return (
+    <div className="flex h-full flex-col px-12">
+      <div className="flex-1" />
+      <div className="truncate text-[14px] font-semibold uppercase tracking-[1.8px] text-sub">{`${media.app} · ${media.device}`}</div>
+      <h1 className="mt-3 truncate pb-1.5 text-[54px] font-semibold leading-[1.04] tracking-[-1.8px]">{media.title}</h1>
+      <div className="truncate text-[24px] text-sub">{media.artist}</div>
+      <div className="flex-1" />
+      <ProgressBar value={playedShare(media)} label="Track position" knob hairline />
+      <div className="grid h-[104px] grid-cols-[80px_1fr_80px] items-center">
+        <span className="text-[15px] font-semibold tabular-nums">{trackClock(media.positionSec)}</span>
+        <div className="flex items-center justify-center gap-[36px] text-[30px] text-control">
+          <button type="button" aria-label="Back 10 seconds" className={JUMP}>
+            −10
+          </button>
+          <button type="button" aria-label="Previous" className="box-content -m-4 p-4">
+            <Icon name="prev" />
+          </button>
+          <button
+            type="button"
+            aria-label={media.playing ? "Pause" : "Play"}
+            className="grid size-16 place-items-center text-[40px] text-fg"
+          >
+            <Icon name={media.playing ? "pause" : "play"} />
+          </button>
+          <button type="button" aria-label="Next" className="box-content -m-4 p-4">
+            <Icon name="next" />
+          </button>
+          <button type="button" aria-label="Forward 10 seconds" className={JUMP}>
+            +10
+          </button>
+        </div>
+        <span className="text-right text-[15px] font-semibold tabular-nums text-sub">{trackClock(media.durationSec)}</span>
+      </div>
+    </div>
+  );
 }

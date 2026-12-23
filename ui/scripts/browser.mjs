@@ -92,7 +92,7 @@ export async function openPage({ width = 800, height = 480 } = {}) {
 }
 
 /** Loads a page, waits for it to settle, and returns a PNG of the 800x480 screen. */
-export async function shoot(page, url, { settleMs = 700 } = {}) {
+export async function shoot(page, url, { settleMs = 700, before } = {}) {
   const { errorText } = await page.send("Page.navigate", { url });
   if (errorText) throw new Error(`Could not open ${url}: ${errorText}. Is the UI running?`);
   // Wait for the page to finish loading, then a fixed moment for entrance motion to end.
@@ -102,6 +102,8 @@ export async function shoot(page, url, { settleMs = 700 } = {}) {
     await sleep(100);
   }
   await sleep(settleMs);
+  // An expression to run in the page just before the picture, such as stopping a clock.
+  if (before) await evaluate(page, before);
   const { data } = await page.send("Page.captureScreenshot", { format: "png" });
   return Buffer.from(data, "base64");
 }
