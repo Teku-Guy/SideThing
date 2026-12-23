@@ -942,7 +942,8 @@ GO_ON = ('TO GO ON: 1. Unplug the Car Thing and leave it unplugged for ten secon
          '(hold buttons 1 and 4 while plugging in), on the powered hub. 3. Run the same command again with --resume '
          'added. Finished files are kept and checked against the ledger first; a file that was being read is read '
          'again from its start. Nothing is retried inside a session, because the device answers nothing more. If this '
-         'run stopped while reading RAM, the README says which --ram-read to try next ("What a timeout does").')
+         'run stopped while reading RAM, keep this output first; the README says what to try next ("The second real run, '
+         'and what changed").')
 
 
 def _sessions_line(ledger):

@@ -503,7 +503,7 @@ class UploadResume(UploadBase):
         self.assert_failed_safely(fake, code, alive=False, go_on=True)
         self.assertIn('UsbFailure: reading RAM at 0x1319e0c0 failed on USB', self.text())
         self.assertEqual(os.path.getsize(os.path.join(self.folder, 'user-start.raw.partial')), 3 * 0x200000)
-        self.assertIn('the README says which --ram-read to try next', self.text())
+        self.assertIn('the README says what to try next', self.text())
         self.lines = []
         fake = FakeCarThing(self.emmc)
         code = rc.main(['--boot', '4096', '--end', str(END), '--size', str(END), '--resume', self.folder],

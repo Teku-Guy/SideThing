@@ -308,8 +308,8 @@ listed and answers nothing until it loses power.
     `handle_ep0`, `dwc_otg_ep_req_start`);
   - what is left is the point above: one request whose setup, data or status stage goes wrong once leaves the
     control endpoint in a state the program never leaves. That would make the 64-byte read fail by the number of
-    requests, not by the clock (guess). The upload read sends about a thousand times fewer control requests; if the
-    cause is a clock after all, it is also much shorter.
+    requests, not by the clock (guess). The upload read sends about a thousand times fewer control requests. A clock is
+    unlikely to be the cause: superbird-tool's dumps ran for minutes on this path.
 - So a second try of the same read, however long it waits, meets a device that no longer answers. Reading RAM twice
   would be harmless; it would also be useless. That is why there are no retries, and why the only recovery is to cut
   power. (A USB reset from the PC might clear it, going by line 822. The script does not try: it is not proven, and
