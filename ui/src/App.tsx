@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
@@ -11,7 +11,6 @@ import { useStandIn } from "./state/useStandIn";
 /** One step of the dial is this much of the volume range. */
 const VOLUME_STEP = 0.05;
 
-/** `?freeze=1` stops the clock, so a screenshot shows the same moment every time. */
 /**
  * What opens Settings. The owner has not settled this, so it is one place to change:
  * a press of the small settings button, a hold of the dial, or both.
@@ -21,6 +20,7 @@ const OPEN_SETTINGS_WITH = { settingsButton: true, dialHold: true };
 /** `?settings=1` starts with Settings open, for screenshots. */
 const startsOpen = () => new URLSearchParams(location.search).get("settings") === "1";
 
+/** `?freeze=1` stops the clock, so a screenshot shows the same moment every time. */
 const frozen = () => new URLSearchParams(location.search).get("freeze") === "1";
 
 export function App() {
@@ -32,21 +32,29 @@ export function App() {
   useEffect(() => saveSettings(settings), [settings]);
 
   const [page, setPage] = useState<PageState | null>(() => (startsOpen() ? startPage(ROWS, valuesOf(settings)) : null));
-  const openSettings = () => setPage(startPage(ROWS, valuesOf(settings)));
-  // Every step of the page is applied to the settings at once: a row that changes in place
-  // moves its value as the dial turns, and a row with its own page moves it only on a press.
+  // The page as it stands right now, not as it was at the last draw: several dial steps can
+  // arrive before the screen redraws, and each must step from the one before it.
+  const pageNow = useRef(page);
+  const showPage = (next: PageState | null) => {
+    pageNow.current = next;
+    setPage(next);
+  };
+  const openSettings = () => showPage(startPage(ROWS, valuesOf(settings)));
+  // A row that changes in place moves its value as the dial turns; a row with its own page
+  // moves it only on a press. The settings are touched only when a value really changed.
   const onPageEvent = (event: PageEvent) => {
-    if (!page) return;
-    const result = stepPage(ROWS, page, event);
-    setSettings((now) => applyValues(now, result.state.values));
-    setPage(result.close ? null : result.state);
+    const before = pageNow.current;
+    if (!before) return;
+    const result = stepPage(ROWS, before, event);
+    if (result.state.values !== before.values) setSettings((now) => applyValues(now, result.state.values));
+    showPage(result.close ? null : result.state);
   };
 
   useCarThingInput({
     onButton: (index) => {
       const screen = SCREENS[index];
       if (!screen) return;
-      setPage(null);
+      showPage(null);
       show(screen);
     },
     // While Settings is open the dial belongs to it. Otherwise a turn is the volume, and a
@@ -61,7 +69,7 @@ export function App() {
       if (!page && OPEN_SETTINGS_WITH.dialHold) openSettings();
     },
     onSettingsButton: () => {
-      if (page) setPage(null);
+      if (page) showPage(null);
       else if (OPEN_SETTINGS_WITH.settingsButton) openSettings();
     },
     onBack: () => {
