@@ -1,6 +1,7 @@
 import { ProgressBar } from "../../components/ProgressBar";
 import type { Media, Pomodoro as PomodoroData, PomodoroBlock } from "../../data/types";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
+import type { Actions } from "../../state/actions";
 
 /** What a block is called in a line of text: "Work", "Break". */
 function blockName(block: PomodoroBlock): string {
@@ -19,7 +20,7 @@ const MAX_SEGMENTS = 16;
  * Mono's Pomodoro screen: the big time left, one quiet line under it, a hairline row
  * with one segment per block, and the three controls. No fills, no panels, no cover art.
  */
-export function Pomodoro({ pomodoro, media: _media }: { pomodoro: PomodoroData; media: Media }) {
+export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: PomodoroData; media: Media; actions: Actions }) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
   const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
@@ -40,10 +41,10 @@ export function Pomodoro({ pomodoro, media: _media }: { pomodoro: PomodoroData; 
   const shown = blocks.slice(start, start + MAX_SEGMENTS);
   /** How far through a block that segment stands for, 0 to 1. */
   const shareOf = (index: number) => (index < current ? 1 : index === current ? spent : 0);
-  const controls: { name: string; hot: boolean }[] = [
-    { name: pomodoro.running ? "Pause" : "Resume", hot: true },
-    { name: "Skip", hot: false },
-    { name: "Reset", hot: false },
+  const controls: { name: string; hot: boolean; onPress: () => void }[] = [
+    { name: pomodoro.running ? "Pause" : "Resume", hot: true, onPress: () => actions.togglePomodoro() },
+    { name: "Skip", hot: false, onPress: () => actions.skipBlock() },
+    { name: "Reset", hot: false, onPress: () => actions.resetBlock() },
   ];
 
   return (
@@ -87,6 +88,7 @@ export function Pomodoro({ pomodoro, media: _media }: { pomodoro: PomodoroData; 
           <button
             key={control.name}
             type="button"
+            onClick={control.onPress}
             className={`inline-flex h-16 items-center px-[22px] text-[17px] font-semibold ${
               control.hot ? "text-fg" : "text-sub"
             }`}
