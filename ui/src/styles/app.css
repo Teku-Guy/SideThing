@@ -3,6 +3,7 @@
 @import "../looks/mono/tokens.css";
 @import "../looks/vinyl/tokens.css";
 @import "../looks/bento/tokens.css";
+@import "../looks/canvas/tokens.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.
@@ -69,6 +70,8 @@
   --color-tab: var(--st-tab);
   --shadow-tab: var(--st-tab-shadow);
   --color-ok: var(--st-ok);
+  --color-frost: var(--st-frost);
+  --color-frost-line: var(--st-frost-line);
   --color-idle: var(--st-idle);
   --color-knob-a: var(--st-knob-a);
   --color-knob-b: var(--st-knob-b);

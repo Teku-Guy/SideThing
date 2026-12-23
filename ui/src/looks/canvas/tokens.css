@@ -1,0 +1,78 @@
+/* Canvas: each screen is a full-bleed painted picture, with the words set straight on it and
+   a few frosted panels. The picture changes with the screen. */
+[data-look="canvas"] {
+  --st-fg: 255 255 255;
+  --st-bk: 0 0 0;
+  --st-shade: 0 0 0;
+  --st-acc: #fff;
+  --st-ink: #000;
+  --st-surf: rgb(24 22 30 / 0.72);
+  --st-line: rgb(255 255 255 / 0.18);
+  --st-chip: rgb(255 255 255 / 0.12);
+  --st-sub: rgb(255 255 255 / 0.75);
+  --st-faint: rgb(255 255 255 / 0.55);
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-ok: #1ed760;
+  --st-rad: 18px;
+  --st-font: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
+  /* A frosted panel over the picture, and its edge. */
+  --st-frost: rgb(255 255 255 / 0.12);
+  --st-frost-line: rgb(255 255 255 / 0.16);
+  /* The shade laid over every picture so words stay readable: dark at the bottom, clear in
+     the middle, a little dark at the top where the tabs are. */
+  --st-scrim: linear-gradient(0deg, rgb(var(--st-bk) / 0.9) 0, rgb(var(--st-bk) / 0.55) 38%, rgb(var(--st-bk) / 0.08) 68%, rgb(var(--st-bk) / 0.4) 100%);
+  --st-wash: var(--st-scrim);
+}
+
+[data-look="canvas"][data-mode="light"] {
+  --st-fg: 22 22 26;
+  --st-bk: 255 255 255;
+  --st-shade: 255 255 255;
+  --st-acc: #16161a;
+  --st-ink: #fff;
+  --st-surf: rgb(255 255 255 / 0.82);
+  --st-line: rgb(0 0 0 / 0.1);
+  --st-chip: rgb(0 0 0 / 0.06);
+  --st-sub: rgb(22 22 26 / 0.75);
+  --st-faint: rgb(22 22 26 / 0.55);
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+  --st-ok: #12a150;
+  --st-frost: rgb(255 255 255 / 0.58);
+  --st-frost-line: rgb(255 255 255 / 0.85);
+}
+
+/* The pictures, one per screen, each under the shade. */
+[data-look="canvas"][data-screen="now"] {
+  --st-wash: var(--st-scrim),
+    radial-gradient(circle at 70% 30%, #fff3d6 0 6%, rgb(255 226 170 / 0.45) 6.6% 12%, transparent 24%),
+    linear-gradient(170deg, transparent 0 56%, #2a0f2e 56.3%), linear-gradient(187deg, transparent 0 63%, #55183c 63.3%),
+    linear-gradient(180deg, #ff6f3c, #ffa85c 50%, #ffd9a0);
+}
+[data-look="canvas"][data-screen="pomodoro"] {
+  --st-wash: var(--st-scrim),
+    radial-gradient(circle at 76% 28%, #dfe6ff 0 5%, rgb(180 190 255 / 0.3) 5.6% 10%, transparent 22%),
+    linear-gradient(172deg, transparent 0 60%, #0b0f2a 60.3%), linear-gradient(186deg, transparent 0 66%, #161c4a 66.3%),
+    linear-gradient(180deg, #1a1f5c, #3b2f8a 55%, #7a5bc4);
+}
+[data-look="canvas"][data-screen="stats"] {
+  --st-wash: var(--st-scrim), linear-gradient(180deg, #06302e, #0b5a52 55%, #0c2422);
+}
+[data-look="canvas"][data-screen="deck"] {
+  --st-wash: linear-gradient(0deg, rgb(var(--st-bk) / 0.6), rgb(var(--st-bk) / 0.25)),
+    radial-gradient(600px 400px at 85% 10%, #b0306a, transparent 70%), linear-gradient(180deg, #3a1040, #1a0a26);
+}
+[data-look="canvas"][data-mode="light"][data-screen="pomodoro"] {
+  --st-wash: var(--st-scrim),
+    radial-gradient(circle at 76% 28%, #fff7dc 0 5%, rgb(255 236 170 / 0.5) 5.6% 11%, transparent 24%),
+    linear-gradient(172deg, transparent 0 60%, #c9c2f2 60.3%), linear-gradient(186deg, transparent 0 66%, #b3a8ea 66.3%),
+    linear-gradient(180deg, #bcd3ff, #e3d6ff 55%, #ffe3ef);
+}
+[data-look="canvas"][data-mode="light"][data-screen="stats"] {
+  --st-wash: var(--st-scrim), linear-gradient(180deg, #bfeee4, #dff8f2 55%, #f6fffd);
+}
+[data-look="canvas"][data-mode="light"][data-screen="deck"] {
+  --st-wash: linear-gradient(0deg, rgb(var(--st-bk) / 0.6), rgb(var(--st-bk) / 0.25)),
+    radial-gradient(600px 400px at 85% 10%, #ffb3d4, transparent 70%), linear-gradient(180deg, #f1dcff, #fdeef6);
+}
