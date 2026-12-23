@@ -1,6 +1,6 @@
 //! The config file: the blocks the Pomodoro runs, and the agents to connect to.
-//! Only `pomodoro.blocks` and the `name`, `host` and `port` of each `[[rigs]]`
-//! are read; the rest of the file belongs to later tickets and is ignored. A
+//! Only `pomodoro.blocks`, `device.set_clock` and the `name`, `host` and `port`
+//! of each `[[rigs]]` are read; the rest of the file belongs to later tickets and is ignored. A
 //! block is `{ phase, minutes }`, as in `config/example.toml`.
 //!
 //! When no file is named, the blocks come from the copy of
@@ -36,6 +36,14 @@ struct Raw {
     pomodoro: RawPomodoro,
     #[serde(default)]
     rigs: Vec<RawRig>,
+    #[serde(default)]
+    device: RawDevice,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawDevice {
+    #[serde(default)]
+    set_clock: bool,
 }
 
 /// A rig without a `port` is one the core does not connect to.
@@ -94,8 +102,10 @@ impl std::error::Error for ConfigError {}
 pub struct Config {
     /// The blocks of the day, in order. Never empty.
     pub pomodoro: Vec<Block>,
-    /// The agents to connect to. No two have the same name.
+    /// The agents to connect to. No two have the same name or address.
     pub rigs: Vec<Rig>,
+    /// Whether to set the system's clock from a trusted agent.
+    pub set_clock: bool,
 }
 
 /// An agent to connect to.
@@ -138,9 +148,16 @@ fn rigs(raw: &[RawRig]) -> Result<Vec<Rig>, String> {
         if port == 0 {
             return Err(format!("rig {name} needs a port from 1 to 65535"));
         }
+        let agent = SocketAddr::new(host.to_canonical(), port);
+        if let Some(other) = rigs.iter().find(|other| other.agent == agent) {
+            return Err(format!(
+                "rig {name} has the host and port of another: {}",
+                other.name
+            ));
+        }
         rigs.push(Rig {
             name: name.to_owned(),
-            agent: SocketAddr::new(host, port),
+            agent,
         });
     }
     Ok(rigs)
@@ -184,7 +201,11 @@ impl Config {
             });
         }
         let rigs = rigs(&raw.rigs).map_err(|detail| ConfigError::Rig(path.into(), detail))?;
-        Ok(Self { pomodoro, rigs })
+        Ok(Self {
+            pomodoro,
+            rigs,
+            set_clock: raw.device.set_clock,
+        })
     }
 }
 
@@ -343,6 +364,16 @@ minutes = 50
     }
 
     #[test]
+    fn the_systems_clock_is_set_only_when_the_config_says_so() {
+        assert!(!Config::example().expect("the example").set_clock);
+        let none = Config::load(&temp("no-clock.toml", BLOCK)).expect("the config");
+        assert!(!none.set_clock);
+        let text = format!("[device]\nset_clock = true\n{BLOCK}");
+        let config = Config::load(&temp("clock.toml", &text)).expect("the config");
+        assert!(config.set_clock);
+    }
+
+    #[test]
     fn a_rig_that_cannot_be_connected_to_is_refused() {
         for (name, rig, wanted) in [
             (
@@ -364,6 +395,11 @@ minutes = 50
                 "rig-twice.toml",
                 "name = \"a\"\nhost = \"192.0.2.7\"\nport = 1\n[[rigs]]\nname = \"a\"\nport = 1",
                 "name of another",
+            ),
+            (
+                "rig-address.toml",
+                "name = \"a\"\nhost = \"192.0.2.7\"\nport = 1\n[[rigs]]\nname = \"b\"\nhost = \"::ffff:192.0.2.7\"\nport = 1",
+                "rig b has the host and port of another: a",
             ),
         ] {
             let text = format!("{BLOCK}[[rigs]]\n{rig}\n");

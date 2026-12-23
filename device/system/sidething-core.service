@@ -5,8 +5,10 @@ After=network.target
 [Service]
 User=superbird
 # (guess) Lets the core set the system clock from the PC without being root. Not
-# tried on the device.
+# tried on the device. The two lines after it keep every other capability out.
 AmbientCapabilities=CAP_SYS_TIME
+CapabilityBoundingSet=CAP_SYS_TIME
+NoNewPrivileges=yes
 # (guess) Paths are not checked on the device yet; #30 decides where the image puts these.
 WorkingDirectory=/home/superbird/sidething
 ExecStart=/home/superbird/sidething/sidething-device-core --ui /home/superbird/sidething/ui /home/superbird/sidething/config/local.toml

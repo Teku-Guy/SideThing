@@ -154,7 +154,7 @@ async fn a_prompt_takes_one_answer_that_names_it() {
     let mut screen = Screen::open(&hub).await;
     screen.until("connecting", None).await;
     screen.until("connecting", None).await;
-    let mut answer = hub.ask_to_pair("desktop");
+    let mut answer = hub.ask_to_pair("desktop", false);
     let link = screen.until("pairing", None).await;
 
     let wrong_offer = json!({"rig": "desktop", "offer": "another"});
@@ -170,7 +170,7 @@ async fn a_prompt_takes_one_answer_that_names_it() {
     let first = timeout(WAIT, &mut answer).await.expect("in time");
     assert_eq!(first, Ok(false), "the first one counts");
     // An `input.event` is not an answer: any touch is one of those.
-    let mut answer = hub.ask_to_pair("desktop");
+    let mut answer = hub.ask_to_pair("desktop", false);
     let press = json!({"control": "dial_press", "action": "press"});
     screen.send("input.event", press).await;
     screen.until("pairing", None).await;
@@ -183,7 +183,7 @@ async fn a_core_that_listens_to_other_machines_takes_no_yes() {
     let clock = FakeClock::new();
     let hub = hub(&clock, &["desktop"], false);
     let mut screen = Screen::open(&hub).await;
-    let mut answer = hub.ask_to_pair("desktop");
+    let mut answer = hub.ask_to_pair("desktop", false);
     let link = screen.until("pairing", None).await;
     screen.answer(&link, true).await;
     screen.expect_silence().await;
@@ -289,14 +289,18 @@ async fn pairing_with_the_real_agent_from_the_first_refusal_to_a_restart() {
     let before = clock.unix_ms();
     let hub = hub(&clock, &["desktop"], true);
     let mut screen = Screen::open(&hub).await;
-    let link = AgentLink::new(
-        "desktop".to_owned(),
-        Tcp(agent.address),
-        Arc::clone(&hub),
-        Arc::new(clock.clone()),
-        Arc::new(TokenStore::new(TokenFile::next_to(&on_device))),
-    );
-    let link = tokio::spawn(link.run());
+    let address_of_agent = agent.address;
+    let start_core = || {
+        let link = AgentLink::new(
+            "desktop".to_owned(),
+            Tcp(address_of_agent),
+            Arc::clone(&hub),
+            Arc::new(clock.clone()),
+            Arc::new(TokenStore::new(TokenFile::next_to(&on_device))),
+        );
+        tokio::spawn(link.run())
+    };
+    let link = start_core();
 
     // Nobody has opened pairing on the PC.
     screen.until("attention", Some("not_paired")).await;
@@ -312,7 +316,10 @@ async fn pairing_with_the_real_agent_from_the_first_refusal_to_a_restart() {
     assert_eq!(device_tokens(), Tokens::default());
     assert_eq!(clock.unix_ms(), before, "no time from a link without trust");
 
-    // It is opened again, and now a button is pressed.
+    // It is opened again, and now a button is pressed. After a no the core does
+    // not ask again for a minute, so the test restarts the core's side.
+    link.abort();
+    let link = start_core();
     open_pairing(&on_pc, NOW_MS).expect("pairing opened");
     let prompt = screen.until("pairing", None).await;
     screen.answer(&prompt, true).await;

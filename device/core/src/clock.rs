@@ -27,14 +27,14 @@ pub trait SetClock: Clock {
 }
 
 /// The real clock: a `std::time::Instant` for counting and the system time for
-/// `ts`. Setting it sets the system's clock when this process may do that.
-/// When it may not, the difference is kept here and added to every
-/// [`Clock::unix_ms`]. Counting is not touched by either.
+/// `ts`. When it is set, the difference is kept here and added to every
+/// [`Clock::unix_ms`]. One made with [`SystemClock::that_sets_the_system`] sets
+/// the system's clock instead, if this process may do that. Counting is not touched by either.
 #[derive(Debug)]
 pub struct SystemClock {
     start: std::time::Instant,
-    /// Sets the system's clock. A test puts something harmless here.
-    set_system: fn(u64) -> io::Result<()>,
+    /// Sets the system's clock. `None` leaves it alone.
+    set_system: Option<fn(u64) -> io::Result<()>>,
     /// What to add to the system's time.
     ahead_ms: AtomicI64,
     utc_offset_min: Mutex<Option<i32>>,
@@ -43,12 +43,17 @@ pub struct SystemClock {
 }
 
 impl SystemClock {
-    /// The clock the device runs on. Counting starts here.
+    /// A clock that leaves the system's alone. Counting starts here.
     pub fn new() -> Self {
-        Self::with_setter(set_system_clock)
+        Self::with_setter(None)
     }
 
-    fn with_setter(set_system: fn(u64) -> io::Result<()>) -> Self {
+    /// A clock that sets the system's too, which the config has to ask for.
+    pub fn that_sets_the_system() -> Self {
+        Self::with_setter(Some(set_system_clock))
+    }
+
+    fn with_setter(set_system: Option<fn(u64) -> io::Result<()>>) -> Self {
         Self {
             start: std::time::Instant::now(),
             set_system,
@@ -91,8 +96,7 @@ fn set_system_clock(unix_ms: u64) -> io::Result<()> {
     }
 }
 
-/// Only the device's own clock is set. Anywhere else the core runs for
-/// development, and leaves the machine's clock alone.
+/// The device runs Linux. The core does not know how to do it anywhere else.
 #[cfg(not(target_os = "linux"))]
 fn set_system_clock(_unix_ms: u64) -> io::Result<()> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
@@ -119,10 +123,12 @@ impl SetClock for SystemClock {
         if utc_offset_min.is_some() {
             *lock(&self.utc_offset_min) = utc_offset_min;
         }
-        let ahead = match (self.set_system)(unix_ms) {
-            Ok(()) => 0,
-            Err(error) => {
-                if !self.said.swap(true, Ordering::Relaxed) {
+        let set = self.set_system.map(|set_system| set_system(unix_ms));
+        let ahead = match set {
+            Some(Ok(())) => 0,
+            other => {
+                let refused = other.and_then(Result::err);
+                if let Some(error) = refused.filter(|_| !self.said.swap(true, Ordering::Relaxed)) {
                     note!("cannot set the system clock ({error}): the core keeps the PC's time for itself");
                 }
                 let signed = |ms: u64| i64::try_from(ms).unwrap_or(i64::MAX);
@@ -226,8 +232,9 @@ mod tests {
 
     #[test]
     fn a_clock_that_may_not_set_the_system_keeps_the_difference() {
-        let clock =
-            SystemClock::with_setter(|_| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
+        let clock = SystemClock::with_setter(Some(|_| {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }));
         for unix_ms in [FAKE_UNIX_START, 4_000_000_000_000] {
             let counted = clock.now_ms();
             clock.set(unix_ms, Some(-480));
@@ -244,8 +251,18 @@ mod tests {
     }
 
     #[test]
+    fn the_system_is_left_alone_unless_asked_for() {
+        let clock = SystemClock::new();
+        assert!(clock.set_system.is_none());
+        assert!(SystemClock::that_sets_the_system().set_system.is_some());
+        clock.set(4_000_000_000_000, None);
+        assert!(clock.unix_ms() >= 4_000_000_000_000, "its own time follows");
+        assert!(system_ms() < 4_000_000_000_000, "the system's does not");
+    }
+
+    #[test]
     fn a_clock_that_set_the_system_adds_nothing_to_it() {
-        let clock = SystemClock::with_setter(|_| Ok(()));
+        let clock = SystemClock::with_setter(Some(|_| Ok(())));
         clock.ahead_ms.store(1_000_000, Ordering::Relaxed);
         clock.set(FAKE_UNIX_START, None);
         assert_eq!(clock.ahead_ms.load(Ordering::Relaxed), 0);
