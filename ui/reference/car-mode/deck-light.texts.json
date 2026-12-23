@@ -1,0 +1,242 @@
+[
+ {
+  "text": "Now playing",
+  "x": 66,
+  "y": 17,
+  "w": 91,
+  "h": 19,
+  "size": "16px",
+  "weight": "600",
+  "color": [
+   140,
+   140,
+   140,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Pomodoro",
+  "x": 266,
+  "y": 17,
+  "w": 76,
+  "h": 19,
+  "size": "16px",
+  "weight": "600",
+  "color": [
+   140,
+   140,
+   140,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Stats",
+  "x": 477,
+  "y": 17,
+  "w": 38,
+  "h": 19,
+  "size": "16px",
+  "weight": "600",
+  "color": [
+   140,
+   140,
+   140,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Deck",
+  "x": 670,
+  "y": 17,
+  "w": 37,
+  "h": 19,
+  "size": "16px",
+  "weight": "600",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Mute Discord",
+  "x": 50,
+  "y": 79,
+  "w": 121,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "Record",
+  "x": 235,
+  "y": 79,
+  "w": 65,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "Done",
+  "x": 259,
+  "y": 218,
+  "w": 39,
+  "h": 17,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   18,
+   161,
+   80,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Terminal",
+  "x": 419,
+  "y": 79,
+  "w": 78,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "Basalt",
+  "x": 604,
+  "y": 79,
+  "w": 55,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "Screenshot",
+  "x": 50,
+  "y": 275,
+  "w": 103,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "Lock PC",
+  "x": 235,
+  "y": 275,
+  "w": 74,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "Sleep",
+  "x": 419,
+  "y": 275,
+  "w": 50,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "HOLD",
+  "x": 419,
+  "y": 302,
+  "w": 45,
+  "h": 17,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Shut down",
+  "x": 604,
+  "y": 275,
+  "w": 97,
+  "h": 24,
+  "size": "20px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": true
+ },
+ {
+  "text": "HOLD",
+  "x": 604,
+  "y": 302,
+  "w": 45,
+  "h": 17,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ }
+]

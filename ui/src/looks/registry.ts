@@ -6,6 +6,7 @@ import type { LookId } from "./ids";
 import * as aurora from "./aurora";
 import * as bento from "./bento";
 import * as canvas from "./canvas";
+import * as carMode from "./car-mode";
 import * as greenRoom from "./green-room";
 import * as mono from "./mono";
 import * as vinyl from "./vinyl";
@@ -46,4 +47,5 @@ export const LOOK_PARTS: Record<LookId, LookParts> = {
   bento,
   canvas,
   aurora,
+  "car-mode": carMode,
 };

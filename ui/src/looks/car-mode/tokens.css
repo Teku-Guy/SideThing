@@ -1,0 +1,49 @@
+/* Car Mode: pure black, very large type and big targets, one green accent. Made to be read
+   at a glance. */
+[data-look="car-mode"] {
+  --st-fg: 255 255 255;
+  --st-bk: 0 0 0;
+  --st-shade: 0 0 0;
+  --st-acc: #1ed760;
+  --st-ink: #000;
+  --st-surf: #151515;
+  --st-line: #303030;
+  --st-chip: rgb(255 255 255 / 0.08);
+  --st-sub: #a7a7a7;
+  --st-faint: #6f6f6f;
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-ok: #1ed760;
+  --st-rad: 18px;
+  --st-font: "Figtree Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --st-wash: none;
+  /* The outline of a quiet pill, and the hairline under a row. */
+  --st-control: #4d4d4d;
+  --st-rule: #1c1c1c;
+}
+
+[data-look="car-mode"][data-mode="light"] {
+  --st-fg: 22 22 26;
+  --st-bk: 255 255 255;
+  --st-shade: 255 255 255;
+  --st-acc: #12a150;
+  --st-ink: #fff;
+  --st-surf: #fff;
+  --st-line: #d8d8d8;
+  --st-chip: rgb(0 0 0 / 0.06);
+  --st-sub: #5a5a5a;
+  --st-faint: #8c8c8c;
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+  --st-ok: #12a150;
+  --st-control: #b0b0b0;
+  --st-rule: #e8e8e8;
+}
+
+/* A warm glow behind the top right of Now playing. */
+[data-look="car-mode"][data-screen="now"] {
+  --st-wash: radial-gradient(circle 280px at 640px 240px, rgb(255 122 60 / 0.42), transparent);
+}
+[data-look="car-mode"][data-mode="light"][data-screen="now"] {
+  --st-wash: radial-gradient(circle 280px at 640px 240px, rgb(255 150 90 / 0.5), transparent);
+}

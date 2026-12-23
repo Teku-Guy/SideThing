@@ -9,6 +9,7 @@ export const LOOKS = [
   { id: "bento", name: "Bento" },
   { id: "canvas", name: "Canvas" },
   { id: "aurora", name: "Aurora" },
+  { id: "car-mode", name: "Car Mode" },
 ] as const;
 
 export type LookId = (typeof LOOKS)[number]["id"];

@@ -25,10 +25,10 @@ mkdirSync(out, { recursive: true });
 
 // The prototype's track position and timer tick every second. Stop them and put them back to
 // their starting values, so a picture never depends on how long the page took to load.
-// Aurora and Liquid drift and shift colour all the time, so a picture of them would catch a
-// different moment on every run. For those two the prototype's motion is switched off, which
+// Aurora, Liquid and Car Mode have parts that drift, pulse or shift colour all the time, so a picture of them would catch a
+// different moment on every run. For those looks the prototype's motion is switched off, which
 // leaves every part in its resting place.
-const STILL = "BL".includes(letter)
+const STILL = "BLE".includes(letter)
   ? `document.head.insertAdjacentHTML("beforeend", "<style>*,*::before,*::after{animation:none!important;transition:none!important}</style>");`
   : "";
 const FREEZE = `${STILL} for (let id = 1; id < 1000; id++) clearInterval(id); pos = 108; left = 37 * 60 + 42; paint();`;
