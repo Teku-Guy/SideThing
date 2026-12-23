@@ -1,3 +1,6 @@
+/** The filled part of a bar, by the colour a look wants for it. */
+const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn" } as const;
+
 /**
  * A share of a line, from 0 to 1: the track bar with its knob, and the volume bar.
  * `knob` puts the round handle at the end of the filled part, as the track bar does.
@@ -16,8 +19,8 @@ export function ProgressBar({
   /** What the bar measures, read out by a screen reader. */
   label: string;
   knob?: boolean;
-  /** The filled part: the text colour, or the look's accent. */
-  fill?: "fg" | "acc";
+  /** The filled part: the text colour, the look's accent, or the warning colour. */
+  fill?: keyof typeof FILLS;
   hairline?: boolean;
   className?: string;
 }) {
@@ -32,7 +35,7 @@ export function ProgressBar({
       className={`relative ${hairline ? "h-[2px] rounded-none bg-track" : "h-1 rounded-[2px] bg-fg/20"} ${className}`}
     >
       <div
-        className={`absolute inset-y-0 left-0 ${hairline ? "rounded-none" : "rounded-[2px]"} ${fill === "acc" ? "bg-acc" : "bg-fg"}`}
+        className={`absolute inset-y-0 left-0 ${hairline ? "rounded-none" : "rounded-[2px]"} ${FILLS[fill]}`}
         style={{ width: `${share}%` }}
       >
         {knob && (
