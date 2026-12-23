@@ -8,6 +8,8 @@ const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok", hot: "
  * and a small handle with no shadow. Off by default, which keeps the roomy bar.
  * `head` draws the wide one a look runs across the whole screen: 6 px high, square ends,
  * and the filled part rounded only at its right end. Off by default, which keeps the roomy bar.
+ * `stat` draws the short reading bar under a Stats row: 6 px high, round ends, the empty
+ * part in `track`. Off by default, which keeps today's bars.
  */
 export function ProgressBar({
   value,
@@ -16,6 +18,7 @@ export function ProgressBar({
   fill = "fg",
   hairline = false,
   head = false,
+  stat = false,
   className = "",
 }: {
   value: number;
@@ -27,15 +30,19 @@ export function ProgressBar({
   fill?: keyof typeof FILLS;
   hairline?: boolean;
   head?: boolean;
+  /** The short Stats bar: 6 px high, round ends, the empty part in `track`. */
+  stat?: boolean;
   className?: string;
 }) {
   const share = Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 10000) / 100 : 0;
   const track = head
     ? "h-[6px] rounded-none bg-fg/20"
-    : hairline
-      ? "h-[2px] rounded-none bg-track"
-      : "h-1 rounded-[2px] bg-fg/20";
-  const filled = head ? "rounded-l-none rounded-r-[3px]" : hairline ? "rounded-none" : "rounded-[2px]";
+    : stat
+      ? "h-[6px] rounded-full bg-track"
+      : hairline
+        ? "h-[2px] rounded-none bg-track"
+        : "h-1 rounded-[2px] bg-fg/20";
+  const filled = head ? "rounded-l-none rounded-r-[3px]" : stat ? "rounded-full" : hairline ? "rounded-none" : "rounded-[2px]";
   return (
     <div
       role="progressbar"

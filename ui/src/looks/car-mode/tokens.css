@@ -22,6 +22,8 @@
   --st-rule: #1c1c1c;
   /* Pomodoro: the empty part of a block's bar. */
   --st-track: #2a2a2a;
+  /* Stats: the dot of an engine that is not running. */
+  --st-off: #535353;
   /* Now playing: the cover, drawn as gradients, and the warm lift under it. Both stay the
      same in light mode. */
   --st-cover: radial-gradient(circle at 68% 36%, #fff3d6 0, #fff3d6 10.5%, rgb(255 226 170 / 0.42) 11.5%,
@@ -49,6 +51,7 @@
   --st-control: #b0b0b0;
   --st-rule: #e8e8e8;
   --st-track: #e2e2e2;
+  --st-off: #b8b8b8;
 }
 
 /* A warm glow behind the top right of Now playing. */
