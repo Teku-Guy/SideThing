@@ -7,6 +7,10 @@
   --st-ink: #000;
   --st-surf: #242424;
   --st-line: rgb(255 255 255 / 0.1);
+  /* The list card on the Pomodoro screen. It sits flatter than a panel, so it has its own
+     fill and its whole shadow: nothing in dark, a soft lift in light. */
+  --st-card: #1a1a1a;
+  --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0), 0 8px 22px rgb(0 0 0 / 0);
   --st-chip: rgb(255 255 255 / 0.08);
   --st-sub: #a7a7a7;
   --st-warn: #ffb347;
@@ -40,6 +44,8 @@
   --st-ink: #fff;
   --st-surf: #fff;
   --st-line: rgb(0 0 0 / 0.1);
+  --st-card: #fff;
+  --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 22px rgb(0 0 0 / 0.05);
   --st-chip: rgb(0 0 0 / 0.06);
   --st-sub: #5a5a5a;
   --st-warn: #c9780c;

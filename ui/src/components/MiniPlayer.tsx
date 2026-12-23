@@ -1,5 +1,6 @@
 import { CoverArt } from "./CoverArt";
 import { Icon } from "./Icon";
+import { PlayingBars } from "./PlayingBars";
 import { ProgressBar } from "./ProgressBar";
 import { playedShare, trackClock } from "../data/media";
 import type { Media } from "../data/types";
@@ -18,13 +19,7 @@ export function MiniPlayer({ media }: { media: Media }) {
         <div className="truncate text-[15px] font-bold">{media.title}</div>
         <div className="truncate text-[14px] text-fg/70">{media.artist}</div>
       </div>
-      {media.playing && (
-        <span aria-hidden="true" className="flex h-[14px] flex-none items-end gap-[2px]">
-          <i className="h-[9px] w-[3px] rounded-[1px] bg-acc" />
-          <i className="h-[9px] w-[3px] rounded-[1px] bg-acc" />
-          <i className="h-[9px] w-[3px] rounded-[1px] bg-acc" />
-        </span>
-      )}
+      {media.playing && <PlayingBars className="flex-none" />}
       <span className="mx-[6px] flex-none text-[14px] tabular-nums text-fg/70">{trackClock(media.positionSec)}</span>
       <button
         type="button"

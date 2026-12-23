@@ -6,12 +6,15 @@ export function ProgressBar({
   value,
   label,
   knob = false,
+  fill = "fg",
   className = "",
 }: {
   value: number;
   /** What the bar measures, read out by a screen reader. */
   label: string;
   knob?: boolean;
+  /** The filled part: the text colour, or the look's accent. */
+  fill?: "fg" | "acc";
   className?: string;
 }) {
   const share = Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 10000) / 100 : 0;
@@ -24,7 +27,7 @@ export function ProgressBar({
       aria-valuenow={Math.round(share)}
       className={`relative h-1 rounded-[2px] bg-fg/20 ${className}`}
     >
-      <div className="absolute inset-y-0 left-0 rounded-[2px] bg-fg" style={{ width: `${share}%` }}>
+      <div className={`absolute inset-y-0 left-0 rounded-[2px] ${fill === "acc" ? "bg-acc" : "bg-fg"}`} style={{ width: `${share}%` }}>
         {knob && (
           <span className="absolute -right-1.5 top-1/2 size-3 -translate-y-1/2 rounded-full bg-fg shadow-[0_1px_4px_black] shadow-shade/50" />
         )}
