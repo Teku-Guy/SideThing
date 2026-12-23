@@ -231,7 +231,7 @@ impl Core {
     /// Wait for the prompt and return its name.
     async fn prompt(&self) -> String {
         for _ in 0..1_000 {
-            if let AgentLinkState::Pairing { offer } = self.state() {
+            if let AgentLinkState::Pairing { offer, .. } = self.state() {
                 return offer;
             }
             sleep(Duration::from_millis(1)).await;
@@ -671,6 +671,147 @@ async fn a_hello_without_a_time_leaves_the_clock_alone() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_prompt_says_when_a_yes_replaces_a_pairing() {
+    for (stored, wanted) in [(Some(old()), true), (None, false)] {
+        // A pending token alone is no pairing.
+        let mut core = Core::start(holding(stored, Some(other())), true);
+        let mut agent = core.greeted().await;
+        agent.offer(&new()).await;
+        let offer = core.prompt().await;
+        let replaces = wanted;
+        assert_eq!(core.state(), AgentLinkState::Pairing { offer, replaces });
+    }
+}
+
+impl Core {
+    /// Offer on every link until the person is asked. Returns how long that
+    /// took, the link and the prompt. Until then `shown` has to stay.
+    async fn asked_again(&mut self, shown: &AgentLinkState) -> (Duration, Peer, String) {
+        let before = Instant::now();
+        loop {
+            let mut agent = self.greeted().await;
+            agent.offer(&new()).await;
+            sleep(SOON).await;
+            if let AgentLinkState::Pairing { offer, .. } = self.state() {
+                return (before.elapsed(), agent, offer);
+            }
+            assert_eq!(self.state(), *shown);
+            assert_eq!(agent.closed().await, Duration::ZERO, "closed, no answer");
+        }
+    }
+}
+
+/// Between `seconds` and one longest backoff more.
+fn held_for(took: Duration, seconds: u64) {
+    let wanted = Duration::from_secs(seconds);
+    // The wait began up to 5 seconds earlier, while the no was sent.
+    let earliest = wanted - ANSWER_WAIT - SOON;
+    let latest = wanted + BACKOFF_MAX + ANSWER_WAIT;
+    assert!(
+        took >= earliest && took <= latest,
+        "{took:?}, not {wanted:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_no_the_person_is_not_asked_for_longer_each_time() {
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let (at_once, mut agent, mut offer) = core.asked_again(&NOT_PAIRED).await;
+    assert!(at_once < Duration::from_secs(1), "{at_once:?}");
+    for seconds in [60, 120, 240, 480, 900, 900] {
+        core.answer(&offer, false).unwrap();
+        assert_eq!(agent.next().await["payload"]["accepted"], false);
+        drop(agent);
+        let took;
+        (took, agent, offer) = core.asked_again(&NOT_PAIRED).await;
+        held_for(took, seconds);
+    }
+    // In the middle of a wait the right agent is still trusted, and that ends
+    // the wait and makes the next one short again.
+    core.answer(&offer, false).unwrap();
+    drop(agent);
+    let trusted = core.trusted(&old()).await;
+    core.until(AgentLinkState::Online).await;
+    drop(trusted);
+    core.until(AgentLinkState::Offline).await;
+    let (at_once, agent, offer) = core.asked_again(&AgentLinkState::Offline).await;
+    assert!(at_once < Duration::from_secs(2), "{at_once:?}");
+    core.answer(&offer, false).unwrap();
+    drop(agent);
+    held_for(core.asked_again(&NOT_PAIRED).await.0, 60);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_offer_holds_the_next_one_back_too() {
+    // Ended by the core, and by the agent just before that.
+    for ends_after in [None, Some(Duration::from_millis(119_990))] {
+        let mut core = Core::start(FakeDisk::default(), true);
+        let mut agent = core.greeted().await;
+        agent.offer(&new()).await;
+        core.prompt().await;
+        match ends_after {
+            None => about(agent.closed().await, 120),
+            Some(time) => sleep(time).await,
+        }
+        drop(agent);
+        core.until(NOT_PAIRED).await;
+        held_for(core.asked_again(&NOT_PAIRED).await.0, 60);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yes_that_could_not_be_saved_stays_on_the_screen() {
+    let mut core = Core::start(FakeDisk::default(), true);
+    core.disk.0.write_fails.store(true, Ordering::SeqCst);
+    let mut agent = core.greeted().await;
+    agent.offer(&new()).await;
+    let offer = core.prompt().await;
+    core.answer(&offer, true).unwrap();
+    agent.closed().await;
+    core.until(DEVICE_STORAGE).await;
+    core.greeted().await.error("not_paired").await;
+    held_for(core.asked_again(&DEVICE_STORAGE).await.0, 60);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_token_file_that_can_be_written_again_is_not_a_storage_problem_any_more() {
+    let mut core = Core::start(FakeDisk::default(), true);
+    core.disk.0.write_fails.store(true, Ordering::SeqCst);
+    let mut agent = core.greeted().await;
+    agent.offer(&new()).await;
+    let offer = core.prompt().await;
+    core.answer(&offer, true).unwrap();
+    agent.closed().await;
+    core.until(DEVICE_STORAGE).await;
+    // While it still fails, nothing changes.
+    let mut watch = core.hub.watch();
+    core.greeted().await.error("not_paired").await;
+    let mut agent = core.greeted().await;
+    assert_eq!(core.state(), DEVICE_STORAGE);
+    assert!(watch.try_recv().is_err());
+
+    core.disk.0.write_fails.store(false, Ordering::SeqCst);
+    agent.error("not_paired").await;
+    let mut agent = core.greeted().await;
+    assert_eq!(core.state(), AgentLinkState::Offline);
+    agent.error("not_paired").await;
+    core.until(NOT_PAIRED).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_token_file_that_can_be_read_again_is_not_a_storage_problem_any_more() {
+    let disk = FakeDisk::default();
+    disk.0.read_fails.store(true, Ordering::SeqCst);
+    let mut core = Core::start(disk, true);
+    core.until(DEVICE_STORAGE).await;
+    core.disk.0.read_fails.store(false, Ordering::SeqCst);
+    let mut agent = core.greeted().await;
+    assert_eq!(core.state(), AgentLinkState::Offline);
+    agent.error("not_paired").await;
+    core.until(NOT_PAIRED).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_no_is_sent_and_stores_nothing() {
     let mut core = Core::start(holding(Some(old()), None), true);
     let mut agent = core.greeted().await;
@@ -848,7 +989,13 @@ async fn a_press_after_the_prompt_is_gone_accepts_nothing() {
     // The press for the first prompt does not accept the second.
     assert_eq!(core.answer(&first, true), Err("that prompt is over"));
     sleep(SOON).await;
-    assert_eq!(core.state(), AgentLinkState::Pairing { offer: second });
+    assert_eq!(
+        core.state(),
+        AgentLinkState::Pairing {
+            offer: second,
+            replaces: false
+        }
+    );
     drop(agent);
     core.until(AgentLinkState::Offline).await;
     assert_eq!(core.disk.text(), "");
@@ -1081,8 +1228,10 @@ async fn a_token_file_that_cannot_be_read_is_not_an_unpaired_core() {
     disk.0.read_fails.store(true, Ordering::SeqCst);
     let mut core = Core::start(disk, true);
     core.until(DEVICE_STORAGE).await;
+    let mut watch = core.hub.watch();
     sleep(Duration::from_secs(20)).await;
     assert!(core.dialled.lock().unwrap().is_empty(), "it does not guess");
+    assert!(watch.try_recv().is_err(), "and the screen does not flicker");
     core.disk.0.read_fails.store(false, Ordering::SeqCst);
     let _trusted = core.trusted(&old()).await;
     core.until(AgentLinkState::Online).await;

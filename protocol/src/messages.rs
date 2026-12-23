@@ -723,6 +723,14 @@ pub enum AgentLinkState {
     /// The agent offered to pair. `offer` names this prompt.
     Pairing {
         offer: String,
+        /// Accepting replaces the pairing the device has with this rig. On the
+        /// wire it is `true` or left out.
+        #[serde(
+            default,
+            deserialize_with = "only_true",
+            skip_serializing_if = "is_false"
+        )]
+        replaces: bool,
     },
     Online,
     Attention {

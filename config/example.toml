@@ -3,6 +3,10 @@
 [device]
 wake_word = "side"
 screen_off_after_min = 10
+# Set the system's clock from the PC once it is paired. For the Car Thing's own
+# config, which should say true. Leave it false when the core runs on a computer
+# for development. With false the core keeps the PC's time for itself.
+set_clock = false
 
 # The PC agent reads only this table. It looks in the file SIDETHING_CONFIG names,
 # or else in %LOCALAPPDATA%\side-agent\local.toml. If you keep it inside a git

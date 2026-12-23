@@ -4,7 +4,9 @@
 //!
 //! While a link is open its socket is always being read, except while a frame
 //! is going out. Work on the disk runs on another thread, and what waits for
-//! it reads the socket at the same time. Every wait has a deadline.
+//! it reads the socket at the same time. Every wait has a deadline, except the
+//! one for the first random bytes: that goes on, in rounds of 5 seconds, until
+//! they are there.
 //!
 //! A token is never logged. What an agent says is cut and escaped before it is.
 
@@ -59,6 +61,11 @@ const DISK_WAIT: Duration = Duration::from_secs(5);
 /// doubling up to [`BACKOFF_MAX`].
 const BACKOFF_FIRST: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
+
+/// How long the person is not asked again after an offer that came to nothing
+/// on the device: this long the first time, doubling up to [`HOLD_MAX`].
+const HOLD_FIRST: Duration = Duration::from_secs(60);
+const HOLD_MAX: Duration = Duration::from_secs(15 * 60);
 
 /// The largest frame an agent may send.
 const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -119,6 +126,7 @@ pub struct AgentLink<D> {
     clock: Arc<dyn SetClock>,
     keeper: Keeper,
     log: Log,
+    hold: HoldBack,
     /// Where random bytes come from. A test puts a source that waits here.
     random: fn() -> io::Result<[u8; 32]>,
     /// The number of the next frame. Its `id` is made from it.
@@ -148,6 +156,7 @@ impl<D: Dial> AgentLink<D> {
         Self {
             keeper: Keeper::new(tokens, rig.clone()),
             log: Log::new(&rig),
+            hold: HoldBack::new(),
             rig,
             dial,
             hub,
@@ -188,6 +197,12 @@ impl<D: Dial> AgentLink<D> {
         self.hub.set_agent(&self.rig, state);
     }
 
+    /// [`Self::stop`], and do not ask the person again for a while.
+    fn hold_back<T>(&mut self, show: AgentLinkState, why: fmt::Arguments<'_>) -> Login<T> {
+        self.hold.start();
+        self.stop(show, why)
+    }
+
     /// Log why a login stops, and say what the person is shown.
     fn stop<T>(&mut self, show: AgentLinkState, why: fmt::Arguments<'_>) -> Login<T> {
         self.log.say(why);
@@ -200,8 +215,14 @@ impl<D: Dial> AgentLink<D> {
             trusted: false,
             show,
         };
-        if let Err(problem) = self.keeper.settle().await {
-            self.log.say(format_args!("{problem}"));
+        match self.keeper.settle().await {
+            // PROTOCOL.md: `device_storage` stays through `not_paired`, so it
+            // has to go when the file can be read and written after all.
+            Ok(()) if self.hub.agent_state(&self.rig) == Some(DEVICE_STORAGE) => {
+                self.show(AgentLinkState::Offline);
+            }
+            Ok(()) => {}
+            Err(problem) => self.log.say(format_args!("{problem}")),
         }
         // Without knowing what it holds, the core cannot tell this PC from
         // another one. What could not be written does not stop it.
@@ -303,6 +324,7 @@ impl<D: Dial> AgentLink<D> {
             other => return self.out_of_turn(&other),
         };
         self.keeper.proved(was_pending);
+        self.hold = HoldBack::new();
         if let Some(time_ms) = hello.time_ms {
             self.clock.set(time_ms, hello.utc_offset_min);
         }
@@ -331,23 +353,31 @@ impl<D: Dial> AgentLink<D> {
         let until = Instant::now() + OFFER_WAIT;
         // The agent makes an offer only when it holds no token.
         self.keeper.drop_pending();
-        let mut choice = self.hub.ask_to_pair(&self.rig);
+        if self.hold.is_on() {
+            return self.stop(
+                NOT_PAIRED,
+                format_args!("it offers to pair; too soon to ask again"),
+            );
+        }
+        let replaces = self.keeper.holds_stored();
+        let mut choice = self.hub.ask_to_pair(&self.rig, replaces);
         self.log.say(format_args!("it offers to pair; asking"));
         let accepted = tokio::select! {
             biased;
             () = sleep_until(until) => {
-                return self.stop(NOT_PAIRED, format_args!("nobody answered the offer"));
+                return self.hold_back(NOT_PAIRED, format_args!("nobody answered the offer"));
             }
             choice = &mut choice => choice.unwrap_or(false),
             frame = socket.next_frame() => {
                 if frame.is_none() && Instant::now() + OFFER_END >= until {
-                    return self.stop(NOT_PAIRED, format_args!("nobody answered the offer"));
+                    return self.hold_back(NOT_PAIRED, format_args!("nobody answered the offer"));
                 }
                 return self.interrupted(frame);
             }
         };
         if !accepted {
             self.log.say(format_args!("declined on the device"));
+            self.hold.start();
             self.show(NOT_PAIRED);
             let answer = Payload::PairAnswer(PairAnswerPayload { accepted });
             // It says `pairing_declined`. Whatever it says, and also when the
@@ -372,11 +402,11 @@ impl<D: Dial> AgentLink<D> {
         match saved {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(problem))) => {
-                return self.stop(DEVICE_STORAGE, format_args!("not paired: {problem}"));
+                return self.hold_back(DEVICE_STORAGE, format_args!("not paired: {problem}"));
             }
             Ok(Err(_)) => {
                 let why = "not paired: the disk did not answer in time";
-                return self.stop(DEVICE_STORAGE, format_args!("{why}"));
+                return self.hold_back(DEVICE_STORAGE, format_args!("{why}"));
             }
             Err(frame) => return self.interrupted(frame),
         }
@@ -543,6 +573,32 @@ impl<D: Dial> AgentLink<D> {
         };
         let code = quoted(&error.code);
         self.stop(show, format_args!("it refused: {code}"))
+    }
+}
+
+/// Keeps an agent that offers to pair again and again from asking the person
+/// each time. In memory only.
+struct HoldBack {
+    until: Option<Instant>,
+    /// How long the next one lasts.
+    next: Duration,
+}
+
+impl HoldBack {
+    fn new() -> Self {
+        Self {
+            until: None,
+            next: HOLD_FIRST,
+        }
+    }
+
+    fn start(&mut self) {
+        self.until = Some(Instant::now() + self.next);
+        self.next = (self.next * 2).min(HOLD_MAX);
+    }
+
+    fn is_on(&self) -> bool {
+        self.until.is_some_and(|until| Instant::now() < until)
     }
 }
 
@@ -718,6 +774,10 @@ impl Keeper {
                 held.stored = pending;
             }
         }
+    }
+
+    fn holds_stored(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.stored.is_some())
     }
 
     fn drop_pending(&mut self) {

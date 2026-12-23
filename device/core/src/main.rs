@@ -166,7 +166,10 @@ async fn run(
     ui: PathBuf,
     listen: SocketAddr,
 ) -> Result<(), std::io::Error> {
-    let clock = Arc::new(SystemClock::new());
+    let clock = Arc::new(match config.set_clock {
+        true => SystemClock::that_sets_the_system(),
+        false => SystemClock::new(),
+    });
     let pomodoro = Pomodoro::new(config.pomodoro, clock.as_ref())
         .map_err(|problem| std::io::Error::other(problem.to_string()))?;
     let rigs = config.rigs.iter().map(|rig| rig.name.clone()).collect();

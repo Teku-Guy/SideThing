@@ -150,12 +150,14 @@ impl Hub {
         self.change_agent(rig, state, None);
     }
 
-    /// Show the pairing prompt for `rig`. The receiver gets the person's
+    /// Show the pairing prompt for `rig`. `replaces` is whether a yes replaces
+    /// a pairing the device has with it. The receiver gets the person's
     /// answer, unless the state is set to something else first.
-    pub fn ask_to_pair(&self, rig: &str) -> oneshot::Receiver<bool> {
+    pub fn ask_to_pair(&self, rig: &str, replaces: bool) -> oneshot::Receiver<bool> {
         let (answer, answered) = oneshot::channel();
         let offer = format!("{:08x}", self.next.fetch_add(1, Ordering::Relaxed));
-        self.change_agent(rig, AgentLinkState::Pairing { offer }, Some(answer));
+        let state = AgentLinkState::Pairing { offer, replaces };
+        self.change_agent(rig, state, Some(answer));
         answered
     }
 
@@ -165,7 +167,7 @@ impl Hub {
         state: AgentLinkState,
         answer: Option<oneshot::Sender<bool>>,
     ) {
-        use AttentionReason::{NotPaired, PairingFailed};
+        use AttentionReason::{DeviceStorage, NotPaired, PairingFailed};
         let attention = |reason| AgentLinkState::Attention { reason };
         {
             let mut agents = lock(&self.agents);
@@ -173,10 +175,10 @@ impl Hub {
                 return;
             };
             agent.answer = answer;
-            // PROTOCOL.md: a failed pairing is followed by `not_paired` a
-            // second later, and the person has to get to read what happened.
-            let hides_failure =
-                state == attention(NotPaired) && agent.state == attention(PairingFailed);
+            // PROTOCOL.md: these are followed by `not_paired` a second later,
+            // and the person has to get to read what happened.
+            let hides_failure = state == attention(NotPaired)
+                && [attention(PairingFailed), attention(DeviceStorage)].contains(&agent.state);
             if agent.state == state || hides_failure {
                 return;
             }
@@ -187,6 +189,12 @@ impl Hub {
                 let _nobody_listening = self.out.send(frame);
             }
         }
+    }
+
+    /// Every frame that goes to all UIs from now on.
+    #[cfg(test)]
+    pub(crate) fn watch(&self) -> broadcast::Receiver<String> {
+        self.out.subscribe()
     }
 
     /// What the UIs are told about `rig` now.
@@ -211,7 +219,7 @@ impl Hub {
         let mut agents = lock(&self.agents);
         let asked = agents.iter_mut().find(|agent| {
             agent.rig == answer.rig
-                && matches!(&agent.state, AgentLinkState::Pairing { offer } if *offer == answer.offer)
+                && matches!(&agent.state, AgentLinkState::Pairing { offer, .. } if *offer == answer.offer)
         });
         let waiting = asked.and_then(|agent| agent.answer.take());
         let told = waiting.is_some_and(|waiting| waiting.send(answer.accepted).is_ok());
@@ -641,7 +649,7 @@ mod tests {
         };
         let mut watch = hub.out.subscribe();
         for _ in 0..OUT_QUEUE {
-            let _prompt = hub.ask_to_pair("desktop");
+            let _prompt = hub.ask_to_pair("desktop", false);
             hub.set_agent("desktop", AgentLinkState::Offline);
         }
         assert!(matches!(watch.try_recv(), Err(TryRecvError::Lagged(_))));

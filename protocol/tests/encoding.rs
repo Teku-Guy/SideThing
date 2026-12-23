@@ -120,6 +120,7 @@ fn sample(kind: &MessageType) -> Payload {
             rig: "desktop".to_string(),
             state: AgentLinkState::Pairing {
                 offer: "o1".to_string(),
+                replaces: true,
             },
         }),
         MessageType::AgentPair => Payload::AgentPair(AgentPairPayload {

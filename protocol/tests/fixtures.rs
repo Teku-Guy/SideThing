@@ -47,7 +47,7 @@ const V1_TYPES: [&str; 19] = [
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 20] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 21] = [
     ("hello", "/rig"),
     ("hello", "/nonce"),
     ("hello", "/time_ms"),
@@ -66,6 +66,7 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 20] = [
     ("action.result", "/message"),
     ("pomodoro.state", "/block_done"),
     ("agent.link", "/offer"),
+    ("agent.link", "/replaces"),
     ("agent.link", "/reason"),
     ("error", "/re"),
 ];
@@ -73,7 +74,7 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 20] = [
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 71] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 72] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -312,6 +313,11 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 71] = [
         "payload-agent-link-pairing-missing-offer",
         ErrorKind::InvalidPayload,
         Some("`offer`"),
+    ),
+    (
+        "payload-agent-link-replaces-is-false",
+        ErrorKind::InvalidPayload,
+        Some("left out"),
     ),
     (
         "payload-agent-link-attention-missing-reason",
