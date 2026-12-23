@@ -26,8 +26,9 @@ export function Stage({ settings, children }: { settings: Settings; children: Re
         data-look={settings.look}
         data-mode={settings.mode}
         data-fx={settings.effects}
+        data-screen={settings.screen}
         className="relative grid shrink-0 grid-rows-[52px_428px] overflow-hidden bg-bk font-look text-fg antialiased"
-        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }}
+        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, backgroundImage: "var(--st-wash)" }}
       >
         {children}
       </div>

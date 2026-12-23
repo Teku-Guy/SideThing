@@ -1,6 +1,8 @@
 // What the screens show. These are the UI's own shapes, not the wire protocol:
 // when the backend is connected, one adapter will fill them from protocol frames.
 
+import type { IconName } from "../components/Icon";
+
 export interface Media {
   title: string;
   artist: string;
@@ -31,6 +33,8 @@ export interface Pomodoro {
 
 export interface Gpu {
   name: string;
+  /** Recent load, oldest first, each 0 to 100. Drawn as a sparkline. */
+  history: number[];
   /** 0 to 100. */
   load: number;
   usedGb: number;
@@ -49,13 +53,17 @@ export interface Stats {
   pc: string;
   cpuLoad: number;
   cpuThreads: number;
+  /** Recent CPU load, oldest first, each 0 to 100. */
+  cpuHistory: number[];
   ramUsedGb: number;
   ramTotalGb: number;
+  /** Recent RAM use as a share of the total, oldest first, each 0 to 100. */
+  ramHistory: number[];
   gpus: Gpu[];
   engines: Engine[];
 }
 
-export type DeckIcon = "mic" | "rec" | "term" | "chip" | "cam" | "lock" | "moon" | "power";
+export type DeckIcon = IconName;
 
 export interface DeckTile {
   id: string;

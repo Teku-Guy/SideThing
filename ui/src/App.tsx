@@ -16,6 +16,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
       const screen = SCREENS[Number(event.key) - 1];
       if (screen) show(screen);
     };

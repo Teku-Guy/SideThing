@@ -878,7 +878,7 @@ const TABS = [["now", "Now playing"], ["pomo", "Pomodoro"], ["stats", "Stats"], 
 const tabs = on => `<nav class="tabs"><i class="ind" style="--i:${TABS.findIndex(t => t[0] === on)}"></i>${TABS.map(([k, t]) => `<div class="tab${k === on ? " on" : ""}"><span>${t}</span></div>`).join("")}</nav>`;
 const M = { title: "Night Drive", artist: "Lumen Fields", app: "Spotify", pos: "1:48", dur: "4:12", frac: .43, vol: .6 };
 const P = { time: "37:42", phase: "Work", n: 1, of: 3, frac: .246, blocks: [["Work", 50], ["Break", 10], ["Work", 50]] };
-const S = [["CPU", 23, "23%", "16 threads"], ["RAM", 64, "41.2 GB", "of 64 GB"], ["GPU 0", 87, "87%", "21.4 of 24 GB · 312 W · 71°"], ["GPU 1", 12, "12%", "2.1 of 16 GB · 38 W · 44°"]];
+const S = [["CPU", 23, "23%", "16 threads"], ["RAM", 66, "21.2 GB", "of 32 GB"], ["GPU 0", 87, "87%", "21.4 of 24 GB · 312 W · 71°"], ["GPU 1", 12, "12%", "2.1 of 16 GB · 38 W · 44°"]];
 const E = [["Basalt", true, "coder-q4", "42.6 tok/s"], ["llama.cpp", false, "", ""]];
 // icon, name, Aurora colour pair, state, Browse-tile colour
 const T = [["mic", "Mute Discord", "#ff5c9a,#c2267a", "", "#dc148c"], ["rec", "Record", "#ff7a52,#d43a1f", "ok", "#e8115b"], ["term", "Terminal", "#4fe39a,#149a5c", "", "#148a08"], ["chip", "Basalt", "#8b9bff,#4b52d6", "", "#5038a0"], ["cam", "Screenshot", "#ffcf6b,#e08a1a", "", "#e1761c"], ["lock", "Lock PC", "#aab4c8,#5f6b84", "", "#477d95"], ["moon", "Sleep", "#74ccff,#2a78d6", "hold", "#1e3264"], ["power", "Shut down", "#ff7b7b,#cf2f3f", "hold", "#8c1932"]];

@@ -2,7 +2,7 @@
 // Screenshots the UI's screen and scores it against the prototype's picture of the same screen.
 // Writes .compare/<look>-<screen>-<mode>-{ours,diff,pair}.png and prints a report a model can
 // read without seeing the pictures: the share of pixels that differ, where on the screen they
-// are, and every piece of text with its place, size and colour.
+// are, and for every piece of text how its place, size, weight and colour differ from the prototype's.
 // Start the UI first: npm run dev   (or: npm run build && npm run preview -- --port 5199)
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,12 +11,13 @@ import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import { evaluate, openPage, shoot } from "./browser.mjs";
 import { MODES, PROTO_LOOK, PROTO_SCREEN } from "./looks.mjs";
+import { textsOf } from "./page-probes.mjs";
 
 const args = process.argv.slice(2);
 const urlAt = args.indexOf("--url");
 const base = urlAt >= 0 ? args.splice(urlAt, 2)[1] : "http://localhost:5199";
 const [look, screen, mode = "dark"] = args;
-if (!PROTO_LOOK[look] || !PROTO_SCREEN[screen] || !MODES.includes(mode)) {
+if (!base || !Object.hasOwn(PROTO_LOOK, look ?? "") || !Object.hasOwn(PROTO_SCREEN, screen ?? "") || !MODES.includes(mode)) {
   console.error("usage: node scripts/compare.mjs <look> <screen> [dark|light] [--url <address>]");
   process.exit(2);
 }
@@ -26,28 +27,13 @@ const outDir = join(ui, ".compare");
 mkdirSync(outDir, { recursive: true });
 const name = `${look}-${screen}-${mode}`;
 
-// Every visible piece of text on the screen: what a reader would list if asked what they see.
-const TEXTS = `(() => {
-  const stage = document.querySelector("[data-stage]") ?? document.body;
-  const walker = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
-  const found = [];
-  for (let node; (node = walker.nextNode()); ) {
-    const text = node.nodeValue.trim();
-    if (!text) continue;
-    const box = node.parentElement.getBoundingClientRect();
-    const style = getComputedStyle(node.parentElement);
-    if (!box.width || style.visibility === "hidden") continue;
-    found.push({ text, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height),
-      size: style.fontSize, weight: style.fontWeight, color: style.color });
-  }
-  return found;
-})()`;
+const wantTexts = JSON.parse(readFileSync(join(ui, "reference", look, `${screen}-${mode}.texts.json`), "utf8"));
 
 const page = await openPage();
 let got, texts;
 try {
   const png = await shoot(page, `${base}/?look=${look}&screen=${screen}&mode=${mode}`);
-  texts = await evaluate(page, TEXTS);
+  texts = await evaluate(page, textsOf("[data-stage]"));
   writeFileSync(join(outDir, `${name}-ours.png`), png);
   got = PNG.sync.read(png);
 } finally {
@@ -83,6 +69,25 @@ console.log(`COMPARE ${name}`);
 console.log(`differing pixels: ${percent.toFixed(2)}%`);
 console.log("by area (rows top to bottom, columns left to right, % of each area that differs):");
 for (const row of cells) console.log("  " + row.map((count) => `${((count / cellArea) * 100).toFixed(0)}%`.padStart(4)).join(" "));
-console.log(`text on our screen (${texts.length} pieces): x,y w×h size weight colour "text"`);
-for (const t of texts) console.log(`  ${t.x},${t.y} ${t.w}×${t.h} ${t.size} ${t.weight} ${t.color} "${t.text}"`);
+// Text, piece by piece: the prototype's place and size against ours. Pieces pair up by their
+// words, in order, so the second "Night Drive" on the screen pairs with our second one.
+const ours = texts.map((t) => ({ ...t, used: false }));
+// Close enough to be the same colour: painting a see-through colour rounds its numbers a little.
+const sameColour = (a, b) => a.slice(0, 3).every((v, i) => Math.abs(v - b[i]) <= 8) && Math.abs(a[3] - b[3]) <= 0.04;
+console.log("text (prototype -> ours). OK means within 4 px and the same size and weight:");
+let off = 0;
+for (const w of wantTexts) {
+  const g = ours.find((t) => !t.used && t.text === w.text);
+  if (!g) { off++; console.log(`  MISSING "${w.text}" should be at ${w.x},${w.y} ${w.size} weight ${w.weight} rgba(${w.color})`); continue; }
+  g.used = true;
+  const dx = g.x - w.x, dy = g.y - w.y, problems = [];
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) problems.push(`moved ${dx >= 0 ? "+" : ""}${dx},${dy >= 0 ? "+" : ""}${dy} px (should be at ${w.x},${w.y}, is at ${g.x},${g.y})`);
+  if (g.size !== w.size) problems.push(`size ${g.size}, should be ${w.size}`);
+  if (g.weight !== w.weight) problems.push(`weight ${g.weight}, should be ${w.weight}`);
+  if (!sameColour(g.color, w.color)) problems.push(`colour rgba(${g.color}), should be rgba(${w.color})`);
+  if (problems.length) off++;
+  console.log(`  ${problems.length ? "FIX" : "OK "} "${w.text}"${problems.length ? ": " + problems.join("; ") : ""}`);
+}
+for (const g of ours.filter((t) => !t.used)) { off++; console.log(`  EXTRA "${g.text}" at ${g.x},${g.y}: not in the prototype`); }
+console.log(`text pieces to fix: ${off} of ${wantTexts.length}`);
 console.log(`pictures: .compare/${name}-pair.png (reference left, ours right), .compare/${name}-diff.png`);

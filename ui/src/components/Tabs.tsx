@@ -17,11 +17,11 @@ export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: 
           type="button"
           aria-current={screen === current ? "page" : undefined}
           onClick={() => onPick(screen)}
-          className="flex h-12 items-center justify-center whitespace-nowrap"
+          className="flex h-[46px] items-center justify-center whitespace-nowrap"
         >
           <span
             className={`inline-flex h-[34px] items-center rounded-full px-[18px] text-[15px] font-semibold ${
-              screen === current ? "bg-acc text-ink" : "bg-fg/8 text-fg"
+              screen === current ? "bg-acc text-ink" : "bg-chip text-fg"
             }`}
           >
             {SCREEN_NAMES[screen]}

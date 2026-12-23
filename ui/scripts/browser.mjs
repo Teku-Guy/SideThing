@@ -13,7 +13,6 @@ const CANDIDATES = [
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
-  "/opt/pw-browsers/chromium",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ];
 
@@ -39,14 +38,30 @@ export async function openPage({ width = 800, height = 480 } = {}) {
     child.kill();
     throw new Error("The browser did not open its debugging port.");
   }
-  const port = readFileSync(portFile, "utf8").split("\n")[0].trim();
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = targets.find((target) => target.type === "page");
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((done, fail) => {
-    socket.onopen = done;
-    socket.onerror = () => fail(new Error("Could not connect to the browser."));
-  });
+  const cleanUp = async () => {
+    child.kill();
+    await sleep(200);
+    try {
+      rmSync(profile, { recursive: true, force: true });
+    } catch {
+      // The browser can hold its profile for a moment on Windows. The folder is in the temp dir.
+    }
+  };
+  let socket;
+  try {
+    const port = readFileSync(portFile, "utf8").split("\n")[0].trim();
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const page = targets.find((target) => target.type === "page");
+    if (!page) throw new Error("The browser opened no page.");
+    socket = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((done, fail) => {
+      socket.onopen = done;
+      socket.onerror = () => fail(new Error("Could not connect to the browser."));
+    });
+  } catch (error) {
+    await cleanUp();
+    throw error;
+  }
   let nextId = 0;
   const waiting = new Map();
   socket.onmessage = (event) => {
@@ -63,24 +78,29 @@ export async function openPage({ width = 800, height = 480 } = {}) {
       waiting.set(id, { done, fail });
       socket.send(JSON.stringify({ id, method, params }));
     });
-  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-  await send("Page.enable");
   const close = async () => {
     socket.close();
-    child.kill();
-    await sleep(200);
-    try {
-      rmSync(profile, { recursive: true, force: true });
-    } catch {
-      // The browser can hold its profile for a moment on Windows. The folder is in the temp dir.
-    }
+    await cleanUp();
   };
+  try {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  } catch (error) {
+    await close();
+    throw error;
+  }
   return { send, close };
 }
 
 /** Loads a page, waits for it to settle, and returns a PNG of the 800x480 screen. */
 export async function shoot(page, url, { settleMs = 700 } = {}) {
-  await page.send("Page.navigate", { url });
+  const { errorText } = await page.send("Page.navigate", { url });
+  if (errorText) throw new Error(`Could not open ${url}: ${errorText}. Is the UI running?`);
+  // Wait for the page to finish loading, then a fixed moment for entrance motion to end.
+  for (let i = 0; i < 100; i++) {
+    const { result } = await page.send("Runtime.evaluate", { expression: "document.readyState" });
+    if (result.value === "complete") break;
+    await sleep(100);
+  }
   await sleep(settleMs);
   const { data } = await page.send("Page.captureScreenshot", { format: "png" });
   return Buffer.from(data, "base64");

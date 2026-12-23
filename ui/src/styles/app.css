@@ -10,6 +10,8 @@
  *   --st-acc           the look's accent
  *   --st-ink           text drawn on top of the accent
  *   --st-surf, --st-line   a panel and its border
+ *   --st-chip          the fill of a quiet pill or chip
+ *   --st-wash          a background image for the whole screen, or none; may change per screen
  *   --st-sub           secondary text
  *   --st-warn, --st-bad    warning and danger
  *   --st-rad           corner radius of a panel
@@ -22,6 +24,7 @@
   --color-ink: var(--st-ink);
   --color-surface: var(--st-surf);
   --color-line: var(--st-line);
+  --color-chip: var(--st-chip);
   --color-sub: var(--st-sub);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);

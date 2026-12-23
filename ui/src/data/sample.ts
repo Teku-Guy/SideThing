@@ -1,5 +1,12 @@
 import type { SampleData } from "./types";
 
+/** Thirty made-up readings that wander around a level, for the sparklines. */
+function wander(level: number, seed: number): number[] {
+  return Array.from({ length: 30 }, (_, i) =>
+    Math.round(Math.max(0, Math.min(100, level + Math.sin(i * seed) * 12 + Math.cos(i * 1.7 + seed) * 8))),
+  );
+}
+
 /** Made-up data, the same values the prototype shows, so screenshots can be compared. */
 export const SAMPLE: SampleData = {
   media: {
@@ -26,11 +33,13 @@ export const SAMPLE: SampleData = {
     pc: "Desktop",
     cpuLoad: 23,
     cpuThreads: 16,
-    ramUsedGb: 41.2,
-    ramTotalGb: 64,
+    cpuHistory: wander(23, 0.9),
+    ramUsedGb: 21.2,
+    ramTotalGb: 32,
+    ramHistory: wander(66, 0.4),
     gpus: [
-      { name: "GPU 0", load: 87, usedGb: 21.4, totalGb: 24, watts: 312 },
-      { name: "GPU 1", load: 12, usedGb: 2.1, totalGb: 16, watts: 38 },
+      { name: "GPU 0", history: wander(87, 1.3), load: 87, usedGb: 21.4, totalGb: 24, watts: 312 },
+      { name: "GPU 1", history: wander(12, 0.6), load: 12, usedGb: 2.1, totalGb: 16, watts: 38 },
     ],
     engines: [
       { name: "Basalt", running: true, tokensPerSec: 42.6, model: "coder-q4" },
