@@ -18,6 +18,7 @@
  *   --st-off           the dot that means "this engine is not running"
  *   --st-wash          a background image for the whole screen, or none; may change per screen
  *   --st-cover         the now playing cover art as a background image, or none
+ *   --st-disc          the record behind the cover, as a background image, or none
  *   --st-sub           secondary text
  *   --st-faint         text dimmer than secondary, such as a tab that is not the current one
  *   --st-mini, --st-mini-shadow   the mini player bar and its whole shadow

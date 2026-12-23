@@ -9,10 +9,19 @@ export const STAGE_H = 480;
  * It also carries the look, mode and effects level that every component styles from.
  */
 export function Stage({ settings, children }: { settings: Settings; children: ReactNode }) {
-  const [scale, setScale] = useState(1);
+  // `snug` is a window a pixel short of full size: drawn at full size from the top left corner,
+  // because centring it would put every edge on a half pixel.
+  const [{ scale, snug }, setFit] = useState({ scale: 1, snug: false });
   useEffect(() => {
     const root = document.documentElement;
-    const fit = () => setScale(Math.min(root.clientWidth / STAGE_W, root.clientHeight / STAGE_H));
+    const fit = () => {
+      const scale = Math.min(root.clientWidth / STAGE_W, root.clientHeight / STAGE_H);
+      // The Car Thing's browser reports 799 by 479. Scaling by a fraction of a percent only
+      // blurs every edge, so a window that is within a hundredth of full size is drawn at full
+      // size and loses a pixel at the right and bottom instead.
+      const snug = scale > 0.99 && scale < 1;
+      setFit({ scale: snug ? 1 : scale, snug });
+    };
     fit();
     // An observer, not the resize event: it also fires when the window gets its size late.
     const watch = new ResizeObserver(fit);
@@ -20,7 +29,7 @@ export function Stage({ settings, children }: { settings: Settings; children: Re
     return () => watch.disconnect();
   }, []);
   return (
-    <div className="grid h-full place-items-center">
+    <div className={`grid h-full overflow-hidden ${snug ? "place-items-start" : "place-items-center"}`}>
       <div
         data-stage
         data-look={settings.look}
