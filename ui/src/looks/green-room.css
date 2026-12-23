@@ -1,0 +1,24 @@
+/* Green Room: near-black, one green accent, pill tabs. The first look and the fallback. */
+[data-look="green-room"] {
+  --st-fg: 255 255 255;
+  --st-bk: 18 18 18;
+  --st-acc: #1ed760;
+  --st-ink: #000;
+  --st-surf: #242424;
+  --st-line: rgb(255 255 255 / 0.1);
+  --st-sub: #a7a7a7;
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-rad: 14px;
+  --st-font: Figtree, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}
+
+[data-look="green-room"][data-mode="light"] {
+  --st-fg: 18 18 18;
+  --st-bk: 243 243 243;
+  --st-acc: #12a150;
+  --st-ink: #fff;
+  --st-surf: #fff;
+  --st-line: rgb(0 0 0 / 0.1);
+  --st-sub: #6b6b6b;
+}
