@@ -35,6 +35,7 @@ ui/
     state/standin.ts      the stand-in for the backend: made-up data that reacts to those actions, with tests
     state/useStandIn.ts   the hook that runs the stand-in and hands out the actions
     input.ts              the dial and buttons as the page hears them
+    settings-page/        the Settings page: model.ts (behaviour), rows.ts (which rows), SettingsPage.tsx (the view)
   reference/
     prototype.html        the approved mock-up, whole. Do not edit it.
     <look>/               that look cut into small files: a picture, the markup and the CSS per screen
@@ -57,8 +58,15 @@ On the device the buttons are expected to arrive as these same keys and the dial
 | Buttons 1 to 4 | keys 1 to 4 | Show Now playing, Pomodoro, Stats, Deck |
 | Dial turn | Left and Right arrows, or the mouse wheel | Volume. Only Green Room's Now playing draws the level today; a volume overlay for every screen is a later ticket |
 | Dial press | Enter | Pause or resume the timer on Pomodoro; play or pause the music elsewhere |
-| Dial hold | Enter held for 0.6 s | Reserved for Settings. A hold never also counts as a press |
-| Back | Escape | Reserved for closing what is open |
+| Dial hold | Enter held for 0.6 s | Opens Settings. A hold never also counts as a press |
+| Settings button (the small fifth one) | m | Opens Settings, and closes it |
+| Back | Escape | In Settings: leaves a row, then closes the page |
+
+What opens Settings is not settled, so it is one constant, `OPEN_SETTINGS_WITH` in `App.tsx`.
+
+### The Settings page
+
+`settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.
 
 ## The token contract
 

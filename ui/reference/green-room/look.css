@@ -126,3 +126,35 @@
 @keyframes pop { 
   0% { opacity: 0; transform: scale(0.95); }
 }
+.st .ov { position: absolute; inset: 0px; z-index: 5; }
+.st .mcard { background: var(--surf); border: 1px solid var(--sb); border-radius: var(--rad); backdrop-filter: var(--bl, none); }
+.st .ov .mcard { box-shadow: 0 24px 60px rgba(var(--bk),.55); }
+.st .cap2 { font-size: 14px; letter-spacing: 1.6px; text-transform: uppercase; font-weight: 700; color: var(--acc); }
+.st .sub2 { font-size: 15px; color: rgba(var(--fg),.68); font-weight: 500; }
+.ov * { animation: auto ease 0s 1 normal none running none !important; }
+.light .st .ov .mcard { box-shadow: rgba(30, 30, 60, 0.18) 0px 20px 50px; }
+.cn { width: 300px; height: 300px; flex: 0 0 auto; overflow: visible; }
+.cn * { transform-box: fill-box; }
+.cn .body { transform-origin: 50% 100%; animation: 3.6s cubic-bezier(0.65, 0, 0.35, 1) 0s infinite normal none running cn-breathe; }
+.cn .eyes { transform-origin: 50% 50%; animation: 4.5s ease 0s infinite normal none running cn-blink; }
+.cn * { animation: auto ease 0s 1 normal none running none !important; }
+.cn .skin { stroke: var(--cs, none); stroke-width: var(--csw, 0); stroke-linejoin: round; }
+.cn .acc { fill: var(--cacc, var(--acc)); }
+.cn .fc { fill: var(--cf, #2b2622); }
+.cn .shd { fill: rgba(0, 0, 0, 0.13); }
+.cn .art2 { filter: var(--cglow, none); }
+.cn .wv { transform-origin: 50% 50%; animation: 1.5s ease-in-out 0s infinite alternate none running cn-wv; }
+@keyframes glow { 
+  50% { opacity: 0.45; }
+}
+@keyframes cn-breathe { 
+  50% { transform: scale(1.025, 0.975); }
+}
+@keyframes cn-blink { 
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+@keyframes cn-wv { 
+  0% { transform: scaleY(0.45); }
+  100% { transform: scaleY(1.1); }
+}

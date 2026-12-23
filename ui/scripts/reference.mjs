@@ -43,6 +43,18 @@ try {
       }
     }
   }
+  // The Settings page in this look: the prototype's list-and-dial version, as a picture and its
+  // markup. The app's page has fewer rows and no mascot yet, so this is a guide to sizes and
+  // style, not something compare.mjs scores.
+  for (const mode of MODES) {
+    const url = `${proto}?v=${letter}&m=seta${mode === "light" ? "&mode=light" : ""}`;
+    writeFileSync(join(out, `settings-${mode}.png`), await shoot(page, url, { before: FREEZE }));
+    if (mode === "dark") {
+      const html = await evaluate(page, `document.querySelector(".st .ov").outerHTML`);
+      writeFileSync(join(out, "settings.html"), html.replace(/></g, ">\n<") + "\n");
+      for (const rule of await evaluate(page, cssOf(".st .ov"))) css.add(rule);
+    }
+  }
 } finally {
   await page.close();
 }
