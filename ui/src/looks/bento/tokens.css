@@ -29,6 +29,27 @@
   --st-ok: #1ed760;
   /* The dot of a Pomodoro block that is not the one running. The running one takes the accent. */
   --st-idle: #3a3a40;
+  /* The Deck tile squares, in tile order: each one's square is its colour at 18% over the
+     card (the prototype's tint), and the glyph takes the colour itself. A picture of the look,
+     so they keep the same colours in light mode too, like the cover. The square reads the
+     gradient through `style={{ backgroundImage: "var(--st-tile-N)" }}`; the glyph uses
+     text-tile-N-ink. */
+  --st-tile-1: linear-gradient(color-mix(in srgb, #ff5c9a 18%, transparent) 0 100%);
+  --st-tile-1-ink: #ff5c9a;
+  --st-tile-2: linear-gradient(color-mix(in srgb, #ff7a52 18%, transparent) 0 100%);
+  --st-tile-2-ink: #ff7a52;
+  --st-tile-3: linear-gradient(color-mix(in srgb, #4fe39a 18%, transparent) 0 100%);
+  --st-tile-3-ink: #4fe39a;
+  --st-tile-4: linear-gradient(color-mix(in srgb, #8b9bff 18%, transparent) 0 100%);
+  --st-tile-4-ink: #8b9bff;
+  --st-tile-5: linear-gradient(color-mix(in srgb, #ffcf6b 18%, transparent) 0 100%);
+  --st-tile-5-ink: #ffcf6b;
+  --st-tile-6: linear-gradient(color-mix(in srgb, #aab4c8 18%, transparent) 0 100%);
+  --st-tile-6-ink: #aab4c8;
+  --st-tile-7: linear-gradient(color-mix(in srgb, #74ccff 18%, transparent) 0 100%);
+  --st-tile-7-ink: #74ccff;
+  --st-tile-8: linear-gradient(color-mix(in srgb, #ff7b7b 18%, transparent) 0 100%);
+  --st-tile-8-ink: #ff7b7b;
   /* The cover is drawn, not a photo: the sunset the prototype paints. A picture of the look,
      so it keeps the same colours in light mode too. */
   --st-cover: radial-gradient(

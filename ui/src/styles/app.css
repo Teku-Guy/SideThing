@@ -52,6 +52,14 @@
   --color-tile: var(--st-tile);
   --shadow-tile: var(--st-tile-shadow);
   --color-tile-ink: var(--st-tile-ink);
+  --color-tile-1-ink: var(--st-tile-1-ink);
+  --color-tile-2-ink: var(--st-tile-2-ink);
+  --color-tile-3-ink: var(--st-tile-3-ink);
+  --color-tile-4-ink: var(--st-tile-4-ink);
+  --color-tile-5-ink: var(--st-tile-5-ink);
+  --color-tile-6-ink: var(--st-tile-6-ink);
+  --color-tile-7-ink: var(--st-tile-7-ink);
+  --color-tile-8-ink: var(--st-tile-8-ink);
   --color-sub: var(--st-sub);
   --color-faint: var(--st-faint);
   --color-track: var(--st-track);
