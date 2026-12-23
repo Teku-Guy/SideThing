@@ -1,0 +1,43 @@
+import { useEffect, useMemo, useReducer } from "react";
+import { SAMPLE } from "../data/sample";
+import type { SampleData } from "../data/types";
+import type { Actions } from "./actions";
+import { reduce } from "./standin";
+
+/**
+ * The data the screens show and the actions that change it, from the stand-in state.
+ * `frozen` stops the clock, so a screenshot shows the same moment every time.
+ */
+export function useStandIn(frozen: boolean): { data: SampleData; actions: Actions } {
+  const [data, send] = useReducer(reduce, SAMPLE);
+
+  useEffect(() => {
+    if (frozen) return;
+    // The time that really passed, not a fixed second: a tab in the background ticks late.
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      send({ type: "tick", seconds: (now - last) / 1000 });
+      last = now;
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [frozen]);
+
+  const actions = useMemo<Actions>(
+    () => ({
+      togglePlay: () => send({ type: "togglePlay" }),
+      seekBy: (seconds) => send({ type: "seekBy", seconds }),
+      nextTrack: () => send({ type: "nextTrack" }),
+      previousTrack: () => send({ type: "previousTrack" }),
+      volumeBy: (share) => send({ type: "volumeBy", share }),
+      togglePomodoro: () => send({ type: "togglePomodoro" }),
+      skipBlock: () => send({ type: "skipBlock" }),
+      resetBlock: () => send({ type: "resetBlock" }),
+      runTile: (id) => send({ type: "runTile", id }),
+      showDeckPage: (index) => send({ type: "showDeckPage", index }),
+    }),
+    [],
+  );
+
+  return { data, actions };
+}

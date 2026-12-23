@@ -32,7 +32,7 @@ const wantTexts = JSON.parse(readFileSync(join(ui, "reference", look, `${screen}
 const page = await openPage();
 let got, texts;
 try {
-  const png = await shoot(page, `${base}/?look=${look}&screen=${screen}&mode=${mode}`);
+  const png = await shoot(page, `${base}/?look=${look}&screen=${screen}&mode=${mode}&freeze=1`);
   texts = await evaluate(page, textsOf("[data-stage]"));
   writeFileSync(join(outDir, `${name}-ours.png`), png);
   got = PNG.sync.read(png);
