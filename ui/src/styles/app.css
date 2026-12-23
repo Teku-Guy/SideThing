@@ -11,6 +11,7 @@
  *   --st-acc           the look's accent
  *   --st-ink           text drawn on top of the accent
  *   --st-surf, --st-line   a panel and its border
+ *   --st-card, --st-card-shadow   a flat list card and its whole shadow
  *   --st-chip          the fill of a quiet pill or chip
  *   --st-wash          a background image for the whole screen, or none; may change per screen
  *   --st-cover         the now playing cover art as a background image, or none
@@ -28,6 +29,8 @@
   --color-ink: var(--st-ink);
   --color-surface: var(--st-surf);
   --color-line: var(--st-line);
+  --color-card: var(--st-card);
+  --shadow-card: var(--st-card-shadow);
   --color-chip: var(--st-chip);
   --color-mini: var(--st-mini);
   --shadow-mini: var(--st-mini-shadow);

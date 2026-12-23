@@ -49,6 +49,7 @@ Set by every look on `[data-look="<id>"]`, with a second block for `[data-mode="
 | `--st-acc` | `bg-acc`, `text-acc` | The look's accent |
 | `--st-ink` | `text-ink` | Text on top of the accent |
 | `--st-surf`, `--st-line` | `bg-surface`, `border-line` | A panel and its border |
+| `--st-card`, `--st-card-shadow` | `bg-card`, `shadow-card` | A flat list card, and its whole shadow (none in dark, a lift in light) |
 | `--st-chip` | `bg-chip` | The fill of a quiet pill or chip |
 | `--st-mini`, `--st-mini-shadow` | `bg-mini`, `shadow-mini` | The mini player bar and its whole shadow (offset, blur and colour) |
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |
