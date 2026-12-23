@@ -1,0 +1,46 @@
+name: Image tests
+
+# Fast checks of the Yocto layer in image/: its scripts run against fake file
+# trees, and its recipes, units and docs are read. See image/README.md, Tests.
+#
+# There is no Yocto build here on purpose. Without the local cache it takes
+# hours and more disk than a runner has, and it would download and run
+# third-party binaries. The images are built, and then checked with
+# image/tests/check_built_images.py, on the owner's PC.
+on:
+  pull_request:
+    paths:
+      - 'image/**'
+      - '.github/workflows/image-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'image/**'
+      - '.github/workflows/image-tests.yml'
+
+# Only the repository contents are read, as in ci.yml.
+permissions:
+  contents: read
+
+# A new commit cancels the older run of the same pull request. Runs on main have
+# no pull request number, so each gets its own group and finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Image layer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The runner's own Python, shellcheck, systemd-analyze and yq: nothing is
+      # installed. The variable turns "tool missing, test skipped" into a
+      # failure, so a check cannot silently stop running.
+      - name: Test
+        env:
+          IMAGE_TESTS_REQUIRE_TOOLS: 1
+        run: python3 -W error -m unittest discover -v -s image/tests

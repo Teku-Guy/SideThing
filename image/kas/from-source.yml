@@ -1,0 +1,15 @@
+# Build without the board layer's public binary caches: no prebuilt shared
+# state from its mirror and no remote hash-equivalence server. Much slower.
+# These blocks replace the ones of the same name in yocto-superbird's
+# kas/base.yml; keep the names, or the upstream settings win.
+# Start from an empty build folder: shared state already downloaded into
+# build/sstate-cache is still used otherwise.
+header:
+  version: 18
+
+local_conf_header:
+  cache-bridgething: |
+    SSTATE_MIRRORS = ""
+  hashequiv: |
+    BB_SIGNATURE_HANDLER = "OEEquivHash"
+    BB_HASHSERVE = "auto"

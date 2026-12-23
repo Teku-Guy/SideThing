@@ -1,0 +1,74 @@
+#!/bin/sh
+# Finish the USB gadget when ADB is switched off.
+#
+# superbird-usb-gadget has already built the gadget in configfs with two
+# functions, ncm.usb0 and ffs.adb, linked into config c.1, and has left it
+# unbound: a FunctionFS function cannot be bound until its daemon has opened
+# it, and adbd's unit normally does the bind once it has. With ADB off no
+# daemon will, so take the ADB function out and bind what is left (the
+# network link) to the USB controller.
+#
+# The names c.1, ffs.adb and /dev/usb-ffs/adb are the board layer's. If it
+# renames them this script fails and the unit gives up after a few tries;
+# image/README.md says what that means on each image.
+set -eu
+
+# Only image/tests sets this, to a temp directory. On the device it is unset,
+# so every path below starts at /.
+root=${SIDETHING_USB_NCM_ROOT:-}
+
+gadget=$root/sys/kernel/config/usb_gadget/@GADGET@
+adb_function=$gadget/functions/ffs.adb
+adb_link=$gadget/configs/c.1/ffs.adb
+adb_ffs=$root/dev/usb-ffs/adb
+
+log() {
+    echo "sidething-usb-ncm: $*"
+}
+
+if ! [ -d "$gadget" ]; then
+    log "no gadget at $gadget" >&2
+    exit 1
+fi
+
+bound=
+IFS= read -r bound < "$gadget/UDC" || true
+if [ -n "$bound" ]; then
+    # Bound with ADB still in it means adbd did the bind, so this is not the
+    # network-only link this script is for. Say so and fail, but leave the
+    # gadget alone: unbinding would cut a link that may be the only way in.
+    if [ -L "$adb_link" ]; then
+        log "gadget is bound to $bound with the ADB function still in it" >&2
+        exit 1
+    fi
+    log "gadget is already bound to $bound"
+    exit 0
+fi
+
+# Each step is skipped if an earlier run already did it, so a restart after
+# a failed bind starts cleanly.
+if mountpoint -q "$adb_ffs"; then
+    umount "$adb_ffs"
+fi
+if [ -L "$adb_link" ]; then
+    rm "$adb_link"
+fi
+if [ -d "$adb_function" ]; then
+    rmdir "$adb_function"
+fi
+
+# The Car Thing has one USB device controller: take the first one there is.
+controller=
+for path in "$root"/sys/class/udc/*; do
+    if [ -e "$path" ]; then
+        controller=${path##*/}
+        break
+    fi
+done
+if [ -z "$controller" ]; then
+    log "no USB device controller" >&2
+    exit 1
+fi
+
+printf '%s' "$controller" > "$gadget/UDC"
+log "bound $controller with the network function only"
