@@ -33,6 +33,13 @@
     linear-gradient(140deg, #5a2be0, #0f7f8f);
   --st-art-shadow: 0 24px 60px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.3);
   --st-play-shadow: 0 8px 28px rgb(255 255 255 / 0.25);
+  /* Pomodoro: the ring around the time. The track under the sweep, and the two ends of the
+     sweep's gradient, which are the same colour in light mode, where the sweep is flat purple. */
+  --st-ring-track: rgb(255 255 255 / 0.12);
+  --st-ring-sweep-a: #fff;
+  --st-ring-sweep-b: #b9a4ff;
+  /* The edge of a round control button next to the play button. Its fill is --st-chip. */
+  --st-control-line: rgb(255 255 255 / 0.12);
   /* The three lights of the sky, and how strongly the first two show. */
   --st-blob-1: #6a3cff;
   --st-blob-2: #12b3a6;
@@ -73,5 +80,11 @@
   /* Over a pale sky the cover lifts on a light shadow and its top edge takes the ink. */
   --st-art-shadow: 0 24px 60px rgb(255 255 255 / 0.5), inset 0 1px 0 rgb(22 22 26 / 0.3);
   --st-play-shadow: 0 8px 24px rgb(59 42 140 / 0.3);
+  /* Over a pale sky the ring is a flat purple sweep on a dark track, and the round controls take
+     a white edge. */
+  --st-ring-track: rgb(0 0 0 / 0.1);
+  --st-ring-sweep-a: #5b3fd6;
+  --st-ring-sweep-b: #5b3fd6;
+  --st-control-line: rgb(255 255 255 / 0.95);
   --st-blob-opacity: 0.5;
 }

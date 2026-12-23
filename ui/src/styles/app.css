@@ -74,6 +74,7 @@
   --color-frost: var(--st-frost);
   --color-frost-line: var(--st-frost-line);
   --color-glass-line: var(--st-glass-line);
+  --color-control-line: var(--st-control-line);
   --shadow-glass: var(--st-glass-shadow);
   --shadow-art: var(--st-art-shadow);
   --shadow-play: var(--st-play-shadow);
