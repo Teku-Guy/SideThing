@@ -106,6 +106,7 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-blob-1` to `--st-blob-3` | `bg-blob-1` … | Aurora: the three blurred lights behind every screen, drawn by its `Backdrop`; a look may set them per screen |
 | `--st-run`, `--st-run-ink` | `bg-run`, `text-run-ink` | Aurora's Stats: the chip saying an engine is running, and its ink. Both stay the same colour in light mode |
 | `--st-gauge-1a` to `--st-gauge-4b` | none: Aurora's Stats applies them | Aurora's Stats: the two ends of each of the four gauge arcs, in gauge order; the track under them is `--st-ring-track` |
+| `--st-blobi-shadow` | `shadow-blobi` | Aurora's Deck: the whole shadow of a tile's gradient square (a light top edge and a lift, which turns pale in light mode) |
 | `--st-frost`, `--st-frost-line` | `bg-frost`, `border-frost-line` | Canvas: a frosted panel over the picture and its edge. Pair with `backdrop-blur-[20px]` |
 | `--st-spark`, `--st-hot-bar` | `bg-spark`, `text-spark`, `bg-hot-bar` | Canvas's Stats: the mint of its wide sparkline and of a running engine's dot, and the bar of a reading that has run hot. Both stay the same colour in light mode |
 | `--st-title-shadow` | `text-shadow-title` | Canvas: the whole text-shadow glow under Now playing's big title |
