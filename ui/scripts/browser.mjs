@@ -103,7 +103,7 @@ export async function shoot(page, url, { settleMs = 700, before } = {}) {
   }
   await sleep(settleMs);
   // An expression to run in the page just before the picture, such as stopping a clock.
-  if (before) await page.send("Runtime.evaluate", { expression: before });
+  if (before) await evaluate(page, before);
   const { data } = await page.send("Page.captureScreenshot", { format: "png" });
   return Buffer.from(data, "base64");
 }
