@@ -1,5 +1,6 @@
 import { ProgressBar } from "../../components/ProgressBar";
 import type { Engine, Media, Stats as StatsData } from "../../data/types";
+import type { Actions } from "../../state/actions";
 
 /** A reading that is missing or not a number reads as 0, so the screen never prints NaN. */
 function reading(value: number | undefined): number {
@@ -91,7 +92,7 @@ function EngineLine({ engine }: { engine: Engine }) {
  * Mono's Stats screen: four readings in a row, then the engines under a hairline.
  * The row of readings sits between two spacers, as the slice has it, so it holds the middle.
  */
-export function Stats({ stats, media: _media }: { stats: StatsData; media: Media }) {
+export function Stats({ stats, media: _media, actions: _actions }: { stats: StatsData; media: Media; actions: Actions }) {
   // The screen has room for four columns and two engines. More than that is a layout that does
   // not exist yet, so the extra ones are left off rather than run past the edge of the screen.
   const gpus = (Array.isArray(stats.gpus) ? stats.gpus : []).slice(0, 2);
