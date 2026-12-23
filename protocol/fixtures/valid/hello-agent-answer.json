@@ -1,0 +1,15 @@
+{
+  "v": 0,
+  "type": "hello",
+  "id": "a4",
+  "ts": 1766140000128,
+  "from": "agent:desktop",
+  "re": "a3",
+  "payload": {
+    "role": "agent",
+    "rig": "desktop",
+    "version": "0.1.0",
+    "time_ms": 1766140000128,
+    "utc_offset_min": -480
+  }
+}

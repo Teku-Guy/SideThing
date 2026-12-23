@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "auth.challenge",
+  "id": "c3",
+  "ts": 1766140000156,
+  "from": "agent:desktop",
+  "payload": {
+    "nonce": "a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9"
+  }
+}

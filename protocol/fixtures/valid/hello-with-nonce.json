@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "hello",
+  "id": "a3",
+  "ts": 1766140000125,
+  "from": "device",
+  "payload": {
+    "role": "core",
+    "version": "0.1.0",
+    "nonce": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
+  }
+}

@@ -1,8 +1,13 @@
 //! The `type` values and the payload shape PROTOCOL.md gives each of them.
 
+use std::fmt;
+use std::hint::black_box;
+
+use hmac::{Hmac, Mac};
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
+use sha2::Sha256;
 
 use crate::error::ProtocolError;
 
@@ -82,6 +87,14 @@ pub enum MessageType {
     PomodoroCommand,
     /// `power.command`
     PowerCommand,
+    /// `auth.challenge`
+    AuthChallenge,
+    /// `auth.proof`
+    AuthProof,
+    /// `pair.offer`
+    PairOffer,
+    /// `pair.answer`
+    PairAnswer,
     /// `error`
     Error,
     /// A `type` this build does not speak, name kept verbatim. PROTOCOL.md says
@@ -114,13 +127,17 @@ impl MessageType {
             Self::PomodoroState => "pomodoro.state",
             Self::PomodoroCommand => "pomodoro.command",
             Self::PowerCommand => "power.command",
+            Self::AuthChallenge => "auth.challenge",
+            Self::AuthProof => "auth.proof",
+            Self::PairOffer => "pair.offer",
+            Self::PairAnswer => "pair.answer",
             Self::Error => "error",
             Self::Unknown(_) => "",
         }
     }
 
     /// Every type v1 uses, in the order of the table in PROTOCOL.md.
-    pub fn known() -> [Self; 13] {
+    pub fn known() -> [Self; 17] {
         [
             Self::Hello,
             Self::InputEvent,
@@ -134,6 +151,10 @@ impl MessageType {
             Self::PomodoroState,
             Self::PomodoroCommand,
             Self::PowerCommand,
+            Self::AuthChallenge,
+            Self::AuthProof,
+            Self::PairOffer,
+            Self::PairAnswer,
             Self::Error,
         ]
     }
@@ -154,6 +175,10 @@ impl MessageType {
             "pomodoro.state" => Self::PomodoroState,
             "pomodoro.command" => Self::PomodoroCommand,
             "power.command" => Self::PowerCommand,
+            "auth.challenge" => Self::AuthChallenge,
+            "auth.proof" => Self::AuthProof,
+            "pair.offer" => Self::PairOffer,
+            "pair.answer" => Self::PairAnswer,
             "error" => Self::Error,
             other => Self::Unknown(other.to_string()),
         }
@@ -247,7 +272,142 @@ pub enum PowerCommandKind {
     Wake,
 }
 
-/// `hello` payload: the first frame on a link.
+/// Whether this is 32 bytes written as 64 lowercase hex characters, the one
+/// form tokens, nonces and proofs take on the wire.
+fn is_hex256(text: &str) -> bool {
+    let hex = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+    text.len() == 64 && text.bytes().all(hex)
+}
+
+/// Every byte is looked at, so the time says nothing about where two differ.
+fn same_bytes(ours: &str, theirs: &str) -> bool {
+    let (ours, theirs) = (ours.as_bytes(), theirs.as_bytes());
+    if ours.len() != theirs.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (a, b) in ours.iter().zip(theirs) {
+        difference |= black_box(a ^ b);
+    }
+    black_box(difference) == 0
+}
+
+/// A value that is always 64 lowercase hex characters. Anything else is
+/// refused when it is made and when it is read from a frame, and the refusal
+/// never repeats the value.
+macro_rules! hex256 {
+    ($(#[$about:meta])* $name:ident, $shown:expr) => {
+        $(#[$about])*
+        #[derive(Clone)]
+        pub struct $name(String);
+
+        impl $name {
+            /// None unless `text` is 64 lowercase hex characters.
+            pub fn new(text: impl Into<String>) -> Option<Self> {
+                let text = text.into();
+                is_hex256(&text).then_some(Self(text))
+            }
+
+            /// Written as lowercase hex.
+            pub fn from_bytes(bytes: &[u8; 32]) -> Self {
+                Self(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+            }
+        }
+
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool {
+                same_bytes(&self.0, &other.0)
+            }
+        }
+
+        impl Eq for $name {}
+
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let shown: fn(&str) -> &str = $shown;
+                write!(f, "{}({})", stringify!($name), shown(&self.0))
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(&self.0)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+                let text = String::deserialize(from)?;
+                Self::new(text).ok_or_else(|| {
+                    D::Error::custom("expected 64 lowercase hex characters")
+                })
+            }
+        }
+    };
+}
+
+hex256!(
+    /// The secret a device core and an agent share once they are paired.
+    ///
+    /// It is never shown: `{:?}` prints `Token(..)`, so a payload that holds
+    /// one can go to a log. It crosses a link once, in `pair.offer`. After
+    /// that each side proves it has it with [`proof`].
+    Token,
+    |_| ".."
+);
+
+hex256!(
+    /// 32 random bytes one side makes up for one link, so that a proof for
+    /// this link is worth nothing on another. Not a secret.
+    Nonce,
+    |text| text
+);
+
+hex256!(
+    /// What [`proof`] gives. `==` looks at every byte.
+    Proof,
+    |_| ".."
+);
+
+impl Token {
+    /// The secret itself, for `pair.offer` and the local config. Never log it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Nonce {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Which side a proof speaks for. The two never give the same proof, so one
+/// side's cannot be sent back to it as the other's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prover {
+    Agent,
+    Core,
+}
+
+/// Proof of holding the token, for one link: HMAC-SHA256 with the token's 64
+/// characters as the key, over `sidething-v0 <agent|core> <core nonce> <agent
+/// nonce>`, written as lowercase hex. PROTOCOL.md has a worked example.
+pub fn proof(token: &Token, prover: Prover, core_nonce: &Nonce, agent_nonce: &Nonce) -> Proof {
+    let side = match prover {
+        Prover::Agent => "agent",
+        Prover::Core => "core",
+    };
+    let message = format!("sidething-v0 {side} {} {}", core_nonce.0, agent_nonce.0);
+    // HMAC takes a key of any length, so this cannot fail.
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(token.0.as_bytes()).expect("HMAC takes a key of any length");
+    mac.update(message.as_bytes());
+    let bytes: [u8; 32] = mac.finalize().into_bytes().into();
+    Proof::from_bytes(&bytes)
+}
+
+/// `hello` payload: the first frame on a link, and the server's answer to it.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct HelloPayload {
     pub role: String,
@@ -258,6 +418,27 @@ pub struct HelloPayload {
     )]
     pub rig: Option<String>,
     pub version: String,
+    /// From a device core: its nonce for this link.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub nonce: Option<Nonce>,
+    /// In an agent's answer: the PC's clock, in Unix milliseconds.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_ms: Option<u64>,
+    /// In an agent's answer: minutes the PC's local time is ahead of UTC.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub utc_offset_min: Option<i32>,
 }
 
 /// `input.event` payload: one dial or button move.
@@ -488,6 +669,32 @@ pub struct PowerCommandPayload {
     pub command: PowerCommandKind,
 }
 
+/// `auth.challenge` payload: the agent's nonce, and its proof of the token.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AuthChallengePayload {
+    pub nonce: Nonce,
+    pub proof: Proof,
+}
+
+/// `auth.proof` payload: the device core's proof of the token.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AuthProofPayload {
+    pub proof: Proof,
+}
+
+/// `pair.offer` payload: an agent with no token offers one to a device core.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PairOfferPayload {
+    pub rig: String,
+    pub token: Token,
+}
+
+/// `pair.answer` payload: whether the person at the device took the offer.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PairAnswerPayload {
+    pub accepted: bool,
+}
+
 /// `error` payload: something went wrong.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ErrorPayload {
@@ -516,6 +723,10 @@ pub enum Payload {
     PomodoroState(PomodoroStatePayload),
     PomodoroCommand(PomodoroCommandPayload),
     PowerCommand(PowerCommandPayload),
+    AuthChallenge(AuthChallengePayload),
+    AuthProof(AuthProofPayload),
+    PairOffer(PairOfferPayload),
+    PairAnswer(PairAnswerPayload),
     Error(ErrorPayload),
     /// A `type` this build does not know, kept as it arrived so it can be logged
     /// or relayed.
@@ -542,6 +753,10 @@ impl Payload {
             MessageType::PomodoroState => Self::PomodoroState(typed(&kind, value)?),
             MessageType::PomodoroCommand => Self::PomodoroCommand(typed(&kind, value)?),
             MessageType::PowerCommand => Self::PowerCommand(typed(&kind, value)?),
+            MessageType::AuthChallenge => Self::AuthChallenge(typed(&kind, value)?),
+            MessageType::AuthProof => Self::AuthProof(typed(&kind, value)?),
+            MessageType::PairOffer => Self::PairOffer(typed(&kind, value)?),
+            MessageType::PairAnswer => Self::PairAnswer(typed(&kind, value)?),
             MessageType::Error => Self::Error(typed(&kind, value)?),
             MessageType::Unknown(name) => Self::Unknown { name, value },
         })
@@ -562,6 +777,10 @@ impl Payload {
             Self::PomodoroState(_) => MessageType::PomodoroState,
             Self::PomodoroCommand(_) => MessageType::PomodoroCommand,
             Self::PowerCommand(_) => MessageType::PowerCommand,
+            Self::AuthChallenge(_) => MessageType::AuthChallenge,
+            Self::AuthProof(_) => MessageType::AuthProof,
+            Self::PairOffer(_) => MessageType::PairOffer,
+            Self::PairAnswer(_) => MessageType::PairAnswer,
             Self::Error(_) => MessageType::Error,
             Self::Unknown { name, .. } => MessageType::Unknown(name.clone()),
         }
@@ -583,6 +802,10 @@ impl Payload {
             Self::PomodoroState(_) => MessageType::PomodoroState.wire_name(),
             Self::PomodoroCommand(_) => MessageType::PomodoroCommand.wire_name(),
             Self::PowerCommand(_) => MessageType::PowerCommand.wire_name(),
+            Self::AuthChallenge(_) => MessageType::AuthChallenge.wire_name(),
+            Self::AuthProof(_) => MessageType::AuthProof.wire_name(),
+            Self::PairOffer(_) => MessageType::PairOffer.wire_name(),
+            Self::PairAnswer(_) => MessageType::PairAnswer.wire_name(),
             Self::Error(_) => MessageType::Error.wire_name(),
         }
     }
@@ -629,6 +852,10 @@ impl Payload {
             | Self::PomodoroState(_)
             | Self::PomodoroCommand(_)
             | Self::PowerCommand(_)
+            | Self::AuthChallenge(_)
+            | Self::AuthProof(_)
+            | Self::PairOffer(_)
+            | Self::PairAnswer(_)
             | Self::Error(_)
             | Self::Unknown { .. } => Ok(()),
         }
@@ -658,6 +885,10 @@ impl Serialize for Payload {
             Self::PomodoroState(payload) => payload.serialize(serializer),
             Self::PomodoroCommand(payload) => payload.serialize(serializer),
             Self::PowerCommand(payload) => payload.serialize(serializer),
+            Self::AuthChallenge(payload) => payload.serialize(serializer),
+            Self::AuthProof(payload) => payload.serialize(serializer),
+            Self::PairOffer(payload) => payload.serialize(serializer),
+            Self::PairAnswer(payload) => payload.serialize(serializer),
             Self::Error(payload) => payload.serialize(serializer),
             Self::Unknown { value, .. } => value.serialize(serializer),
         }

@@ -9,23 +9,33 @@ Reads and writes Side Thing protocol v0 in Rust, for the device core and the age
 - The envelope, and the rule that it has no other top-level fields.
 - The payload of every v1 message type and its named values.
 - `Envelope::new`, `encode` and `decode`, and the errors they return.
+- `Token`, `Nonce` and `Proof`: 64 lowercase hex characters each, refused otherwise when
+  made or read. `{:?}` never shows a token or a proof, and `==` looks at every byte so the
+  time a comparison takes says nothing about them.
+- `proof`, the one HMAC both sides of the agent link must compute alike.
 
 ## Must not
 
 - Open a socket, start a thread, keep time or touch a file.
 - Decide what a message does. It only says whether a frame is valid and what it holds.
 - Add a message type, field or value before `PROTOCOL.md` has it.
-- Take a third dependency.
+- Take a dependency beyond the four below.
 
 ## Dependencies
 
 - `serde` (with `derive`) maps the payload structs to JSON.
 - `serde_json` is the wire format, and its `Value` holds the payload of an unknown type.
+- `hmac` and `sha2` (RustCrypto, no default features) compute `proof`. The standard
+  library has no SHA-256, and a proof written twice, once per side, is a proof that can
+  differ. They are 0.12 and 0.10, the line that shares `digest` 0.10 with the `sha1` the WebSocket
+  handshake already brings into both programs.
 
 ## Rules for callers
 
 - **Type and version** are not fields of `Envelope`. The payload decides the type, and
   `encode` writes version 0.
+- **Token:** it goes on the wire only in `pair.offer`. Prove it with `proof`, compare proofs
+  with `==`, and never put `expose()` in a log.
 - **Unknown type:** decodes to `Payload::Unknown`. Log it and ignore it. `notify` and
   `companion.mood` are v2, so they land here.
 - **Unknown field:** ignored inside a payload, refused at the top level.

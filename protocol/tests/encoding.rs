@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use sidething_protocol::{
-    ActionResultPayload, ActionRunPayload, CpuStats, DeckLayoutPayload, DeckPage, DeckTile,
-    EngineKind, EngineStatusPayload, Envelope, ErrorKind, GpuStats, HelloPayload, InputAction,
-    InputEventPayload, MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload,
-    MessageType, Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase,
-    PomodoroStatePayload, PowerCommandKind, PowerCommandPayload, RamStats, Source,
-    StatsSnapshotPayload,
+    ActionResultPayload, ActionRunPayload, AuthChallengePayload, AuthProofPayload, CpuStats,
+    DeckLayoutPayload, DeckPage, DeckTile, EngineKind, EngineStatusPayload, Envelope, ErrorKind,
+    GpuStats, HelloPayload, InputAction, InputEventPayload, MediaCommandKind, MediaCommandPayload,
+    MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload, PairOfferPayload,
+    Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload,
+    PowerCommandKind, PowerCommandPayload, Proof, RamStats, Source, StatsSnapshotPayload, Token,
 };
 
 const VALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/valid");
@@ -33,6 +33,9 @@ fn sample(kind: &MessageType) -> Payload {
             role: "core".to_string(),
             rig: None,
             version: "0.1.0".to_string(),
+            nonce: Some(Nonce::new("c0".repeat(32)).unwrap()),
+            time_ms: None,
+            utc_offset_min: Some(-480),
         }),
         MessageType::InputEvent => Payload::InputEvent(InputEventPayload {
             control: sidething_protocol::Control::Dial,
@@ -100,6 +103,18 @@ fn sample(kind: &MessageType) -> Payload {
             target_rig: "desktop".to_string(),
             command: PowerCommandKind::Wake,
         }),
+        MessageType::AuthChallenge => Payload::AuthChallenge(AuthChallengePayload {
+            nonce: Nonce::new("a9".repeat(32)).unwrap(),
+            proof: Proof::new("5e".repeat(32)).unwrap(),
+        }),
+        MessageType::AuthProof => Payload::AuthProof(AuthProofPayload {
+            proof: Proof::new("5e".repeat(32)).unwrap(),
+        }),
+        MessageType::PairOffer => Payload::PairOffer(PairOfferPayload {
+            rig: "desktop".to_string(),
+            token: Token::new("0123456789abcdef".repeat(4)).unwrap(),
+        }),
+        MessageType::PairAnswer => Payload::PairAnswer(PairAnswerPayload { accepted: true }),
         MessageType::Error => Payload::Error(sidething_protocol::ErrorPayload {
             code: "bad_frame".to_string(),
             message: "Example frame rejected".to_string(),

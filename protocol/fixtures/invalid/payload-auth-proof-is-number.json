@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "auth.proof",
+  "id": "c4",
+  "ts": 1766140000157,
+  "from": "device",
+  "payload": {
+    "proof": 7
+  }
+}

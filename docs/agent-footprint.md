@@ -20,7 +20,9 @@ $share = ($p.TotalProcessorTime.TotalSeconds - $cpu) / $clock.Elapsed.TotalSecon
 Stop-Process -Id $p.Id
 ```
 
-"Memory" is the working set: the physical memory Windows has given the agent. Nothing polls the agent until the server in #34 exists, so measure again then, while it is polled.
+"Memory" is the working set: the physical memory Windows has given the agent.
+
+Since #34 the agent serves its WebSocket when its config names an address. To measure it serving, put `listen = "127.0.0.1:<port>"` under `[agent]` in a scratch config, set `$env:SIDETHING_CONFIG` to that file before `Start-Process`, and open a link to `/ws` inside the loop. It sends no stats yet, so until the pollers exist "polled" means this: a config with a token, one client that proves it and holds its link open (answering the agent's pings), and the same client logging in on a new link once a second. The rows from #34 say which of the two they measured; the client was a throwaway program and is not in the repo.
 
 ## If a change goes over
 
@@ -35,3 +37,9 @@ merged until these are written down under the table:
 | Date | Change | Host | Memory | CPU (one core) | Over? |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-19 | Agent that opens its log and waits, started directly — not polled yet, no server | desktop | 6.4 MB | 0.00% | No |
+| 2026-12-21 | WebSocket server with token check and pairing (#34), listening on loopback, one new unpaired link opened every second | desktop | 7.9 MB | 0.07% | No |
+| 2026-12-21 | Pairing only while opened on the PC, HMAC-SHA256 proofs both ways, link caps and keepalive (#34), same measurement as the row above | desktop | 8.0 MB | 0.07% | No |
+| 2026-12-21 | Same build line after the security and spec reviews (#34): paired, one trusted link held open, plus one full login (hello, challenge, proof, hello) on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.33% | No |
+| 2026-12-22 | After the pre-merge reviews (#34): OS file lock, shared store reads, a ping every 15 s. Paired, one trusted link held open, plus one full login on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.34% | No |
+| 2026-12-22 | Third review round (#34), measured on the tree of the commit that adds this row (its parent is `ee610bc`): reads of the config under a shared lock, deadlines on the store. Paired, one trusted link held open, plus one full login on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.36% | No |
+| 2026-12-22 | Fifth review round (#34), measured on the tree of the commit that adds this row (its parent is `6aab03d`): looks at the store run beside the socket, writes ask whether they are still wanted. Paired, one trusted link held open, plus one full login on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.33% | No |

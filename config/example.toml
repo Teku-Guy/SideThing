@@ -4,6 +4,25 @@
 wake_word = "side"
 screen_off_after_min = 10
 
+# The PC agent reads only this table. It looks in the file SIDETHING_CONFIG names,
+# or else in %LOCALAPPDATA%\side-agent\local.toml. If you keep it inside a git
+# work tree, make sure git ignores it: the pairing token is written into it.
+[agent]
+# The <rig> in agent:<rig>. Wins over the SIDETHING_RIG variable; "desktop" if neither is set.
+rig = "desktop"
+# This PC's own address on the USB link to the Car Thing, and the port.
+# 0.0.0.0 and [::] are refused. Without this line the agent serves nothing.
+# Unless this is a loopback address, links from this PC itself are dropped, so
+# to try the agent by hand from the same PC use 127.0.0.1:<port>.
+# Changing rig or listen needs the agent restarted.
+listen = "<desktop-usb-ip>:7420"
+# token = "..."   # Written by the agent when the Car Thing has paired. Never type
+#                 # one in. To pair: run `side-agent-setup.exe pair`, then accept on
+#                 # the Car Thing within 2 minutes. To unpair: `side-agent-setup.exe
+#                 # unpair`, or delete the line. Pairing and unpairing need no
+#                 # restart: no new login succeeds, and an open link is closed within
+#                 # about 15 seconds (agent/SPEC.md has the exact rule).
+
 [[rigs]]
 name = "desktop"
 host = "<desktop-usb-ip>"   # USB link address
