@@ -23,13 +23,16 @@ const proto = pathToFileURL(join(root, "prototype.html")).href;
 const out = join(root, look);
 mkdirSync(out, { recursive: true });
 
+// The prototype's track position and timer tick every second. Stop them and put them back to
+// their starting values, so a picture never depends on how long the page took to load.
+const FREEZE = `for (let id = 1; id < 1000; id++) clearInterval(id); pos = 108; left = 37 * 60 + 42; paint();`;
 const page = await openPage();
 const css = new Set();
 try {
   for (const [screen, protoScreen] of Object.entries(PROTO_SCREEN)) {
     for (const mode of MODES) {
       const url = `${proto}?v=${letter}&s=${protoScreen}${mode === "light" ? "&mode=light" : ""}`;
-      writeFileSync(join(out, `${screen}-${mode}.png`), await shoot(page, url));
+      writeFileSync(join(out, `${screen}-${mode}.png`), await shoot(page, url, { before: FREEZE }));
       // Where every piece of text sits in the prototype, for compare.mjs to measure against.
       const texts = await evaluate(page, textsOf(".st"));
       writeFileSync(join(out, `${screen}-${mode}.texts.json`), JSON.stringify(texts, null, 1) + "\n");
