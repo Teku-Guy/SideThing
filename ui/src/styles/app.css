@@ -4,6 +4,7 @@
 @import "../looks/vinyl/tokens.css";
 @import "../looks/bento/tokens.css";
 @import "../looks/canvas/tokens.css";
+@import "../looks/aurora/tokens.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.
@@ -72,6 +73,15 @@
   --color-ok: var(--st-ok);
   --color-frost: var(--st-frost);
   --color-frost-line: var(--st-frost-line);
+  --color-glass-line: var(--st-glass-line);
+  --shadow-glass: var(--st-glass-shadow);
+  --color-tabs-line: var(--st-tabs-line);
+  --shadow-tabs: var(--st-tabs-shadow);
+  --color-tab-on: var(--st-tab-on);
+  --shadow-tab-on: var(--st-tab-on-shadow);
+  --color-blob-1: var(--st-blob-1);
+  --color-blob-2: var(--st-blob-2);
+  --color-blob-3: var(--st-blob-3);
   --color-spark: var(--st-spark);
   --color-hot-bar: var(--st-hot-bar);
   --color-idle: var(--st-idle);

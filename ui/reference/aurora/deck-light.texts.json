@@ -1,0 +1,226 @@
+[
+ {
+  "text": "Now playing",
+  "x": 72,
+  "y": 18,
+  "w": 86,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   23,
+   23,
+   26,
+   0.62
+  ],
+  "cut": false
+ },
+ {
+  "text": "Pomodoro",
+  "x": 268,
+  "y": 18,
+  "w": 74,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   23,
+   23,
+   26,
+   0.62
+  ],
+  "cut": false
+ },
+ {
+  "text": "Stats",
+  "x": 476,
+  "y": 18,
+  "w": 39,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   23,
+   23,
+   26,
+   0.62
+  ],
+  "cut": false
+ },
+ {
+  "text": "Deck",
+  "x": 667,
+  "y": 18,
+  "w": 36,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Mute Discord",
+  "x": 65,
+  "y": 183,
+  "w": 102,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Record",
+  "x": 278,
+  "y": 183,
+  "w": 55,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Terminal",
+  "x": 461,
+  "y": 183,
+  "w": 67,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Basalt",
+  "x": 659,
+  "y": 183,
+  "w": 49,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Screenshot",
+  "x": 71,
+  "y": 379,
+  "w": 90,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Lock PC",
+  "x": 275,
+  "y": 379,
+  "w": 61,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Sleep",
+  "x": 473,
+  "y": 370,
+  "w": 44,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Hold to run",
+  "x": 459,
+  "y": 392,
+  "w": 72,
+  "h": 19,
+  "size": "14px",
+  "weight": "500",
+  "color": [
+   22,
+   22,
+   27,
+   0.6
+  ],
+  "cut": false
+ },
+ {
+  "text": "Shut down",
+  "x": 642,
+  "y": 370,
+  "w": 83,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Hold to run",
+  "x": 648,
+  "y": 392,
+  "w": 72,
+  "h": 19,
+  "size": "14px",
+  "weight": "500",
+  "color": [
+   22,
+   22,
+   27,
+   0.6
+  ],
+  "cut": false
+ }
+]

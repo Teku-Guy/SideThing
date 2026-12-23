@@ -3,6 +3,7 @@ import type { Deck, Media, Pomodoro, Stats } from "../data/types";
 import type { ScreenId } from "../settings";
 import type { Actions } from "../state/actions";
 import type { LookId } from "./ids";
+import * as aurora from "./aurora";
 import * as bento from "./bento";
 import * as canvas from "./canvas";
 import * as greenRoom from "./green-room";
@@ -28,6 +29,8 @@ export interface ScreenProps {
 }
 
 export interface LookParts {
+  /** Optional: something the look draws behind every screen, under the tabs and the content. */
+  Backdrop?: ComponentType;
   Tabs: ComponentType<{ current: ScreenId; onPick: (screen: ScreenId) => void }>;
   NowPlaying: ComponentType<ScreenProps>;
   Pomodoro: ComponentType<ScreenProps>;
@@ -42,4 +45,5 @@ export const LOOK_PARTS: Record<LookId, LookParts> = {
   vinyl,
   bento,
   canvas,
+  aurora,
 };

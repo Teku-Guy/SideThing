@@ -77,10 +77,11 @@ export function App() {
     },
   });
 
-  const { Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+  const { Backdrop, Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
 
   return (
     <Stage settings={settings}>
+      {Backdrop && <Backdrop />}
       <Tabs current={settings.screen} onPick={show} />
       <main className="relative">
         {settings.screen === "now" && <NowPlaying {...data} actions={actions} />}
