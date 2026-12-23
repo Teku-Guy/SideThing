@@ -28,6 +28,8 @@
   --color-surface: var(--st-surf);
   --color-line: var(--st-line);
   --color-chip: var(--st-chip);
+  --color-mini: var(--st-mini);
+  --color-mini-shadow: var(--st-mini-shadow);
   --color-sub: var(--st-sub);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
