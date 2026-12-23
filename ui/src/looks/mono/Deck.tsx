@@ -19,7 +19,7 @@ function Tile({ tile, index }: { tile: DeckTile; index: number }) {
     <button
       type="button"
       aria-label={label === "" ? fallback : undefined}
-      className={`flex min-w-0 flex-col items-center justify-center gap-3.5 ${edges} border-rule text-center text-[16px] font-medium text-soft`}
+      className={`flex min-w-0 flex-col items-center justify-center gap-3.5 px-2 ${edges} text-center transition-transform active:scale-95 text-[16px] font-medium text-soft`}
     >
       <Icon name={tile.icon} className="text-[32px] text-fg [stroke-width:1.4]" />
       <span className="block max-w-full">
