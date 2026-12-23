@@ -100,3 +100,37 @@ jobs:
       # The fake core has no dependencies, so there is nothing to install.
       - name: Test the fake core
         run: node --test tools/fake-core/server.test.js
+
+  ui-next:
+    # The new front end in ui/ (React, Vite, TypeScript, Tailwind). Type check,
+    # unit tests and a full build. Screenshot compares are not run here: they need
+    # a browser and are part of each ticket, not of CI.
+    name: New UI (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # npm ci installs exactly what package-lock.json names and runs no
+      # install scripts.
+      - name: Install the locked packages
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

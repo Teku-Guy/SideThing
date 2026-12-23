@@ -12,3 +12,6 @@ config/local.toml*
 *.log
 AGENTS.local.md
 CLAUDE.local.md
+
+# What the screenshot compare script writes.
+.compare/

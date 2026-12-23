@@ -1,0 +1,38 @@
+/* Green Room: near-black, one green accent, pill tabs. The first look and the fallback. */
+[data-look="green-room"] {
+  --st-fg: 255 255 255;
+  --st-bk: 18 18 18;
+  --st-acc: #1ed760;
+  --st-ink: #000;
+  --st-surf: #242424;
+  --st-line: rgb(255 255 255 / 0.1);
+  --st-chip: rgb(255 255 255 / 0.08);
+  --st-sub: #a7a7a7;
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-rad: 14px;
+  --st-font: "Figtree Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --st-wash: none;
+}
+
+[data-look="green-room"][data-mode="light"] {
+  --st-fg: 22 22 26;
+  --st-bk: 243 243 243;
+  --st-acc: #12a150;
+  --st-ink: #fff;
+  --st-surf: #fff;
+  --st-line: rgb(0 0 0 / 0.1);
+  --st-chip: rgb(0 0 0 / 0.06);
+  --st-sub: #5a5a5a;
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+}
+
+/* Now playing sits on a warm wash that runs behind the tabs too. */
+[data-look="green-room"][data-screen="now"] {
+  --st-wash: linear-gradient(180deg, #7a3d22 0, #3a2015 46%, #121212 96%);
+}
+
+[data-look="green-room"][data-mode="light"][data-screen="now"] {
+  --st-wash: linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
+}
