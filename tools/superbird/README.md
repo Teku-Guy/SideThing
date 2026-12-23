@@ -17,9 +17,10 @@ Helpers for running [superbird-tool](https://github.com/ThingLabsOSS/superbird-t
 
 ## raw_capture.py
 
-**Run once on a device, and it stopped (2026-12-22).** The handshake, `mmc read` and the 64-byte RAM reads worked and
-the 8 MiB it saved were correct; then one RAM read timed out ("The first real run, and what changed" below). The bulk
-RAM read, `--resume` and everything else added since were written from source and tested against a fake device only
+**Run twice on a device, and it stopped both times (2026-12-22 and 2026-12-23 UTC).** The handshake, `mmc read` and
+the 64-byte RAM reads worked and the bytes it saved were correct; both times a RAM read timed out after 8 to 10 MiB
+("The first real run" and "The second real run" below). The upload RAM read that is now the default, the bulk RAM
+read, `--resume` and everything else added since were written from source and tested against a fake device only
 (`tests/fake_device.py`) (guess). A person runs it; a coding agent never does.
 
 - **Owns:** copying the raw eMMC areas that `--dump_device` skips, in USB burn mode, into a new folder: the start of the
@@ -33,7 +34,7 @@ RAM read, `--resume` and everything else added since were written from source an
 
 ### What it can send
 
-Three commands, and nothing else:
+Four commands, and nothing else:
 
 | Command | Limits checked before sending |
 | --- | --- |
@@ -41,19 +42,55 @@ Three commands, and nothing else:
 | `amlmmc key` | only while the user area is selected |
 | `mmc read <address> <lba> <count>` | all three as `0x` hex; 1 to 4096 sectors; the read ends inside the selected hardware partition (the sizes you gave); the address is sector-aligned and the read stays inside the 2 MiB RAM buffer at `0x13000000`; a hardware partition was selected and the device confirmed it; a read that touches the key area (sectors 73760 to 74271) only after `amlmmc key` |
 | `mmc read 0x13000000 0x1000 0x1` or `mmc read 0x13000000 0x2000 0x1` with a boot partition selected | the one exception to "ends inside": the single sector just past the stated end of the boot partition (`0x1000` for 4096 sectors, `0x2000` for 8192), sent only to see the device refuse it |
+| `upload mem <address> normal <bytes>` | only with `--ram-read upload` (the default) and only from the function that reads RAM; both numbers as `0x` hex, written exactly as the script writes them; the address and the length are whole sectors, at least one, and stay inside the 2 MiB RAM buffer at `0x13000000` |
 
-And two USB requests that read RAM, only inside that RAM buffer. `UsbTransport._control()` is their allow-list: it
-sends these two and refuses every other request number.
+And three USB requests that read RAM, only inside that RAM buffer. `UsbTransport._control()` is their allow-list: it
+sends these three and refuses every other request number.
 
 | USB request | What it does in the vendor source (`usb_pcd.c`) | Used |
 | --- | --- | --- |
+| `0xc0`/`0x33`, "upload", always with wValue `0x1000`, wIndex 16 and 16 bytes asked for | answers 16 bytes: `0xefe8`, the length of the next piece of the upload that `upload mem` set up (at most 64 KiB), and 8 bytes that mean nothing; then sends that piece of RAM on the bulk IN endpoint `0x81`, read back 16 KiB at a time | by default (`--ram-read upload`) |
+| `0xc0`/`0x02`, "read memory" | answers with up to 64 bytes of RAM on the control endpoint (what pyamlboot's `readSimpleMemory` sends) | with `--ram-read control` |
 | `0x40`/`0x12`, "read large memory", with 16 bytes: address, length | sends that many bytes of RAM on the bulk IN endpoint `0x81`; whole sectors only, at most 64 KiB a request, read back 16 KiB at a time | with `--ram-read bulk` |
-| `0xc0`/`0x02`, "read memory" | answers with up to 64 bytes of RAM on the control endpoint (what pyamlboot's `readSimpleMemory` sends) | by default |
 
-Neither changes anything on the device. Request `0x11`, one number below, is the vendor program's "write large
-memory": the script has no code that sends it, and a test sends every request number the vendor program knows
-through `_control()` to show that only the two above get out. Commands still go through pyamlboot's `bulkCmd`
-(request `0x34`, answer read from `0x81`), as before. Nothing is written to an endpoint and nothing is retried.
+None of them changes the eMMC, or any RAM but the vendor program's own book-keeping. Request `0x11` is the vendor
+program's "write large memory" and `0x32` its "download": the script has no code that sends them, and a test sends
+every request number the vendor program knows through `_control()` to show that only the three above get out, the
+upload request in its one form only. Commands still go through pyamlboot's `bulkCmd` (request `0x34`, answer read
+from `0x81`), as before. Nothing is written to an endpoint and nothing is retried.
+
+**`upload mem` is superbird-tool's partition dump pointed at RAM.** superbird-tool's default dump sends
+`upload store <partition> normal <bytes>` and then request `0x33` and bulk reads until it has the partition
+(`superbird_device.py` at `da05fb49`, `_dump_partition_fast` and `_fast_read_to_file`). In the vendor source
+(spsgsb/uboot at `fd61b370`, under `drivers/usb/gadget/v2_burning/`) `mem` in place of `store` is handled by the same
+functions, with these differences:
+
+- `optimus_parse_download_cmd` (`v2_common/optimus_download.c`, lines 1088 to 1143) takes the word after `mem` as an
+  address (lines 1116 to 1128). `_parse_img_download_info` looks up no partition for `mem` (line 681).
+  `optimus_buf_manager_tplcmd_init` (`v2_common/optimus_buffer_manager.c`, lines 83 to 172) notes the address and
+  the length. Nothing is read and nothing is sent yet; the answer is `success`.
+- Request `0x33` (`v2_usb_tool/usb_pcd.c`, lines 534 to 541, and `optimus_buffer_manager.c`, lines 317 to 332) writes
+  `0xefe8` and the length of the next piece into the buffer that held the last command's answer and sends 16 bytes
+  of it. When that answer has gone out, `do_vendor_in_complete` (`usb_pcd.c`, lines 761 to 784) asks
+  `optimus_buf_manager_get_buf_for_bulk_transfer` (`optimus_buffer_manager.c`, lines 174 to 214) where the piece is,
+  which for `mem` is the address plus 64 KiB for every piece already sent, and starts sending it on bulk IN.
+- Where a partition dump reads the eMMC into its transfer buffer at that point, the `mem` case of
+  `optimus_storage_read` (`optimus_download.c`, lines 549 to 559) only compares two pointers. No eMMC command, no
+  copy.
+- When the piece has gone out, `do_bulk_complete` (`usb_pcd.c`, lines 925 to 927) counts it
+  (`optimus_buf_manager_report_transfer_complete`). For an upload that function writes nothing back: the slot number
+  it compares with stays 0 (`optimus_buffer_manager.c`, lines 147 to 150 and 228).
+- **There is no acknowledgement.** The device expects nothing from the PC after a piece: the `OK!!` reply in that
+  file belongs to `download` (request `0x32`), which goes the other way. So this script sends nothing but the command
+  and the `0x33` requests, and superbird-tool's dump sends nothing else either.
+- What it changes on the device: the vendor program's own variables (the upload's address, length and count, a
+  progress counter, the answer buffer), and lines on its serial console. Nothing in the 2 MiB buffer, nothing on the
+  eMMC.
+- `download mem <address> normal <bytes>` is the same command turned round: with it, request `0x32` writes what the
+  PC sends to that address. The allow-list matches the whole text, so `download`, `upload store` and every other
+  form are refused; the tests try them.
+
+Whether the device runs that source is a (guess), and reading RAM this way has not been run on a device.
 
 `amlmmc key` writes nothing to storage: it sets a flag in the vendor program's RAM that lets `mmc read` cross the key
 area.
@@ -79,7 +116,8 @@ The order, for a full capture (`--dry-run` prints it for your numbers without to
 mmc dev 1 0
 amlmmc key
 mmc read 0x13000000 <lba> <count>     for user-start.raw, reserved.raw, each gap file; at most 0x1000 sectors a time,
-                                      each followed by reading that RAM out
+                                      each followed by reading that RAM out: by default
+upload mem 0x13000000 normal <bytes>  and one request 0x33 and its bulk reads for every 64 KiB of it
 mmc read 0x13000000 0x1000 0x1        the sector just past a boot partition's end (0x2000 on a 4 MiB part):
                                       the user area has it, so this must succeed
 mmc dev 1 1
@@ -139,7 +177,8 @@ exceeds max") (guess, like all of that source).
   boot partition larger than stated stops it too (above). A wrong user-area size or `data` end is not detected if it
   is too small: the tail is then cut short or missing.
 - **Speed and waits are guesses.** See "How long it takes" below. It waits up to 5 s for each command's answer and
-  0.2 s after it, 5 s for each USB request and 10 s for each read from the bulk endpoint (guess).
+  0.2 s after it, 10 s for each upload request and each read from the bulk endpoint (superbird-tool's waits), and
+  5 s for each of the other two RAM-read requests (guess).
 
 ### The first real run, and what changed
 
@@ -160,7 +199,8 @@ Why that way of reading is fragile, as far as source shows:
 
 - The script read RAM with pyamlboot's `readSimpleMemory`: one control transfer for every 64 bytes
   (`pyamlboot/pyamlboot.py` at `d2857f43`, lines 109 to 123). A full capture of about 232 MiB is about 3.8 million of
-  them, each with a setup, a data and a status stage. The run got through about 142,000 before one failed.
+  them, each with a setup, a data and a status stage. The run got through about 160,000 before one failed (an
+  earlier version of this text said 142,000, which was wrong: 9.8 MiB is about 160,000 requests of 64 bytes).
 - `readSimpleMemory` passes no timeout, so pyusb used its default of 1000 ms (`usb/core.py`, `_DEFAULT_TIMEOUT`).
   `windows_fix.py` did not cover it: it replaces five functions of the handshake (`_writeLargeMemory`, `getBootAMLC`,
   `_writeAMLCData`, `writeAMLCData`, `bl2_boot`) and none of the memory reads. So these reads never had the waits the
@@ -175,7 +215,7 @@ Which of these it was on that day is not known (guess): a slow answer that a lon
 packet lost on the wire. The changes cover both as far as a script can:
 
 - **Every transfer has its own timeout**, 5 s for a request and 10 s for a bulk read, instead of pyusb's 1 s. The
-  default read is still 64 bytes a request on the control endpoint, the only RAM read proven on a device.
+  default read was then still 64 bytes a request on the control endpoint (no longer: the second run, below).
 - **RAM can be read over the bulk endpoint** with `--ram-read bulk`, the vendor program's "read large memory"
   request: 64 KiB a request, so about 3,700 requests for a full capture instead of 3.8 million. It is not the
   default, because it has never been seen working and a review of the vendor source says it should stall after its
@@ -185,6 +225,55 @@ packet lost on the wire. The changes cover both as far as a script can:
   session.
 - **Nothing is retried.** It could not help (below), and the script does not pretend it does.
 - **A capture can take several sessions** (`--resume`, below), so a session that dies costs one file, not the capture.
+
+### The second real run, and what changed
+
+On 2026-12-23 (UTC) the owner ran a full capture again on the same PC and hub, with the 5 s timeout and the 64-byte
+control read, then still the default. It read three 2 MiB chunks of `user-start.raw` and stopped inside the fourth,
+after about 7.6 MiB, about 125,000 requests and 17 to 20 seconds of reading RAM: `USBTimeoutError: [Errno 10060]
+Operation timed out`, reading RAM at `0x1319e0c0`. The closing `mmc dev 1 0` timed out too. The script failed closed
+again, and the bytes it had saved were correct.
+
+What the two runs show together:
+
+- **A longer wait does not help.** With 1 s the device was lost after about 160,000 requests and 22 seconds of RAM
+  reading, with 5 s after about 125,000 and 17 to 20 seconds. The device stops answering 64-byte control reads after
+  roughly 20 seconds or 125,000 to 160,000 of them, however long the PC waits.
+- **So the 64-byte read cannot finish a capture.** `user-start.raw` is 36 MiB and `reserved.raw` 64 MiB, each in one
+  session, and no session got past 10 MiB. `--resume` does not change that: it never builds a file from two
+  sessions.
+- **Why it stops is not known** (guess). "What a timeout does" below lists what was looked for in the vendor source
+  and not found. Two runs cannot tell a limit in time from a fault that hits one request in about 140,000.
+
+What was changed:
+
+- **RAM is read with the vendor program's upload by default** (`--ram-read upload`): `upload mem 0x13000000 normal
+  <bytes>` after each `mmc read`, then request `0x33` and bulk reads, 64 KiB a piece ("What it can send" has the
+  source reading). These are the requests of superbird-tool's default dump, with the same values and the same 10 s
+  waits, and that dump moved gigabytes over minutes on the owner's PC, device and hub, several times. A full
+  capture is then about 3,700 `0x33` requests and about 250 commands instead of 3.8 million control reads, and
+  (guess) takes a minute or two instead of nine.
+- **It is the same code path as that dump on the USB side, and not the same use of it** (all from source; none of it
+  run on a device, so guess):
+  - the same: the command parser, request `0x33`, the code that sends a piece on bulk IN and counts it;
+  - different: `mem` instead of `store`, so the bytes come straight from the RAM buffer and no eMMC read happens
+    inside the upload;
+  - different: superbird-tool sends one upload for a whole partition; this script sends one for every `mmc read`,
+    so about 120 uploads of 2 MiB and a few of one sector, each after another command. superbird-tool does send
+    other commands between two uploads (one per partition), so the mix is not new, but this many short uploads are;
+  - different: superbird-tool sends `amlmmc part 1` before each upload (a listing; not on this script's allow-list
+    and not needed for `mem`), and on a USB error it opens the device again and retries up to ten times. This
+    script retries nothing;
+  - stricter: a header that is not exactly 16 bytes, does not start with `0xefe8`, or announces anything but the
+    piece that is due ends the session (superbird-tool accepts 8 bytes and cuts a longer piece short).
+- **`--ram-read control` and `--ram-read bulk` are still there**, the first because it is the only RAM read seen
+  working on a device (for about 20 seconds), the second unchanged and still expected to stall.
+- The ledger records which read each session used, and `--resume` may use another one than the session before.
+- **If the upload read fails on the device**, nothing in this script can read the large files: see the second
+  point above. Keep the output of that run; what it says (the answer to `upload mem`, a header, a timeout, and at
+  which address) is what the next change has to be based on. `upload store`, which is proven, is no substitute: it
+  reads named partitions of the user area only, not `boot0`, `boot1`, the gaps or sector 0. Method B (over SSH from
+  the running system) reads all of those and stays the copy that was taken first.
 
 ### What a timeout does
 
@@ -206,6 +295,21 @@ listed and answers nothing until it loses power.
   tuning and waits 150 ms (`usb_pcd.c`, lines 282 to 286, and `dwc_otg_power_off_phy` in `dwc_pcd.c`; the Car Thing's
   board config switches this on, `superbird_production.h` line 425). A PC that suspends the port sends no
   start-of-frame. That is the reason to turn USB selective suspend and sleep off for the session.
+- **What was looked for after the second run, to explain "about 20 seconds", and not found** (same source):
+  - a watchdog: the burn-mode loop's call that would feed one is commented out (`optimus_core.c`, lines 36 to 41)
+    and the board config sets no watchdog option, so (guess) none is running. superbird-tool's dumps ran for minutes
+    in the same loop;
+  - a timer: `usb_pcd.c` has four. The wait for a PC to connect (lines 258 to 271) is switched off when the PC
+    configures the device (line 408). The wait for the PC's identify request (lines 272 to 280) is cleared by that
+    request (line 556). The start-of-frame check is the point above. The "still busy" answer every 16 seconds and
+    8 MiB (lines 1075 to 1104) is only reached from partition reads and writes (`optimus_download.c`, lines 252, 289
+    and 527), not from `mmc read`, a control read or `upload mem`;
+  - a counter of requests or bytes that could overflow: none in the control-read path (`do_vendor_request`,
+    `handle_ep0`, `dwc_otg_ep_req_start`);
+  - what is left is the point above: one request whose setup, data or status stage goes wrong once leaves the
+    control endpoint in a state the program never leaves. That would make the 64-byte read fail by the number of
+    requests, not by the clock (guess). The upload read sends about a thousand times fewer control requests; if the
+    cause is a clock after all, it is also much shorter.
 - So a second try of the same read, however long it waits, meets a device that no longer answers. Reading RAM twice
   would be harmless; it would also be useless. That is why there are no retries, and why the only recovery is to cut
   power. (A USB reset from the PC might clear it, going by line 822. The script does not try: it is not proven, and
@@ -250,8 +354,11 @@ ever added. Keep the ledger with the folder.
 
 ### How long it takes
 
-- With the default control read: about 0.45 MiB/s measured on the first run, so about nine minutes for 232 MiB, in
-  3.8 million transfers that all have to work. `--resume` means a transfer that fails costs one file.
+- With the default upload read: not measured (guess). superbird-tool's dump, which sends the same requests, moved
+  gigabytes in minutes on the owner's PC; this script also pauses 0.2 s after each of its two commands per 2 MiB,
+  so a minute or two for 232 MiB.
+- With `--ram-read control`: about 0.45 MiB/s measured on both runs, so about nine minutes for 232 MiB, in
+  3.8 million transfers that all have to work. Neither run got past 10 MiB.
 - With `--ram-read bulk`: not measured, and expected to stall (above).
 
 ### Running it
@@ -286,8 +393,10 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthin
      python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> --resume C:\carthing-backup\raw-method-a
      ```
   Repeat until it ends with `ALL OK`. Do not flash or restore anything between sessions: `--resume` cannot tell
-  that the eMMC changed. If a run with `--ram-read bulk` stops while reading RAM, leave `--ram-read` out of the
-  `--resume` command. If instead it prints that the folder
+  that the eMMC changed. `--resume` may be given another `--ram-read` than the session before, but the default
+  is the only one that can be expected to finish the large files ("The second real run, and what changed"): if a
+  session with the default stops while reading RAM, keep its output before trying anything else. If instead it
+  prints that the folder
   "cannot be gone on with", something other than USB went wrong: keep the output, and use a new folder.
 - After an error the script sends `mmc dev 1 0` once more, but an answer then may belong to an earlier command, so it
   never tells you the user area is selected.
@@ -322,9 +431,15 @@ python -m unittest discover -s tools/superbird/tests
 
 The fake device models the three hardware partitions, the RAM buffer (a failed read leaves the old bytes), the
 key-area guard and its reset by `mmc dev`, replies, USB errors and short reads, from the vendor source. It also models
-the USB requests themselves (`FakeUsbDev`: the two RAM reads, the write requests next to them, and a device that
+the USB requests themselves (`FakeUsbDev`: the three RAM reads, the write requests next to them, and a device that
 answers nothing after a timeout), so the tests see what `UsbTransport` puts on the wire. `test_raw_capture_resume.py`
 covers a USB loss at each stage followed by `--resume`, ledgers and folders that were changed, and the refusals.
+`test_raw_capture_upload.py` covers the upload read: the fake keeps the upload's address, length and count as the
+vendor source does, announces each piece, offers it on bulk IN, and records every other `upload`, every `download`
+and every write as forbidden; the tests cover the bytes read, the range refusals, a USB loss at the command, at a
+header and at the data, short and wrong headers, short data, `--resume` from and to each of the three reads, and
+that nothing outside the allow-list is sent. Most older tests read with `--ram-read bulk`, which the fake serves
+without the stall the source review expects.
 Whether the real device behaves like that source is what the next real run shows.
 
 ## first_stage_proof.py
@@ -589,7 +704,7 @@ What they do not prove:
 ## Dependencies
 
 - `raw_capture.py` and `first_stage_proof.py` add none: they use the Python standard library, and pyamlboot through
-  superbird-tool. `raw_capture.py` sends its two RAM-read requests through the pyusb device pyamlboot already holds
+  superbird-tool. `raw_capture.py` sends its three RAM-read requests through the pyusb device pyamlboot already holds
   (`ctrl_transfer` and `read` with a `timeout`, pyusb 1.3.1 in the guide's setup), because pyamlboot's own
   `readSimpleMemory` takes no timeout and its `_readLargeMemory` waits 100 ms a block.
 
