@@ -61,6 +61,7 @@
   --color-tab: var(--st-tab);
   --shadow-tab: var(--st-tab-shadow);
   --color-ok: var(--st-ok);
+  --color-idle: var(--st-idle);
   --color-knob-a: var(--st-knob-a);
   --color-knob-b: var(--st-knob-b);
   --shadow-knob: var(--st-knob-shadow);
