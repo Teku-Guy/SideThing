@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
  *   dial press    Enter
  *   dial hold     Enter held for HOLD_MS (a hold never also counts as a press)
  *   back          Escape
+ *   settings      m (the small fifth button at the top right)
  *   buttons 1-4   the digits 1 to 4
  */
 export interface CarThingInput {
@@ -16,6 +17,7 @@ export interface CarThingInput {
   onPress?(): void;
   onHold?(): void;
   onBack?(): void;
+  onSettingsButton?(): void;
   onButton?(index: number): void;
 }
 
@@ -35,13 +37,15 @@ export function useCarThingInput(handlers: CarThingInput): void {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
+      // A key held down on a PC repeats. Only its first press counts, as on the device.
+      if (event.repeat) return;
       const h = latest.current;
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         h.onTurn?.(event.key === "ArrowRight" ? 1 : -1);
       } else if (event.key === "Enter") {
         event.preventDefault();
-        if (down) return; // A held key repeats: only the first one starts the hold.
+        if (down) return;
         down = true;
         held = false;
         holdTimer = setTimeout(() => {
@@ -50,6 +54,8 @@ export function useCarThingInput(handlers: CarThingInput): void {
         }, HOLD_MS);
       } else if (event.key === "Escape") {
         h.onBack?.();
+      } else if (event.key === "m" || event.key === "M") {
+        h.onSettingsButton?.();
       } else if (event.key >= "1" && event.key <= "4") {
         h.onButton?.(Number(event.key) - 1);
       }
