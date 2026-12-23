@@ -310,7 +310,7 @@ function drawLinks() {
 // `askId` numbers each stretch of asking. A key or a tap notes the number when it begins and
 // answers only if it is still the same when it ends. So a press that began before the
 // prompt, under a cover, or on another offer answers nothing.
-const prompt = { phase: "none", link: null, askId: 0, noFrom: 0, accepted: false, note: "", timer: 0 };
+const prompt = { phase: "none", link: null, askId: 0, askFrom: 0, noFrom: 0, accepted: false, note: "", timer: 0 };
 const promptUp = () => ["settling", "asking", "waiting"].includes(prompt.phase);
 const takesNo = () => prompt.phase === "asking" && performance.now() >= prompt.noFrom;
 const PROMPT_NOTE = "Say yes only if you started pairing on that PC";
@@ -322,7 +322,8 @@ function enterPhase(phase) {
   if (phase === "settling") prompt.timer = setTimeout(() => enterPhase("asking"), PROMPT_SETTLE_MS);
   if (phase === "asking") {
     prompt.askId += 1;
-    prompt.noFrom = performance.now() + PROMPT_NO_MS - PROMPT_SETTLE_MS; // not Date: the core can set the clock
+    prompt.askFrom = performance.now();
+    prompt.noFrom = prompt.askFrom + PROMPT_NO_MS - PROMPT_SETTLE_MS; // not Date: the core can set the clock
   }
   if (phase === "waiting") prompt.timer = setTimeout(promptUnanswered, PROMPT_WAIT_MS);
   $("pair").hidden = phase === "none";
@@ -530,8 +531,13 @@ const keyId = (e) => e.code || e.key; // code is empty for some virtual keyboard
 
 // What a key that goes down on a pairing prompt will do. The dial press is the only yes.
 const PROMPT_KEYS = { dial_press: true, settings: false };
-const promptKey = (control) =>
-  devKeys && control && Object.hasOwn(PROMPT_KEYS, control) && (PROMPT_KEYS[control] ? prompt.phase === "asking" : takesNo())
+// `at` is when the key went down (e.timeStamp, the clock of performance.now()), not when
+// this page got to it: after a stall the settle timer can run before a keydown that is
+// older than it. A key that was already down answers nothing either: a repeat that the
+// browser did not mark as one would otherwise turn a held key into a new press.
+const promptKey = (control, at, again) =>
+  devKeys && !again && control && Object.hasOwn(PROMPT_KEYS, control) && prompt.phase === "asking" &&
+  at >= (PROMPT_KEYS[control] ? prompt.askFrom : prompt.noFrom)
     ? { state: "answer", accepted: PROMPT_KEYS[control], askId: prompt.askId }
     : { state: "consumed" };
 
@@ -545,13 +551,14 @@ addEventListener("keydown", (e) => {
   if (e.repeat) return;
   $("event").textContent = `key ${e.key}`;
   report(control || "dial_press", "press");
-  clearTimeout(keysDown.get(id)?.timer); // a keyup this page never saw
+  const again = keysDown.has(id); // a keyup this page never saw, or a repeat not marked as one
+  clearTimeout(keysDown.get(id)?.timer);
   keysDown.delete(id);
   if (wasCovered && (devKeys || !linkUp())) {
     wake();
     keysDown.set(id, { state: "consumed" });
   } else if (promptUp()) {
-    keysDown.set(id, promptKey(control));
+    keysDown.set(id, promptKey(control, e.timeStamp, again));
   } else if (devKeys && control) {
     const timer = setTimeout(() => {
       keysDown.set(id, { state: "held" });

@@ -367,6 +367,20 @@ test("pairing: Enter that began before the prompt, or as it came up, does not ac
   assert.equal(await prompt(), "asking o1");
   assert.deepEqual(answers(), []);
   assert.deepEqual(commands(), []);
+
+  // A held key whose repeats the browser does not mark as repeats is still one press.
+  await load();
+  await down("Enter");
+  await fixture("agent-link-pairing");
+  await sleep(SETTLE);
+  await down("Enter");
+  await down("Enter");
+  await up("Enter");
+  await sleep(100);
+  assert.equal(await prompt(), "asking o1");
+  assert.deepEqual(answers(), [], "an unmarked repeat is not a new press");
+  await press("Enter");
+  assert.deepEqual(answers(), [yes("o1")], "the next press, begun on the prompt, is a yes");
 });
 
 test("pairing: a finger or a key that was down before the prompt does not act once it has gone", { skip }, async () => {

@@ -106,7 +106,7 @@ the screen says yes; a no may come from anything):
 | Key repeat | Nothing |
 | A key or finger that was down before the prompt, or before "Block done" went away | Nothing, also when it is let go on the prompt |
 | Buttons 1 to 4, any other key, a dial turn | Nothing |
-| `input.event` from the core, `settings` `press`, after the 1.5 s | No |
+| `input.event` from the core, `settings` `press`, that arrives after the 1.5 s (the event does not say when the press began) | No |
 | Any other `input.event` from the core | Nothing. It does not say when the press began, so it cannot be a yes |
 
 - The input that answered does nothing else, and neither does one that began on a prompt that has gone since.
@@ -130,8 +130,10 @@ answers would also clear a notice nobody saw. On top, one press clears the notic
 ![The text for an attention reason](../../docs/img/pc-not-paired.png)
 
 None of this was tried on the Car Thing. When the dial is held, Xorg or Chromium there may report it as key repeats, and
-that these are marked as repeats is a (guess). If they were not, a dial held while a prompt appears could count as a new
-press, so holding the dial through an appearing prompt must be tried on the device. That the dial press, the settings button and the back button reach the page as
+that these are marked as repeats is a (guess). A key that goes down again without having come up answers nothing, so
+an unmarked repeat is not a new press. If repeats arrived as an up and a down each time, a dial held while a prompt
+appears could still count as a new press, so holding the dial through an appearing prompt must be tried on the device.
+A key press counts from when it went down (the event's own time), not from when the page got to it. That the dial press, the settings button and the back button reach the page as
 `Enter`, `m` and `Escape` is a (guess), see `docs/input-map.md`.
 
 ## Dev mode
