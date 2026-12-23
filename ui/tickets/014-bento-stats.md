@@ -30,7 +30,7 @@ The controls work from the start: every button calls its action from the `action
 
 - Rebuild the prototype's layout with Tailwind classes. Take sizes, weights, gaps and positions from the slice's markup and CSS. The tab bar and the screen's background already exist: build what is inside `.main`.
 - Use the token classes (`text-fg`, `text-sub`, `text-soft`, `bg-card`, `shadow-card`, `border-fg/6` for a card's edge, `bg-surface`, `border-line`, `text-acc`, `bg-ok`, `rounded-look`). A colour that has no token goes into Bento's `tokens.css` as a new `--st-…` token with a light-mode value, a line in `app.css`'s `@theme inline` block, and a line in the SPEC's table. No hex colours in the component. Bento sets `--st-card` already; if you reuse a shared component that reads a token Bento does not set (`--st-cover`, `--st-mini`, `--st-tile-…`, `--st-off`), set that token in Bento's `tokens.css` too.
-- All values come from the `stats` and `media` props. No text or number from the sample data is typed into the component.
+- Every screen is handed all the data as props: `media`, `pomodoro`, `stats`, `deck` and `actions` (`ScreenProps` in `ui/src/looks/registry.ts`). Take the ones this screen shows, including any card that shows a little of another screen. No text or number from the sample data is typed into the component.
 - Buttons are real `<button type="button">` elements with an `aria-label` when they only show an icon.
 - Nothing under 14 px. No control under 48 px.
 

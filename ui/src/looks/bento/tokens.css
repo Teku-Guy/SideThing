@@ -24,8 +24,22 @@
   /* The card under the current tab, and its whole shadow. */
   --st-tab: #1b1b1f;
   --st-tab-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-  /* Something that is on or done: the small tick on a tile. */
+  /* Something that is on or done: the small tick on a tile, and the green of the track bar
+     and the play button on Now playing. */
   --st-ok: #1ed760;
+  /* The cover is drawn, not a photo: the sunset the prototype paints. A picture of the look,
+     so it keeps the same colours in light mode too. */
+  --st-cover: radial-gradient(
+      circle at 68% 36%,
+      rgb(255, 243, 214) 0,
+      rgb(255, 243, 214) 10.5%,
+      rgba(255, 226, 170, 0.42) 11.5%,
+      rgba(255, 226, 170, 0.42) 19%,
+      transparent 31%
+    ),
+    linear-gradient(166deg, transparent 0, transparent 63%, rgb(42, 15, 46) 63.4%),
+    linear-gradient(193deg, transparent 0, transparent 71%, rgb(85, 24, 60) 71.4%),
+    linear-gradient(rgb(255, 111, 60), rgb(255, 168, 92) 58%, rgb(255, 217, 160));
 }
 
 [data-look="bento"][data-mode="light"] {

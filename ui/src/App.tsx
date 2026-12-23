@@ -83,10 +83,10 @@ export function App() {
     <Stage settings={settings}>
       <Tabs current={settings.screen} onPick={show} />
       <main className="relative">
-        {settings.screen === "now" && <NowPlaying media={data.media} actions={actions} />}
-        {settings.screen === "pomodoro" && <Pomodoro pomodoro={data.pomodoro} media={data.media} actions={actions} />}
-        {settings.screen === "stats" && <Stats stats={data.stats} media={data.media} actions={actions} />}
-        {settings.screen === "deck" && <Deck deck={data.deck} media={data.media} actions={actions} />}
+        {settings.screen === "now" && <NowPlaying {...data} actions={actions} />}
+        {settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} />}
+        {settings.screen === "stats" && <Stats {...data} actions={actions} />}
+        {settings.screen === "deck" && <Deck {...data} actions={actions} />}
       </main>
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
     </Stage>

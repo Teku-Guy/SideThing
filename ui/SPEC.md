@@ -47,7 +47,7 @@ Looks are not colour swaps. Each look lays the same data out its own way, so eac
 
 ## Data and controls
 
-- A screen is handed the data to show and an `actions` object. Its buttons call `actions.togglePlay()`, `actions.runTile(id)` and so on. A screen never changes data itself and keeps none of its own.
+- Every screen is handed all the data (`media`, `pomodoro`, `stats`, `deck`) and an `actions` object, and takes what it shows. A look may put a little of another screen on each one. Its buttons call `actions.togglePlay()`, `actions.runTile(id)` and so on. A screen never changes data itself and keeps none of its own.
 - Until the backend is connected, `state/standin.ts` answers the actions with made-up data: the track plays through a short album, the timer counts down and moves through its blocks, a tile that runs says "Done". When the device core is connected, the same actions go to it and the screens do not change.
 - `?freeze=1` in the address stops the clock. `scripts/compare.mjs` adds it, so a screenshot shows the same moment every time.
 

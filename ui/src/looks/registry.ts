@@ -13,12 +13,25 @@ import * as vinyl from "./vinyl";
  * bar and its own four screens, built from the shared components where they fit. Screens are
  * handed the data to show and the actions their controls call; they keep no data of their own.
  */
+/**
+ * What every screen is handed: all the data there is, and the actions its controls call. A
+ * screen takes what it shows. Most show one kind of data; some looks put a little of another
+ * screen on each one (Bento's Now playing has a card for the timer and one for the first GPU).
+ */
+export interface ScreenProps {
+  media: Media;
+  pomodoro: Pomodoro;
+  stats: Stats;
+  deck: Deck;
+  actions: Actions;
+}
+
 export interface LookParts {
   Tabs: ComponentType<{ current: ScreenId; onPick: (screen: ScreenId) => void }>;
-  NowPlaying: ComponentType<{ media: Media; actions: Actions }>;
-  Pomodoro: ComponentType<{ pomodoro: Pomodoro; media: Media; actions: Actions }>;
-  Stats: ComponentType<{ stats: Stats; media: Media; actions: Actions }>;
-  Deck: ComponentType<{ deck: Deck; media: Media; actions: Actions }>;
+  NowPlaying: ComponentType<ScreenProps>;
+  Pomodoro: ComponentType<ScreenProps>;
+  Stats: ComponentType<ScreenProps>;
+  Deck: ComponentType<ScreenProps>;
 }
 
 /** One entry per look id: leaving a look out is a type error. */
