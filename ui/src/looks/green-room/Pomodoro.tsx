@@ -5,6 +5,7 @@ import { ProgressBar } from "../../components/ProgressBar";
 import { trackClock } from "../../data/media";
 import type { Media, Pomodoro, PomodoroBlock } from "../../data/types";
 import { elapsedShare, sessionLength, timeLeft } from "../../data/pomodoro";
+import type { Actions } from "../../state/actions";
 
 /** What a block is called in a line of text: "Work", "Break". */
 function blockName(block: PomodoroBlock): string {
@@ -17,7 +18,15 @@ function sessionName(block: PomodoroBlock | undefined): string {
 }
 
 /** The Pomodoro screen: the time left, the controls, and the list of blocks. */
-export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media: Media }) {
+export function PomodoroScreen({
+  pomodoro,
+  media,
+  actions,
+}: {
+  pomodoro: Pomodoro;
+  media: Media;
+  actions: Actions;
+}) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
   const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
@@ -52,6 +61,7 @@ export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media:
             <button
               type="button"
               aria-label={pomodoro.running ? "Pause the block" : "Resume the block"}
+              onClick={() => actions.togglePomodoro()}
               className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink"
             >
               <Icon name={pomodoro.running ? "pause" : "play"} />
@@ -59,6 +69,7 @@ export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media:
             <button
               type="button"
               aria-label="Skip to the next block"
+              onClick={() => actions.skipBlock()}
               className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4"
             >
               <Icon name="skip" />
@@ -66,6 +77,7 @@ export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media:
             <button
               type="button"
               aria-label="Restart the block"
+              onClick={() => actions.resetBlock()}
               className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4"
             >
               <Icon name="reset" />
@@ -99,7 +111,7 @@ export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media:
           </ul>
         </div>
       </div>
-      <MiniPlayer media={media} />
+      <MiniPlayer media={media} onToggle={() => actions.togglePlay()} />
     </div>
   );
 }

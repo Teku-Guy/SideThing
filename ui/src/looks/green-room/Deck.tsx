@@ -1,12 +1,13 @@
 import { DeckTile } from "../../components/DeckTile";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import type { Deck, Media } from "../../data/types";
+import type { Actions } from "../../state/actions";
 
 /**
  * The Deck screen: the greeting, the page it is on, the tiles of actions, and what ran last,
  * all above the mini player.
  */
-export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
+export function DeckScreen({ deck, media, actions }: { deck: Deck; media: Media; actions: Actions }) {
   const pages = Array.isArray(deck.pages) ? deck.pages : [];
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   const recent = Array.isArray(deck.recent) ? deck.recent : [];
@@ -17,6 +18,9 @@ export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
   // of chips under the mini player.
   const shown = tiles.slice(0, 8);
   const ran = recent.slice(0, 4);
+  // A chip of "recently run" runs the tile it names. A tile that needs a full hold is left out:
+  // it must not run on a plain press, and a chip that matches nothing simply does nothing.
+  const runnable = (label: string) => tiles.find((tile) => tile.label === label && !tile.hold);
 
   return (
     <div className="relative h-full overflow-hidden px-7 pt-2.5">
@@ -34,6 +38,7 @@ export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
                 key={`${name}-${index}`}
                 type="button"
                 aria-pressed={index === page}
+                onClick={() => actions.showDeckPage(index)}
                 className={`h-12 shrink-0 rounded-full px-[18px] text-[15px] font-semibold whitespace-nowrap ${
                   index === page ? "bg-fg text-shade shadow-tile" : "bg-tile shadow-tile"
                 }`}
@@ -47,25 +52,34 @@ export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
             where they are instead of pulling the whole screen up. */}
         <div className="grid grid-cols-4 grid-rows-[repeat(2,72px)] gap-2">
           {shown.map((tile, index) => (
-            <DeckTile key={`${tile.id}-${index}`} tile={tile} index={index} />
+            <DeckTile
+              key={`${tile.id}-${index}`}
+              tile={tile}
+              index={index}
+              onRun={() => actions.runTile(tile.id)}
+            />
           ))}
         </div>
         <div className="mt-4 mb-2 truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
           Recently run
         </div>
         <div role="group" aria-label="Recently run" className="-my-1 flex gap-2 overflow-hidden py-1">
-          {ran.map((name, index) => (
-            <button
-              key={`${name}-${index}`}
-              type="button"
-              className="h-12 shrink-0 rounded-full bg-tile px-[18px] text-[15px] font-semibold whitespace-nowrap shadow-tile"
-            >
-              {name}
-            </button>
-          ))}
+          {ran.map((name, index) => {
+            const tile = runnable(name);
+            return (
+              <button
+                key={`${name}-${index}`}
+                type="button"
+                onClick={tile ? () => actions.runTile(tile.id) : undefined}
+                className="h-12 shrink-0 rounded-full bg-tile px-[18px] text-[15px] font-semibold whitespace-nowrap shadow-tile"
+              >
+                {name}
+              </button>
+            );
+          })}
         </div>
       </div>
-      <MiniPlayer media={media} />
+      <MiniPlayer media={media} onToggle={() => actions.togglePlay()} />
     </div>
   );
 }

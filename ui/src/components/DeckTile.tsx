@@ -16,13 +16,16 @@ function gradientOf(index: number): string {
 /**
  * One tile of the deck: a gradient square with its icon, the name, and a line under it for
  * what happened, or for a tile that only runs after a full hold.
+ * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold is left
+ * without a click for now: hold-to-confirm is a later ticket, so it never runs on a plain press.
  */
-export function DeckTile({ tile, index }: { tile: TileData; index: number }) {
+export function DeckTile({ tile, index, onRun }: { tile: TileData; index: number; onRun?: () => void }) {
   const result = tile.result && tile.result.trim() !== "" ? tile.result : undefined;
   const line = result ?? (tile.hold ? "Hold to run" : undefined);
   return (
     <button
       type="button"
+      onClick={tile.hold ? undefined : onRun}
       className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile"
     >
       <span
