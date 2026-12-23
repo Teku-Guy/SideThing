@@ -1,0 +1,34 @@
+/**
+ * A share of a line, from 0 to 1: the track bar with its knob, and the volume bar.
+ * `knob` puts the round handle at the end of the filled part, as the track bar does.
+ */
+export function ProgressBar({
+  value,
+  label,
+  knob = false,
+  className = "",
+}: {
+  value: number;
+  /** What the bar measures, read out by a screen reader. */
+  label: string;
+  knob?: boolean;
+  className?: string;
+}) {
+  const share = Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 10000) / 100 : 0;
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(share)}
+      className={`relative h-1 rounded-[2px] bg-fg/20 ${className}`}
+    >
+      <div className="absolute inset-y-0 left-0 rounded-[2px] bg-fg" style={{ width: `${share}%` }}>
+        {knob && (
+          <span className="absolute -right-1.5 top-1/2 size-3 -translate-y-1/2 rounded-full bg-fg shadow-[0_1px_4px_black] shadow-shade/50" />
+        )}
+      </div>
+    </div>
+  );
+}

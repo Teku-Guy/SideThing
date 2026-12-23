@@ -2,6 +2,7 @@
 [data-look="green-room"] {
   --st-fg: 255 255 255;
   --st-bk: 18 18 18;
+  --st-shade: 0 0 0;
   --st-acc: #1ed760;
   --st-ink: #000;
   --st-surf: #242424;
@@ -13,11 +14,25 @@
   --st-rad: 14px;
   --st-font: "Figtree Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --st-wash: none;
+  /* The cover is drawn, not a photo: the sunset the prototype paints. A picture of the look,
+     so it keeps the same colours in light mode too, where --st-wash alone changes. */
+  --st-cover: radial-gradient(
+      circle at 68% 36%,
+      rgb(255, 243, 214) 0,
+      rgb(255, 243, 214) 10.5%,
+      rgba(255, 226, 170, 0.42) 11.5%,
+      rgba(255, 226, 170, 0.42) 19%,
+      transparent 31%
+    ),
+    linear-gradient(166deg, transparent 0, transparent 63%, rgb(42, 15, 46) 63.4%),
+    linear-gradient(193deg, transparent 0, transparent 71%, rgb(85, 24, 60) 71.4%),
+    linear-gradient(rgb(255, 111, 60), rgb(255, 168, 92) 58%, rgb(255, 217, 160));
 }
 
 [data-look="green-room"][data-mode="light"] {
   --st-fg: 22 22 26;
   --st-bk: 243 243 243;
+  --st-shade: 255 255 255;
   --st-acc: #12a150;
   --st-ink: #fff;
   --st-surf: #fff;
@@ -30,9 +45,11 @@
 
 /* Now playing sits on a warm wash that runs behind the tabs too. */
 [data-look="green-room"][data-screen="now"] {
-  --st-wash: linear-gradient(180deg, #7a3d22 0, #3a2015 46%, #121212 96%);
+  --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 140 70 / 0.28), transparent 70%),
+    linear-gradient(180deg, #7a3d22 0, #3a2015 46%, #121212 96%);
 }
 
 [data-look="green-room"][data-mode="light"][data-screen="now"] {
-  --st-wash: linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
+  --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 150 80 / 0.35), transparent 70%),
+    linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
 }
