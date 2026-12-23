@@ -3,6 +3,7 @@ import type { Deck, Media, Pomodoro, Stats } from "../data/types";
 import type { ScreenId } from "../settings";
 import type { Actions } from "../state/actions";
 import type { LookId } from "./ids";
+import * as bento from "./bento";
 import * as greenRoom from "./green-room";
 import * as mono from "./mono";
 
@@ -23,4 +24,5 @@ export interface LookParts {
 export const LOOK_PARTS: Record<LookId, LookParts> = {
   "green-room": greenRoom,
   mono,
+  bento,
 };

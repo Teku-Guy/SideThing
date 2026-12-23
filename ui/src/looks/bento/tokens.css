@@ -1,0 +1,47 @@
+/* Bento: the screen as a tray of rounded cards, one job per card, with a soft violet accent. */
+[data-look="bento"] {
+  --st-fg: 255 255 255;
+  --st-bk: 12 12 14;
+  --st-shade: 0 0 0;
+  --st-acc: #b49bff;
+  --st-ink: #0c0c0e;
+  --st-surf: #1d1d22;
+  --st-line: rgb(255 255 255 / 0.1);
+  --st-chip: rgb(255 255 255 / 0.08);
+  --st-sub: #8b8b93;
+  --st-faint: #6f6f6f;
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-rad: 18px;
+  --st-font: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
+  --st-wash: none;
+  /* A bento card: its fill and its hairline edge. */
+  --st-card: #17171a;
+  --st-card-shadow: 0 0 0 rgb(0 0 0 / 0);
+  /* Text a step brighter than secondary, such as the artist under a title. */
+  --st-soft: #a7a7ad;
+  /* The card under the current tab, and its whole shadow. */
+  --st-tab: #1b1b1f;
+  --st-tab-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  /* Something that is on or done: the small tick on a tile. */
+  --st-ok: #1ed760;
+}
+
+[data-look="bento"][data-mode="light"] {
+  --st-fg: 22 22 26;
+  --st-bk: 241 241 244;
+  --st-shade: 255 255 255;
+  --st-acc: #6a4be0;
+  --st-ink: #fff;
+  --st-surf: #fff;
+  --st-line: rgb(0 0 0 / 0.08);
+  --st-chip: rgb(0 0 0 / 0.06);
+  --st-sub: #63636b;
+  --st-faint: #8c8c8c;
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+  --st-card: #fff;
+  --st-soft: #4f4f57;
+  --st-tab: #fff;
+  --st-tab-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
