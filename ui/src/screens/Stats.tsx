@@ -70,12 +70,12 @@ function EngineCard({ engine }: { engine: Engine }) {
         engine.running ? "" : "text-sub"
       }`}
     >
-      <b className="flex min-w-0 items-center gap-2 truncate text-[16px] font-bold">
+      <b className="flex min-w-0 items-center gap-2 text-[16px] font-bold">
         <span
           aria-hidden="true"
           className={`size-2 flex-none rounded-full ${engine.running ? "bg-acc" : "bg-off"}`}
         />
-        {engine.name}
+        <span className="min-w-0 truncate">{engine.name}</span>
       </b>
       {/* The value is short and never cut: the name beside it is what gives way. */}
       <b className="text-[16px] font-bold whitespace-nowrap tabular-nums">{value}</b>
@@ -88,8 +88,10 @@ function EngineCard({ engine }: { engine: Engine }) {
 
 /** The Stats screen: the PC, what it is made of, and the engines on it, above the mini player. */
 export function StatsScreen({ stats, media }: { stats: Stats; media: Media }) {
-  const gpus = Array.isArray(stats.gpus) ? stats.gpus : [];
-  const engines = Array.isArray(stats.engines) ? stats.engines : [];
+  // The screen has room for four cards and two engines. More than that is a design that does
+  // not exist yet, so the extra ones are left off instead of running under the mini player.
+  const gpus = (Array.isArray(stats.gpus) ? stats.gpus : []).slice(0, 2);
+  const engines = (Array.isArray(stats.engines) ? stats.engines : []).slice(0, 2);
   const threads = Math.round(reading(stats.cpuThreads));
   // One card for the CPU, one for the memory, then one per GPU: the prototype's row of four.
   const cards = [
