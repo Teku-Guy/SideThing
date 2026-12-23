@@ -16,7 +16,7 @@ export function NowPlayingScreen({ media }: { media: Media }) {
         <CoverArt className="size-[224px] rounded-[8px] shadow-[0_18px_48px_black] shadow-shade/55" />
         <div className="min-w-0 leading-[normal]">
           <span className="inline-flex items-center gap-[7px] text-[15px] font-bold text-acc">
-            <Icon name="pc" /> {media.source}
+            <Icon name="pc" /> {`${media.device} · ${media.app}`}
           </span>
           <h1 className="mb-1 mt-2.5 truncate text-[48px] font-extrabold leading-[1.04] tracking-[-1.4px]">{media.title}</h1>
           <div className="truncate text-[21px] font-medium text-fg/72">{media.artist}</div>

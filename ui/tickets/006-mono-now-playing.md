@@ -4,7 +4,7 @@
 
 ## Goal
 
-Build Mono's Now playing screen: the source line, title, artist, the track bar with both times, the transport row and the volume. Mono has no cover art on this screen and no mini player on the others unless the slice shows one. Mono is black and white with thin type and no filled panels; match the slice, not Green Room.
+Build Mono's Now playing screen: exactly what the slice shows, no more. Mono joins the app and the device in its own order (`media.app`, then `media.device`). Mono is black and white with thin type and no filled panels; match the slice, not Green Room. If the slice has no cover art, mini player, volume bar or page chips, do not add one.
 
 ## Read these, and nothing else
 
@@ -26,20 +26,24 @@ Build Mono's Now playing screen: the source line, title, artist, the track bar w
 ## How to build it
 
 - Rebuild the prototype's layout with Tailwind classes. Take sizes, weights, gaps and positions from the slice's markup and CSS. The tab bar and the screen's background already exist: build what is inside `.main`.
-- Use the token classes (`text-fg`, `text-sub`, `text-faint`, `border-line`, `bg-surface`). A colour that has no token goes into Mono's `tokens.css` as a new `--st-…` token with a light-mode value, a line in `app.css`'s `@theme inline` block, and a line in the SPEC's table. No hex colours in the component.
-- All values come from the `media` and `media` props. No text or number from the sample data is typed into the component.
+- Use the token classes (`text-fg`, `text-sub`, `text-faint`, `border-line`, `bg-surface`, and Mono's greys `bg-track`, `text-control`, `border-rule`, `text-soft`). A colour that has no token goes into Mono's `tokens.css` as a new `--st-…` token with a light-mode value, a line in `app.css`'s `@theme inline` block, and a line in the SPEC's table. No hex colours in the component.
+- All values come from the `media` prop. No text or number from the sample data is typed into the component.
 - Buttons are real `<button type="button">` elements with an `aria-label` when they only show an icon. They do nothing yet.
 - Nothing under 14 px. No control under 48 px.
 
 ## Check
+
+The dev server must be running at http://localhost:5199 (`npm run dev` in another terminal, unless you were told it already is).
 
 ```
 npm run typecheck
 npm test
 node scripts/compare.mjs mono now dark
 node scripts/compare.mjs mono now light
-node scripts/compare.mjs green-room now dark     (must be unchanged if you touched a shared component)
+node scripts/compare.mjs green-room now dark
 ```
+
+Run the last command once before you change anything and note its two result lines. It must give the same two lines when you finish.
 
 ## Done when
 

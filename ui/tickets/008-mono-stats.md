@@ -4,7 +4,7 @@
 
 ## Goal
 
-Build Mono's Stats screen: everything the slice shows for the PC, CPU, RAM, each GPU and each engine. It must work for one GPU or two and for an engine that is not running. Mono is black and white with thin type and no filled panels; match the slice, not Green Room.
+Build Mono's Stats screen: exactly what the slice shows, no more. It must work for one GPU or two and for an engine that is not running. Mono is black and white with thin type and no filled panels; match the slice, not Green Room. If the slice has no cover art, mini player, volume bar or page chips, do not add one.
 
 ## Read these, and nothing else
 
@@ -26,20 +26,24 @@ Build Mono's Stats screen: everything the slice shows for the PC, CPU, RAM, each
 ## How to build it
 
 - Rebuild the prototype's layout with Tailwind classes. Take sizes, weights, gaps and positions from the slice's markup and CSS. The tab bar and the screen's background already exist: build what is inside `.main`.
-- Use the token classes (`text-fg`, `text-sub`, `text-faint`, `border-line`, `bg-surface`). A colour that has no token goes into Mono's `tokens.css` as a new `--st-…` token with a light-mode value, a line in `app.css`'s `@theme inline` block, and a line in the SPEC's table. No hex colours in the component.
+- Use the token classes (`text-fg`, `text-sub`, `text-faint`, `border-line`, `bg-surface`, and Mono's greys `bg-track`, `text-control`, `border-rule`, `text-soft`). A colour that has no token goes into Mono's `tokens.css` as a new `--st-…` token with a light-mode value, a line in `app.css`'s `@theme inline` block, and a line in the SPEC's table. No hex colours in the component.
 - All values come from the `stats` and `media` props. No text or number from the sample data is typed into the component.
 - Buttons are real `<button type="button">` elements with an `aria-label` when they only show an icon. They do nothing yet.
 - Nothing under 14 px. No control under 48 px.
 
 ## Check
 
+The dev server must be running at http://localhost:5199 (`npm run dev` in another terminal, unless you were told it already is).
+
 ```
 npm run typecheck
 npm test
 node scripts/compare.mjs mono stats dark
 node scripts/compare.mjs mono stats light
-node scripts/compare.mjs green-room stats dark     (must be unchanged if you touched a shared component)
+node scripts/compare.mjs green-room stats dark
 ```
+
+Run the last command once before you change anything and note its two result lines. It must give the same two lines when you finish.
 
 ## Done when
 

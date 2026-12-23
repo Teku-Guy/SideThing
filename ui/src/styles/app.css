@@ -3,7 +3,7 @@
 @import "../looks/mono/tokens.css";
 
 /*
- * The token contract. Every look sets these same names, for dark and for light.
+ * The token contract. A look sets the names its own screens use, for dark and for light.
  * Components use only the Tailwind names below (bg-surface, text-fg, rounded-look...),
  * so a component never needs to know which look is on.
  *
@@ -46,6 +46,10 @@
   --color-tile-ink: var(--st-tile-ink);
   --color-sub: var(--st-sub);
   --color-faint: var(--st-faint);
+  --color-track: var(--st-track);
+  --color-control: var(--st-control);
+  --color-rule: var(--st-rule);
+  --color-soft: var(--st-soft);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
   --radius-look: var(--st-rad);

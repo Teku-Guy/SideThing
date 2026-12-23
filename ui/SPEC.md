@@ -6,7 +6,7 @@ The new front end, built on the branch `feat/frontend-ui`. It will replace `devi
 
 - One React app that draws the Car Thing's 800x480 screen, scaled to fit whatever window it is in. Keys 1 to 4 stand in for the four top buttons. The PC draws it first; the backend is connected later.
 - Built from small components, so a screen, a look or a mascot can be changed without touching the rest.
-- Every look is a file of colour tokens. Components use Tailwind classes that read those tokens, so a component never knows which look is on.
+- Every look is a folder: its colour tokens, its tab bar and its four screens. Components use Tailwind classes that read the tokens, so a shared component never knows which look is on.
 
 ## What it must not do
 
@@ -42,7 +42,7 @@ Looks are not colour swaps. Each look lays the same data out its own way, so eac
 
 ## The token contract
 
-Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a second block for `[data-mode="light"]`. A look sets the tokens its own screens use; it does not have to set another look's. Use them through Tailwind only.
+Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a second block for `[data-mode="light"]`. A look sets the tokens its own screens use; it does not have to set another look's. A shared component that reads a token the look does not set draws nothing there, so a look that reuses `MiniPlayer`, `DeckTile` or `CoverArt` must set their tokens too. Use them through Tailwind only.
 
 | Token | Tailwind | Meaning |
 | --- | --- | --- |
@@ -63,6 +63,7 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-cover` | none: `CoverArt` applies it | The cover art of what is playing, drawn as gradients, or `none` |
 | `--st-sub` | `text-sub` | Secondary text |
 | `--st-faint` | `text-faint` | Text dimmer than secondary, such as a tab that is not the current one |
+| `--st-track`, `--st-control`, `--st-rule`, `--st-soft` | `bg-track`, `text-control`, `border-rule`, `text-soft` | Mono's greys: the empty part of a bar, the transport icons, the hairlines between tiles, a tile's name |
 | `--st-warn`, `--st-bad` | `text-warn`, `text-bad` | Warning and danger |
 | `--st-rad` | `rounded-look` | A panel's corner radius |
 | `--st-font` | `font-look` | The look's typeface |
@@ -100,4 +101,4 @@ A new dependency needs a line here saying why.
 ## Not verified yet
 
 - Nothing in this folder has run on the Car Thing. The built app is expected to run unchanged in its browser (guess).
-- `reference/prototype.html` loads its fonts from Google Fonts, so `scripts/reference.mjs` needs the network to redraw the pictures. The app itself bundles Figtree.
+- `reference/prototype.html` loads its fonts from Google Fonts, so `scripts/reference.mjs` needs the network to redraw the pictures. The app itself bundles its fonts.

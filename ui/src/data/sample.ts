@@ -12,7 +12,8 @@ export const SAMPLE: SampleData = {
   media: {
     title: "Night Drive",
     artist: "Lumen Fields",
-    source: "Desktop · Spotify",
+    device: "Desktop",
+    app: "Spotify",
     positionSec: 108,
     durationSec: 252,
     playing: true,
