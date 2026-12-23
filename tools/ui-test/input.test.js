@@ -312,7 +312,8 @@ test("a malformed frame changes nothing and prints no null, undefined or NaN", {
 
 // ---- The pairing prompt ----
 
-const SETTLE = 850; // PROMPT_SETTLE_MS in app.js, and some room
+const SETTLE = 850; // PROMPT_SETTLE_MS in app.js, and some room: from here a yes counts
+const NO_SETTLE = 1650; // the same for PROMPT_NO_MS: from here a no counts too
 const prompt = () => js(`$("pair").hidden ? "" : prompt.phase + " " + prompt.link.offer`);
 const answers = () => sent.filter((line) => line.startsWith("agent.pair ")).map((line) => JSON.parse(line.slice(11)));
 const link = (payload) => js(`receive("agent.link", ${JSON.stringify(payload)})`);
@@ -323,12 +324,13 @@ const repeatEnter = () =>
   cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, autoRepeat: true });
 async function loadPrompt(query) {
   await load(query, "pairing");
-  await sleep(SETTLE);
+  await sleep(NO_SETTLE);
   assert.equal(await prompt(), "asking o1");
 }
 
 test("pairing: Enter that began on the prompt accepts once, and the prompt goes", { skip }, async () => {
-  await loadPrompt();
+  await load("", "pairing");
+  await sleep(SETTLE);
   assert.equal(await js(`$("pair-rig").textContent`), "desktop");
   await down("Enter");
   await repeatEnter();
@@ -395,7 +397,7 @@ test("pairing: the settings and the back button decline and do nothing else; oth
     await load();
     await press("4");
     await fixture("agent-link-pairing");
-    await sleep(SETTLE);
+    await sleep(NO_SETTLE);
     for (const other of ["1", "2", "x"]) await press(other);
     await hold("3");
     await wheel(3);
@@ -453,7 +455,7 @@ test("pairing: a newer offer does not take a press or a tap that began on the ol
   await loadPrompt();
   await down("Enter");
   await offer("o2");
-  await sleep(SETTLE);
+  await sleep(NO_SETTLE);
   await up("Enter");
   assert.equal(await prompt(), "asking o2");
   await touch("#pair-no");
@@ -472,7 +474,7 @@ test("pairing: the prompt goes with the state or the core's link, and the key th
       await load();
       await press("4");
       await fixture("agent-link-pairing");
-      await sleep(SETTLE);
+      await sleep(NO_SETTLE);
       await down(key);
       await end();
       assert.equal(await prompt(), "");
@@ -503,20 +505,115 @@ test("pairing: a yes that replaces a pairing is asked for differently", { skip }
   assert.deepEqual(await look(), first, "and nothing of it is left on the next prompt");
 });
 
+test("pairing: a no counts later than a yes: before that, keys, the button and the core's event do nothing", { skip }, async () => {
+  for (const act of [() => press("m"), () => press("Escape"), () => tap("#pair-no"), () => fixture("input-event-settings-press")]) {
+    await load("", "pairing");
+    await sleep(SETTLE);
+    assert.equal(await prompt(), "asking o1");
+    await act();
+    assert.deepEqual(answers(), []);
+    assert.equal(await prompt(), "asking o1");
+    await sleep(NO_SETTLE - SETTLE);
+    await act();
+    assert.deepEqual(answers(), [no("o1")]);
+  }
+  // Held from before a no counts until after: it began too early.
+  await load("", "pairing");
+  await sleep(SETTLE);
+  await down("Escape");
+  await sleep(NO_SETTLE - SETTLE);
+  await up("Escape");
+  assert.deepEqual(answers(), []);
+});
+
+test("pairing: a tap on the button while the prompt settles does nothing", { skip }, async () => {
+  await load();
+  await fixture("agent-link-pairing");
+  await tap("#pair-no");
+  await touch("#pair-no"); // and one that is held until a no counts
+  await sleep(NO_SETTLE);
+  await lift();
+  assert.deepEqual(answers(), []);
+  assert.equal(await prompt(), "asking o1");
+});
+
+test("pairing: the core's own dial press, turn and settings hold answer nothing, with the keys on", { skip }, async () => {
+  await loadPrompt();
+  for (const name of ["dial-press", "dial-turn", "settings-hold", "settings-release"]) await fixture(`input-event-${name}`);
+  assert.deepEqual(answers(), []);
+  assert.deepEqual(commands(), []);
+  assert.equal(await cover(), "");
+  assert.equal(await prompt(), "asking o1");
+});
+
+test("pairing: the same offer coming back does not take the Enter that was held", { skip }, async () => {
+  await loadPrompt();
+  await down("Enter");
+  await fixture("agent-link-offline");
+  await fixture("agent-link-pairing");
+  await sleep(SETTLE);
+  await up("Enter");
+  assert.deepEqual(answers(), []);
+  assert.equal(await prompt(), "asking o1");
+});
+
+test("pairing: with the focus on the button, Space does nothing and Enter is still the dial's yes", { skip }, async () => {
+  const typed = async (key, code, vk, text) => { // with its character, so the browser would click a focused button
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, text });
+    await sleep(80);
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
+    await sleep(120);
+  };
+  await loadPrompt();
+  await js(`$("pair-no").focus()`);
+  assert.equal(await js("document.activeElement.id"), "pair-no");
+  await typed(" ", "Space", 32, " ");
+  assert.deepEqual(answers(), []);
+  await typed("Enter", "Enter", 13, "\r");
+  assert.deepEqual(answers(), [yes("o1")]);
+});
+
+test("pairing: a mouse is a touch: it can decline on the button and never accepts", { skip }, async () => {
+  const at = (selector) => js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const mouse = (type, point) => cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  await loadPrompt();
+  const text = await at("#pair-yes");
+  const button = await at("#pair-no");
+  await mouse("mousePressed", text);
+  await mouse("mouseReleased", text);
+  await mouse("mousePressed", text); // and a slide onto the button
+  await mouse("mouseMoved", button);
+  await mouse("mouseReleased", button);
+  await sleep(100);
+  assert.deepEqual(answers(), []);
+  await mouse("mousePressed", button);
+  await mouse("mouseReleased", button);
+  await sleep(100);
+  assert.deepEqual(answers(), [no("o1")]);
+});
+
+test("pairing: an offer nobody answered goes, and the row says so", { skip }, async () => {
+  await loadPrompt();
+  await fixture("agent-link-not-paired");
+  assert.equal(await prompt(), "");
+  assert.match(await notice(), /^Not paired with this PC/);
+  assert.deepEqual(answers(), []);
+});
+
 test("pairing: two rigs ask one after the other", { skip }, async () => {
   await loadPrompt();
   await offer("p1", "laptop");
   assert.equal(await prompt(), "asking o1", "the one that is up stays");
   await press("Escape");
   assert.equal(await prompt(), "settling p1");
-  await sleep(SETTLE);
+  await sleep(NO_SETTLE);
   await press("Escape");
   assert.deepEqual(answers(), [no("o1"), no("p1", "laptop")]);
 });
 
 test("pairing: no answer from the core: a yes asks again and says why, a no takes the prompt away", { skip }, async () => {
   await load("", "pairing-not-loopback");
-  await sleep(SETTLE);
+  await sleep(NO_SETTLE);
   await down("m"); // held until the prompt asks again: then it is not a press of that time
   await press("Enter");
   assert.match(await js(`$("pair-wait").textContent`), /^Waiting for the PC/);
@@ -526,12 +623,12 @@ test("pairing: no answer from the core: a yes asks again and says why, a no take
   assert.deepEqual(answers(), [yes("o1")], "nothing more is sent while it waits");
   await sleep(4000);
   assert.match(await js(`$("pair-note").textContent`), /on the device itself, with the core listening on loopback/);
-  await sleep(SETTLE);
+  await sleep(NO_SETTLE);
   await up("m");
   assert.equal(await prompt(), "asking o1");
   assert.deepEqual(answers(), [yes("o1")]);
   await offer("o9"); // the fake core does not know this one, so it stays silent
-  await sleep(SETTLE);
+  await sleep(NO_SETTLE);
   await press("Escape");
   assert.equal(await prompt(), "waiting o9");
   assert.match(await js(`$("pair-wait").textContent`), /^Not pairing/);
@@ -559,6 +656,17 @@ test("pairing with ?keys=off: nothing accepts, and the core's settings press dec
 const grey = () => js(`["now-playing", "stats", "deck", "pomodoro"].filter((id) => $("screen-" + id).classList.contains("pc-off")).join()`);
 const notice = () => js(`$("pc-notice").hidden ? "" : [$("pc-what").textContent, $("pc-how").textContent].filter(Boolean).join(". ")`);
 
+// The row, whatever it wraps to, is shown whole; the screen above it keeps all it shows; and a message stays off the row.
+const fits = () => js(`(() => {
+  const main = document.querySelector("main").getBoundingClientRect();
+  const shown = [...document.querySelector(".screen:not([hidden])").children].map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+  toast($("pc-what").textContent);
+  const row = $("pc-notice").getBoundingClientRect();
+  return ["pc-what", "pc-how"].every((id) => $(id).scrollWidth <= $(id).clientWidth && $(id).scrollHeight <= $(id).clientHeight + 1) &&
+    shown.every((r) => r.top >= main.top && r.bottom <= main.bottom) && main.bottom <= row.top && row.right <= 800 &&
+    row.bottom <= document.querySelector("footer").getBoundingClientRect().top && $("toast").getBoundingClientRect().bottom <= row.top;
+})()`);
+
 test("offline: what needs the PC greys out and sends nothing, and comes back when it is online", { skip }, async () => {
   await load();
   assert.equal(await grey(), "");
@@ -585,7 +693,7 @@ test("offline: what needs the PC greys out and sends nothing, and comes back whe
 test("every reason has its text, and it fits", { skip }, async () => {
   await load();
   for (const [name, text] of Object.entries({
-    "not-paired": /^Not paired with this PC\. .*side-agent-setup pair .*15 min/,
+    "not-paired": /^Not paired with this PC\. .*side-agent-setup pair .*no answer.*15 min.*restart the core/,
     "paired-elsewhere": /side-agent-setup unpair and then pair/,
     "agent-unavailable": /^The PC's agent cannot read its settings/,
     "pairing-failed": /^Pairing did not finish on the PC/,
@@ -594,7 +702,17 @@ test("every reason has its text, and it fits", { skip }, async () => {
     await fixture(`agent-link-${name}`);
     assert.match(await notice(), text);
     assert.equal(await grey(), "now-playing,stats,deck");
-    assert.ok(await js(`["pc-what", "pc-how"].every((id) => $(id).scrollWidth <= $(id).clientWidth)`), name);
+    for (const key of ["1", "2", "3", "4"]) {
+      await press(key);
+      assert.ok(await fits(), `${name}, screen ${key}`);
+    }
+  }
+  // The device may have wider letters: the longest one then takes a third line and is still whole.
+  await fixture("agent-link-not-paired");
+  await js(`$("pc-how").style.letterSpacing = "2px"`);
+  for (const key of ["1", "2", "3", "4"]) {
+    await press(key);
+    assert.ok(await fits(), `wide letters, screen ${key}`);
   }
   await fixture("agent-link-connecting");
   assert.equal(await notice(), "");
@@ -611,16 +729,44 @@ test("several rigs: tiles stay while one is online, stats go by their own rig, a
   assert.equal(await grey(), "");
   await link({ rig: "desktop", state: "attention", reason: "not_paired" });
   assert.equal(await grey(), "now-playing,stats,deck");
-  assert.equal(await notice(), "desktop: Not paired with this PC · laptop: PC offline");
+  const row = "desktop: Not paired with this PC · laptop: PC offline";
+  assert.match(await notice(), new RegExp(`^${row}\\. desktop: Run side-agent-setup pair `), "and the first one that needs the person says what to do");
+  await press("Enter");
+  assert.equal(await js(`$("toast").textContent`), row, "the message says the same as the row");
+  assert.ok(await fits());
+});
+
+test("a row that is too long is cut off and does not widen the page", { skip }, async () => {
+  await load();
+  for (let i = 0; i < 6; i += 1) await link({ rig: `a-long-name-${i}`, state: "offline" });
+  assert.deepEqual(await js(`["tabs", "pc-notice"].map((id) => $(id).getBoundingClientRect().right)`), [800, 800]);
+  assert.ok(await js(`$("pc-what").getBoundingClientRect().right <= 800 && $("pc-what").scrollWidth > $("pc-what").clientWidth`));
+});
+
+test("a state or a reason from a newer core takes away what was there, and is logged once", { skip }, async () => {
+  for (const news of [{ rig: "desktop", state: "constructor" }, { rig: "desktop", state: "resting", offer: "o1", more: 1 }, { rig: "desktop", state: "attention", reason: "constructor" }]) {
+    await load();
+    await js("window.warned = 0; console.warn = () => { window.warned += 1; }");
+    await link(news);
+    assert.equal(await grey(), "now-playing,stats,deck");
+    assert.equal(await notice(), "");
+    await fixture("agent-link-pairing");
+    assert.equal(await prompt(), "settling o1");
+    await link(news);
+    assert.equal(await prompt(), "");
+    assert.equal(await js("warned"), 1);
+    await fixture("agent-link-online");
+    assert.equal(await grey(), "");
+  }
 });
 
 test("a malformed agent.link is dropped, and the number of rigs is bounded", { skip }, async () => {
   await loadPrompt();
   const result = await js(`(() => {
-    const bad = [{}, { rig: "desktop" }, { rig: 5, state: "online" }, { rig: "", state: "online" }, { rig: "desktop", state: "up" },
+    const bad = [{}, { rig: "desktop" }, { rig: 5, state: "online" }, { rig: "", state: "online" },
       { rig: "desktop", state: "pairing" }, { rig: "desktop", state: "pairing", offer: 1 }, { rig: "desktop", state: "online", offer: "o1" },
-      { rig: "desktop", state: "attention" }, { rig: "desktop", state: "attention", reason: "constructor" },
-      { rig: "desktop", state: "attention", reason: ["not_paired"] }, { rig: "desktop", state: "offline", reason: "not_paired" },
+      { rig: "desktop", state: "attention" }, { rig: "desktop", state: "attention", reason: "new", offer: "o1" },
+      { rig: "desktop", state: 7 }, { state: "new" }, { rig: "desktop", state: "attention", reason: ["not_paired"] }, { rig: "desktop", state: "offline", reason: "not_paired" },
       { rig: "desktop", state: "pairing", offer: "o2", replaces: false }, { rig: "desktop", state: "online", replaces: true }];
     let refused = 0;
     for (const p of bad) try { receive("agent.link", p); } catch { refused += 1; }

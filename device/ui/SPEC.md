@@ -54,8 +54,7 @@ map in the v1 spec. The table has the shape and the action names of `[buttons]` 
 
 ## The link to a PC
 The UI keeps the last `agent.link` of each rig, at most 8 (`MAX_LINKS`; a ninth rig is dropped), and forgets them all
-when its link to the core closes. A payload that is not what `PROTOCOL.md` says (a missing or unknown `state` or
-`reason`, an `offer`, `replaces` or `reason` with a state that has none, or `replaces` that is not `true`) is dropped, and what was there stays. The UI shows what
+when its link to the core closes. A payload that is not what `PROTOCOL.md` says (a missing `state` or `reason`, one that is not text, an `offer`, `replaces` or `reason` with a state that has none, or `replaces` that is not `true`) is dropped, and what was there stays. The UI shows what
 the core sent last, also when one state follows another quickly.
 
 | `state` | What the UI does |
@@ -64,17 +63,18 @@ the core sent last, also when one state follows another quickly.
 | `connecting` | Greyed out, no text |
 | `offline` | Greyed out, "PC offline" |
 | `pairing` | Greyed out, under the pairing prompt |
+| a `state` or `reason` this page does not know, from a newer core | Greyed out, no text, and a prompt for that rig goes away. The first one is logged to the console |
 | `attention` | Greyed out, the text of `PROTOCOL.md` for the `reason`, and what to do about it |
 
 - The text has a row of its own above the footer. The row is there only while there is a text, and the screen above it
   gets that much shorter, so it covers nothing.
 - With more than one linked rig each text starts with the name of its rig. With more than one text, those for
-  `attention` come first and what to do is left out. What to do goes on a second line when it does not fit
-  behind the text. A line that is still too long is cut off.
+  `attention` come first, and what to do is there for the first of them only, with the name of its rig. What to do goes
+  below the text when it does not fit behind it, on at most two lines. What is still too long is cut off.
 - Greyed out are the Now playing, Stats and Deck screens. The Pomodoro never is. Which rig decides is under "Not
   decided yet".
-- While Now playing is greyed out, the dial and the dial press send no `media.command` and show the text, or "PC not
-  connected" when there is none.
+- While Now playing is greyed out, the dial and the dial press send no `media.command` and show the text of that row
+  (without what to do), or "PC not connected" when there is none.
 
 ## Pairing prompt
 "Pair with this PC?" with the name of the rig, over the whole screen, while an `agent.link` says `pairing`. It goes away
@@ -90,9 +90,9 @@ It is a small state machine, `prompt` in `app.js`:
 | Phase | When | Input |
 | --- | --- | --- |
 | `covered` | "Block done" is over it | Belongs to "Block done" |
-| `settling` | The first 700 ms in view (`PROMPT_SETTLE_MS`), also after "Block done" has gone | Used up, answers nothing |
-| `asking` | After that | Answers, see below |
-| `waiting` | An answer was sent. "Waiting for the PC...", with no button and no key hints | Used up, answers nothing |
+| `settling` | The first 700 ms in view (`PROMPT_SETTLE_MS`), again after "Block done" has gone, and again when a yes got no answer | Used up, answers nothing |
+| `asking` | After that | Answers, see below: a yes at once, a no only when it began 1.5 s (`PROMPT_NO_MS`) or more after the prompt came into view |
+| `waiting` | An answer was sent. "Waiting for the PC..." after a yes, "Not pairing. Waiting for the PC..." after a no, with no button and no key hints | Used up, answers nothing |
 
 What answers, by the trust rule in `PROTOCOL.md` (only a press of a physical button that began while that prompt was on
 the screen says yes; a no may come from anything):
@@ -100,18 +100,21 @@ the screen says yes; a no may come from anything):
 | Input | Result |
 | --- | --- |
 | Dial press (`Enter`) that goes down and comes up while the same prompt is `asking` | Yes, sent when it comes up, however long it was held |
-| Settings (`m`) or back button (`Escape`), the same way | No |
-| Tap on "Do not pair" that begins and ends while the same prompt is `asking` | No |
+| Settings (`m`) or back button (`Escape`), the same way, that goes down after the 1.5 s | No |
+| Tap or mouse click on "Do not pair" that begins after the 1.5 s and ends while the same prompt is `asking` | No |
 | Any other tap or click | Nothing. A touch never says yes |
 | Key repeat | Nothing |
 | A key or finger that was down before the prompt, or before "Block done" went away | Nothing, also when it is let go on the prompt |
 | Buttons 1 to 4, any other key, a dial turn | Nothing |
-| `input.event` from the core, `settings` `press` | No |
+| `input.event` from the core, `settings` `press`, after the 1.5 s | No |
 | Any other `input.event` from the core | Nothing. It does not say when the press began, so it cannot be a yes |
 
 - The input that answered does nothing else, and neither does one that began on a prompt that has gone since.
 - The 700 ms are there because a press in the first moment was meant for what was on the screen before. They are longer
   than a hold (`HOLD_MS`), so a short press that began before the prompt has ended by then.
+- A no takes longer to count than a yes because it is easier to give by accident and costs more: after a no the core asks
+  nobody about that rig for a minute or more.
+- `Enter` is the dial press also when "Do not pair" has the focus: it says yes. Space on that button does nothing.
 - With two answering keys down at once, the one that comes up first answers.
 - With `?keys=off` the browser's keys do not answer, so nothing can say yes, and the prompt says so.
 - When no `agent.link` has come 4 seconds after an answer (`PROMPT_WAIT_MS`): after a yes the prompt asks again and says
@@ -126,7 +129,9 @@ answers would also clear a notice nobody saw. On top, one press clears the notic
 ![The Deck while the PC is offline](../../docs/img/pc-offline.png)
 ![The text for an attention reason](../../docs/img/pc-not-paired.png)
 
-None of this was tried on the Car Thing. That the dial press, the settings button and the back button reach the page as
+None of this was tried on the Car Thing. When the dial is held, Xorg or Chromium there may report it as key repeats, and
+that these are marked as repeats is a (guess). If they were not, a dial held while a prompt appears could count as a new
+press, so holding the dial through an appearing prompt must be tried on the device. That the dial press, the settings button and the back button reach the page as
 `Enter`, `m` and `Escape` is a (guess), see `docs/input-map.md`.
 
 ## Dev mode
@@ -179,6 +184,11 @@ Every key, wheel turn and touch is also reported to the core as an `input.event`
 - How to accept a pairing once the core reads the buttons itself and sends `input.event` (issue #53): the message has to
   say that the press began on the prompt, or the core has to decide it.
 - Screen off is only a black cover here. Turning the backlight off is the core's job.
+
+## Memory
+JS heap in headless Chromium on a desktop (2026-12-22, `?state=normal`, after a garbage collection, one run each): 0.46 and 0.52 MB
+before the agent link, 0.47 and 0.53 MB with it, each at 3 s and at 63 s after loading. 0.57 MB after 200 prompts more. Not
+measured on the Car Thing.
 
 ## How to test
 ```
