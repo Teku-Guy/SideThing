@@ -1,0 +1,322 @@
+[
+ {
+  "text": "Now playing",
+  "x": 75,
+  "y": 20,
+  "w": 86,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Pomodoro",
+  "x": 269,
+  "y": 20,
+  "w": 74,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Stats",
+  "x": 475,
+  "y": 20,
+  "w": 39,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Deck",
+  "x": 664,
+  "y": 20,
+  "w": 36,
+  "h": 21,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Mute Discord",
+  "x": 41,
+  "y": 170,
+  "w": 102,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Record",
+  "x": 232,
+  "y": 170,
+  "w": 55,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Terminal",
+  "x": 422,
+  "y": 170,
+  "w": 67,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Basalt",
+  "x": 613,
+  "y": 170,
+  "w": 49,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Screenshot",
+  "x": 41,
+  "y": 326,
+  "w": 90,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Lock PC",
+  "x": 232,
+  "y": 326,
+  "w": 61,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Sleep",
+  "x": 422,
+  "y": 309,
+  "w": 44,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Hold to run",
+  "x": 422,
+  "y": 328,
+  "w": 72,
+  "h": 19,
+  "size": "14px",
+  "weight": "500",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Shut down",
+  "x": 613,
+  "y": 309,
+  "w": 83,
+  "h": 22,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Hold to run",
+  "x": 613,
+  "y": 328,
+  "w": 72,
+  "h": 19,
+  "size": "14px",
+  "weight": "500",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Night Drive",
+  "x": 97,
+  "y": 399,
+  "w": 81,
+  "h": 21,
+  "size": "15px",
+  "weight": "700",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Lumen Fields",
+  "x": 97,
+  "y": 420,
+  "w": 84,
+  "h": 19,
+  "size": "14px",
+  "weight": "400",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Focus",
+  "x": 365,
+  "y": 387,
+  "w": 53,
+  "h": 19,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "37:42",
+  "x": 365,
+  "y": 406,
+  "w": 69,
+  "h": 36,
+  "size": "26px",
+  "weight": "800",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "GPU 0",
+  "x": 584,
+  "y": 387,
+  "w": 47,
+  "h": 19,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   99,
+   99,
+   107,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "87%",
+  "x": 584,
+  "y": 406,
+  "w": 53,
+  "h": 36,
+  "size": "26px",
+  "weight": "800",
+  "color": [
+   22,
+   22,
+   26,
+   1
+  ],
+  "cut": false
+ }
+]

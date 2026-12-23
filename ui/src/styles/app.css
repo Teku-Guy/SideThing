@@ -2,6 +2,7 @@
 @import "../looks/green-room/tokens.css";
 @import "../looks/mono/tokens.css";
 @import "../looks/vinyl/tokens.css";
+@import "../looks/bento/tokens.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.
@@ -57,6 +58,9 @@
   --color-control: var(--st-control);
   --color-rule: var(--st-rule);
   --color-soft: var(--st-soft);
+  --color-tab: var(--st-tab);
+  --shadow-tab: var(--st-tab-shadow);
+  --color-ok: var(--st-ok);
   --color-knob-a: var(--st-knob-a);
   --color-knob-b: var(--st-knob-b);
   --shadow-knob: var(--st-knob-shadow);
