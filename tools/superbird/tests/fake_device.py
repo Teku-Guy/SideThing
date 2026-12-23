@@ -1,13 +1,28 @@
 """A fake Car Thing in USB burn mode, for the tests of raw_capture.py, and (at the end) a fake
 Car Thing in USB Mode, for the tests of first_stage_proof.py.
 
-It models what the vendor program does with the three commands the script may send, as read in
+It models what the vendor program does with the four commands the script may send, as read in
 the vendor U-Boot source (spsgsb/uboot at fd61b370): common/cmd_mmc.c (do_mmc_read, do_mmc_dev),
-drivers/mmc/mmc.c (mmc_bread, emmckey_is_access_range_legal, mmc_init) and common/cmd_aml_mmc.c
-(do_amlmmc_key). Whether a real device behaves like that source is not known (guess).
+drivers/mmc/mmc.c (mmc_bread, emmckey_is_access_range_legal, mmc_init), common/cmd_aml_mmc.c
+(do_amlmmc_key), and for `upload mem` drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
+(optimus_parse_download_cmd) and optimus_buffer_manager.c. Whether a real device behaves like that
+source is not known (guess).
 
 Anything else it receives is kept in `forbidden`, and `mmc write` really changes the fake eMMC,
 so a test can prove that nothing of the kind arrived.
+
+The upload, from that source:
+  `upload mem <address> normal <bytes>`  notes the address and the length and answers success. With
+        `mem` no partition is looked up and nothing is read from the eMMC (optimus_storage_read
+        only compares two pointers). A length of 0 is refused ("write back size").
+  request 0x33  writes 0xefe8 and the length of the next piece, at most 64 KiB, over the first 8
+        bytes of the buffer that held the last command's answer, sends 16 bytes of it, and then
+        puts that piece of RAM on the bulk IN endpoint (usb_pcd.c, do_vendor_in_complete). When the
+        piece has been read the count of pieces goes up by one (do_bulk_complete). Asked again
+        before that, it offers the same piece again. With nothing left it announces 0 bytes.
+  The device expects no acknowledgement. Every other `upload` and every `download` is kept in
+  `forbidden`: `upload store` would read a partition, and `download mem` would let request 0x32
+  write RAM.
 
 FakeUsbDev and FakeSoc put the same fake behind the USB requests themselves, as pyusb and pyamlboot
 would show them: the vendor requests of drivers/usb/gadget/v2_burning/v2_usb_tool/usb_pcd.c
@@ -21,6 +36,8 @@ import struct
 SECTOR = 512
 RAM_BASE = 0x13000000
 RAM_BYTES = 0x1000 * SECTOR
+UPLOAD_SLOT = 64 << 10      # OPTIMUS_DOWNLOAD_SLOT_SZ
+UPLOAD_MAGIC = 0xefe8
 KEY_FIRST, KEY_LAST = 73760, 74271
 
 
@@ -56,7 +73,9 @@ class Fault:
     all but the last sector, answers success), 'middle' (a read fills only its first and last
     sector, answers success), 'garbage', 'empty', 'usb' (raises, and the device stops answering),
     'interrupt' (raises KeyboardInterrupt). Kinds for memory reads, of either sort: 'short', 'usb',
-    'interrupt'.
+    'interrupt'. Kinds for the header of an upload: 'usb', 'interrupt', 'short' (8 bytes), 'long'
+    (64 bytes), 'magic', 'less' and 'more' (announces 512 bytes less or more than is due), 'zero'.
+    Kinds for the data of an upload: 'short', 'usb', 'interrupt'.
     With `forever`, every matching call from the nth on goes wrong.
     """
 
@@ -80,19 +99,25 @@ class FakeCarThing:
         self.selected = 0
         self.key_flag = False
         self.dead = False
-        self.log = []            # every call: ('bulk', text), ('mem', address, length) or ('large', address, length)
-        self.forbidden = []      # every command that is not a select, the key command or a read
+        self.log = []            # every call: ('bulk', text), ('mem', address, length), ('large', address, length),
+        #                          ('uphdr',) or ('updata', length)
+        self.forbidden = []      # every command that is not a select, the key command, a read or `upload mem`
         self.faults = []
+        self.upload = [0, 0, 0]  # RAM offset, bytes and finished pieces of the upload the last `upload mem` set up
+        self.result = bytes(512)     # _resultInfo: the answer to the last command; request 0x33 sends its start
+        self.bulk_in = None      # what waits on the bulk IN endpoint for an upload: None is nothing at all
 
     def commands(self):
         return [entry[1] for entry in self.log if entry[0] == 'bulk']
 
-    def add_fault(self, kind, starts_with=None, nth=1, forever=False, memory=False, ends_with=''):
-        if memory:
+    def add_fault(self, kind, starts_with=None, nth=1, forever=False, memory=False, ends_with='', upload=None):
+        if upload:                   # 'header' or 'data'
+            fault = Fault(kind, lambda what, *rest: what == {'header': 'uphdr', 'data': 'updata'}[upload], nth, forever)
+        elif memory:
             fault = Fault(kind, lambda what, *rest: what in ('mem', 'large'), nth, forever)
         else:
-            fault = Fault(kind, lambda what, text, *rest: what == 'bulk' and text.startswith(starts_with)
-                          and text.endswith(ends_with), nth, forever)
+            fault = Fault(kind, lambda what, *rest: what == 'bulk' and rest[0].startswith(starts_with)
+                          and rest[0].endswith(ends_with), nth, forever)
         self.faults.append(fault)
 
     def _fault(self, *call):
@@ -109,6 +134,12 @@ class FakeCarThing:
         self.log.append(('bulk', text))
         if self.dead:
             raise OSError('the device does not answer')
+        self.bulk_in = None                       # the answer replaces whatever waited on bulk IN
+        reply = self._bulk_cmd(text)
+        self.result = bytes(reply).ljust(512, b'\0')
+        return reply
+
+    def _bulk_cmd(self, text):
         kind = self._fault('bulk', text)
         if kind == 'usb':
             self.dead = True
@@ -140,6 +171,20 @@ class FakeCarThing:
         if argv[:2] == ['mmc', 'read'] and len(argv) == 5:
             address, blk, cnt = (int(a, 16) for a in argv[2:])
             return self._reply(b'success' if self._mmc_read(address, blk, cnt, kind) else b'failed:')
+        if argv[0] == 'upload' and len(argv) == 5 and argv[1] == 'mem' and argv[3] == 'normal':
+            try:
+                address, size = int(argv[2], 16), int(argv[4], 16)
+            except ValueError:
+                self.forbidden.append(text)
+                return self._reply(b'failed:')
+            offset = address - RAM_BASE
+            if not argv[2].startswith('0x') or not argv[4].startswith('0x') or offset < 0 or offset + size > RAM_BYTES:
+                self.forbidden.append(f'upload of RAM outside the buffer: {text}')
+                return self._reply(b'failed:')
+            if size == 0:
+                return self._reply(b'failed:')    # "write back size 0 < align size"
+            self.upload = [offset, size, 0]
+            return self._reply(b'success')
         self.forbidden.append(text)
         if argv[:2] == ['mmc', 'write'] and len(argv) == 5:
             self.emmc.writes.append(text)
@@ -166,6 +211,60 @@ class FakeCarThing:
             return True
         self.ram[offset:offset + len(data)] = data
         return True
+
+    def upload_envelope(self):
+        """What request 0x33 does: returns the 16 bytes it answers, and puts the piece on bulk IN."""
+        offset, total, pieces = self.upload
+        length = min(UPLOAD_SLOT, max(0, total - pieces * UPLOAD_SLOT))
+        self.result = struct.pack('<II', UPLOAD_MAGIC, length) + self.result[8:]
+        start = offset + pieces * UPLOAD_SLOT
+        self.bulk_in = bytes(self.ram[start:start + length])     # empty: the device sends a packet of no bytes
+        return self.result[:16]
+
+    def upload_take(self, size):
+        """`size` bytes of the piece that waits on bulk IN. The piece counts once all of it was read."""
+        data, self.bulk_in = self.bulk_in[:size], self.bulk_in[size:]
+        if not self.bulk_in:
+            self.bulk_in = None
+            self.upload[2] += 1
+        return data
+
+    def upload_header(self):
+        """Request 0x33, AM_REQ_UPLOAD, as raw_capture.UsbTransport.upload_header gives it."""
+        self.log.append(('uphdr',))
+        if self.dead:
+            raise OSError('the device does not answer')
+        kind = self._fault('uphdr')
+        if kind == 'usb':
+            self.dead = True
+            raise OSError('timeout')
+        if kind == 'interrupt':
+            raise KeyboardInterrupt()
+        header = self.upload_envelope()
+        length = struct.unpack('<I', header[4:8])[0]
+        if kind == 'short':
+            return header[:8]
+        if kind == 'long':
+            return header + bytes(48)
+        if kind == 'magic':
+            return b'\xe8\xef\x01\x00' + header[4:]
+        if kind in ('less', 'more', 'zero'):
+            return header[:4] + struct.pack('<I', {'less': length - 512, 'more': length + 512, 'zero': 0}[kind]) + header[8:]
+        return header
+
+    def upload_data(self, length):
+        """The bulk reads that fetch the piece a header announced, as one call."""
+        self.log.append(('updata', length))
+        if self.dead:
+            raise OSError('the device does not answer')
+        kind = self._fault('updata', length)
+        if kind == 'usb' or self.bulk_in is None:     # nothing waits: the device answers nothing until the PC gives up
+            self.dead = True
+            raise OSError('timeout')
+        if kind == 'interrupt':
+            raise KeyboardInterrupt()
+        data = self.upload_take(length)
+        return data[:-1] if kind == 'short' else data
 
     def read_mem(self, address, length):
         """Request 0x02, AM_REQ_READ_MEM: the bytes come back in the answer."""
@@ -212,6 +311,12 @@ class FakeUsbDev:
                               to that address. Never expected: kept in `forbidden`, and it works.
       0x40/0x01 WRITE_MEM     the data is written to (wValue << 16) + wIndex. The same.
       0x40/0x34 BULKCMD       the text is run and 512 bytes of answer are sent on bulk IN.
+      0xc0/0x33 UPLOAD        answers wLength bytes: 0xefe8, the length of the next piece of the
+                              upload that `upload mem` set up, and what the answer buffer held
+                              after them. That piece of RAM then waits on bulk IN. wValue and
+                              wIndex are not looked at. Nothing is expected back from the PC.
+      0x40/0x32 DOWNLOAD      bulk OUT data is written to where a `download` command said. Never
+                              expected: kept in `forbidden`, like every request not listed here.
     A new request replaces whatever was still waiting on bulk IN.
 
     After a transfer the PC gave up on (`timeout_at`), every later request raises: that is what the
@@ -222,6 +327,7 @@ class FakeUsbDev:
     def __init__(self, thing):
         self.thing = thing
         self.waiting = b''          # bytes the device has ready on bulk IN
+        self.uploading = False      # what waits is a piece of an upload (it may be a packet of no bytes)
         self.write_to = None        # RAM offset a WR_LARGE_MEM armed
         self.requests = []          # (bmRequestType, bRequest, wValue, wIndex, data or length, timeout)
         self.reads = []             # (endpoint, size, timeout)
@@ -239,6 +345,13 @@ class FakeUsbDev:
         self.requests.append((bmRequestType, bRequest, wValue, wIndex, data_or_wLength, timeout))
         self._dead_or_due('control', len(self.requests))
         pair = (bmRequestType, bRequest)
+        self.uploading = False
+        if pair == (0xc0, 0x33):
+            self.thing.log.append(('uphdr',))
+            self.thing.upload_envelope()
+            self.waiting, self.uploading = self.thing.bulk_in, True
+            return array.array('B', self.thing.result[:data_or_wLength])
+        self.thing.bulk_in = None
         if pair == (0xc0, 0x02):
             assert 0 < data_or_wLength <= 64, 'a control read of more than one packet'
             offset = (wValue << 16) + wIndex - RAM_BASE
@@ -270,10 +383,15 @@ class FakeUsbDev:
         self.reads.append((endpoint, size_or_buffer, timeout))
         assert endpoint == BULK_IN, 'a read from another endpoint'
         self._dead_or_due('read', len(self.reads))
-        if not self.waiting:                    # nothing to send: the device NAKs until the PC gives up
+        if not self.waiting and not self.uploading:     # nothing to send: the device NAKs until the PC gives up
             self.thing.dead = True
             raise OSError('timeout')
         size = size_or_buffer - 1 if self.short_at == len(self.reads) else size_or_buffer
+        if self.uploading:
+            data = self.thing.upload_take(size)
+            self.waiting = self.thing.bulk_in or b''
+            self.uploading = self.thing.bulk_in is not None
+            return array.array('B', data)
         data, self.waiting = self.waiting[:size], self.waiting[size:]
         return array.array('B', data)
 
