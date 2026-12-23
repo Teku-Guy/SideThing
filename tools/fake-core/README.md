@@ -68,6 +68,15 @@ Pick one in any of these ways. One rule covers them all: **the most recent switc
 - A page that stops reading is dropped once 1 MB is waiting for it.
 - A WebSocket protocol error (unmasked, split or binary frame, reserved bits, oversized control frame) closes the link.
 
+## Where pairing differs from the real core
+
+- An offer never runs out. The real core ends it after 2 minutes. Send `agent-link-not-paired` to see that.
+- A yes always succeeds, half a second later (except in `pairing-not-loopback`). Send another `agent-link-*` fixture within
+  that time to see one fail.
+- After a no it does not hold back the next prompt, and any fixture replaces any state: it has no rule that keeps
+  `pairing_failed` or `device_storage` when `not_paired` follows.
+- Each connection has its own state. An answer on one page does not take the prompt away on another.
+
 ## Owns
 
 - Which fixtures make up each state: the `STATES` table at the top of `server.js`.
