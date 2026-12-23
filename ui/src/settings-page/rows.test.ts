@@ -6,6 +6,8 @@ describe("the Settings rows", () => {
   it("reads the settings into one option per row, and back again unchanged", () => {
     const values = valuesOf(DEFAULTS);
     for (const row of ROWS) expect(row.options[values[row.id]!]).toBeDefined();
+    const shown = Object.fromEntries(ROWS.map((row) => [row.id, row.options[values[row.id]!]]));
+    expect(shown).toEqual({ look: "Green Room", mode: "Dark", alwaysOn: "After 5 min", brightness: "70%" });
     expect(applyValues(DEFAULTS, values)).toEqual(DEFAULTS);
   });
 

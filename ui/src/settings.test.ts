@@ -27,6 +27,12 @@ describe("readSettings", () => {
     expect(readSettings("", "[1,2]")).toEqual(DEFAULTS);
   });
 
+  it("reads the stored always-on and brightness, and ignores ones that are not choices", () => {
+    expect(readSettings("", JSON.stringify({ alwaysOn: "off", brightness: 30 }))).toMatchObject({ alwaysOn: "off", brightness: 30 });
+    expect(readSettings("", JSON.stringify({ alwaysOn: "never", brightness: "70" }))).toEqual(DEFAULTS);
+    expect(readSettings("", JSON.stringify({ brightness: 75 })).brightness).toBe(DEFAULTS.brightness);
+  });
+
   it("never takes the screen from storage", () => {
     expect(readSettings("", JSON.stringify({ screen: "deck" })).screen).toBe("now");
   });

@@ -37,13 +37,15 @@ export function useCarThingInput(handlers: CarThingInput): void {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
+      // A key held down on a PC repeats. Only its first press counts, as on the device.
+      if (event.repeat) return;
       const h = latest.current;
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         h.onTurn?.(event.key === "ArrowRight" ? 1 : -1);
       } else if (event.key === "Enter") {
         event.preventDefault();
-        if (down) return; // A held key repeats: only the first one starts the hold.
+        if (down) return;
         down = true;
         held = false;
         holdTimer = setTimeout(() => {

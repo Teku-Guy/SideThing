@@ -82,8 +82,12 @@ export function stepPage(rows: readonly Row[], state: PageState, event: PageEven
       if (state.mode === "editing") return stay({ ...state, mode: "list" });
       return { state, close: true };
     case "tapRow": {
-      if (state.mode !== "list" || !rows[event.row]) return stay(state);
-      const tapped = rows[event.row]!;
+      const tapped = rows[event.row];
+      if (!tapped) return stay(state);
+      // On a row's own page the list is not on screen, so there is no row to tap.
+      if (state.mode === "editing" && row.opens === "page") return stay(state);
+      // A second tap on the row being edited in place closes it: touch needs a way out too.
+      if (state.mode === "editing" && event.row === state.row) return stay({ ...state, mode: "list" });
       return stay({ ...state, row: event.row, mode: "editing", pointer: state.values[tapped.id] ?? 0 });
     }
     case "tapOption":

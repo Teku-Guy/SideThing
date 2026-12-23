@@ -67,6 +67,30 @@ describe("the Settings page", () => {
     expect(run(opened.state, { type: "tapOption", option: 9 }).state.values.look).toBe(0);
   });
 
+  it("lets touch leave a row edited in place, and move straight to another", () => {
+    const editing = run(start(), { type: "tapRow", row: 1 });
+    expect(editing.state).toMatchObject({ row: 1, mode: "editing" });
+    expect(run(editing.state, { type: "tapRow", row: 1 }).state.mode).toBe("list");
+    expect(run(editing.state, { type: "tapRow", row: 2 }).state).toMatchObject({ row: 2, mode: "editing" });
+    // On a row's own page the list is not there to tap.
+    const onPage = run(start(), press);
+    expect(run(onPage.state, { type: "tapRow", row: 1 }).state).toEqual(onPage.state);
+  });
+
+  it("wraps backwards, moves several steps at once, and wraps the pointer on a page", () => {
+    expect(run(start(), turn(1), press, turn(-1)).state.values.mode).toBe(1);
+    expect(run(start(), turn(1), press, turn(3)).state.values.mode).toBe(1);
+    expect(run(start(), press, turn(-1)).state.pointer).toBe(2);
+    expect(run(start(), press, turn(4)).state.pointer).toBe(1);
+  });
+
+  it("keeps the same values object when nothing changed, so callers can tell", () => {
+    const state = start();
+    expect(run(state, turn(1)).state.values).toBe(state.values);
+    expect(run(state, press).state.values).toBe(state.values);
+    expect(run(state, turn(1), press, turn(1)).state.values).not.toBe(state.values);
+  });
+
   it("starts safely from values that are missing or out of range", () => {
     expect(startPage(ROWS, { look: 99, mode: -3 }).values).toEqual({ look: 2, mode: 0, brightness: 0 });
     expect(run(start(), turn(Number.NaN)).state).toEqual(start());
