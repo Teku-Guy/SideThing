@@ -11,7 +11,7 @@ export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   const recent = Array.isArray(deck.recent) ? deck.recent : [];
   // An index that is missing, odd or past the end marks nothing, rather than the wrong chip.
-  const page = Number.isInteger(deck.page) ? Math.max(0, Math.min(deck.page, pages.length - 1)) : -1;
+  const page = Number.isInteger(deck.page) && deck.page >= 0 && deck.page < pages.length ? deck.page : -1;
   // The screen has room for eight tiles in two rows and four recent runs. More than that is a
   // design that does not exist yet, so the extra ones are left off instead of pushing the row
   // of chips under the mini player.
@@ -24,18 +24,18 @@ export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
       <div className="leading-[normal]">
         {/* overflow-hidden here is what keeps the row the width it is given: the greeting inside
             is allowed to be longer than the space, and the chips beside it never give way. */}
-        <div className="mt-1 mb-3 flex items-center justify-between gap-3 overflow-hidden">
+        <div className="-my-1 mt-0 mb-2 flex items-center justify-between gap-3 overflow-hidden py-1">
           <div className="min-w-0 flex-1 truncate text-[22px] font-extrabold tracking-[-0.5px]">
             {deck.greeting}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Deck pages" className="flex shrink-0 items-center gap-2">
             {pages.map((name, index) => (
               <button
                 key={`${name}-${index}`}
                 type="button"
-                aria-current={index === page ? "true" : undefined}
+                aria-pressed={index === page}
                 className={`h-12 shrink-0 rounded-full px-[18px] text-[15px] font-semibold whitespace-nowrap ${
-                  index === page ? "bg-fg text-ink" : "bg-tile shadow-tile"
+                  index === page ? "bg-fg text-shade shadow-tile" : "bg-tile shadow-tile"
                 }`}
               >
                 {name}
@@ -53,7 +53,7 @@ export function DeckScreen({ deck, media }: { deck: Deck; media: Media }) {
         <div className="mt-4 mb-2 truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
           Recently run
         </div>
-        <div className="flex gap-2 overflow-hidden">
+        <div role="group" aria-label="Recently run" className="-my-1 flex gap-2 overflow-hidden py-1">
           {ran.map((name, index) => (
             <button
               key={`${name}-${index}`}
