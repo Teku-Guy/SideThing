@@ -73,15 +73,15 @@ pub struct Opening {
 }
 
 impl Opening {
-    /// Its id, while it was opened no more than [`PAIRING_OPEN_MS`] ago. A
-    /// time in the future is not believed, so a bad file cannot hold pairing
-    /// open.
     /// Whether its two minutes are over. Not so for one dated in the future:
     /// that one is not believed, and not judged either.
     pub fn is_past_at(&self, now_ms: u64) -> bool {
         self.opened_ms <= now_ms && now_ms - self.opened_ms > PAIRING_OPEN_MS
     }
 
+    /// Its id, while it was opened no more than [`PAIRING_OPEN_MS`] ago. A
+    /// time in the future is not believed, so a bad file cannot hold pairing
+    /// open.
     pub fn fresh_at(&self, now_ms: u64) -> Option<String> {
         let fresh = self.opened_ms <= now_ms && now_ms - self.opened_ms <= PAIRING_OPEN_MS;
         fresh.then(|| self.id.clone())
@@ -722,6 +722,21 @@ impl Shared {
         true
     }
 
+    /// Whether a link other than `link` has an offer out in this pairing, or
+    /// a token accepted in it is waiting for its proof.
+    fn in_use_by_another(&self, window: &str, link: u64) -> bool {
+        let pairing = locked(&self.pairing);
+        let offered = pairing
+            .offering
+            .as_ref()
+            .is_some_and(|out| out.window == window && out.link != link);
+        let accepted = pairing
+            .accepted
+            .as_ref()
+            .is_some_and(|held| held.window == window && held.until > Instant::now());
+        offered || accepted
+    }
+
     /// This pairing is over for this agent, whatever its file says.
     fn end(&self, window: &str) {
         locked(&self.pairing).end(window);
@@ -1250,9 +1265,14 @@ impl Link {
         let open = seen.opening.as_ref().map_err(|error| unreadable(error))?;
         let window = open.as_ref().and_then(|open| open.fresh_at(now));
         if let Some(old) = open.as_ref().filter(|open| open.is_past_at(now)) {
-            // Nobody will pair in it any more, and a file that stays could
-            // look fresh again if the PC's clock were set back.
-            remove_pairing(&self.shared, old.id.clone());
+            // No new offer is made in it any more, and a file that stays could
+            // look fresh again if the PC's clock were set back. An offer that
+            // is still out in it, or a token accepted in it, has its own two
+            // minutes from when the offer was sent and needs the file until
+            // then: whatever ends that offer removes the file.
+            if !self.shared.in_use_by_another(&old.id, self.id) {
+                remove_pairing(&self.shared, old.id.clone());
+            }
         }
         // "No" on the device ends that pairing, also when its file could not
         // be removed.
@@ -1283,7 +1303,9 @@ impl Link {
             }
             (Ok(None), Ok(Some(open))) if open.fresh_at(now).as_ref() == Some(&window) => {}
             (Ok(None), Ok(open)) => {
-                if let Some(old) = open.as_ref().filter(|open| open.is_past_at(now)) {
+                let unused = |old: &&Opening| !self.shared.in_use_by_another(&old.id, self.id);
+                let old = open.as_ref().filter(|open| open.is_past_at(now));
+                if let Some(old) = old.filter(unused) {
                     remove_pairing(&self.shared, old.id.clone());
                 }
                 let line = "pairing was closed on the PC before the offer went out";
@@ -1335,10 +1357,12 @@ impl Link {
                 },
                 Some(look) => {
                     let first = {
+                        // The look first: a look that is done is acted on
+                        // before the next frame, however many are waiting.
                         let frame = pin!(timeout_at(until, self.next_frame()));
-                        match select(frame, look).await {
-                            Either::Left((frame, _)) => Either::Left(frame),
-                            Either::Right((found, _)) => Either::Right(found),
+                        match select(look, frame).await {
+                            Either::Left((found, _)) => Either::Right(found),
+                            Either::Right((frame, _)) => Either::Left(frame),
                         }
                     };
                     match first {
@@ -1452,9 +1476,15 @@ impl Link {
             // Unless another link's write was under way a moment ago: no write
             // begins after the two minutes, and a look waits for one that has
             // begun. What this look finds is how it ended.
-            if is_stored(&self.look(by).await.token) {
+            let found = self.look(by).await.token;
+            if is_stored(&found) {
                 self.shared.drop_accepted(&held.token);
                 return Ok(());
+            }
+            // Not knowing how that write ended is not "not paired".
+            if let Err(error) = found {
+                let line = format!("could not read the token: {error}");
+                return Err(Refusal::new(Code::Unavailable, line, asked.clone()));
             }
             self.shared.drop_accepted(&held.token);
             let line = "the proof came after the offer's time was up";
@@ -1560,10 +1590,12 @@ impl Link {
                 None => timeout_at(check_at.min(ping_at), self.next_message()).await,
                 Some(look) => {
                     let first = {
+                        // The look first: a link that never stops sending
+                        // must not keep the agent from seeing what it found.
                         let message = pin!(timeout_at(ping_at, self.next_message()));
-                        match select(message, look).await {
-                            Either::Left((heard, _)) => Either::Left(heard),
-                            Either::Right((found, _)) => Either::Right(found),
+                        match select(look, message).await {
+                            Either::Left((found, _)) => Either::Right(found),
+                            Either::Right((heard, _)) => Either::Left(heard),
                         }
                     };
                     match first {

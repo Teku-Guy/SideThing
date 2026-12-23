@@ -58,7 +58,9 @@ limit is not measured yet (guess). The programs are not code-signed.
     pairing that is not the open one any more. Having taken the offer, the
     agent reads the store once more and makes no offer if a token has been
     stored, the pairing is another one, or it is too old by now. A pairing
-    file it finds older than 2 minutes, it removes.
+    file it finds older than 2 minutes at such a hello, it removes, unless
+    another link's offer is still out in that pairing or a token accepted in
+    it is waiting for its proof.
   - Waiting for the press: up to 2 minutes from the moment the offer was
     sent. A second after each look is done the agent looks again whether the
     pairing file still holds this pairing's id (its age is not judged again),
@@ -85,8 +87,13 @@ limit is not measured yet (guess). The programs are not code-signed.
     server's thread; when its turn comes, and again right before it changes
     anything, it asks whether it is still wanted, and writes nothing if its
     time is up, the pairing has ended on another link, or its link is gone.
+    "Gone" means the agent has closed the link or pushed it out; while the
+    agent is reading or writing the config for a link it does not read that
+    link's socket, so a device that disconnects in that moment is not noticed
+    until the write is done.
   - Failing: when the token cannot be made or stored, or the store has not
-    answered within 4 seconds, the device is told `pairing_failed`, the token
+    answered within 4 seconds, or by the end of the offer's 2 minutes if that
+    is sooner, the device is told `pairing_failed`, the token
     is held no longer, the pairing is ended for this agent and its file is
     removed. A write that had begun to change things by then can still
     finish, and then the token is stored after all.
@@ -141,7 +148,8 @@ limit is not measured yet (guess). The programs are not code-signed.
   all made there. Where the agent can read the folder and not write in it (no
   permission, or a volume that is read-only), it
   still serves a device that is paired, reading the config without the lock,
-  and says so once in the log, naming the lock file; pairing and unpairing do
+  and says so in the log, naming the lock file, once each time it starts
+  listening; pairing and unpairing do
   not work there. Any other trouble with the lock names the lock file too. `.new.<process>.<count>` files of the config
   and of the pairing file that are older than a minute are removed, and no
   other file. A config given by its bare name is in the current folder. Reads of the store for links are shared: one runs at a time and at
@@ -192,10 +200,11 @@ owner runs `unpair`. Nothing encrypts it and nothing sets who may read it.
 
 How old a pairing is, is judged by the PC's clock. The agent removes the
 pairing file when a pairing ends (stored, declined, failed, or its offer ran
-out) and when it finds the file older than 2 minutes at a hello; `unpair`
-removes it and `pair` replaces it. A file can still be left: after a crash or
-a restart of the agent, or when a removal fails, which the log then says. If
-the PC's clock is set back, such a file can look fresh again. `unpair` says
+out), or when a device it could offer a token to says hello and the file is
+more than 2 minutes old. Until then one can remain, also after a crash, a
+restart, a failed removal (which the log says), or when the PC's clock was set
+back: a file dated in the future is not removed, and looks fresh once the
+clock catches up. `unpair` removes it and `pair` replaces it. `unpair` says
 "pairing may still be open" when it cannot remove the file; then it has to be
 removed by hand.
 

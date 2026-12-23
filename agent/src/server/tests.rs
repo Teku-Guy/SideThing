@@ -88,6 +88,9 @@ struct Memory {
     old_from_read: AtomicU32,
     /// Every read takes this long, as on a slow disk.
     read_takes_ms: AtomicU64,
+    /// From this read on, counted from 1, two reads fail: a look and its
+    /// second try.
+    fail_two_from_read: AtomicU32,
     /// How many times the store was read.
     reads: AtomicU32,
     /// Reads wait here while this is set, as on a slow disk.
@@ -139,6 +142,10 @@ impl Memory {
                 *self.token.lock().unwrap() = Some(token);
                 self.shut();
             }
+        }
+        let failing = from(&self.fail_two_from_read);
+        if failing != 0 && (failing..failing + 2).contains(&read) {
+            return Err(io::Error::other("the disk is on fire"));
         }
         let left = self.reads_to_fail.load(Ordering::SeqCst);
         if left > 0 {
@@ -2714,14 +2721,25 @@ async fn an_answer_is_read_while_a_look_at_the_store_is_under_way() {
 
     // From here every look takes most of a second. Wait until one is under way.
     agent.memory.read_takes_ms.store(800, Ordering::SeqCst);
-    let before = agent.memory.reads.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(120)).await;
+    // One is: asked for, and not done before the answer below is in.
+    let reads = || agent.memory.reads.load(Ordering::SeqCst);
+    let before = reads();
     let started = tokio::time::Instant::now();
     device.answer(&offer_id, false).await;
     device.expect_refusal("pairing_declined", Some("p1")).await;
     let took = started.elapsed();
     assert!(took < Duration::from_millis(400), "answered after {took:?}");
-    let _ = before;
+    assert_eq!(
+        reads(),
+        before,
+        "no look was under way: a read finished meanwhile"
+    );
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert!(
+        reads() > before,
+        "no look was under way: none finished afterwards"
+    );
     agent.memory.read_takes_ms.store(0, Ordering::SeqCst);
 }
 
@@ -2894,4 +2912,115 @@ async fn a_late_proof_waits_for_a_write_that_was_under_way() {
     *agent.memory.stored_from_read.lock().unwrap() = Some((next, token.clone()));
     second.answer_challenge(&challenge, &token).await;
     assert_is_agent_hello(&second.expect("hello").await);
+}
+
+/// A trusted link that never stops sending is closed by `unpair` like any
+/// other: what the look found is acted on before the next frame is read.
+#[tokio::test]
+async fn unpair_closes_a_trusted_link_that_sends_without_a_pause() {
+    let every = Duration::from_millis(100);
+    let waits = Waits {
+        ping: every,
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
+    // A link that can have megabytes of frames under way at once: more than
+    // the agent reads in one go, so its socket is never found empty.
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_send_buffer_size(8 * 1024 * 1024).unwrap();
+    let stream = socket.connect(agent.address).await.unwrap();
+    let url = format!("ws://{}/ws", agent.address);
+    let (socket, _) = client_async(url, stream).await.unwrap();
+    let mut link = Client {
+        socket,
+        seen: String::new(),
+        proved: None,
+    };
+    link.login(TOKEN).await.unwrap();
+    *agent.memory.token.lock().unwrap() = None;
+
+    // Frames back to back, with nothing the agent answers, so that one is
+    // always waiting to be read.
+    let started = tokio::time::Instant::now();
+    let frame = json!({"v": 0, "type": "action.run", "id": "r", "ts": 1, "from": "device",
+                       "payload": {"action_id": "open-something"}})
+    .to_string();
+    let mut closed_after = None;
+    while started.elapsed() < every * 20 {
+        let mut failed = false;
+        for _ in 0..5_000 {
+            failed |= link
+                .socket
+                .feed(Message::text(frame.clone()))
+                .await
+                .is_err();
+        }
+        if failed || link.socket.flush().await.is_err() {
+            closed_after = Some(started.elapsed());
+            break;
+        }
+    }
+    let closed_after = closed_after.expect("a link that keeps sending was never closed");
+    assert!(
+        closed_after < every * 8,
+        "closed only after {closed_after:?}"
+    );
+    assert!(agent.log().contains("no longer the stored one"));
+}
+
+/// An offer lives two minutes from when it was sent, which can be longer
+/// than its pairing file is fresh. A link from another address that finds
+/// the file too old is turned away and leaves the offer, and its file, alone.
+#[tokio::test]
+async fn an_offer_that_is_out_is_not_ended_by_another_link_finding_the_file_old() {
+    let agent = Agent::start(None, impatient(Duration::from_millis(30))).await;
+    agent.memory.open();
+    let mut device = agent.connect().await;
+    let (offer_id, token) = device.offered().await;
+
+    // From here the pairing file is more than two minutes old.
+    let next = agent.memory.reads.load(Ordering::SeqCst) + 1;
+    agent.memory.old_from_read.store(next, Ordering::SeqCst);
+    let mut other = agent.connect_from("127.0.0.2").await;
+    other.hello().await;
+    other.expect_refusal("not_paired", Some("h1")).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        agent.memory.is_open(),
+        "the file of an offer that is out was removed"
+    );
+
+    device.answer(&offer_id, true).await;
+    device.prove(&token, "p1").await;
+    device.expect("hello").await;
+    assert_eq!(agent.kept(), [token.as_str()]);
+}
+
+/// A proof after the offer's time: the agent looks once more for a write
+/// that was under way. If that look fails, it does not know, and says so.
+#[tokio::test]
+async fn a_late_proof_whose_second_look_fails_is_unavailable() {
+    let waits = Waits {
+        pairing: Duration::from_millis(300),
+        recheck: Duration::from_millis(10),
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    agent.memory.open();
+    let mut device = agent.connect().await;
+    let (offer_id, token) = device.offered().await;
+    device.answer(&offer_id, true).await;
+    let challenge = device.expect("auth.challenge").await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
+
+    // The first look after the proof works; the one after it fails twice.
+    let next = agent.memory.reads.load(Ordering::SeqCst) + 2;
+    agent
+        .memory
+        .fail_two_from_read
+        .store(next, Ordering::SeqCst);
+    device.answer_challenge(&challenge, &token).await;
+    device.expect_refusal("unavailable", Some("x1")).await;
+    assert!(agent.kept().is_empty());
 }
