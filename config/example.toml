@@ -3,6 +3,10 @@
 [device]
 wake_word = "side"
 screen_off_after_min = 10
+# Set the system's clock from the PC once it is paired. For the Car Thing's own
+# config, which should say true. Leave it false when the core runs on a computer
+# for development. With false the core keeps the PC's time for itself.
+set_clock = false
 
 # The PC agent reads only this table. It looks in the file SIDETHING_CONFIG names,
 # or else in %LOCALAPPDATA%\side-agent\local.toml. If you keep it inside a git
@@ -25,7 +29,14 @@ listen = "<desktop-usb-ip>:7420"
 
 [[rigs]]
 name = "desktop"
-host = "<desktop-usb-ip>"   # USB link address
+host = "<desktop-usb-ip>"   # USB link address. An IP address, because the rig has a port
+# The agent's port. The device core connects to the agent of every rig that has
+# one; leave it out for a rig the core does not reach itself. The core keeps
+# the tokens of the PCs it has paired with in a file next to this config, with
+# .tokens added to the name (config/local.toml.tokens). Never commit that file.
+# To unpair on the device, stop the core and delete it (unpairs every PC) or
+# only that rig's part of it.
+port = 7420
 mac = "00:00:00:00:00:00"
 
 [[rigs]]

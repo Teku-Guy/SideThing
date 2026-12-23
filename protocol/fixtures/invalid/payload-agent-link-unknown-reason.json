@@ -1,0 +1,12 @@
+{
+  "v": 0,
+  "type": "agent.link",
+  "id": "l24",
+  "ts": 1766140000170,
+  "from": "device",
+  "payload": {
+    "rig": "desktop",
+    "state": "attention",
+    "reason": "tired"
+  }
+}

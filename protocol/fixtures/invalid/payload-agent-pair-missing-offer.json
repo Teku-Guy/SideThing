@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "agent.pair",
+  "id": "l25",
+  "ts": 1766140000170,
+  "from": "ui",
+  "payload": {
+    "rig": "desktop",
+    "accepted": true
+  }
+}

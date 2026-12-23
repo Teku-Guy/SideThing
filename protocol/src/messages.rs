@@ -95,6 +95,10 @@ pub enum MessageType {
     PairOffer,
     /// `pair.answer`
     PairAnswer,
+    /// `agent.link`
+    AgentLink,
+    /// `agent.pair`
+    AgentPair,
     /// `error`
     Error,
     /// A `type` this build does not speak, name kept verbatim. PROTOCOL.md says
@@ -131,13 +135,15 @@ impl MessageType {
             Self::AuthProof => "auth.proof",
             Self::PairOffer => "pair.offer",
             Self::PairAnswer => "pair.answer",
+            Self::AgentLink => "agent.link",
+            Self::AgentPair => "agent.pair",
             Self::Error => "error",
             Self::Unknown(_) => "",
         }
     }
 
     /// Every type v1 uses, in the order of the table in PROTOCOL.md.
-    pub fn known() -> [Self; 17] {
+    pub fn known() -> [Self; 19] {
         [
             Self::Hello,
             Self::InputEvent,
@@ -155,6 +161,8 @@ impl MessageType {
             Self::AuthProof,
             Self::PairOffer,
             Self::PairAnswer,
+            Self::AgentLink,
+            Self::AgentPair,
             Self::Error,
         ]
     }
@@ -179,6 +187,8 @@ impl MessageType {
             "auth.proof" => Self::AuthProof,
             "pair.offer" => Self::PairOffer,
             "pair.answer" => Self::PairAnswer,
+            "agent.link" => Self::AgentLink,
+            "agent.pair" => Self::AgentPair,
             "error" => Self::Error,
             other => Self::Unknown(other.to_string()),
         }
@@ -695,6 +705,60 @@ pub struct PairAnswerPayload {
     pub accepted: bool,
 }
 
+/// `agent.link` payload: how the core's link to one agent stands.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AgentLinkPayload {
+    /// The name the core's config gives the agent.
+    pub rig: String,
+    #[serde(flatten)]
+    pub state: AgentLinkState,
+}
+
+/// The `state` of an `agent.link`, with the one field that comes with it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AgentLinkState {
+    Connecting,
+    Offline,
+    /// The agent offered to pair. `offer` names this prompt.
+    Pairing {
+        offer: String,
+        /// Accepting replaces the pairing the device has with this rig. On the
+        /// wire it is `true` or left out.
+        #[serde(
+            default,
+            deserialize_with = "only_true",
+            skip_serializing_if = "is_false"
+        )]
+        replaces: bool,
+    },
+    Online,
+    Attention {
+        #[serde(deserialize_with = "named")]
+        reason: AttentionReason,
+    },
+}
+
+/// The `reason` of an `agent.link` whose `state` is `attention`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttentionReason {
+    NotPaired,
+    PairedElsewhere,
+    AgentUnavailable,
+    PairingFailed,
+    DeviceStorage,
+}
+
+/// `agent.pair` payload: the person's answer to the pairing prompt.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AgentPairPayload {
+    pub rig: String,
+    /// The `offer` of the `agent.link` that asked.
+    pub offer: String,
+    pub accepted: bool,
+}
+
 /// `error` payload: something went wrong.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ErrorPayload {
@@ -727,6 +791,8 @@ pub enum Payload {
     AuthProof(AuthProofPayload),
     PairOffer(PairOfferPayload),
     PairAnswer(PairAnswerPayload),
+    AgentLink(AgentLinkPayload),
+    AgentPair(AgentPairPayload),
     Error(ErrorPayload),
     /// A `type` this build does not know, kept as it arrived so it can be logged
     /// or relayed.
@@ -757,6 +823,8 @@ impl Payload {
             MessageType::AuthProof => Self::AuthProof(typed(&kind, value)?),
             MessageType::PairOffer => Self::PairOffer(typed(&kind, value)?),
             MessageType::PairAnswer => Self::PairAnswer(typed(&kind, value)?),
+            MessageType::AgentLink => Self::AgentLink(typed(&kind, value)?),
+            MessageType::AgentPair => Self::AgentPair(typed(&kind, value)?),
             MessageType::Error => Self::Error(typed(&kind, value)?),
             MessageType::Unknown(name) => Self::Unknown { name, value },
         })
@@ -781,6 +849,8 @@ impl Payload {
             Self::AuthProof(_) => MessageType::AuthProof,
             Self::PairOffer(_) => MessageType::PairOffer,
             Self::PairAnswer(_) => MessageType::PairAnswer,
+            Self::AgentLink(_) => MessageType::AgentLink,
+            Self::AgentPair(_) => MessageType::AgentPair,
             Self::Error(_) => MessageType::Error,
             Self::Unknown { name, .. } => MessageType::Unknown(name.clone()),
         }
@@ -806,6 +876,8 @@ impl Payload {
             Self::AuthProof(_) => MessageType::AuthProof.wire_name(),
             Self::PairOffer(_) => MessageType::PairOffer.wire_name(),
             Self::PairAnswer(_) => MessageType::PairAnswer.wire_name(),
+            Self::AgentLink(_) => MessageType::AgentLink.wire_name(),
+            Self::AgentPair(_) => MessageType::AgentPair.wire_name(),
             Self::Error(_) => MessageType::Error.wire_name(),
         }
     }
@@ -856,6 +928,8 @@ impl Payload {
             | Self::AuthProof(_)
             | Self::PairOffer(_)
             | Self::PairAnswer(_)
+            | Self::AgentLink(_)
+            | Self::AgentPair(_)
             | Self::Error(_)
             | Self::Unknown { .. } => Ok(()),
         }
@@ -889,6 +963,8 @@ impl Serialize for Payload {
             Self::AuthProof(payload) => payload.serialize(serializer),
             Self::PairOffer(payload) => payload.serialize(serializer),
             Self::PairAnswer(payload) => payload.serialize(serializer),
+            Self::AgentLink(payload) => payload.serialize(serializer),
+            Self::AgentPair(payload) => payload.serialize(serializer),
             Self::Error(payload) => payload.serialize(serializer),
             Self::Unknown { value, .. } => value.serialize(serializer),
         }

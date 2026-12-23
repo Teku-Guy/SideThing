@@ -1,7 +1,7 @@
-//! The config file: the blocks the Pomodoro runs. Only `pomodoro.blocks` is
-//! read; the rest of the file (rigs, engines, actions, buttons) belongs to later
-//! tickets and is ignored. A block is `{ phase, minutes }`, as in
-//! `config/example.toml`.
+//! The config file: the blocks the Pomodoro runs, and the agents to connect to.
+//! Only `pomodoro.blocks`, `device.set_clock` and the `name`, `host` and `port`
+//! of each `[[rigs]]` are read; the rest of the file belongs to later tickets and is ignored. A
+//! block is `{ phase, minutes }`, as in `config/example.toml`.
 //!
 //! When no file is named, the blocks come from the copy of
 //! `config/example.toml` built into the binary, so the fallback does not depend
@@ -9,10 +9,14 @@
 
 use std::fmt;
 use std::fs;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use sidething_protocol::Source;
+
+use crate::note;
 use crate::pomodoro::{Block, BlockPhase};
 
 /// The longest block the device accepts. A day is longer than any working block,
@@ -30,6 +34,24 @@ pub const EXAMPLE_NAME: &str = "config/example.toml (built in)";
 struct Raw {
     #[serde(default)]
     pomodoro: RawPomodoro,
+    #[serde(default)]
+    rigs: Vec<RawRig>,
+    #[serde(default)]
+    device: RawDevice,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawDevice {
+    #[serde(default)]
+    set_clock: bool,
+}
+
+/// A rig without a `port` is one the core does not connect to.
+#[derive(Debug, Deserialize)]
+struct RawRig {
+    name: Option<String>,
+    host: Option<String>,
+    port: Option<u16>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -56,6 +78,8 @@ pub enum ConfigError {
     NoBlocks(PathBuf),
     /// A block says something impossible. `detail` is the sentence for the log.
     Block(PathBuf, String),
+    /// A rig with a `port` cannot be connected to. `detail` says why.
+    Rig(PathBuf, String),
 }
 
 impl fmt::Display for ConfigError {
@@ -64,7 +88,9 @@ impl fmt::Display for ConfigError {
             Self::Read(path, error) => write!(f, "cannot read {}: {error}", path.display()),
             Self::Parse(path, error) => write!(f, "cannot read {}: {error}", path.display()),
             Self::NoBlocks(path) => write!(f, "{} has no pomodoro blocks", path.display()),
-            Self::Block(path, detail) => write!(f, "{}: {detail}", path.display()),
+            Self::Block(path, detail) | Self::Rig(path, detail) => {
+                write!(f, "{}: {detail}", path.display())
+            }
         }
     }
 }
@@ -76,6 +102,65 @@ impl std::error::Error for ConfigError {}
 pub struct Config {
     /// The blocks of the day, in order. Never empty.
     pub pomodoro: Vec<Block>,
+    /// The agents to connect to. No two have the same name or address.
+    pub rigs: Vec<Rig>,
+    /// Whether to set the system's clock from a trusted agent.
+    pub set_clock: bool,
+}
+
+/// An agent to connect to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rig {
+    /// What the UI and the token file call it: `a` to `z`, `0` to `9` and `-`.
+    pub name: String,
+    /// Where it listens.
+    pub agent: SocketAddr,
+}
+
+/// Whether `name` can be the `<rig>` of `agent:<rig>`.
+pub(crate) fn is_rig_name(name: &str) -> bool {
+    Source::parse(&format!("agent:{name}")).is_ok()
+}
+
+/// The rigs that have a `port`. One whose host is still a placeholder of
+/// `config/example.toml` is left out, so that a copy of it works as it is.
+fn rigs(raw: &[RawRig]) -> Result<Vec<Rig>, String> {
+    let mut rigs: Vec<Rig> = Vec::new();
+    for (position, rig) in raw.iter().enumerate() {
+        let Some(port) = rig.port else { continue };
+        let number = position + 1;
+        let name = rig.name.as_deref().unwrap_or_default();
+        if !is_rig_name(name) {
+            return Err(format!("rig {number} needs a name of a to z, 0 to 9 and -"));
+        }
+        if rigs.iter().any(|other| other.name == name) {
+            return Err(format!("rig {number} has the name of another: {name}"));
+        }
+        let host = rig.host.as_deref().unwrap_or_default();
+        if host.starts_with('<') {
+            note!("rig {name}: its host is not filled in, so the core does not connect to it");
+            continue;
+        }
+        // The core never looks a name up: that could take longer than it waits.
+        let host: IpAddr = host
+            .parse()
+            .map_err(|_| format!("rig {name} has a port, so its host must be an IP address"))?;
+        if port == 0 {
+            return Err(format!("rig {name} needs a port from 1 to 65535"));
+        }
+        let agent = SocketAddr::new(host.to_canonical(), port);
+        if let Some(other) = rigs.iter().find(|other| other.agent == agent) {
+            return Err(format!(
+                "rig {name} has the host and port of another: {}",
+                other.name
+            ));
+        }
+        rigs.push(Rig {
+            name: name.to_owned(),
+            agent,
+        });
+    }
+    Ok(rigs)
 }
 
 impl Config {
@@ -115,7 +200,12 @@ impl Config {
                 minutes: block.minutes,
             });
         }
-        Ok(Self { pomodoro })
+        let rigs = rigs(&raw.rigs).map_err(|detail| ConfigError::Rig(path.into(), detail))?;
+        Ok(Self {
+            pomodoro,
+            rigs,
+            set_clock: raw.device.set_clock,
+        })
     }
 }
 
@@ -241,6 +331,82 @@ minutes = 50
         ] {
             let error = Config::load(&temp(name, text)).expect_err("not a usable length");
             assert!(error.to_string().contains(wanted), "{error}");
+        }
+    }
+
+    const BLOCK: &str = "[[pomodoro.blocks]]\nphase = \"work\"\nminutes = 25\n";
+
+    #[test]
+    fn a_rig_with_a_port_is_an_agent_to_connect_to() {
+        let text = format!(
+            "{BLOCK}
+             [[rigs]]\nname = \"desktop\"\nhost = \"192.0.2.7\"\nport = 7420
+             [[rigs]]\nname = \"laptop\"\nhost = \"laptop.example\"
+             [[rigs]]\nname = \"six\"\nhost = \"2001:db8::7\"\nport = 7421
+             [[rigs]]\nname = \"new\"\nhost = \"<new-usb-ip>\"\nport = 7420\n"
+        );
+        let config = Config::load(&temp("rigs.toml", &text)).expect("the config");
+        let found: Vec<(String, String)> = config
+            .rigs
+            .iter()
+            .map(|rig| (rig.name.clone(), rig.agent.to_string()))
+            .collect();
+        let rig = |name: &str, agent: &str| (name.to_owned(), agent.to_owned());
+        assert_eq!(
+            found,
+            [
+                rig("desktop", "192.0.2.7:7420"),
+                rig("six", "[2001:db8::7]:7421")
+            ],
+            "no port and a placeholder host are both no link"
+        );
+        assert_eq!(Config::example().expect("the example").rigs, []);
+    }
+
+    #[test]
+    fn the_systems_clock_is_set_only_when_the_config_says_so() {
+        assert!(!Config::example().expect("the example").set_clock);
+        let none = Config::load(&temp("no-clock.toml", BLOCK)).expect("the config");
+        assert!(!none.set_clock);
+        let text = format!("[device]\nset_clock = true\n{BLOCK}");
+        let config = Config::load(&temp("clock.toml", &text)).expect("the config");
+        assert!(config.set_clock);
+    }
+
+    #[test]
+    fn a_rig_that_cannot_be_connected_to_is_refused() {
+        for (name, rig, wanted) in [
+            (
+                "rig-name.toml",
+                "name = \"My PC\"\nhost = \"192.0.2.7\"\nport = 1",
+                "needs a name",
+            ),
+            (
+                "rig-host.toml",
+                "name = \"a\"\nhost = \"pc.example\"\nport = 1",
+                "IP address",
+            ),
+            (
+                "rig-port.toml",
+                "name = \"a\"\nhost = \"192.0.2.7\"\nport = 0",
+                "1 to 65535",
+            ),
+            (
+                "rig-twice.toml",
+                "name = \"a\"\nhost = \"192.0.2.7\"\nport = 1\n[[rigs]]\nname = \"a\"\nport = 1",
+                "name of another",
+            ),
+            (
+                "rig-address.toml",
+                "name = \"a\"\nhost = \"192.0.2.7\"\nport = 1\n[[rigs]]\nname = \"b\"\nhost = \"::ffff:192.0.2.7\"\nport = 1",
+                "rig b has the host and port of another: a",
+            ),
+        ] {
+            let text = format!("{BLOCK}[[rigs]]\n{rig}\n");
+            let error = Config::load(&temp(name, &text)).expect_err("not usable");
+            assert!(matches!(error, ConfigError::Rig(..)), "{error:?}");
+            let said = error.to_string();
+            assert!(said.contains(wanted) && said.contains(name), "{said}");
         }
     }
 

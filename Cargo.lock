@@ -530,8 +530,11 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
+ "getrandom",
+ "libc",
  "serde",
  "serde_json",
+ "sidething-agent",
  "sidething-protocol",
  "tokio",
  "tokio-tungstenite",

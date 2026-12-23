@@ -34,6 +34,8 @@
         "auth.proof",
         "pair.offer",
         "pair.answer",
+        "agent.link",
+        "agent.pair",
         "companion.mood",
         "error"
       ]

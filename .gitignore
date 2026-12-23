@@ -7,6 +7,8 @@ dist/
 # The agent's local config holds the pairing token. So can the files written
 # next to it: local.toml.new.*, local.toml.lock and local.toml.pairing-open.
 config/local.toml*
+# The device core's pairing tokens, next to whatever config it was given.
+*.toml.tokens*
 *.log
 AGENTS.local.md
 CLAUDE.local.md

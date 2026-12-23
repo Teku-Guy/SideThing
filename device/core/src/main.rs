@@ -6,14 +6,17 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::net::TcpListener;
 
+use sidething_device_core::agent::{AgentLink, Tcp};
 use sidething_device_core::clock::SystemClock;
 use sidething_device_core::config::{Config, EXAMPLE_NAME};
 use sidething_device_core::hub::Hub;
 use sidething_device_core::note;
 use sidething_device_core::pomodoro::{Block, Pomodoro};
+use sidething_device_core::tokens::{TokenFile, TokenStore};
 
 /// Names the config file when there is no path on the command line.
 const CONFIG_ENV: &str = "SIDETHING_CONFIG";
@@ -40,6 +43,10 @@ const UI_ENV: &str = "SIDETHING_UI";
 
 /// The UI folder when nothing names one: right when run from the repo root.
 const DEFAULT_UI: &str = "device/ui";
+
+/// How long a stop waits for a token that is being written. A disk that hangs
+/// does not keep the core from stopping.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// What the command line and the environment asked for.
 #[derive(Debug)]
@@ -143,18 +150,31 @@ fn main() -> ExitCode {
         Ok(runtime) => runtime,
         Err(problem) => return report(format_args!("cannot start the runtime: {problem}")),
     };
-    match runtime.block_on(run(config, options.ui, options.listen)) {
+    let tokens = TokenFile::next_to(source.as_deref().unwrap_or(Path::new(LOCAL_CONFIG)));
+    let ended = runtime.block_on(run(config, tokens, options.ui, options.listen));
+    runtime.shutdown_timeout(STOP_WAIT);
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => report(problem),
     }
 }
 
 /// Serve until the process is asked to stop.
-async fn run(config: Config, ui: PathBuf, listen: SocketAddr) -> Result<(), std::io::Error> {
-    let clock = SystemClock::new();
-    let pomodoro = Pomodoro::new(config.pomodoro, &clock)
+async fn run(
+    config: Config,
+    tokens: TokenFile,
+    ui: PathBuf,
+    listen: SocketAddr,
+) -> Result<(), std::io::Error> {
+    let clock = Arc::new(match config.set_clock {
+        true => SystemClock::that_sets_the_system(),
+        false => SystemClock::new(),
+    });
+    let pomodoro = Pomodoro::new(config.pomodoro, clock.as_ref())
         .map_err(|problem| std::io::Error::other(problem.to_string()))?;
-    let hub = Hub::with_clock(pomodoro, Arc::new(clock));
+    let rigs = config.rigs.iter().map(|rig| rig.name.clone()).collect();
+    let on_device = listen.ip().is_loopback();
+    let hub = Hub::with_agents(pomodoro, clock.clone(), rigs, on_device);
 
     let listener = TcpListener::bind(listen).await.map_err(|problem| {
         std::io::Error::other(format!("cannot listen on {listen}: {problem}"))
@@ -165,10 +185,11 @@ async fn run(config: Config, ui: PathBuf, listen: SocketAddr) -> Result<(), std:
             ui.display()
         );
     }
-    if !listen.ip().is_loopback() {
+    if !on_device {
         note!(
             "warning: listening on {listen}, not loopback. Anyone who can reach this \
-             address can drive the device: use it for development only"
+             address can drive the device: use it for development only. A pairing cannot \
+             be accepted"
         );
     }
     note!("serving {} and /ws on http://{listen}", ui.display());
@@ -177,6 +198,18 @@ async fn run(config: Config, ui: PathBuf, listen: SocketAddr) -> Result<(), std:
         let hub = Arc::clone(&hub);
         tokio::spawn(async move { hub.run_ticks().await })
     };
+    let tokens = Arc::new(TokenStore::new(tokens));
+    for rig in config.rigs {
+        let link = AgentLink::new(
+            rig.name,
+            Tcp(rig.agent),
+            Arc::clone(&hub),
+            clock.clone(),
+            Arc::clone(&tokens),
+        );
+        // Runs until the runtime stops.
+        tokio::spawn(link.run());
+    }
     // Not axum's graceful shutdown: that waits for every connection to close,
     // and a UI socket stays open. Dropping the server closes them all.
     let served = tokio::select! {
@@ -241,7 +274,9 @@ const HELP: &str = concat!(
     "\n",
     "usage: sidething-device-core [--ui <folder>] [--host <ip>] [--port <n>] [config.toml]\n",
     "\n",
-    "  config.toml    the config with the Pomodoro blocks. Without it,\n",
+    "  config.toml    the config with the Pomodoro blocks and the PCs to\n",
+    "                 connect to. The tokens of paired PCs are kept in a file\n",
+    "                 next to it, named after it with .tokens added. Without it,\n",
     "                 $SIDETHING_CONFIG, then config/local.toml if it exists,\n",
     "                 then the built-in config/example.toml\n",
     "  --ui <folder>  the UI files to serve. Without it, $SIDETHING_UI,\n",

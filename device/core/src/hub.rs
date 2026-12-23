@@ -24,13 +24,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 use tower_http::services::ServeDir;
 
 use sidething_protocol::{
-    DecodeError, Envelope, ErrorKind, ErrorPayload, HelloPayload, Payload, PomodoroCommandKind,
-    Source,
+    AgentLinkPayload, AgentLinkState, AgentPairPayload, AttentionReason, DecodeError, Envelope,
+    ErrorKind, ErrorPayload, HelloPayload, Payload, PomodoroCommandKind, Source,
 };
 
 use crate::clock::Clock;
@@ -63,6 +63,19 @@ pub struct Hub {
     out: broadcast::Sender<String>,
     clock: Arc<dyn Clock>,
     next: AtomicU64,
+    /// One for each agent the core connects to. Never grows.
+    agents: Mutex<Vec<Agent>>,
+    /// Whether a UI may accept a pairing: only when every UI is on this device.
+    may_accept: bool,
+}
+
+/// What the UIs are told about one agent.
+#[derive(Debug)]
+struct Agent {
+    rig: String,
+    state: AgentLinkState,
+    /// Where the answer to the prompt goes, while one is wanted.
+    answer: Option<oneshot::Sender<bool>>,
 }
 
 /// What the hub remembers about one connection.
@@ -88,7 +101,7 @@ impl Link {
 
 /// Client text made safe for one log line: cut short, with control characters
 /// (newlines included) and quotes escaped.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut out: String = text
         .chars()
         .take(MAX_QUOTED_CHARS)
@@ -103,13 +116,114 @@ fn quoted(text: &str) -> String {
 impl Hub {
     /// A hub that counts on `clock`. A test passes a fake one.
     pub fn with_clock(pomodoro: Pomodoro, clock: Arc<dyn Clock>) -> Arc<Self> {
+        Self::with_agents(pomodoro, clock, Vec::new(), true)
+    }
+
+    /// A hub that also tells the UIs about the links to these agents.
+    /// `may_accept` is whether a UI may accept a pairing: false when a UI on
+    /// another machine can connect, where no button of the device is pressed.
+    pub fn with_agents(
+        pomodoro: Pomodoro,
+        clock: Arc<dyn Clock>,
+        rigs: Vec<String>,
+        may_accept: bool,
+    ) -> Arc<Self> {
+        let agent = |rig| Agent {
+            rig,
+            state: AgentLinkState::Connecting,
+            answer: None,
+        };
         let (out, _nobody_yet) = broadcast::channel(OUT_QUEUE);
         Arc::new(Self {
             timer: Mutex::new(pomodoro),
             out,
             clock,
             next: AtomicU64::new(1),
+            agents: Mutex::new(rigs.into_iter().map(agent).collect()),
+            may_accept,
         })
+    }
+
+    /// The link to `rig` is in this state now. Every UI is told when that is
+    /// new. A prompt that was up is over: an answer to it comes too late.
+    pub fn set_agent(&self, rig: &str, state: AgentLinkState) {
+        self.change_agent(rig, state, None);
+    }
+
+    /// Show the pairing prompt for `rig`. `replaces` is whether a yes replaces
+    /// a pairing the device has with it. The receiver gets the person's
+    /// answer, unless the state is set to something else first.
+    pub fn ask_to_pair(&self, rig: &str, replaces: bool) -> oneshot::Receiver<bool> {
+        let (answer, answered) = oneshot::channel();
+        let offer = format!("{:08x}", self.next.fetch_add(1, Ordering::Relaxed));
+        let state = AgentLinkState::Pairing { offer, replaces };
+        self.change_agent(rig, state, Some(answer));
+        answered
+    }
+
+    fn change_agent(
+        &self,
+        rig: &str,
+        state: AgentLinkState,
+        answer: Option<oneshot::Sender<bool>>,
+    ) {
+        use AttentionReason::{DeviceStorage, NotPaired, PairingFailed};
+        let attention = |reason| AgentLinkState::Attention { reason };
+        {
+            let mut agents = lock(&self.agents);
+            let Some(agent) = agents.iter_mut().find(|agent| agent.rig == rig) else {
+                return;
+            };
+            agent.answer = answer;
+            // PROTOCOL.md: these are followed by `not_paired` a second later,
+            // and the person has to get to read what happened.
+            let hides_failure = state == attention(NotPaired)
+                && [attention(PairingFailed), attention(DeviceStorage)].contains(&agent.state);
+            if agent.state == state || hides_failure {
+                return;
+            }
+            agent.state = state.clone();
+        }
+        if self.out.receiver_count() > 0 {
+            if let Some(frame) = self.agent_frame(rig, state) {
+                let _nobody_listening = self.out.send(frame);
+            }
+        }
+    }
+
+    /// Every frame that goes to all UIs from now on.
+    #[cfg(test)]
+    pub(crate) fn watch(&self) -> broadcast::Receiver<String> {
+        self.out.subscribe()
+    }
+
+    /// What the UIs are told about `rig` now.
+    pub fn agent_state(&self, rig: &str) -> Option<AgentLinkState> {
+        let agents = lock(&self.agents);
+        let agent = agents.iter().find(|agent| agent.rig == rig)?;
+        Some(agent.state.clone())
+    }
+
+    fn agent_frame(&self, rig: &str, state: AgentLinkState) -> Option<String> {
+        let rig = rig.to_owned();
+        self.frame(Payload::AgentLink(AgentLinkPayload { rig, state }), None)
+    }
+
+    /// The person's answer to a pairing prompt, or why it is not taken.
+    pub(crate) fn answer_pairing(&self, answer: &AgentPairPayload) -> Result<(), &'static str> {
+        if answer.accepted && !self.may_accept {
+            return Err(
+                "a pairing is accepted on the device only, and this core listens to other machines",
+            );
+        }
+        let mut agents = lock(&self.agents);
+        let asked = agents.iter_mut().find(|agent| {
+            agent.rig == answer.rig
+                && matches!(&agent.state, AgentLinkState::Pairing { offer, .. } if *offer == answer.offer)
+        });
+        let waiting = asked.and_then(|agent| agent.answer.take());
+        let told = waiting.is_some_and(|waiting| waiting.send(answer.accepted).is_ok());
+        told.then_some(()).ok_or("that prompt is over")
     }
 
     /// The HTTP side: `/ws` for the UI, and `ui_dir` as static files. A missing
@@ -156,7 +270,7 @@ impl Hub {
     /// and the state goes to every connected UI.
     fn change(&self, act: impl FnOnce(&mut Pomodoro, &dyn Clock) -> (Vec<usize>, bool)) {
         let (finished, publish) = {
-            let mut timer = self.lock();
+            let mut timer = lock(&self.timer);
             act(&mut timer, self.clock.as_ref())
         };
         for index in finished {
@@ -172,8 +286,20 @@ impl Hub {
 
     /// The current state as a frame, or `None` if it could not be written.
     fn state_frame(&self) -> Option<String> {
-        let state = self.lock().state();
+        let state = lock(&self.timer).state();
         self.frame(Payload::PomodoroState(state), None)
+    }
+
+    /// Everything a UI is told when it arrives: the timer, then each agent.
+    fn all_frames(&self) -> Vec<String> {
+        let agents: Vec<_> = lock(&self.agents)
+            .iter()
+            .map(|agent| (agent.rig.clone(), agent.state.clone()))
+            .collect();
+        let agents = agents
+            .into_iter()
+            .filter_map(|(rig, state)| self.agent_frame(&rig, state));
+        self.state_frame().into_iter().chain(agents).collect()
     }
 
     /// One browser, from connect to close.
@@ -188,11 +314,11 @@ impl Hub {
                     }
                     Some(Ok(Message::Binary(_))) => {
                         link.log(format_args!("ignored a binary frame; a frame is JSON text"));
-                        None
+                        Vec::new()
                     }
                     Some(Ok(Message::Close(_))) | None => return,
                     // Ping and pong are answered by the WebSocket layer.
-                    Some(Ok(_)) => None,
+                    Some(Ok(_)) => Vec::new(),
                     Some(Err(error)) => {
                         link.log(format_args!("the UI link broke: {}", quoted(&error.to_string())));
                         return;
@@ -200,47 +326,56 @@ impl Hub {
                 },
                 next = watch.recv() => match next {
                     // PROTOCOL.md: nothing but `error` before the UI's `hello`.
-                    Ok(_) if !link.greeted => None,
-                    Ok(frame) => Some(frame),
+                    Ok(_) if !link.greeted => Vec::new(),
+                    Ok(frame) => vec![frame],
                     Err(broadcast::error::RecvError::Lagged(lost)) => {
                         link.log(format_args!("a browser fell {lost} frame(s) behind"));
-                        match link.greeted {
-                            true => self.state_frame(),
-                            false => None,
-                        }
+                        self.catch_up(&link, &mut watch)
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
             };
-            let Some(frame) = out else { continue };
-            if socket.send(Message::text(frame)).await.is_err() {
-                return;
+            for frame in out {
+                if socket.send(Message::text(frame)).await.is_err() {
+                    return;
+                }
             }
         }
     }
 
-    /// Handle one frame from a browser. Returns the frame to send back to that
-    /// browser alone: an `error`, or the first state after its `hello`.
+    /// What a browser that fell behind is sent: the states as they are now. The
+    /// older frames still queued in `watch` are dropped, so none follows them.
+    fn catch_up(&self, link: &Link, watch: &mut broadcast::Receiver<String>) -> Vec<String> {
+        // Before the states are read, as in `greet`.
+        *watch = watch.resubscribe();
+        match link.greeted {
+            true => self.all_frames(),
+            false => Vec::new(),
+        }
+    }
+
+    /// Handle one frame from a browser. Returns the frames to send back to that
+    /// browser alone: an `error`, or the first states after its `hello`.
     fn handle(
         &self,
         link: &mut Link,
         watch: &mut broadcast::Receiver<String>,
         frame: &str,
-    ) -> Option<String> {
+    ) -> Vec<String> {
         let envelope = match Envelope::decode(frame) {
             Ok(envelope) => envelope,
-            Err(failure) => return self.refuse(link, &failure),
+            Err(failure) => return Vec::from_iter(self.refuse(link, &failure)),
         };
         if !link.greeted {
             return match &envelope.payload {
                 Payload::Hello(hello) => self.greet(link, watch, hello, &envelope.id),
                 _ => {
                     link.log(format_args!("refused a frame that came before hello"));
-                    self.error(
+                    Vec::from_iter(self.error(
                         "hello_required",
                         "send hello first; this frame was not acted on",
                         Some(&envelope.id),
-                    )
+                    ))
                 }
             };
         }
@@ -250,6 +385,13 @@ impl Hub {
             // clears the "block done" notice (SPEC.md, interim input rule). Not
             // logged: a turning dial sends many of these.
             Payload::InputEvent(_) => self.change(|timer, _| (Vec::new(), timer.note_input())),
+            Payload::AgentPair(answer) => {
+                // One that is taken is logged by the link it is about.
+                if let Err(reason) = self.answer_pairing(answer) {
+                    let rig = quoted(&answer.rig);
+                    link.log(format_args!("ignored an answer for \"{rig}\": {reason}"));
+                }
+            }
             Payload::Hello(_) => link.log(format_args!("ignored a second hello")),
             Payload::Unknown { name, .. } => link.log(format_args!(
                 "ignored a message of unknown type \"{}\"",
@@ -260,10 +402,10 @@ impl Hub {
                 other.message_type().as_str()
             )),
         }
-        None
+        Vec::new()
     }
 
-    /// Take a `hello`, or refuse it. A good one is answered with the state, and
+    /// Take a `hello`, or refuse it. A good one is answered with the states, and
     /// drops the frames still queued in `watch` from before it.
     fn greet(
         &self,
@@ -271,17 +413,18 @@ impl Hub {
         watch: &mut broadcast::Receiver<String>,
         hello: &HelloPayload,
         id: &str,
-    ) -> Option<String> {
+    ) -> Vec<String> {
         if hello.role != UI_ROLE {
             link.log(format_args!(
                 "refused a hello with role \"{}\"",
                 quoted(&hello.role)
             ));
-            return self.error("bad_hello", "role must be \"ui\" on this link", Some(id));
+            let refusal = self.error("bad_hello", "role must be \"ui\" on this link", Some(id));
+            return Vec::from_iter(refusal);
         }
         if hello.version.trim().is_empty() {
             link.log(format_args!("refused a hello with an empty version"));
-            return self.error("bad_hello", "version must not be empty", Some(id));
+            return Vec::from_iter(self.error("bad_hello", "version must not be empty", Some(id)));
         }
         link.greeted = true;
         link.log(format_args!(
@@ -291,7 +434,7 @@ impl Hub {
         // Before the state is read, not after: a change in between is then sent
         // twice at worst, never lost.
         *watch = watch.resubscribe();
-        self.state_frame()
+        self.all_frames()
     }
 
     fn command(&self, command: PomodoroCommandKind) {
@@ -335,14 +478,14 @@ impl Hub {
             }
         }
     }
+}
 
-    /// Take the timer. A poisoned lock is recovered: the timer holds no
-    /// half-made state worth stopping the device for.
-    fn lock(&self) -> std::sync::MutexGuard<'_, Pomodoro> {
-        self.timer
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
+/// Take a lock. A poisoned one is recovered: neither the timer nor the agents
+/// hold a half-made state worth stopping the device for.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Hand a browser's socket to the hub, unless another site's page opened it.
@@ -479,7 +622,7 @@ mod tests {
         assert_eq!(watch.len(), 2, "queued before the hello");
 
         let hello = r#"{"v":0,"type":"hello","id":"h1","ts":1,"from":"ui","payload":{"role":"ui","version":"0"}}"#;
-        let first = hub.handle(&mut link, &mut watch, hello).expect("the state");
+        let first = hub.handle(&mut link, &mut watch, hello).remove(0);
         assert!(first.contains("\"remaining_s\":2940"), "current: {first}");
         assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "nothing stale");
 
@@ -488,6 +631,35 @@ mod tests {
         hub.tick();
         let next = watch.try_recv().expect("the next state");
         assert!(next.contains("\"remaining_s\":2880"), "{next}");
+    }
+
+    #[test]
+    fn a_ui_that_fell_behind_gets_no_old_prompt_after_the_current_states() {
+        let clock = FakeClock::new();
+        let block = Block {
+            phase: BlockPhase::Work,
+            minutes: 50,
+        };
+        let timer = Pomodoro::new(vec![block], &clock).expect("one block");
+        let rigs = vec!["desktop".to_owned()];
+        let hub = Hub::with_agents(timer, Arc::new(clock), rigs, true);
+        let link = Link {
+            greeted: true,
+            logged: 0,
+        };
+        let mut watch = hub.out.subscribe();
+        for _ in 0..OUT_QUEUE {
+            let _prompt = hub.ask_to_pair("desktop", false);
+            hub.set_agent("desktop", AgentLinkState::Offline);
+        }
+        assert!(matches!(watch.try_recv(), Err(TryRecvError::Lagged(_))));
+
+        let frames = hub.catch_up(&link, &mut watch);
+        assert_eq!(frames.len(), 2, "the timer and the one agent");
+        assert!(frames[1].contains("\"offline\""), "{}", frames[1]);
+        assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "nothing old");
+        hub.set_agent("desktop", AgentLinkState::Online);
+        assert!(watch.try_recv().expect("news").contains("\"online\""));
     }
 
     #[test]

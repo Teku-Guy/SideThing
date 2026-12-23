@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "agent.link",
+  "id": "l1",
+  "ts": 1766140000170,
+  "from": "device",
+  "payload": {
+    "rig": "desktop",
+    "state": "offline"
+  }
+}

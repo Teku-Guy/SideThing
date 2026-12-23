@@ -1,0 +1,13 @@
+{
+  "v": 0,
+  "type": "agent.link",
+  "id": "l12",
+  "ts": 1766140000170,
+  "from": "device",
+  "payload": {
+    "rig": "desktop",
+    "state": "pairing",
+    "offer": "o2",
+    "replaces": true
+  }
+}
