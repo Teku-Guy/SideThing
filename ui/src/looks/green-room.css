@@ -23,6 +23,22 @@
   /* The mini player bar at the bottom, warm brown on the dark screen, and its shadow. */
   --st-mini: #3b2317;
   --st-mini-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  /* A deck tile and a page chip: the same flat fill. Quiet in dark, a lifted white card in
+     light, so the lift is one whole shadow. */
+  --st-tile: rgb(255 255 255 / 0.07);
+  --st-tile-shadow: 0 1px 2px rgb(0 0 0 / 0);
+  /* The glyph on a tile's gradient square: white on all eight gradients, in either mode. */
+  --st-tile-ink: #ffffff;
+  /* The eight icon squares of the Deck screen, in tile order. Each is a picture of the look,
+     so it keeps the same colours in light mode too. */
+  --st-tile-1: linear-gradient(135deg, #ff5c9a, #c2267a);
+  --st-tile-2: linear-gradient(135deg, #ff7a52, #d43a1f);
+  --st-tile-3: linear-gradient(135deg, #4fe39a, #149a5c);
+  --st-tile-4: linear-gradient(135deg, #8b9bff, #4b52d6);
+  --st-tile-5: linear-gradient(135deg, #ffcf6b, #e08a1a);
+  --st-tile-6: linear-gradient(135deg, #aab4c8, #5f6b84);
+  --st-tile-7: linear-gradient(135deg, #74ccff, #2a78d6);
+  --st-tile-8: linear-gradient(135deg, #ff7b7b, #cf2f3f);
   /* The cover is drawn, not a photo: the sunset the prototype paints. A picture of the look,
      so it keeps the same colours in light mode too, where --st-wash alone changes. */
   --st-cover: radial-gradient(
@@ -55,6 +71,8 @@
   --st-bad: #d63a3a;
   --st-mini: #f6e4d6;
   --st-mini-shadow: 0 6px 20px rgb(120 70 30 / 0.16);
+  --st-tile: #fff;
+  --st-tile-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
 /* Now playing sits on a warm wash that runs behind the tabs too. */

@@ -1,0 +1,51 @@
+import { Icon } from "./Icon";
+import type { DeckTile as TileData } from "../data/types";
+
+/** How many gradient squares the look paints, so a long deck wraps round instead of losing them. */
+const SQUARES = 8;
+
+/**
+ * The square's gradient, from the look: the tile only says which of the eight it is.
+ * A tile past the eighth starts at the first again, so it is never left without a colour.
+ */
+function gradientOf(index: number): string {
+  const wanted = Number.isFinite(index) ? Math.trunc(index) : 0;
+  return `var(--st-tile-${(Math.max(0, wanted) % SQUARES) + 1})`;
+}
+
+/**
+ * One tile of the deck: a gradient square with its icon, the name, and a line under it for
+ * what happened, or for a tile that only runs after a full hold.
+ */
+export function DeckTile({ tile, index }: { tile: TileData; index: number }) {
+  const result = tile.result && tile.result.trim() !== "" ? tile.result : undefined;
+  const line = result ?? (tile.hold ? "Hold to run" : undefined);
+  return (
+    <button
+      type="button"
+      className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile"
+    >
+      <span
+        aria-hidden="true"
+        className="grid size-[72px] flex-none place-items-center text-[28px] text-tile-ink shadow-[4px_0_12px_black] shadow-shade/30"
+        style={{ backgroundImage: gradientOf(index) }}
+      >
+        <Icon name={tile.icon} />
+      </span>
+      <span className="min-w-0">
+        {/* The name wraps to two lines, as the prototype has it: a tile's name is the one text
+            on this screen that is meant to break rather than trail off. No `block` class here:
+            the clamp sets its own display, and `block` would win and let a long name run off. */}
+        <span className="line-clamp-2">{tile.label}</span>
+        {/* The line is the tile's own state, so it reads as words, not as a colour. */}
+        {line && (
+          <span
+            className={`block truncate text-[14px] ${result ? "font-bold text-acc" : "font-medium text-sub"}`}
+          >
+            {line}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
