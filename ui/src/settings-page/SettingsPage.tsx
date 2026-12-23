@@ -89,19 +89,51 @@ export function SettingsPage({
               const value = item.options[chosen(item, state.values)] ?? "";
               return (
                 <li key={item.id}>
-                  <button
-                    type="button"
-                    aria-current={current ? "true" : undefined}
-                    onClick={() => onEvent({ type: "tapRow", row: index })}
-                    className={`flex h-[54px] w-full items-center justify-between rounded-look px-4 ${
-                      editing ? "ring-[3px] ring-acc ring-inset" : ""
-                    } ${current && !editing ? "bg-acc text-ink" : ""}`}
-                  >
-                    <span className="min-w-0 truncate text-[18px] font-bold">{item.label}</span>
-                    <span className="ml-3 shrink-0 whitespace-nowrap text-[16px] font-semibold">
-                      {editing ? `‹ ${value} ›` : value}
-                    </span>
-                  </button>
+                  {editing ? (
+                    // A row edited in place: the label closes it again, and the two arrows do by
+                    // touch what a turn of the dial does.
+                    <div
+                      aria-current="true"
+                      className="flex h-[54px] w-full items-center rounded-look pl-4 ring-[3px] ring-acc ring-inset"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onEvent({ type: "tapRow", row: index })}
+                        className="h-full min-w-0 flex-1 truncate text-left text-[18px] font-bold"
+                      >
+                        {item.label}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Previous ${item.label}`}
+                        onClick={() => onEvent({ type: "turn", steps: -1 })}
+                        className="grid h-full w-12 shrink-0 place-items-center text-[20px] font-semibold"
+                      >
+                        ‹
+                      </button>
+                      <span className="shrink-0 whitespace-nowrap text-[16px] font-semibold">{value}</span>
+                      <button
+                        type="button"
+                        aria-label={`Next ${item.label}`}
+                        onClick={() => onEvent({ type: "turn", steps: 1 })}
+                        className="grid h-full w-12 shrink-0 place-items-center text-[20px] font-semibold"
+                      >
+                        ›
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-current={current ? "true" : undefined}
+                      onClick={() => onEvent({ type: "tapRow", row: index })}
+                      className={`flex h-[54px] w-full items-center justify-between rounded-look px-4 ${
+                        current ? "bg-acc text-ink" : ""
+                      }`}
+                    >
+                      <span className="min-w-0 truncate text-[18px] font-bold">{item.label}</span>
+                      <span className="ml-3 shrink-0 whitespace-nowrap text-[16px] font-semibold">{value}</span>
+                    </button>
+                  )}
                 </li>
               );
             })}
