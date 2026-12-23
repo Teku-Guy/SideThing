@@ -97,7 +97,7 @@ Limit: 15 MB. Measured on Windows 11 (x86-64) with the release build, as working
 | One UI connected, timer running | 5.6 to 8.0 MB across runs |
 | One UI connected, timer running, before the agent link (2026-12-22) | 6.1 MB |
 | The same, with the agent link built in and no agent in the config (2026-12-22) | 6.2 MB |
-| The same, with one trusted link to a fake agent that pings every 15 s (2026-12-22) | 6.3 to 6.4 MB |
+| The same, with one trusted link to a fake agent that pings every 15 s (2026-12-22, commit `b6e4b7e`) | 6.3 to 6.4 MB |
 
 The working set of the same build differs from one launch to the next by more than a UI connection costs, so read these as "under 8 MB".
 
