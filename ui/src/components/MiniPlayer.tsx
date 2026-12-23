@@ -8,7 +8,11 @@ import type { Media } from "../data/types";
 export function MiniPlayer({ media }: { media: Media }) {
   const played = playedShare(media);
   return (
-    <div className="absolute inset-x-2 bottom-2 flex h-14 items-center gap-3 overflow-hidden rounded-[8px] bg-mini pr-[18px] pl-2 shadow-[0_8px_24px_black] shadow-mini-shadow">
+    <div
+      role="group"
+      aria-label="Now playing"
+      className="absolute inset-x-2 bottom-2 flex h-14 items-center gap-3 overflow-hidden rounded-[8px] bg-mini pr-[18px] pl-2 shadow-mini"
+    >
       <CoverArt className="size-10 flex-none rounded-[4px]" />
       <div className="min-w-0 flex-1 leading-[1.25]">
         <div className="truncate text-[15px] font-bold">{media.title}</div>
@@ -16,9 +20,9 @@ export function MiniPlayer({ media }: { media: Media }) {
       </div>
       {media.playing && (
         <span aria-hidden="true" className="flex h-[14px] flex-none items-end gap-[2px]">
-          <i className="h-[6px] w-[3px] rounded-[1px] bg-acc" />
-          <i className="h-[10px] w-[3px] rounded-[1px] bg-acc" />
-          <i className="h-[14px] w-[3px] rounded-[1px] bg-acc" />
+          <i className="h-[9px] w-[3px] rounded-[1px] bg-acc" />
+          <i className="h-[9px] w-[3px] rounded-[1px] bg-acc" />
+          <i className="h-[9px] w-[3px] rounded-[1px] bg-acc" />
         </span>
       )}
       <span className="mx-[6px] flex-none text-[14px] tabular-nums text-fg/70">{trackClock(media.positionSec)}</span>

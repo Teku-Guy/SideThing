@@ -16,7 +16,7 @@
   --st-wash: none;
   /* The mini player bar at the bottom, warm brown on the dark screen, and its shadow. */
   --st-mini: #3b2317;
-  --st-mini-shadow: rgb(0 0 0 / 0.5);
+  --st-mini-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
   /* The cover is drawn, not a photo: the sunset the prototype paints. A picture of the look,
      so it keeps the same colours in light mode too, where --st-wash alone changes. */
   --st-cover: radial-gradient(
@@ -45,7 +45,7 @@
   --st-warn: #c9780c;
   --st-bad: #d63a3a;
   --st-mini: #f6e4d6;
-  --st-mini-shadow: rgb(120 70 30 / 0.16);
+  --st-mini-shadow: 0 6px 20px rgb(120 70 30 / 0.16);
 }
 
 /* Now playing sits on a warm wash that runs behind the tabs too. */
