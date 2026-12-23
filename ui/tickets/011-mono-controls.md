@@ -19,24 +19,22 @@ Each screen is already handed an `actions` prop by `App.tsx` (see `LookParts` in
 | A deck page chip, where the look has them | `actions.showDeckPage(index)` |
 | A "recently run" chip, where the look has them | `actions.runTile(id)` of the tile with that label, if there is one |
 
-Shared components (`MiniPlayer`, `DeckTile`) get the callback they need as a new optional prop, such as `onToggle` or `onRun`; they do not import `Actions`.
+Mono has no mini player and its Deck has its own `Tile` inside `Deck.tsx`: do not add either shared component. Mono's Stats screen has no controls: add `actions: _actions` to its props (the underscore keeps the type check quiet) and change nothing else there.
 
 ## Read these, and nothing else
 
 - `ui/SPEC.md`, `ui/tickets/README.md`
 - `ui/src/state/actions.ts`, `ui/src/looks/registry.ts`, `ui/src/App.tsx`
 - `ui/src/looks/mono/NowPlaying.tsx`, `Pomodoro.tsx`, `Stats.tsx`, `Deck.tsx`
-- `ui/src/components/MiniPlayer.tsx`, `ui/src/components/DeckTile.tsx`
 - `ui/src/data/types.ts`
 
 ## Change only
 
 - `ui/src/looks/mono/NowPlaying.tsx`, `Pomodoro.tsx`, `Stats.tsx`, `Deck.tsx`
-- `ui/src/components/MiniPlayer.tsx`, `ui/src/components/DeckTile.tsx`, only to add an optional callback prop
 
 ## Check
 
-The dev server must be running at http://localhost:5199 (`npm run dev` in another terminal, unless you were told it already is). Run every compare once before you change anything and note the two result lines of each; they must be the same when you finish.
+The dev server must be running at http://localhost:5199 (`npm run dev` in another terminal, unless you were told it already is). Run every compare once before you change anything and note two lines of each, the one starting `differing pixels:` and the one starting `text pieces to fix:`; they must be the same when you finish.
 
 ```
 npm run typecheck
@@ -52,5 +50,5 @@ node scripts/compare.mjs green-room deck dark
 ## Done when
 
 - `npm run typecheck` and `npm test` pass.
-- Every compare gives the same two result lines as before the change.
-- Every control in the table that this look has carries an `onClick`, and no button calls an action that is not its own.
+- Every compare gives the same `differing pixels:` and `text pieces to fix:` lines as before the change.
+- Every control in the table that this look has carries an `onClick`, except deck tiles with `hold: true`, and no button calls an action that is not its own.

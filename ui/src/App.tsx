@@ -9,11 +9,12 @@ import { useStandIn } from "./state/useStandIn";
 const VOLUME_STEP = 0.05;
 
 /** `?freeze=1` stops the clock, so a screenshot shows the same moment every time. */
-const FROZEN = new URLSearchParams(location.search).get("freeze") === "1";
+const frozen = () => new URLSearchParams(location.search).get("freeze") === "1";
 
 export function App() {
   const [settings, setSettings] = useState(loadSettings);
-  const { data, actions } = useStandIn(FROZEN);
+  const [isFrozen] = useState(frozen);
+  const { data, actions } = useStandIn(isFrozen);
   const show = (screen: ScreenId) => setSettings((now) => ({ ...now, screen }));
 
   useEffect(() => saveSettings(settings), [settings]);

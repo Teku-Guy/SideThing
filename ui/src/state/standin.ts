@@ -38,7 +38,8 @@ function withBlock(data: SampleData, index: number): SampleData {
   const { blocks } = data.pomodoro;
   if (blocks.length === 0) return data;
   const current = ((index % blocks.length) + blocks.length) % blocks.length;
-  return { ...data, pomodoro: { ...data.pomodoro, current, leftSec: finite(blocks[current]!.minutes) * 60 } };
+  // The stand-in has no clock of its own, so it cannot say when a new block ends.
+  return { ...data, pomodoro: { ...data.pomodoro, current, leftSec: finite(blocks[current]!.minutes) * 60, endsAt: "" } };
 }
 
 export function reduce(data: SampleData, event: Event): SampleData {
@@ -81,7 +82,11 @@ export function reduce(data: SampleData, event: Event): SampleData {
         ? { ...data, media: { ...data.media, positionSec: 0 } }
         : withTrack(data, -1);
     case "volumeBy":
-      return { ...data, media: { ...data.media, volume: clamp(data.media.volume + finite(event.share), 0, 1) } };
+      // Rounded to a whole percent, so many small steps never leave 0.7000000000000001.
+      return {
+        ...data,
+        media: { ...data.media, volume: clamp(Math.round((data.media.volume + finite(event.share)) * 100) / 100, 0, 1) },
+      };
     case "togglePomodoro":
       return { ...data, pomodoro: { ...data.pomodoro, running: !data.pomodoro.running } };
     case "skipBlock":
@@ -89,8 +94,9 @@ export function reduce(data: SampleData, event: Event): SampleData {
     case "resetBlock":
       return withBlock(data, data.pomodoro.current);
     case "runTile": {
-      if (!data.deck.tiles.some((tile) => tile.id === event.id)) return data;
-      const ran = data.deck.tiles.find((tile) => tile.id === event.id)!;
+      const ran = data.deck.tiles.find((tile) => tile.id === event.id);
+      // A tile that needs a full hold (Sleep, Shut down) never runs from a plain press.
+      if (!ran || ran.hold) return data;
       return {
         ...data,
         deck: {

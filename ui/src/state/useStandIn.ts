@@ -13,7 +13,13 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: Action
 
   useEffect(() => {
     if (frozen) return;
-    const timer = setInterval(() => send({ type: "tick", seconds: 1 }), 1000);
+    // The time that really passed, not a fixed second: a tab in the background ticks late.
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      send({ type: "tick", seconds: (now - last) / 1000 });
+      last = now;
+    }, 1000);
     return () => clearInterval(timer);
   }, [frozen]);
 
