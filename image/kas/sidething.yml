@@ -1,0 +1,35 @@
+# Side Thing image (#25, #26).
+#
+# The board support (kernel, U-Boot, partition layout, USB gadget, Chromium
+# kiosk launcher, flashthing zip) comes from yocto-superbird's meta-superbird
+# layer, pinned to the same commit Nocturne pins. It is referenced, never
+# copied: see docs/research/flash-licences.md. The includes/repos layout
+# follows Nocturne's image/kas/nocturne.yml. Run kas from image/: paths
+# resolve against it.
+#
+# Our distro, images and recipes live in meta-sidething.
+header:
+  version: 18
+  includes:
+    - repo: yocto-superbird
+      file: kas/superbird.yml
+
+distro: sidething
+machine: superbird
+
+target:
+  - sidething-image
+  - sidething-dev-image
+
+repos:
+  yocto-superbird:
+    url: https://github.com/JoeyEamigh/yocto-superbird.git
+    commit: bcba74441aa9e35b3a07cc8f087277e8281a5a46
+    path: sources/yocto-superbird
+    layers:
+      meta-superbird:
+
+  meta-sidething:
+    path: .
+    layers:
+      meta-sidething:
