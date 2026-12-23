@@ -22,8 +22,8 @@ const BUTTON_MAP = {
 // receives, as input.event controls. On the Car Thing the kernel codes are KEY_1 to
 // KEY_4 for buttons 1 to 4, KEY_M for settings, KEY_ENTER for the dial press and
 // KEY_ESC for the back button by the dial (by elimination), see docs/input-map.md.
-// Buttons 1 to 4 were seen to switch tabs there; that the others reach the page as
-// `m`, Enter and Escape is a (guess). The protocol has no control for the back
+// Buttons 1 to 4 were seen to switch tabs there, and the others to reach the page as
+// `m`, Enter and Escape. The protocol has no control for the back
 // button yet, so it counts as `settings`.
 const KEYS = { 1: "b1", 2: "b2", 3: "b3", 4: "b4", Escape: "settings", m: "settings", Enter: "dial_press" };
 const HOLD_MS = 600; // a key held this long is a hold, not a press

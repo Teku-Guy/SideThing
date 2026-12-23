@@ -13,7 +13,7 @@ Our own image may number the `event` nodes differently, so find a device by its 
 | Button 3 | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_3` (4) | |
 | Button 4 | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_4` (5) | |
 | Settings button | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_M` (50) | top edge, far right |
-| Back button | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_ESC` (1) | the button on the front, by the dial: worked out by elimination (the only `gpio-keys` code left), not pressed on its own (guess). This table did not list it before. |
+| Back button | `event0`, name `gpio-keys` | `EV_KEY` (1) | `KEY_ESC` (1) | the button on the front, by the dial: worked out by elimination (the only `gpio-keys` code left). On 2026-12-22 the owner was asked to press it and the page showed `key Escape`, see below. |
 | Touch | `event3`, name `tlsc6x_dbg` | `EV_KEY` (1) and `EV_ABS` (3) | `BTN_TOUCH` (330); `ABS_MT_SLOT`, `ABS_MT_POSITION_X`, `ABS_MT_POSITION_Y`, `ABS_MT_TRACKING_ID`, `ABS_MT_TOUCH_MAJOR`, `ABS_MT_WIDTH_MAJOR`, `ABS_MT_PRESSURE` | `BTN_TOUCH` was recorded on every tap. The `ABS_MT` codes are from the device's capability list; their values were not recorded. |
 
 The `gpio-keys` device sends no repeat events while a key is held (it has no `EV_REP`), so a hold is the time between
@@ -34,10 +34,14 @@ Two sources: the core's log, and what the owner saw on the screen and reported a
   Which wheel axis Chromium uses was not recorded (guess: horizontal, from `REL_HWHEEL`).
 - Touch works: the log has Pomodoro Skip and Reset, which the UI sends only when its on-screen buttons are tapped.
 - A fifth button works: the owner reported that "the 5th button seems to go to the last tab". That fits the UI's "back"
-  action (the tab shown before), which it does on `m` and `Escape`, so one of those keys arrived. That it was the
-  settings button, sending `m`, is a (guess).
-- The dial press was seen by the kernel (`KEY_ENTER`); that the page gets it as `Enter` is a (guess). The page would show
-  `key Enter` in its footer, but nobody noted that. Play/pause itself has no visible effect yet.
-- The back button by the dial was not checked on its own (guess: `Escape`).
+  action (the tab shown before), which it does on `m` and `Escape`, so one of those keys arrived.
+- The dial press, the settings button and the back button reach the page as `Enter`, `m` and `Escape`. This was seen
+  on 2026-12-22 with a pairing prompt on the device's screen (the page of #61, the core of #60, and the agent on the
+  PC over USB). Each time the page's footer was read over the browser's debug port afterwards:
+  - The owner pressed the dial: the footer showed `key Enter`, and the core logged that the pairing was accepted.
+  - The owner was asked to press the settings button: the footer showed `key m`, and the core logged a decline.
+  - The owner was asked to press the back button by the dial: the footer showed `key Escape`, and the core logged a
+    decline.
+- Not tried: holding the dial while a prompt appears, and whether a held key repeats (`device/ui/SPEC.md`).
 
 So the UI runs on the device with its desktop key handling, before `device-core` reads `/dev/input` itself.

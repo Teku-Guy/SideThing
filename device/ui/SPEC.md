@@ -129,12 +129,12 @@ answers would also clear a notice nobody saw. On top, one press clears the notic
 ![The Deck while the PC is offline](../../docs/img/pc-offline.png)
 ![The text for an attention reason](../../docs/img/pc-not-paired.png)
 
-None of this was tried on the Car Thing. When the dial is held, Xorg or Chromium there may report it as key repeats, and
+On the Car Thing a yes by the dial and a no by the settings and by the back button were tried once each, on 2026-12-22; the rest of this table was not. When the dial is held, Xorg or Chromium there may report it as key repeats, and
 that these are marked as repeats is a (guess). A key that goes down again without having come up answers nothing, so
 an unmarked repeat is not a new press. If repeats arrived as an up and a down each time, a dial held while a prompt
 appears could still count as a new press, so holding the dial through an appearing prompt must be tried on the device.
-A key press counts from when it went down (the event's own time), not from when the page got to it. That the dial press, the settings button and the back button reach the page as
-`Enter`, `m` and `Escape` is a (guess), see `docs/input-map.md`.
+A key press counts from when it went down (the event's own time), not from when the page got to it. The dial press, the settings button and the back button were seen to reach the page as
+`Enter`, `m` and `Escape` on the device, and to answer a real prompt there: see `docs/input-map.md`.
 
 ## Dev mode
 The same page works in a desktop browser, and on the device until the core reads `/dev/input`:
