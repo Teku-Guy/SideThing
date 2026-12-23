@@ -34,11 +34,9 @@ export function Pomodoro({ pomodoro, media: _media }: { pomodoro: PomodoroData; 
   const ends = pomodoro.endsAt.trim();
   if (ends) parts.push(`ends ${ends}`);
   const sessionLine = parts.join(" · ");
-  // A row with more blocks than it has room for shows the ones around the running one.
-  const start =
-    blocks.length > MAX_SEGMENTS
-      ? Math.max(0, Math.min(current - MAX_SEGMENTS + 1, blocks.length - MAX_SEGMENTS))
-      : 0;
+  // A row with more blocks than it has room for shows the ones around the running one:
+  // about as many before it as after it, so the row never looks nearly finished when it is not.
+  const start = Math.max(0, Math.min(current - Math.floor(MAX_SEGMENTS / 2), blocks.length - MAX_SEGMENTS));
   const shown = blocks.slice(start, start + MAX_SEGMENTS);
   /** How far through a block that segment stands for, 0 to 1. */
   const shareOf = (index: number) => (index < current ? 1 : index === current ? spent : 0);
@@ -53,7 +51,7 @@ export function Pomodoro({ pomodoro, media: _media }: { pomodoro: PomodoroData; 
       <div className="flex-1" />
       <div className="text-center">
         <div className="text-[196px] leading-none font-extralight tracking-[-9px] tabular-nums">
-          <span role="timer" aria-label={`${leftMin} minutes ${leftSec} seconds left`}>
+          <span role="timer" aria-label={`${Number(leftMin)} minutes ${Number(leftSec)} seconds left`}>
             {leftMin}
             <span>:</span>
             {leftSec}
@@ -62,18 +60,20 @@ export function Pomodoro({ pomodoro, media: _media }: { pomodoro: PomodoroData; 
         <div className="mt-1.5 truncate text-[14px] font-semibold tracking-[1.8px] text-sub uppercase">
           {sessionLine}
         </div>
-        <div className="mx-auto mt-5 flex w-[320px] gap-1.5">
+        <div role="list" aria-label="Blocks in this session" className="mx-auto mt-5 flex w-[320px] gap-1.5">
           {shown.map((block, offset) => {
             const index = start + offset;
             return (
               <div
                 key={`${block.kind}-${index}`}
+                role="listitem"
                 aria-current={index === current ? "step" : undefined}
-                style={{ flexGrow: shareOfLength(block.minutes), flexBasis: 0 }}
+                // A block with no length still gets a sliver, so the running one is never invisible.
+                style={{ flexGrow: shareOfLength(block.minutes), flexBasis: 0, minWidth: 6 }}
               >
                 <ProgressBar
                   value={shareOf(index)}
-                  label={`${blockName(block)} ${index + 1}`}
+                  label={`Block ${index + 1}, ${blockName(block)}`}
                   hairline
                 />
               </div>
