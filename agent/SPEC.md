@@ -56,12 +56,17 @@ limit is not measured yet (guess). The programs are not code-signed.
     has ended (below). One offer is out at a time; a link from the same address
     takes over its own offer, and so does any link when the offer was made in a
     pairing that is not the open one any more. Having taken the offer, the
-    agent reads the store once more and sends nothing if a token has been
-    stored, the pairing is another one, or it is too old by now.
-  - Waiting for the press: up to 2 minutes from the offer. Once a second the
-    agent looks whether the pairing file still holds this pairing's id (its
-    age is not judged again), and closes the link with `not_paired` if not.
-    That is how `unpair` and a second `pair` end an offer.
+    agent reads the store once more and makes no offer if a token has been
+    stored, the pairing is another one, or it is too old by now. A pairing
+    file it finds older than 2 minutes, it removes.
+  - Waiting for the press: up to 2 minutes from the moment the offer was
+    sent. A second after each look is done the agent looks again whether the
+    pairing file still holds this pairing's id (its age is not judged again),
+    and closes the link with `not_paired` if not, or with `unavailable` if the
+    file could not be read twice running. That is how `unpair` and a second
+    `pair` end an offer. The look runs beside the socket, so an answer is read
+    when it arrives. When the time runs out the link is closed without a frame
+    and the pairing file removed.
   - A "no": on the link that still has the offer it ends the pairing for this
     agent, removes the pairing file if it is still this pairing's, and is
     answered `pairing_declined`. On a link whose offer a newer link took over
@@ -71,15 +76,20 @@ limit is not measured yet (guess). The programs are not code-signed.
     the device's can prove it in that time.
   - Storing, after a right proof: nothing is written when that same token is
     stored already (that is success) or another one is (`unauthorized`); when
-    this agent has ended the pairing; when the 2 minutes are over; or when the
-    pairing file does not hold this pairing's id any more. Otherwise the
-    pairing file is removed and then the token written, under the config's
-    lock. If the file cannot be removed, nothing is written.
+    this agent has ended the pairing; when the 2 minutes are over (the agent
+    then looks once more, which waits for a write that is under way, and
+    trusts the link if the token is stored after all); or when the pairing
+    file does not hold this pairing's id any more. Otherwise the pairing file
+    is removed and then the token written, under the config's lock. If the
+    file cannot be removed, nothing is written. The write runs off the
+    server's thread; when its turn comes, and again right before it changes
+    anything, it asks whether it is still wanted, and writes nothing if its
+    time is up, the pairing has ended on another link, or its link is gone.
   - Failing: when the token cannot be made or stored, or the store has not
     answered within 4 seconds, the device is told `pairing_failed`, the token
-    is held no longer, and the pairing is ended for this agent. A write that
-    has not begun by then does nothing when its turn comes; one that had begun
-    can still finish, and then the token is stored after all.
+    is held no longer, the pairing is ended for this agent and its file is
+    removed. A write that had begun to change things by then can still
+    finish, and then the token is stored after all.
   - Ended pairings: the agent remembers the last 4 it ended (declined or
     failed) and makes no more offers in them, whether or not their file is
     still there. In memory only: not across a restart of the agent or of its
@@ -100,7 +110,8 @@ limit is not measured yet (guess). The programs are not code-signed.
   heard, and is closed when one is due and nothing was heard since the one
   before; it is closed when a frame cannot be sent within 5 seconds, and
   when the stored token has stopped being the one it proved. The token is read
-  every 15 seconds for that, whatever arrives in between, so the link is closed
+  every 15 seconds for that, beside the pings and the socket, whatever arrives
+  in between and however long the read takes, so the link is closed
   about 15 seconds after `unpair` at most; a read that fails is tried once more
   a second later, and the two together get 15 seconds, so with a disk that
   does not answer it can be 30. Lines
@@ -127,7 +138,8 @@ limit is not measured yet (guess). The programs are not code-signed.
   to clean up, and nobody takes a lock that is held. A writer waits up to 2
   seconds for it. The file stays, empty. Writers need to be able to write in
   the config's folder: the lock file, the pairing file and the new config are
-  all made there. Where the agent can read the folder and not write in it, it
+  all made there. Where the agent can read the folder and not write in it (no
+  permission, or a volume that is read-only), it
   still serves a device that is paired, reading the config without the lock,
   and says so once in the log, naming the lock file; pairing and unpairing do
   not work there. Any other trouble with the lock names the lock file too. `.new.<process>.<count>` files of the config
@@ -178,14 +190,14 @@ The token is the key, and it is stored as plain text in the config. Anyone who
 can read that file can prove the token and be trusted by the agent, until the
 owner runs `unpair`. Nothing encrypts it and nothing sets who may read it.
 
-How old a pairing is, is judged by the PC's clock, so setting that clock back
-can make a pairing file that was left behind look fresh again. A file is left
-only when it could not be removed, and then it has to be removed by hand:
-`unpair` says "pairing may still be open"; a pairing that finishes stores
-nothing, logs "could not store the token" and answers `pairing_failed`; a
-decline logs that the pairing file could not be removed. `pair` does not
-remove the file, it replaces it, and says "could not open pairing" when it
-cannot.
+How old a pairing is, is judged by the PC's clock. The agent removes the
+pairing file when a pairing ends (stored, declined, failed, or its offer ran
+out) and when it finds the file older than 2 minutes at a hello; `unpair`
+removes it and `pair` replaces it. A file can still be left: after a crash or
+a restart of the agent, or when a removal fails, which the log then says. If
+the PC's clock is set back, such a file can look fresh again. `unpair` says
+"pairing may still be open" when it cannot remove the file; then it has to be
+removed by hand.
 
 What the config file does not get: replacing the config writes a new file and
 moves it over the old one, so an access list somebody set on the old file by

@@ -17,12 +17,13 @@ use std::collections::VecDeque;
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::{watch, Notify};
+use tokio::task::JoinHandle;
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
@@ -75,6 +76,12 @@ impl Opening {
     /// Its id, while it was opened no more than [`PAIRING_OPEN_MS`] ago. A
     /// time in the future is not believed, so a bad file cannot hold pairing
     /// open.
+    /// Whether its two minutes are over. Not so for one dated in the future:
+    /// that one is not believed, and not judged either.
+    pub fn is_past_at(&self, now_ms: u64) -> bool {
+        self.opened_ms <= now_ms && now_ms - self.opened_ms > PAIRING_OPEN_MS
+    }
+
     pub fn fresh_at(&self, now_ms: u64) -> Option<String> {
         let fresh = self.opened_ms <= now_ms && now_ms - self.opened_ms <= PAIRING_OPEN_MS;
         fresh.then(|| self.id.clone())
@@ -88,8 +95,9 @@ pub enum KeepError {
     WindowClosed,
     /// There is a token already. It is never written over.
     AlreadyPaired,
-    /// The link that asked has stopped waiting.
-    TooLate,
+    /// The write is not wanted any more: the link that asked has stopped
+    /// waiting or is gone, or the pairing ended on another link.
+    NotWanted,
     Failed(io::Error),
 }
 
@@ -111,13 +119,18 @@ pub trait Store: Send + Sync + 'static {
     /// Keep the token of a device that has just paired, if `window` is still
     /// the open pairing and there is no token yet, and close the pairing.
     ///
-    /// `until` is when the link that asked stops waiting. This runs off the
-    /// server's thread and may be late, behind a disk that hangs: when it
-    /// has not begun to write by `until` it stores nothing and answers
-    /// [`KeepError::TooLate`], because by then the device has been told that
-    /// pairing failed. A write that has begun is not taken back.
-    fn keep(&self, token: &Token, window: &str, until: std::time::Instant)
-        -> Result<(), KeepError>;
+    /// This runs off the server's thread and may get its turn late, behind
+    /// a disk that hangs. `wanted` says whether the token should still be
+    /// stored: it is asked when the write gets its turn and again right
+    /// before it changes anything, and when it says no, nothing is stored
+    /// and the answer is [`KeepError::NotWanted`]. A write that has begun to
+    /// change things is not taken back.
+    fn keep(
+        &self,
+        token: &Token,
+        window: &str,
+        wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), KeepError>;
     /// The device declined: close that pairing, if it is still the open one.
     /// A pairing opened since is somebody else's and stays open. An error
     /// means pairing may still be open.
@@ -132,8 +145,7 @@ pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Waits {
     /// The HTTP upgrade.
     pub handshake: Duration,
-    /// Each frame of a link that is not trusted yet, and each read of the
-    /// store on its behalf.
+    /// Each frame of a link that is not trusted yet.
     pub hello: Duration,
     /// The answer to a pairing offer, which waits for a person. An accepted
     /// token that was not proved yet is dropped this long after the offer.
@@ -388,6 +400,20 @@ struct Seen {
     opening: Result<Option<Opening>, String>,
 }
 
+impl Seen {
+    fn failed(problem: &str) -> Seen {
+        Seen {
+            token: Err(problem.to_string()),
+            opening: Err(problem.to_string()),
+        }
+    }
+
+    /// A look that ended without an answer.
+    fn unread() -> Seen {
+        Seen::failed("the read did not run")
+    }
+}
+
 /// Reads of the store. One runs at a time, and at most one more is asked for
 /// behind it, however many links are waiting: a link that is closed while it
 /// waits leaves nothing queued.
@@ -431,6 +457,63 @@ async fn see(shared: &Arc<Shared>) -> Seen {
                 opening: Err(stopping),
             };
         }
+    }
+}
+
+/// What the store holds now, for one link. A part that could not be read is
+/// read once more a moment later, so a file that was just being replaced
+/// costs nothing. All of it has to be done by `by`: a store that has not
+/// answered by then counts as one that could not be read, because a disk
+/// that hangs must not hold a link for ever.
+async fn look(shared: Arc<Shared>, peer: SocketAddr, by: Instant) -> Seen {
+    let once = || async {
+        timeout_at(by, see(&shared))
+            .await
+            .unwrap_or_else(|_| Seen::failed("the disk did not answer in time"))
+    };
+    let seen = once().await;
+    let error = match (&seen.token, &seen.opening) {
+        (Err(error), _) | (_, Err(error)) => error.clone(),
+        _ => return seen,
+    };
+    if Instant::now() + shared.waits.recheck >= by {
+        return seen;
+    }
+    // Any peer can cause this line with a hello while the config cannot be
+    // read, so it shares the limit of the refusals.
+    shared.say_refusal(&format!(
+        "link {peer}: could not read the config, trying once more: {error}"
+    ));
+    tokio::time::sleep(shared.waits.recheck).await;
+    once().await
+}
+
+/// Remove the pairing file of a pairing that is over, if it is still that
+/// pairing's. Nobody waits for it: when it cannot be done the log says so,
+/// and the file stays until `unpair` or a new `pair`.
+fn remove_pairing(shared: &Arc<Shared>, window: String) {
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        let store = Arc::clone(&shared.store);
+        let closing = off_thread(move || store.close_pairing(&window));
+        let problem = match timeout(shared.waits.store, closing).await {
+            Ok(Some(Ok(()))) => return,
+            Ok(Some(Err(error))) => error.to_string(),
+            Ok(None) | Err(_) => "the disk did not answer in time".to_string(),
+        };
+        shared.say_refusal(&format!(
+            "the pairing file of a pairing that is over could not be removed: {problem}"
+        ));
+    });
+}
+
+/// Sets its flag when it goes, however that happens: at the end of a
+/// function, or when the future it lives in is dropped half way.
+struct SetOnDrop(Arc<AtomicBool>);
+
+impl Drop for SetOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -1067,7 +1150,7 @@ impl Link {
 
         let agent_nonce = Nonce::from_bytes(&random().map_err(|error| {
             let line = format!("could not make a nonce: {error}");
-            Refusal::new(Code::Unavailable, line, hello_id.clone())
+            Refusal::new(Code::Unavailable, line, asked.clone())
         })?);
         let challenge = Payload::AuthChallenge(AuthChallengePayload {
             proof: proof(&token, Prover::Agent, &core_nonce, &agent_nonce),
@@ -1124,49 +1207,20 @@ impl Link {
         Ok(token)
     }
 
-    /// What the store holds now. A part that could not be read is read once
-    /// more a moment later, so a file that was just being replaced costs
-    /// nothing. All of it has to be done by `by`: a store that has not
-    /// answered by then counts as one that could not be read, because a disk
-    /// that hangs must not hold a link for ever.
+    /// What the store holds now, for a step of this link that waits for it.
     async fn look(&self, by: Instant) -> Seen {
-        let failed = |seen: &Seen| match (&seen.token, &seen.opening) {
-            (Err(error), _) | (_, Err(error)) => Some(error.clone()),
-            _ => None,
-        };
-        let seen = self.look_by(by).await;
-        let Some(error) = failed(&seen) else {
-            return seen;
-        };
-        if Instant::now() + self.shared.waits.recheck >= by {
-            return seen;
-        }
-        // Any peer can cause this line with a hello while the config cannot
-        // be read, so it shares the limit of the refusals.
-        self.say_limited(&format!(
-            "could not read the config, trying once more: {error}"
-        ));
-        tokio::time::sleep(self.shared.waits.recheck).await;
-        self.look_by(by).await
+        look(Arc::clone(&self.shared), self.peer, by).await
     }
 
-    async fn look_by(&self, by: Instant) -> Seen {
-        timeout_at(by, see(&self.shared)).await.unwrap_or_else(|_| {
-            let late = "the disk did not answer in time".to_string();
-            Seen {
-                token: Err(late.clone()),
-                opening: Err(late),
-            }
-        })
+    /// The same look, running by itself, for the places where the link has
+    /// to go on reading its socket meanwhile.
+    fn start_look(&self, by: Instant) -> JoinHandle<Seen> {
+        tokio::spawn(look(Arc::clone(&self.shared), self.peer, by))
     }
 
-    /// Whether the stored token is still `token`, for a link that is trusted.
-    async fn still_paired(&self, token: &Token) -> bool {
-        match self
-            .look(Instant::now() + self.shared.waits.ping)
-            .await
-            .token
-        {
+    /// Whether what a look found says the link is still paired with `token`.
+    fn still_paired(&self, token: &Token, found: Result<Option<Token>, String>) -> bool {
+        match found {
             Ok(stored) if stored.as_ref() == Some(token) => true,
             Ok(_) => {
                 self.say("closed: the token it proved is no longer the stored one");
@@ -1195,15 +1249,17 @@ impl Link {
         let now = self.shared.clock.now_ms();
         let open = seen.opening.as_ref().map_err(|error| unreadable(error))?;
         let window = open.as_ref().and_then(|open| open.fresh_at(now));
+        if let Some(old) = open.as_ref().filter(|open| open.is_past_at(now)) {
+            // Nobody will pair in it any more, and a file that stays could
+            // look fresh again if the PC's clock were set back.
+            remove_pairing(&self.shared, old.id.clone());
+        }
         // "No" on the device ends that pairing, also when its file could not
         // be removed.
         let Some(window) = window.filter(|window| !self.shared.has_ended(window)) else {
             let line = "not paired, and pairing is not open";
             return Err(Refusal::new(Code::NotPaired, line, hello_id.clone()));
         };
-        // Everything after this has to fit in the time from here on, however
-        // late the answer comes: the offer, the press and the proof.
-        let until = Instant::now() + self.shared.waits.pairing;
         let from = self.peer.ip().to_canonical();
         // Decided under the lock: another link may have been offered or have
         // accepted meanwhile.
@@ -1226,7 +1282,10 @@ impl Link {
                 return Err(Refusal::new(Code::PairingBusy, line, hello_id.clone()));
             }
             (Ok(None), Ok(Some(open))) if open.fresh_at(now).as_ref() == Some(&window) => {}
-            (Ok(None), Ok(_)) => {
+            (Ok(None), Ok(open)) => {
+                if let Some(old) = open.as_ref().filter(|open| open.is_past_at(now)) {
+                    remove_pairing(&self.shared, old.id.clone());
+                }
                 let line = "pairing was closed on the PC before the offer went out";
                 return Err(Refusal::new(Code::NotPaired, line, hello_id.clone()));
             }
@@ -1235,6 +1294,7 @@ impl Link {
         let token = Token::from_bytes(&random().map_err(|error| {
             // `pairing_failed` always ends the pairing it happened in.
             self.shared.end(&window);
+            remove_pairing(&self.shared, window.clone());
             let line = format!("could not make a token: {error}");
             Refusal::new(Code::PairingFailed, line, hello_id.clone())
         })?);
@@ -1246,24 +1306,56 @@ impl Link {
             .send(offer, hello_id.clone())
             .await
             .ok_or_else(|| Refusal::silent("closed before the pairing offer"))?;
+        // Everything after this has to fit in the time from here on, however
+        // late the answer comes: the press and the proof. It runs from the
+        // moment the offer has been sent.
+        let until = Instant::now() + self.shared.waits.pairing;
         // Anybody can ask for an offer while pairing is open, as often as
         // they like: these lines share the limit of the refusals.
         self.say_limited("offered to pair; waiting for a press on the device");
 
         // The press may take two minutes, and `unpair` or a new `pair` may
-        // come first: look every so often whether this is still the pairing.
+        // come first: every so often, look whether this is still the pairing.
+        // The look runs by itself, so that an answer which comes while the
+        // disk is slow is read when it comes, not when the look is done.
+        let mut look_at = Instant::now() + self.shared.waits.recheck;
+        let mut looking: Option<JoinHandle<Seen>> = None;
         let answer = loop {
-            let look = Instant::now() + self.shared.waits.recheck;
-            if let Ok(answer) = timeout_at(until.min(look), self.next_frame()).await {
-                break answer;
+            if looking.is_none() && Instant::now() >= look_at {
+                looking = Some(self.start_look(Instant::now() + self.shared.waits.store));
             }
-            if Instant::now() >= until {
-                return Err(Refusal::silent("no answer to the pairing offer in time"));
-            }
+            let found = match &mut looking {
+                None => match timeout_at(until.min(look_at), self.next_frame()).await {
+                    Ok(answer) => break answer,
+                    Err(_) if Instant::now() >= until => {
+                        remove_pairing(&self.shared, window.clone());
+                        return Err(Refusal::silent("no answer to the pairing offer in time"));
+                    }
+                    Err(_) => continue,
+                },
+                Some(look) => {
+                    let first = {
+                        let frame = pin!(timeout_at(until, self.next_frame()));
+                        match select(frame, look).await {
+                            Either::Left((frame, _)) => Either::Left(frame),
+                            Either::Right((found, _)) => Either::Right(found),
+                        }
+                    };
+                    match first {
+                        Either::Left(Ok(answer)) => break answer,
+                        Either::Left(Err(_)) => {
+                            remove_pairing(&self.shared, window.clone());
+                            return Err(Refusal::silent("no answer to the pairing offer in time"));
+                        }
+                        Either::Right(found) => found.unwrap_or_else(|_| Seen::unread()),
+                    }
+                }
+            };
+            looking = None;
+            look_at = Instant::now() + self.shared.waits.recheck;
             // Only whether it is still this pairing: its age was judged
             // when the offer was made, and a slow press must not undo it.
-            let look_by = Instant::now() + self.shared.waits.store;
-            match self.look(look_by).await.opening {
+            match found.opening {
                 Ok(Some(open)) if open.id == window => {}
                 Ok(_) => {
                     let line = "pairing was closed on the PC while the offer was out";
@@ -1333,20 +1425,19 @@ impl Link {
         asked: &Option<String>,
         by: Instant,
     ) -> Result<(), Refusal> {
-        match self.look(by).await.token {
-            // Another link of the device's has stored this token already.
-            // Then there is nothing to store and nothing to be late for.
-            Ok(Some(stored)) if stored == held.token => {
-                self.shared.drop_accepted(&held.token);
-                return Ok(());
-            }
-            Ok(_) => {}
-            // Not knowing is not the same as "not paired": the token stays
-            // held, and the device tries again.
-            Err(error) => {
-                let line = format!("could not read the token: {error}");
-                return Err(Refusal::new(Code::Unavailable, line, asked.clone()));
-            }
+        let is_stored = |found: &Result<Option<Token>, String>| matches!(found, Ok(Some(stored)) if *stored == held.token);
+        let found = self.look(by).await.token;
+        // Another link of the device's has stored this token already.
+        // Then there is nothing to store and nothing to be late for.
+        if is_stored(&found) {
+            self.shared.drop_accepted(&held.token);
+            return Ok(());
+        }
+        // Not knowing is not the same as "not paired": the token stays held,
+        // and the device tries again.
+        if let Err(error) = found {
+            let line = format!("could not read the token: {error}");
+            return Err(Refusal::new(Code::Unavailable, line, asked.clone()));
         }
         // A pairing that failed or was declined on another link is over for
         // every link, also for one that holds the token it accepted in it.
@@ -1358,29 +1449,51 @@ impl Link {
         // The two minutes ran from the offer. They are over for the proof as
         // well, not only for the press.
         if Instant::now() >= held.until {
+            // Unless another link's write was under way a moment ago: no write
+            // begins after the two minutes, and a look waits for one that has
+            // begun. What this look finds is how it ended.
+            if is_stored(&self.look(by).await.token) {
+                self.shared.drop_accepted(&held.token);
+                return Ok(());
+            }
             self.shared.drop_accepted(&held.token);
             let line = "the proof came after the offer's time was up";
             return Err(Refusal::new(Code::NotPaired, line, asked.clone()));
         }
         // The write gets as long as this link will wait for it, and no longer
-        // than the offer has left. The store is told, so that a write which
-        // has not begun by then, behind a disk that hangs, stores nothing.
+        // than the offer has left. It runs off this thread and cannot be
+        // taken back from here, so it asks, when its turn comes and again
+        // right before it changes anything, whether it is still wanted: not
+        // after its time, not once the pairing has ended on another link, and
+        // not when this link is gone.
         let wait = self.shared.waits.store;
         let by = (Instant::now() + wait).min(by).min(held.until);
+        let gone = Arc::new(AtomicBool::new(false));
+        let _gone_with_this_link = SetOnDrop(Arc::clone(&gone));
+        let wanted = {
+            let (shared, window, until) =
+                (Arc::clone(&self.shared), held.window.clone(), by.into_std());
+            move || {
+                std::time::Instant::now() <= until
+                    && !gone.load(Ordering::SeqCst)
+                    && !shared.has_ended(&window)
+            }
+        };
         let (store, token, window) = (
             Arc::clone(&self.shared.store),
             held.token.clone(),
             held.window.clone(),
         );
-        let writing = off_thread(move || store.keep(&token, &window, by.into_std()));
+        let writing = off_thread(move || store.keep(&token, &window, &wanted));
         let outcome = timeout_at(by, writing).await;
         // Whatever comes of it, the token is not held any longer.
         self.shared.drop_accepted(&held.token);
-        let failed = |shared: &Shared, problem: &str| {
+        let failed = |shared: &Arc<Shared>, problem: &str| {
             // `pairing_failed` always ends the pairing it happened in: the
             // person opens a new one. No more offers are made in this one,
-            // whether or not its file is still there.
+            // and its file is removed if it is still there.
             shared.end(&held.window);
+            remove_pairing(shared, held.window.clone());
             let line = format!("could not store the token: {problem}");
             Err(Refusal::new(Code::PairingFailed, line, asked.clone()))
         };
@@ -1390,7 +1503,12 @@ impl Link {
                 Ok(())
             }
             Ok(Some(Err(KeepError::Failed(error)))) => failed(&self.shared, &error.to_string()),
-            Ok(Some(Err(KeepError::TooLate))) | Err(_) => {
+            // The pairing ended on another link while this write waited.
+            Ok(Some(Err(KeepError::NotWanted))) if self.shared.has_ended(&held.window) => {
+                let line = "the pairing this token was offered in is over";
+                Err(Refusal::new(Code::NotPaired, line, asked.clone()))
+            }
+            Ok(Some(Err(KeepError::NotWanted))) | Err(_) => {
                 failed(&self.shared, "the disk did not answer in time")
             }
             Ok(None) => failed(&self.shared, "the write did not run"),
@@ -1410,7 +1528,9 @@ impl Link {
     /// every interval, whatever else is sent or heard, so the other side
     /// always hears something; when one is due and nothing was heard since
     /// the one before, the link is dead and is closed. The token is read
-    /// again as often, so that unpairing closes the link.
+    /// again as often, so that unpairing closes the link. That read runs by
+    /// itself: the pings keep their time and the socket is read whatever the
+    /// disk does.
     async fn listen(&mut self, token: Token) {
         let every = self.shared.waits.ping;
         // When the token is read again, and when the next ping goes out.
@@ -1418,12 +1538,11 @@ impl Link {
         let mut check_at = Instant::now() + every;
         let mut ping_at = check_at;
         let mut unanswered = false;
+        let mut looking: Option<JoinHandle<Seen>> = None;
         loop {
-            if Instant::now() >= check_at {
+            if looking.is_none() && Instant::now() >= check_at {
                 check_at = Instant::now() + every;
-                if !self.still_paired(&token).await {
-                    return;
-                }
+                looking = Some(self.start_look(Instant::now() + every));
             }
             if Instant::now() >= ping_at {
                 if unanswered {
@@ -1437,8 +1556,30 @@ impl Link {
                     break;
                 }
             }
-            let wake = check_at.min(ping_at);
-            let heard = match timeout_at(wake, self.next_message()).await {
+            let heard = match &mut looking {
+                None => timeout_at(check_at.min(ping_at), self.next_message()).await,
+                Some(look) => {
+                    let first = {
+                        let message = pin!(timeout_at(ping_at, self.next_message()));
+                        match select(message, look).await {
+                            Either::Left((heard, _)) => Either::Left(heard),
+                            Either::Right((found, _)) => Either::Right(found),
+                        }
+                    };
+                    match first {
+                        Either::Left(heard) => heard,
+                        Either::Right(found) => {
+                            looking = None;
+                            let found = found.unwrap_or_else(|_| Seen::unread());
+                            if !self.still_paired(&token, found.token) {
+                                return;
+                            }
+                            continue;
+                        }
+                    }
+                }
+            };
+            let heard = match heard {
                 Ok(Some(heard)) => heard,
                 Ok(None) => break,
                 Err(_) => continue,

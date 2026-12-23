@@ -1,4 +1,5 @@
-//! What the two programs do: run the agent, or one of three commands.
+//! What the two programs do: run the agent, or one of the setup program's
+//! commands (install, uninstall, pair, unpair, version).
 
 use crate::clock::{Clock, SystemClock};
 use crate::config::{self, ConfigFile};

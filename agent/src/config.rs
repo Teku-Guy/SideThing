@@ -12,6 +12,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+#[cfg(test)]
 use std::time::Instant;
 use toml_edit::{value, DocumentMut, Item, Table};
 
@@ -281,20 +282,16 @@ fn store_token(path: &Path, token: &Token) -> io::Result<()> {
 /// person opens pairing again.
 ///
 /// Readers take the same lock, shared, so none of them sees the moment
-/// between the pairing being closed and the token being written. A write
-/// that only gets its turn after `until` does nothing: whoever asked for it
-/// has stopped waiting.
-pub fn keep_token(
-    path: &Path,
-    token: &Token,
-    window: &str,
-    until: Instant,
-) -> Result<(), KeepError> {
+/// between the pairing being closed and the token being written.
+#[cfg(test)]
+fn keep_token(path: &Path, token: &Token, window: &str, until: Instant) -> Result<(), KeepError> {
     keep_token_unless(path, token, window, || Instant::now() > until)
 }
 
-/// [`keep_token`], with "is it too late?" as a question a test can answer.
-fn keep_token_unless(
+/// Store the token unless `too_late` says so: asked when the lock is had and
+/// again right before anything is changed. Whoever asked for the write may
+/// have stopped waiting, or the pairing may have ended meanwhile.
+pub fn keep_token_unless(
     path: &Path,
     token: &Token,
     window: &str,
@@ -302,7 +299,7 @@ fn keep_token_unless(
 ) -> Result<(), KeepError> {
     let _lock = Lock::take(path).map_err(KeepError::Failed)?;
     if too_late() {
-        return Err(KeepError::TooLate);
+        return Err(KeepError::NotWanted);
     }
     let before = text_at(path).map_err(KeepError::Failed)?;
     let failed = |problem: String| KeepError::Failed(invalid(problem));
@@ -320,7 +317,7 @@ fn keep_token_unless(
     // pairing file is being removed and the new config moved into place,
     // that finishes, however long the disk takes over it.
     if too_late() {
-        return Err(KeepError::TooLate);
+        return Err(KeepError::NotWanted);
     }
     close_pairing(path).map_err(KeepError::Failed)?;
     replace(path, &after).map_err(KeepError::Failed)
@@ -486,6 +483,15 @@ pub fn in_git_work_tree(config: &Path) -> bool {
         .any(|folder| folder.join(".git").exists())
 }
 
+/// Whether an error says that nothing can be written where the config is: no
+/// permission, or a volume that is read-only as a whole.
+fn cannot_write_here(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+    )
+}
+
 /// The agent's store: the config file it was started from.
 pub struct ConfigFile {
     path: PathBuf,
@@ -523,7 +529,7 @@ impl Store for ConfigFile {
     fn read(&self) -> (io::Result<Option<Token>>, io::Result<Option<Opening>>) {
         match Lock::shared(&self.path) {
             Ok(_lock) => (token_at(&self.path), opening(&self.path)),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            Err(error) if cannot_write_here(error.kind()) => {
                 if !self.said_unlocked.swap(true, Ordering::Relaxed) {
                     if let Some(log) = &self.log {
                         log(&format!(
@@ -541,8 +547,13 @@ impl Store for ConfigFile {
         }
     }
 
-    fn keep(&self, token: &Token, window: &str, until: Instant) -> Result<(), KeepError> {
-        keep_token(&self.path, token, window, until)
+    fn keep(
+        &self,
+        token: &Token,
+        window: &str,
+        wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), KeepError> {
+        keep_token_unless(&self.path, token, window, || !wanted())
     }
 
     fn close_pairing(&self, window: &str) -> io::Result<()> {
@@ -1160,7 +1171,7 @@ mod tests {
         let window = open_pairing(&path, 5).unwrap();
         let passed = std::time::Instant::now() - std::time::Duration::from_millis(1);
         let kept = keep_token(&path, &token(TOKEN), &window, passed);
-        assert!(matches!(kept, Err(KeepError::TooLate)), "{kept:?}");
+        assert!(matches!(kept, Err(KeepError::NotWanted)), "{kept:?}");
         assert_eq!(token_at(&path).unwrap(), None);
         assert!(window_exists(&path, &window), "nothing was touched");
     }
@@ -1228,7 +1239,7 @@ mod tests {
             asked.get() > 1
         };
         let kept = keep_token_unless(&path, &token(TOKEN), &window, too_late);
-        assert!(matches!(kept, Err(KeepError::TooLate)), "{kept:?}");
+        assert!(matches!(kept, Err(KeepError::NotWanted)), "{kept:?}");
         assert_eq!(asked.get(), 2, "asked at the start and before the write");
         assert_eq!(token_at(&path).unwrap(), None);
         assert!(
@@ -1276,5 +1287,17 @@ mod tests {
         #[allow(clippy::permissions_set_readonly_false)]
         open.set_readonly(false);
         fs::set_permissions(&lock, open).unwrap();
+    }
+
+    /// Where nothing can be written, the lock cannot be had: no permission,
+    /// or a volume that is read-only as a whole. Anything else is a failure.
+    #[test]
+    fn a_folder_or_a_volume_that_cannot_be_written_is_read_without_the_lock() {
+        use std::io::ErrorKind;
+        assert!(super::cannot_write_here(ErrorKind::PermissionDenied));
+        assert!(super::cannot_write_here(ErrorKind::ReadOnlyFilesystem));
+        for other in [ErrorKind::WouldBlock, ErrorKind::NotFound, ErrorKind::Other] {
+            assert!(!super::cannot_write_here(other), "{other:?}");
+        }
     }
 }
