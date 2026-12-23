@@ -23,6 +23,7 @@ Pomodoro, Stats and Deck all end with the same thin bar that shows what is playi
 - `ui/src/components/CoverArt.tsx` (new: the cover art moved out of `NowPlaying.tsx`)
 - `ui/src/screens/NowPlaying.tsx` (only to import `CoverArt` from its new file)
 - `ui/src/screens/Pomodoro.tsx` (only to place the bar at the bottom, above the placeholder's space)
+- `ui/src/looks/green-room.css`, `ui/src/styles/app.css`, `ui/SPEC.md` (only to add tokens)
 
 ## How to build it
 

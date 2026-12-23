@@ -15,6 +15,7 @@
  *   --st-wash          a background image for the whole screen, or none; may change per screen
  *   --st-cover         the now playing cover art as a background image, or none
  *   --st-sub           secondary text
+ *   --st-mini, --st-mini-shadow   the mini player bar and its whole shadow
  *   --st-warn, --st-bad    warning and danger
  *   --st-rad           corner radius of a panel
  *   --st-font          the look's typeface
@@ -28,6 +29,8 @@
   --color-surface: var(--st-surf);
   --color-line: var(--st-line);
   --color-chip: var(--st-chip);
+  --color-mini: var(--st-mini);
+  --shadow-mini: var(--st-mini-shadow);
   --color-sub: var(--st-sub);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
