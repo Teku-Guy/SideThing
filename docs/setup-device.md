@@ -173,8 +173,16 @@ The tool then skips loading it again, so the write itself goes through `superbir
    - If it still does not start, ask before doing more. The next thing to try is the stock `boot0` and `boot1` from step 4.
    - What this cannot fix: a hardware fault, or a Car Thing that never shows up in step 2 again.
 
-Before any image that writes `reserved`, such as Nocturne, raw copies of `reserved`, `boot0` and `boot1` are needed too. That
-takes a small read-only script that does not exist yet.
+Before any image that writes `reserved`, such as Nocturne, raw copies of `reserved`, `boot0` and `boot1` are needed too.
+[`tools/superbird/raw_capture.py`](../tools/superbird/raw_capture.py) reads them in USB burn mode without sending a write
+command. **It is not enough alone.** Copy the same areas from the running system first ("method B" in the way-back
+research, `docs/research/yocto-way-back.md`), because a burn-mode session may itself change `reserved`; then run the
+script, and rely on the copies only if both sets agree. The script has only been tested against a fake device, never run
+on a Car Thing (guess): read [its notes](../tools/superbird/README.md) first.
+
+`boot0` and `boot1` do not have to hold the same bootloader: on the one device read so far they differ. Writing one
+stock image to both, as the fip-tools route in steps 4 and 8 does, replaces whatever `boot1` held, so take those raw
+copies before trying it.
 
 ## Part 2: set up hello world
 
