@@ -94,6 +94,8 @@ class Base(unittest.TestCase):
             if isinstance(fake, Exception):
                 raise fake
             return fake
+        if '--ram-read' not in args:        # most tests here are about the bulk read, which is not the default
+            args = ('--ram-read', 'bulk', *args)
         code = rc.main(['--boot', str(boot), '--end', str(end), '--size', str(size), *args, self.folder],
                        open_device=open_device, say=self.lines.append)
         self.opened = len(opened)
@@ -409,8 +411,8 @@ class AllowList(unittest.TestCase):
 
     def test_bulk_ram_reads_are_whole_sectors_inside_the_buffer_64_kib_a_request(self):
         fake = FakeCarThing(FakeEmmc(END, 4096), large_block=0x1000000)     # a transport that would give more
-        link = rc.ReadOnlyLink(fake, 4096, END)
-        self.assertEqual(link.ram_read, 'bulk')
+        self.assertEqual(rc.ReadOnlyLink(fake, 4096, END).ram_read, 'control')      # the default: the proven read
+        link = rc.ReadOnlyLink(fake, 4096, END, 'bulk')
         for address, length in ((0x13000000, 0), (0x13000000, 1), (0x13000000, 511), (0x13000000, 513),
                                 (0x13000001, 512), (0x130001ff, 512), (0x12fffe00, 512), (0x13200000, 512),
                                 (0x131ffe00, 1024), (0x13000000, 0x200200), (0, 512), (0x13000000, -512)):
@@ -427,17 +429,17 @@ class AllowList(unittest.TestCase):
         for large_block in (0, 1, 511, 513, 1000, -512):
             fake = FakeCarThing(FakeEmmc(END, 4096), large_block=large_block)
             with self.assertRaises(rc.Refused, msg=large_block):
-                rc.ReadOnlyLink(fake, 4096, END).read_ram(0x13000000, 512)
+                rc.ReadOnlyLink(fake, 4096, END, 'bulk').read_ram(0x13000000, 512)
             self.assertEqual(fake.log, [])
         fake = FakeCarThing(FakeEmmc(END, 4096), large_block=1024)
-        rc.ReadOnlyLink(fake, 4096, END).read_ram(0x13000000, 2048)
+        rc.ReadOnlyLink(fake, 4096, END, 'bulk').read_ram(0x13000000, 2048)
         self.assertEqual(fake.log, [('large', 0x13000000, 1024), ('large', 0x13000400, 1024)])
 
     def test_only_the_two_ways_of_reading_ram(self):
         for ram_read in ('', 'both', 'BULK', None, 'write'):
             with self.assertRaises(rc.UsageError):
                 rc.ReadOnlyLink(FakeCarThing(FakeEmmc(END, 4096)), 4096, END, ram_read)
-        self.assertEqual(rc.RAM_READS, ('bulk', 'control'))
+        self.assertEqual(rc.RAM_READS, ('control', 'bulk'))
         self.lines = []
         import contextlib
         import io
@@ -764,7 +766,7 @@ class RealTransport(unittest.TestCase):
         self.assertEqual(bytes(self.thing.ram), b'X' * 512 + b'Y' * 64 + before[576:])
 
     def test_a_short_bulk_read_is_a_short_total_and_stops(self):
-        link = rc.ReadOnlyLink(self.usb, 4096, END)
+        link = rc.ReadOnlyLink(self.usb, 4096, END, 'bulk')
         self.soc.dev.short_at = 3
         with self.assertRaises(rc.DeviceError) as caught:
             link.read_ram(0x13000000, 0x20000)
@@ -777,7 +779,7 @@ class RealTransport(unittest.TestCase):
         for where in (('control', 2), ('read', 6)):
             with self.subTest(where=where):
                 self.setUp()
-                link = rc.ReadOnlyLink(self.usb, 4096, END)
+                link = rc.ReadOnlyLink(self.usb, 4096, END, 'bulk')
                 self.soc.dev.timeout_at = where
                 with self.assertRaises(rc.UsbFailure):
                     link.read_ram(0x13000000, 0x20000)
@@ -796,13 +798,14 @@ class RealTransport(unittest.TestCase):
         self.assertEqual(len(self.soc.dev.requests), 5)
 
     def test_a_capture_through_the_real_transport_class(self):
-        for ram_read, requests in (('bulk', {(0x40, 0x34), (0x40, 0x12)}), ('control', {(0x40, 0x34), (0xc0, 0x02)})):
+        control = {(0x40, 0x34), (0xc0, 0x02)}
+        for ram_read, requests in (('bulk', {(0x40, 0x34), (0x40, 0x12)}), ('control', control), (None, control)):
             with self.subTest(ram_read=ram_read), tempfile.TemporaryDirectory() as tmp:
                 self.setUp()
                 folder = os.path.join(tmp, 'capture')
                 lines = []
-                code = rc.main(['--boot', '4096', '--end', str(END), '--size', str(END), '--ram-read', ram_read,
-                                '--only', 'boot0.raw,boot1.raw', folder],
+                code = rc.main(['--boot', '4096', '--end', str(END), '--size', str(END),
+                                *(['--ram-read', ram_read] if ram_read else []), '--only', 'boot0.raw,boot1.raw', folder],
                                open_device=lambda: self.usb, say=lines.append)
                 self.assertEqual(code, 0, lines)
                 for name, hwpart in (('boot0.raw', 1), ('boot1.raw', 2)):

@@ -149,12 +149,12 @@ class TimeoutThenResume(ResumeBase):
         self.assertEqual(os.path.getsize(os.path.join(self.folder, 'user-start.raw.partial')), 8388608)
         self.assertEqual(fake.log[-1], ('bulk', 'mmc dev 1 0'))       # one try, and it did not get through
         self.assertEqual(sum(1 for e in fake.log if e == ('bulk', 'mmc read 0x13000000 0x4000 0x1000')), 1)
-        second, code = self.session('--resume', only=None)
+        second, code = self.session('--resume', '--ram-read', 'control', only=None)
         self.assertEqual(code, 0, self.text())
         self.assertIn('user-start.raw.partial was left unfinished by an earlier session and is deleted', self.text())
         self.assertEqual(second.commands()[:3], ['mmc dev 1 0', 'amlmmc key', 'mmc read 0x13000000 0x0 0x1000'])
         self.assertEqual([(r['session'], r['ram_read']) for r in self.ledger().of('session')],
-                         [(1, 'control'), (2, 'bulk')])
+                         [(1, 'control'), (2, 'control')])
 
     def test_nothing_is_retried_inside_a_session(self):
         for fault in ((('usb', 'mmc read 0x13000000 0x3f000'), {}), (('usb',), {'memory': True, 'nth': 40})):

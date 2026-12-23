@@ -47,8 +47,8 @@ sends these two and refuses every other request number.
 
 | USB request | What it does in the vendor source (`usb_pcd.c`) | Used |
 | --- | --- | --- |
-| `0x40`/`0x12`, "read large memory", with 16 bytes: address, length | sends that many bytes of RAM on the bulk IN endpoint `0x81`; whole sectors only, at most 64 KiB a request, read back 16 KiB at a time | by default |
-| `0xc0`/`0x02`, "read memory" | answers with up to 64 bytes of RAM on the control endpoint (what pyamlboot's `readSimpleMemory` sends) | with `--ram-read control` |
+| `0x40`/`0x12`, "read large memory", with 16 bytes: address, length | sends that many bytes of RAM on the bulk IN endpoint `0x81`; whole sectors only, at most 64 KiB a request, read back 16 KiB at a time | with `--ram-read bulk` |
+| `0xc0`/`0x02`, "read memory" | answers with up to 64 bytes of RAM on the control endpoint (what pyamlboot's `readSimpleMemory` sends) | by default |
 
 Neither changes anything on the device. Request `0x11`, one number below, is the vendor program's "write large
 memory": the script has no code that sends it, and a test sends every request number the vendor program knows
@@ -174,14 +174,17 @@ Why that way of reading is fragile, as far as source shows:
 Which of these it was on that day is not known (guess): a slow answer that a longer wait would have saved, or a
 packet lost on the wire. The changes cover both as far as a script can:
 
-- **RAM is read over the bulk endpoint**, with the vendor program's "read large memory" request: 64 KiB a request,
-  so about 3,700 requests for a full capture instead of 3.8 million, and about 475,000 data packets of 512 bytes
-  instead of 3.8 million of 64.
-- **Every transfer has its own timeout**, 5 s for a request and 10 s for a bulk read, instead of pyusb's 1 s.
+- **Every transfer has its own timeout**, 5 s for a request and 10 s for a bulk read, instead of pyusb's 1 s. The
+  default read is still 64 bytes a request on the control endpoint, the only RAM read proven on a device.
+- **RAM can be read over the bulk endpoint** with `--ram-read bulk`, the vendor program's "read large memory"
+  request: 64 KiB a request, so about 3,700 requests for a full capture instead of 3.8 million. It is not the
+  default, because it has never been seen working and a review of the vendor source says it should stall after its
+  first 512 bytes (guess): the request arms the bulk endpoint while the control endpoint's status packet is still
+  pending, and when that packet completes the program masks the interrupt that would refill the send buffer
+  (`usb_pcd.c` lines 656 to 670, `dwc_pcd_irq.c` lines 712 and 1032). A stalled read fails closed, but it costs a
+  session.
 - **Nothing is retried.** It could not help (below), and the script does not pretend it does.
 - **A capture can take several sessions** (`--resume`, below), so a session that dies costs one file, not the capture.
-- The old way is still there as `--ram-read control`, with the 5 s timeout. It is the only RAM read proven on a
-  device so far. Use it if the bulk read fails at its first try.
 
 ### What a timeout does
 
@@ -189,8 +192,10 @@ From the vendor U-Boot source (spsgsb/uboot at `fd61b370`, `drivers/usb/gadget/v
 device runs that source is a (guess), but it matches what the owner saw: after any USB timeout the device stays
 listed and answers nothing until it loses power.
 
-- When the device has sent data and gets no acknowledgement in time, `handle_in_ep_timeout_intr` (`dwc_pcd_irq.c`,
-  lines 511 to 538) tells the USB controller to refuse every IN transfer ("global IN NAK") and marks the endpoint
+- (guess) When the device has sent data and gets no acknowledgement in time, `handle_in_ep_timeout_intr`
+  (`dwc_pcd_irq.c`, lines 511 to 538) would refuse every later IN transfer. A later review found that handler may
+  never run, because the timeout bit is not in the interrupt mask (line 1024), so this may not be the mechanism
+  behind what the owner saw. As written, it tells the USB controller to refuse every IN transfer ("global IN NAK") and marks the endpoint
   stopped. The code that would undo it is compiled out (`#if 0`, lines 484 to 507). The only place that clears it is
   the handler for a new enumeration (line 822). Every answer the device gives, on the control endpoint and on the
   bulk one, is an IN transfer, so after one such event nothing comes back.
@@ -245,11 +250,9 @@ ever added. Keep the ledger with the folder.
 
 ### How long it takes
 
-- With the default bulk read: not measured (guess). A full capture sends about 125 commands with a 0.2 s pause each
-  (about 25 s) and then moves 232 MiB over the endpoint superbird-tool's dump uses, so one to three minutes would
-  be no surprise. The script prints the time for each file; the next real run will tell.
-- With `--ram-read control`: about 0.45 MiB/s measured on the first run, so about nine minutes for 232 MiB, in
-  3.8 million transfers that all have to work.
+- With the default control read: about 0.45 MiB/s measured on the first run, so about nine minutes for 232 MiB, in
+  3.8 million transfers that all have to work. `--resume` means a transfer that fails costs one file.
+- With `--ram-read bulk`: not measured, and expected to stall (above).
 
 ### Running it
 
@@ -282,8 +285,9 @@ python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> C:\carthin
      ```powershell
      python raw_capture.py --boot <4096 or 8192> --end <end> --size <size> --resume C:\carthing-backup\raw-method-a
      ```
-  Repeat until it ends with `ALL OK`. If it stops at the very first RAM read with the default bulk read, add
-  `--ram-read control` to the same `--resume` command and tell the maintainers. If instead it prints that the folder
+  Repeat until it ends with `ALL OK`. Do not flash or restore anything between sessions: `--resume` cannot tell
+  that the eMMC changed. If a run with `--ram-read bulk` stops while reading RAM, leave `--ram-read` out of the
+  `--resume` command. If instead it prints that the folder
   "cannot be gone on with", something other than USB went wrong: keep the output, and use a new folder.
 - After an error the script sends `mmc dev 1 0` once more, but an answer then may belong to an earlier command, so it
   never tells you the user area is selected.

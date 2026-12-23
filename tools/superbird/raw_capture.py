@@ -17,10 +17,12 @@ through exactly three forms and refuses anything else:
 
 and two USB requests that read RAM, both limited to that RAM buffer (UsbTransport._control()):
 
-    0x12 "read large memory"  the default: the address and length go out on the control endpoint and
-                              the bytes come back on the bulk endpoint, 64 KiB a request
-    0x02 "read memory"        with --ram-read control: 64 bytes a request, the way the first real run
-                              read (pyamlboot's readSimpleMemory)
+    0x02 "read memory"        the default: 64 bytes a request, the way the first real run read
+                              (pyamlboot's readSimpleMemory), now with a 5 s timeout
+    0x12 "read large memory"  with --ram-read bulk: the address and length go out on the control
+                              endpoint and the bytes come back on the bulk endpoint, 64 KiB a request.
+                              Never seen working on a device, and a reading of the vendor source says
+                              it stalls after the first 512 bytes (README)
 
 Neither changes anything on the device. Request 0x11, one number below, is the vendor program's
 "write large memory": this script has no code that sends it, and _control() refuses every request
@@ -140,7 +142,7 @@ LARGE_PIECE_BYTES = 0x4000       # each read from the bulk endpoint, as superbir
 # Without a timeout pyusb waits 1000 ms, which is what the first real run had for its RAM reads.
 CONTROL_TIMEOUT_MS = 5000        # (guess) flashthing waits 2 s on Windows; this is not known to be enough
 BULK_READ_TIMEOUT_MS = 10000     # superbird-tool's fast dump, which completed on the owner's PC, waits this long
-RAM_READS = ('bulk', 'control')  # --ram-read
+RAM_READS = ('control', 'bulk')  # --ram-read; the first is the default
 
 LEDGER_SUFFIX = '.ledger.jsonl'  # next to the folder, not in it: the PC tools accept no extra file in a capture
 LEDGER_VERSION = 1
@@ -299,7 +301,7 @@ class ReadOnlyLink:
     Any exception from the transport is a UsbFailure. Nothing is ever sent a second time.
     """
 
-    def __init__(self, transport, boot, size, ram_read='bulk'):
+    def __init__(self, transport, boot, size, ram_read=RAM_READS[0]):
         if boot not in BOOT_SIZES:
             raise UsageError(f'boot partition size {boot} is not one of {BOOT_SIZES}')
         if ram_read not in RAM_READS:
@@ -829,7 +831,8 @@ def _dot():
 GO_ON = ('TO GO ON: 1. Unplug the Car Thing and leave it unplugged for ten seconds. 2. Plug it in again in USB Mode '
          '(hold buttons 1 and 4 while plugging in), on the powered hub. 3. Run the same command again with --resume '
          'added. Finished files are kept and checked against the ledger first; a file that was being read is read '
-         'again from its start. Nothing is retried inside a session, because the device answers nothing more.')
+         'again from its start. Nothing is retried inside a session, because the device answers nothing more. If this '
+         'run used --ram-read bulk and stopped while reading RAM, leave --ram-read out of the next command.')
 
 
 def _sessions_line(ledger):
@@ -858,7 +861,7 @@ def main(argv=None, open_device=open_car_thing, say=_say):
     parser.add_argument('--resume', action='store_true',
                         help='go on with the folder of a run that stopped on a USB error: same numbers, same --only')
     parser.add_argument('--ram-read', choices=RAM_READS, default=RAM_READS[0],
-                        help='how RAM is read back: bulk (default, 64 KiB a request) or control (64 bytes a request)')
+                        help='how RAM is read back: control (default, 64 bytes a request) or bulk (64 KiB a request, unproven)')
     args = parser.parse_args(argv)
 
     ledger, done, leftovers = None, {}, []

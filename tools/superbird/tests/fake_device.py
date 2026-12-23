@@ -214,8 +214,9 @@ class FakeUsbDev:
       0x40/0x34 BULKCMD       the text is run and 512 bytes of answer are sent on bulk IN.
     A new request replaces whatever was still waiting on bulk IN.
 
-    After a transfer the PC gave up on (`timeout_at`), the device sets "NAK every IN" and nothing in
-    that source clears it short of a new enumeration: every later request raises.
+    After a transfer the PC gave up on (`timeout_at`), every later request raises: that is what the
+    owner saw on the real device. Which part of the source causes it is a (guess). This fake does not
+    model the stall a source review expects for a bulk read longer than one 512-byte packet.
     """
 
     def __init__(self, thing):
