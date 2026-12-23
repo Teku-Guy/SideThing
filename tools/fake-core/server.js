@@ -19,6 +19,10 @@ const MAX_QUEUED = 1 << 20; // bytes waiting for a page that has stopped reading
 const ENVELOPE_FIELDS = new Set(["v", "type", "id", "re", "ts", "from", "payload"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+const AGENT_DATA = ["media-state-pc-no-art", "stats-snapshot-full", "engine-status-llama-full"];
+// The agent is not online: only what the core owns, and how the link stands.
+const noAgent = (link) => ["deck-layout-full", "pomodoro-state-work", link];
+
 // What the core sends in each state. An entry is a fixture name from
 // protocol/fixtures/valid, or [name, payloadOverrides] where no fixture has the
 // value a state needs. Overrides change payload fields only, never the shape.
@@ -27,6 +31,7 @@ const STATES = {
   normal: [
     "deck-layout-full",
     "pomodoro-state-work",
+    "agent-link-online",
     "media-state-pc-no-art",
     "stats-snapshot-full",
     "stats-snapshot-minimal",
@@ -37,6 +42,7 @@ const STATES = {
   "block-done": [
     "deck-layout-full",
     "pomodoro-state-block-done",
+    "agent-link-online",
     "media-state-pc-no-art",
     "stats-snapshot-full",
     "engine-status-basalt-down",
@@ -45,16 +51,32 @@ const STATES = {
   empty: [
     "deck-layout-minimal",
     ["pomodoro-state-work", { phase: "idle" }],
+    "agent-link-online",
     "media-state-spotify-with-art",
     "stats-snapshot-minimal",
     "engine-status-basalt-down",
   ],
   // Agent offline: only what the core owns. Nothing from an agent arrives, and a
   // command that needs the agent gets no reply, because PROTOCOL.md defines none.
-  offline: ["deck-layout-full", "pomodoro-state-work"],
+  offline: noAgent("agent-link-offline"),
+  connecting: noAgent("agent-link-connecting"),
+  // The agent offers to pair. A yes brings it online, a no gives not_paired.
+  pairing: noAgent("agent-link-pairing"),
+  // The same when the device already has a pairing with this PC, which a yes replaces.
+  "pairing-replaces": noAgent("agent-link-pairing-replaces"),
+  // As pairing, from a core that other machines can reach: it ignores a yes.
+  "pairing-not-loopback": noAgent("agent-link-pairing"),
+  // One state for each `attention` reason.
+  "not-paired": noAgent("agent-link-not-paired"),
+  "paired-elsewhere": noAgent("agent-link-paired-elsewhere"),
+  "agent-unavailable": noAgent("agent-link-agent-unavailable"),
+  "pairing-failed": noAgent("agent-link-pairing-failed"),
+  "device-storage": noAgent("agent-link-device-storage"),
   // Core offline: the WebSocket is refused, so the UI shows its own retry state.
   "core-offline": [],
 };
+
+const LOGIN_MS = 500; // how long the login after an accepted pairing takes
 
 const KEYS = { 1: "normal", 2: "empty", 3: "offline", 4: "core-offline" };
 const KEY_FIXTURES = { d: "input-event-dial-turn", s: "input-event-settings-press" };
@@ -210,14 +232,50 @@ class Connection {
       this.current.set(frame.type, structuredClone(frame));
       this.pomodoroRunning = frame.payload.phase !== "idle";
     }
+    if (frame.type === "agent.link") return this.setLink(frame);
     this.send(frame);
+  }
+
+  // The link to one agent stands like this now. Later replies go by it.
+  setLink(frame) {
+    this.current.set(Connection.key(frame), structuredClone(frame));
+    this.send(frame);
+  }
+
+  agentUp() {
+    return [...this.current.values()].some((f) => f.type === "agent.link" && f.payload.state === "online");
+  }
+
+  // The first answer to the prompt that is up counts; any other is logged and ignored.
+  agentPair({ rig, offer, accepted }) {
+    const key = `agent.link:${rig}`;
+    const asked = this.current.get(key)?.payload;
+    if (asked?.state !== "pairing" || asked.offer !== offer) return this.log("ignored: that prompt is over");
+    if (accepted && this.state === "pairing-not-loopback") return this.log("ignored: a pairing is accepted on the device only");
+    const link = (name) => {
+      const frame = fixture(name);
+      frame.payload.rig = rig;
+      this.setLink(frame);
+      return this.current.get(key);
+    };
+    if (!accepted) return void link("agent-link-not-paired");
+    const connecting = link("agent-link-connecting");
+    setTimeout(() => {
+      if (this.dead || this.current.get(key) !== connecting) return; // another state came meanwhile
+      link("agent-link-online");
+      for (const name of AGENT_DATA) {
+        const frame = fixture(name);
+        this.current.set(Connection.key(frame), frame);
+        this.send(frame);
+      }
+    }, LOGIN_MS).unref();
   }
 
   // One slot per engine and per rig, so two engines do not overwrite each other.
   static key(frame) {
     const p = frame.payload;
     if (frame.type === "engine.status") return `${frame.type}:${p.rig}:${p.engine}`;
-    if (frame.type === "stats.snapshot") return `${frame.type}:${p.rig}`;
+    if (frame.type === "stats.snapshot" || frame.type === "agent.link") return `${frame.type}:${p.rig}`;
     return frame.type;
   }
 
@@ -294,7 +352,7 @@ class Connection {
       this.log("refused: the first frame must be hello");
       return this.send(fixture("error-minimal"), msg.id);
     }
-    const agentUp = this.state !== "offline";
+    const agentUp = this.agentUp();
     if (msg.type === "hello") {
       this.saidHello = true;
       this.sendAll();
@@ -307,6 +365,14 @@ class Connection {
       }
     } else if (msg.type === "pomodoro.command") {
       this.pomodoroCommand(msg.payload.command);
+    } else if (msg.type === "agent.pair") {
+      const { rig, offer, accepted } = msg.payload;
+      if (typeof rig !== "string" || typeof offer !== "string" || typeof accepted !== "boolean") {
+        const error = fixture("error-payload-re");
+        error.payload.re = msg.id;
+        return this.send(error, msg.id);
+      }
+      this.agentPair(msg.payload);
     } else if (msg.type === "action.run") {
       if (typeof msg.payload.action_id !== "string") {
         const error = fixture("error-payload-re");
@@ -365,7 +431,7 @@ class Connection {
         if (!p.playing) continue;
         p.position_ms = p.duration_ms > 0 ? (p.position_ms + 1000) % p.duration_ms : 0;
         this.send(frame);
-      } else if (frame.type !== "deck.layout" && this.ticks % 2 === 0) {
+      } else if (frame.type !== "deck.layout" && frame.type !== "agent.link" && this.ticks % 2 === 0) {
         this.send(frame);
       }
     }

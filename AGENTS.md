@@ -61,7 +61,7 @@ Suggested flow per feature:
 ## Commands
 - Device core tests: `cargo test -p sidething-device-core`. Run it: `cargo run -p sidething-device-core`, then open `http://localhost:8765/`
 - Rust, from the repo root: `cargo build --workspace` and `cargo test --workspace` (Windows-only features are behind `cfg(windows)`)
-- UI in a desktop browser, no device or agent needed: `node tools/fake-core/server.js`, then open `http://localhost:8765/?state=normal` at 800x480 (states: `normal`, `block-done`, `empty`, `offline`, `core-offline`; see [`tools/fake-core/README.md`](tools/fake-core/README.md))
+- UI in a desktop browser, no device or agent needed: `node tools/fake-core/server.js`, then open `http://localhost:8765/?state=normal` at 800x480 (states: `normal`, `block-done`, `empty`, `offline`, `core-offline`, `pairing`, and one for each link problem such as `not-paired`; see [`tools/fake-core/README.md`](tools/fake-core/README.md))
 - Fake core tests: `node --test tools/fake-core/server.test.js`
 - UI input tests, in a Chrome, Chromium or Edge already installed (skipped without one, not run in CI): `node --test tools/ui-test/input.test.js`
 - Before a PR: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
