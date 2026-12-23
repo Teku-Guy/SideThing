@@ -17,7 +17,7 @@ export function elapsedShare(totalSec: number, leftSec: number): number {
 
 /** All the blocks added up, as one readable length: "1 h 50 min", "50 min", "2 h". */
 export function sessionLength(blocks: PomodoroBlock[]): string {
-  const minutes = blocks.reduce((sum, block) => sum + block.minutes, 0);
+  const minutes = Math.round(blocks.reduce((sum, block) => sum + (Number.isFinite(block.minutes) ? Math.max(0, block.minutes) : 0), 0));
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (hours === 0) return `${rest} min`;

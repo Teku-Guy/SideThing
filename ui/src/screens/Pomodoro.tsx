@@ -19,13 +19,15 @@ function sessionName(block: PomodoroBlock | undefined): string {
 /** The Pomodoro screen: the time left, the controls, and the list of blocks. */
 export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media: Media }) {
   const blocks = pomodoro.blocks;
-  const current = Math.min(Math.max(pomodoro.current, 0), blocks.length - 1);
+  // An index that is missing, odd or past the end falls back to the first block.
+  const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
+  const current = Math.max(0, Math.min(asked, blocks.length - 1));
   const running = blocks[current];
   const spent = elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
   // The prototype draws the colon as its own piece, so the minutes and the seconds are read
   // apart from it. One string per line, so the screen writes it as one run of text.
   const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
-  const sessionLine = `${sessionName(running)} · block ${current + 1} of ${blocks.length}`;
+  const sessionLine = running ? `${sessionName(running)} · block ${current + 1} of ${blocks.length}` : "No session";
   const endsLine = `Ends ${pomodoro.endsAt}`;
   const cardLine = `Session · ${sessionLength(blocks)}`;
 
@@ -39,7 +41,7 @@ export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media:
           <div className="-ml-[5px] text-[132px] leading-[1.04] font-extrabold tracking-[-5.5px] tabular-nums">
             {/* One span holds the whole time, as the prototype marks it up, so the minutes and
                 the seconds read as one run and the colon as a piece of its own. */}
-            <span>
+            <span role="timer" aria-label={`${leftMin} minutes ${leftSec} seconds left`}>
               {leftMin}
               <span>:</span>
               {leftSec}
@@ -80,6 +82,7 @@ export function PomodoroScreen({ pomodoro, media }: { pomodoro: Pomodoro; media:
             {blocks.map((block, index) => (
               <li
                 key={`${block.kind}-${index}`}
+                aria-current={index === current ? "step" : undefined}
                 className={`grid h-[46px] grid-cols-[30px_1fr_auto] items-center rounded-[6px] px-3 text-[16px] ${
                   index === current ? "bg-fg/8 font-bold text-acc" : "font-medium"
                 }`}
