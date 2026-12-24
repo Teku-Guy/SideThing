@@ -10,14 +10,17 @@ import { fileURLToPath } from "node:url";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import { evaluate, openPage, shoot } from "./browser.mjs";
-import { MODES, PROTO_LOOK, PROTO_SCREEN } from "./looks.mjs";
+import { MODES, MOMENT_SCREEN, PROTO_LOOK, PROTO_SCREEN } from "./looks.mjs";
 import { textsOf } from "./page-probes.mjs";
 
 const args = process.argv.slice(2);
 const urlAt = args.indexOf("--url");
 const base = urlAt >= 0 ? args.splice(urlAt, 2)[1] : "http://localhost:5199";
 const [look, screen, mode = "dark"] = args;
-if (!base || !Object.hasOwn(PROTO_LOOK, look ?? "") || !Object.hasOwn(PROTO_SCREEN, screen ?? "") || !MODES.includes(mode)) {
+// A moment is compared as "moment-<name>": it is shown over the screen the prototype shows it over.
+const moment = screen?.startsWith("moment-") ? screen.slice(7) : undefined;
+const under = moment ? MOMENT_SCREEN[moment] : screen;
+if (!base || !Object.hasOwn(PROTO_LOOK, look ?? "") || !Object.hasOwn(PROTO_SCREEN, under ?? "") || !MODES.includes(mode)) {
   console.error("usage: node scripts/compare.mjs <look> <screen> [dark|light] [--url <address>]");
   process.exit(2);
 }
@@ -32,7 +35,7 @@ const wantTexts = JSON.parse(readFileSync(join(ui, "reference", look, `${screen}
 const page = await openPage();
 let got, texts;
 try {
-  const png = await shoot(page, `${base}/?look=${look}&screen=${screen}&mode=${mode}&freeze=1`);
+  const png = await shoot(page, `${base}/?look=${look}&screen=${under}&mode=${mode}&freeze=1${moment ? `&moment=${moment}` : ""}`);
   texts = await evaluate(page, textsOf("[data-stage]"));
   writeFileSync(join(outDir, `${name}-ours.png`), png);
   got = PNG.sync.read(png);

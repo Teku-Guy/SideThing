@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluate, openPage, shoot } from "./browser.mjs";
-import { MODES, PROTO_LOOK, PROTO_SCREEN } from "./looks.mjs";
+import { MODES, MOMENT_SCREEN, PROTO_LOOK, PROTO_SCREEN } from "./looks.mjs";
 import { cssOf, textsOf } from "./page-probes.mjs";
 
 const look = process.argv[2];
@@ -32,6 +32,10 @@ const STILL = "BLE".includes(letter)
   ? `document.head.insertAdjacentHTML("beforeend", "<style>*,*::before,*::after{animation:none!important;transition:none!important}</style>");`
   : "";
 const FREEZE = `${STILL} for (let id = 1; id < 1000; id++) clearInterval(id); pos = 108; left = 37 * 60 + 42; paint();`;
+// The prototype's name for each moment. Their overlays loop an animation (the arc sweeping, the
+// ring filling), so motion is switched off for these pictures in every look.
+const MOMENTS = Object.keys(MOMENT_SCREEN);
+const MOMENT_STILL = `document.head.insertAdjacentHTML("beforeend", "<style>.ov *,.ov *::before,.ov *::after{animation:none!important;transition:none!important}</style>");`;
 const page = await openPage();
 const css = new Set();
 try {
@@ -52,6 +56,21 @@ try {
   // The Settings page in this look: the prototype's list-and-dial version, as a picture and its
   // markup. The app's page has fewer rows and no mascot yet, so this is a guide to sizes and
   // style, not something compare.mjs scores.
+  // The moments between the screens (the volume overlay, hold to confirm, block done and the
+  // rest): each as a picture in dark and light, and the markup of its overlay.
+  for (const moment of MOMENTS) {
+    for (const mode of MODES) {
+      const url = `${proto}?v=${letter}&m=${moment}${mode === "light" ? "&mode=light" : ""}`;
+      writeFileSync(join(out, `moment-${moment}-${mode}.png`), await shoot(page, url, { before: FREEZE + MOMENT_STILL }));
+      const texts = await evaluate(page, textsOf(".st"));
+      writeFileSync(join(out, `moment-${moment}-${mode}.texts.json`), JSON.stringify(texts, null, 1) + "\n");
+      if (mode === "dark") {
+        const html = await evaluate(page, `document.querySelector(".st .ov").outerHTML`);
+        writeFileSync(join(out, `moment-${moment}.html`), html.replace(/></g, ">\n<") + "\n");
+        for (const rule of await evaluate(page, cssOf(".st .ov"))) css.add(rule);
+      }
+    }
+  }
   for (const mode of MODES) {
     const url = `${proto}?v=${letter}&m=seta${mode === "light" ? "&mode=light" : ""}`;
     writeFileSync(join(out, `settings-${mode}.png`), await shoot(page, url, { before: FREEZE }));

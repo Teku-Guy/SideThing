@@ -1,0 +1,402 @@
+[
+ {
+  "text": "Now playing",
+  "x": 57,
+  "y": 20,
+  "w": 86,
+  "h": 18,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Pomodoro",
+  "x": 265,
+  "y": 20,
+  "w": 71,
+  "h": 18,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Stats",
+  "x": 482,
+  "y": 20,
+  "w": 36,
+  "h": 18,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Deck",
+  "x": 683,
+  "y": 20,
+  "w": 35,
+  "h": 18,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Focus session · block 1 of 3",
+  "x": 28,
+  "y": 114,
+  "w": 249,
+  "h": 17,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "37:42",
+  "x": 23,
+  "y": 120,
+  "w": 351,
+  "h": 158,
+  "size": "132px",
+  "weight": "800",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Ends 3:10 PM",
+  "x": 358,
+  "y": 325,
+  "w": 90,
+  "h": 18,
+  "size": "15px",
+  "weight": "500",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Session · 1 h 50 min",
+  "x": 499,
+  "y": 162,
+  "w": 168,
+  "h": 17,
+  "size": "14px",
+  "weight": "700",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Work",
+  "x": 529,
+  "y": 200,
+  "w": 39,
+  "h": 19,
+  "size": "16px",
+  "weight": "700",
+  "color": [
+   30,
+   215,
+   96,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "50:00",
+  "x": 705,
+  "y": 200,
+  "w": 44,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "2",
+  "x": 499,
+  "y": 246,
+  "w": 10,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Break",
+  "x": 529,
+  "y": 246,
+  "w": 40,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "10:00",
+  "x": 705,
+  "y": 246,
+  "w": 44,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "3",
+  "x": 499,
+  "y": 292,
+  "w": 10,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Work",
+  "x": 529,
+  "y": 292,
+  "w": 38,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "50:00",
+  "x": 705,
+  "y": 292,
+  "w": 44,
+  "h": 19,
+  "size": "16px",
+  "weight": "500",
+  "color": [
+   167,
+   167,
+   167,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Night Drive",
+  "x": 68,
+  "y": 425,
+  "w": 79,
+  "h": 18,
+  "size": "15px",
+  "weight": "700",
+  "color": [
+   255,
+   255,
+   255,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Lumen Fields",
+  "x": 68,
+  "y": 446,
+  "w": 82,
+  "h": 17,
+  "size": "14px",
+  "weight": "400",
+  "color": [
+   255,
+   255,
+   255,
+   0.7
+  ],
+  "cut": false
+ },
+ {
+  "text": "1:48",
+  "x": 702,
+  "y": 436,
+  "w": 30,
+  "h": 17,
+  "size": "14px",
+  "weight": "400",
+  "color": [
+   255,
+   255,
+   255,
+   0.7
+  ],
+  "cut": false
+ },
+ {
+  "text": "Work block 1 of 3 done",
+  "x": 44,
+  "y": 102,
+  "w": 227,
+  "h": 18,
+  "size": "15px",
+  "weight": "700",
+  "color": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Break time",
+  "x": 44,
+  "y": 112,
+  "w": 454,
+  "h": 118,
+  "size": "98px",
+  "weight": "800",
+  "color": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "10 minutes",
+  "x": 44,
+  "y": 222,
+  "w": 129,
+  "h": 32,
+  "size": "26px",
+  "weight": "600",
+  "color": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Start break",
+  "x": 74,
+  "y": 303,
+  "w": 98,
+  "h": 23,
+  "size": "19px",
+  "weight": "700",
+  "color": [
+   30,
+   215,
+   96,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "Skip it",
+  "x": 242,
+  "y": 303,
+  "w": 55,
+  "h": 23,
+  "size": "19px",
+  "weight": "700",
+  "color": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "cut": false
+ },
+ {
+  "text": "or press the dial",
+  "x": 44,
+  "y": 360,
+  "w": 108,
+  "h": 18,
+  "size": "15px",
+  "weight": "600",
+  "color": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "cut": false
+ }
+]

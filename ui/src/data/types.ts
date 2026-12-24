@@ -15,6 +15,8 @@ export interface Media {
   playing: boolean;
   /** 0 to 1. */
   volume: number;
+  /** Where the sound comes out, such as "Desktop speakers". */
+  output: string;
 }
 
 export interface PomodoroBlock {

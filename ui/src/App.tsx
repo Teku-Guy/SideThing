@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
+import { useFlash } from "./moments/useFlash";
+import { VolumeOverlay } from "./moments/VolumeOverlay";
 import { loadSettings, saveSettings, SCREENS, type ScreenId } from "./settings";
 import { startPage, stepPage, type PageEvent, type PageState } from "./settings-page/model";
 import { applyValues, ROWS, valuesOf } from "./settings-page/rows";
@@ -17,6 +19,12 @@ const VOLUME_STEP = 0.05;
  */
 const OPEN_SETTINGS_WITH = { settingsButton: true, dialHold: true };
 
+/** How long the volume stays on screen after the dial stops turning. */
+const VOLUME_SHOWN_MS = 1200;
+
+/** `?moment=vol` keeps one moment on screen, for screenshots and for compare.mjs. */
+const forcedMoment = () => new URLSearchParams(location.search).get("moment");
+
 /** `?settings=1` starts with Settings open, for screenshots. */
 const startsOpen = () => new URLSearchParams(location.search).get("settings") === "1";
 
@@ -26,6 +34,8 @@ const frozen = () => new URLSearchParams(location.search).get("freeze") === "1";
 export function App() {
   const [settings, setSettings] = useState(loadSettings);
   const [isFrozen] = useState(frozen);
+  const [forced] = useState(forcedMoment);
+  const [volumeShown, showVolume] = useFlash(VOLUME_SHOWN_MS);
   const { data, actions } = useStandIn(isFrozen);
   const show = (screen: ScreenId) => setSettings((now) => ({ ...now, screen }));
 
@@ -59,7 +69,14 @@ export function App() {
     },
     // While Settings is open the dial belongs to it. Otherwise a turn is the volume, and a
     // press belongs to the screen in front: the timer on Pomodoro, the music elsewhere.
-    onTurn: (steps) => (page ? onPageEvent({ type: "turn", steps }) : actions.volumeBy(steps * VOLUME_STEP)),
+    onTurn: (steps) => {
+      if (page) {
+        onPageEvent({ type: "turn", steps });
+        return;
+      }
+      actions.volumeBy(steps * VOLUME_STEP);
+      showVolume();
+    },
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
       else if (settings.screen === "pomodoro") actions.togglePomodoro();
@@ -89,6 +106,7 @@ export function App() {
         {settings.screen === "stats" && <Stats {...data} actions={actions} />}
         {settings.screen === "deck" && <Deck {...data} actions={actions} />}
       </main>
+      {(volumeShown || forced === "vol") && !page && <VolumeOverlay media={data.media} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
     </Stage>
   );

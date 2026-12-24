@@ -35,6 +35,7 @@ ui/
     state/standin.ts      the stand-in for the backend: made-up data that reacts to those actions, with tests
     state/useStandIn.ts   the hook that runs the stand-in and hands out the actions
     input.ts              the dial and buttons as the page hears them
+    moments/              what shows over a screen for a moment: the volume overlay, and more to come
     settings-page/        the Settings page: model.ts (behaviour), rows.ts (which rows), SettingsPage.tsx (the view)
   reference/
     prototype.html        the approved mock-up, whole. Do not edit it.
@@ -56,13 +57,17 @@ On the device the buttons are expected to arrive as these same keys and the dial
 | Control | On a PC | What it does |
 | --- | --- | --- |
 | Buttons 1 to 4 | keys 1 to 4 | Show Now playing, Pomodoro, Stats, Deck |
-| Dial turn | Left and Right arrows, or the mouse wheel | Volume. Only Green Room's Now playing draws the level today; a volume overlay for every screen is a later ticket |
+| Dial turn | Left and Right arrows, or the mouse wheel | Volume. The volume overlay shows on any screen while the dial turns and for 1.2 s after |
 | Dial press | Enter | Pause or resume the timer on Pomodoro; play or pause the music elsewhere |
 | Dial hold | Enter held for 0.6 s | Opens Settings. A hold never also counts as a press |
 | Settings button (the small fifth one) | m | Opens Settings, and closes it |
 | Back | Escape | In Settings: leaves a row, then closes the page |
 
 What opens Settings is not settled, so it is one constant, `OPEN_SETTINGS_WITH` in `App.tsx`.
+
+### Moments
+
+A moment is something shown over whatever screen is up: the volume while the dial turns, a hold being confirmed, a block ending. Moments live in `src/moments/`, are drawn by `App.tsx` over the screen, and use only the shared token classes, so one moment serves every look. `?moment=<name>` keeps one on screen for a screenshot, and `node scripts/compare.mjs <look> moment-<name>` scores it against the prototype (names: `vol`, `hold`, `done`, `peek`, `frame`, `alert`, `glance`).
 
 ### The Settings page
 

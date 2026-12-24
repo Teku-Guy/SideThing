@@ -127,12 +127,47 @@
   0% { opacity: 0; transform: scale(0.95); }
 }
 .st .ov { position: absolute; inset: 0px; z-index: 5; }
-.st .mcard { background: var(--surf); border: 1px solid var(--sb); border-radius: var(--rad); backdrop-filter: var(--bl, none); }
-.st .ov .mcard { box-shadow: 0 24px 60px rgba(var(--bk),.55); }
 .st .cap2 { font-size: 14px; letter-spacing: 1.6px; text-transform: uppercase; font-weight: 700; color: var(--acc); }
 .st .sub2 { font-size: 15px; color: rgba(var(--fg),.68); font-weight: 500; }
+.ov .volarc { animation: 1.6s cubic-bezier(0.65, 0, 0.35, 1) 0s infinite alternate none running volup; }
 .ov * { animation: auto ease 0s 1 normal none running none !important; }
+.ov *, .ov ::before, .ov ::after { animation: auto ease 0s 1 normal none running none !important; transition: none !important; }
+@keyframes volup { 
+  0% { stroke-dasharray: 0.5, 1; }
+  100% { stroke-dasharray: 0.62, 1; }
+}
+.st .scrim { position: absolute; inset: 0px; background: rgba(var(--bk),.66); }
+.st .mcard { background: var(--surf); border: 1px solid var(--sb); border-radius: var(--rad); backdrop-filter: var(--bl, none); }
+.st .ov .mcard { box-shadow: 0 24px 60px rgba(var(--bk),.55); }
+.ov .holdring { animation: 2.4s linear 0s infinite normal none running holdfill; }
+.light .st svg:not(.ic) > circle:first-of-type { stroke: rgba(0, 0, 0, 0.1); }
+.light .st .scrim { background: rgba(255, 255, 255, 0.72); }
 .light .st .ov .mcard { box-shadow: rgba(30, 30, 60, 0.18) 0px 20px 50px; }
+@keyframes holdfill { 
+  0% { stroke-dasharray: 0, 400; }
+  78%, 100% { stroke-dasharray: 327, 400; }
+}
+.ov .rip { position: absolute; right: -40px; top: 50%; width: 420px; height: 420px; margin-top: -210px; border-radius: 50%; border: 3px solid var(--ink); animation: 3.2s cubic-bezier(0.16, 1, 0.3, 1) 0s infinite normal none running ripple; }
+.ov .rip:nth-child(2) { animation-delay: 1.06s; }
+.ov .rip:nth-child(3) { animation-delay: 2.12s; }
+@keyframes ripple { 
+  0% { transform: scale(0.4); opacity: 0.5; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+.ov .peek { transform-origin: 50% 0px; animation: 5s cubic-bezier(0.16, 1, 0.3, 1) -1s infinite normal none running peek; }
+@keyframes peek { 
+  0%, 4% { opacity: 0; transform: scale(0.95); }
+  10%, 84% { opacity: 1; transform: none; }
+  90%, 100% { opacity: 0; transform: scale(0.97); }
+}
+.ov .edge { position: absolute; inset: 0px; box-shadow: inset 0 0 0 3px var(--warn), inset 0 0 70px rgba(255,179,71,.4); animation: 2.4s cubic-bezier(0.65, 0, 0.35, 1) 0s infinite normal none running glow; }
+.ov .toast { animation: 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0s 1 normal both running toast; }
+@keyframes glow { 
+  50% { opacity: 0.45; }
+}
+@keyframes toast { 
+  0% { opacity: 0; transform: translateY(-14px); }
+}
 .cn { width: 300px; height: 300px; flex: 0 0 auto; overflow: visible; }
 .cn * { transform-box: fill-box; }
 .cn .body { transform-origin: 50% 100%; animation: 3.6s cubic-bezier(0.65, 0, 0.35, 1) 0s infinite normal none running cn-breathe; }
@@ -144,9 +179,6 @@
 .cn .shd { fill: rgba(0, 0, 0, 0.13); }
 .cn .art2 { filter: var(--cglow, none); }
 .cn .wv { transform-origin: 50% 50%; animation: 1.5s ease-in-out 0s infinite alternate none running cn-wv; }
-@keyframes glow { 
-  50% { opacity: 0.45; }
-}
 @keyframes cn-breathe { 
   50% { transform: scale(1.025, 0.975); }
 }

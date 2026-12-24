@@ -18,6 +18,7 @@ export const SAMPLE: SampleData = {
     durationSec: 252,
     playing: true,
     volume: 0.6,
+    output: "Desktop speakers",
   },
   pomodoro: {
     leftSec: 37 * 60 + 42,
