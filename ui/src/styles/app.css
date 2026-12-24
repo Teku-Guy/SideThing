@@ -55,6 +55,8 @@
   --shadow-card: var(--st-card-shadow);
   --color-chip: var(--st-chip);
   --color-off: var(--st-off);
+  --color-run-dot: var(--st-run-dot);
+  --shadow-run-dot: var(--st-run-dot-shadow);
   --color-mini: var(--st-mini);
   --shadow-mini: var(--st-mini-shadow);
   --color-tile: var(--st-tile);
@@ -71,6 +73,7 @@
   --color-sub: var(--st-sub);
   --color-faint: var(--st-faint);
   --color-meta: var(--st-meta);
+  --color-caption: var(--st-caption);
   --color-clock: var(--st-clock);
   --color-track: var(--st-track);
   --color-control: var(--st-control);

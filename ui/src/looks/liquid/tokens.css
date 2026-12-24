@@ -16,6 +16,18 @@
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-ok: #6dffb0;
+  --st-off: rgb(255 255 255 / 0.5);
+  /* Stats: the line under a gauge's figure. The prototype dims the plain colour to 82%, which is
+     not what --st-meta does once the wallpaper is bright, so it is its own colour. */
+  --st-caption: rgb(255 255 255 / 0.82);
+  /* Stats: the dot of a running engine, and the glow that goes round it. */
+  --st-run-dot: #7dffbd;
+  --st-run-dot-shadow: 0 0 10px #7dffbd;
+  /* Stats gauges: the track under the arc, the arc's colour, and the warm end a gauge takes
+     once it is working hard. */
+  --st-gauge-track: rgb(255 255 255 / 0.12);
+  --st-gauge-sweep: #fff;
+  --st-gauge-sweep-hot: #ffd27a;
   --st-rad: 30px;
   --st-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Figtree Variable", "Segoe UI Variable Display",
     "Segoe UI", sans-serif;
@@ -66,6 +78,12 @@
   --st-warn: #c9780c;
   --st-bad: #d63a3a;
   --st-ok: #12a150;
+  --st-off: rgb(22 22 26 / 0.5);
+  --st-caption: rgb(22 22 26 / 0.82);
+  /* In light the prototype draws every arc in the accent, and the track in a faint black. */
+  --st-gauge-track: rgb(0 0 0 / 0.1);
+  --st-gauge-sweep: #14224a;
+  --st-gauge-sweep-hot: #14224a;
   --st-text-shadow: none;
   --st-tab-shadow: none;
   --st-tab-text: #14224a;

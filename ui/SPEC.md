@@ -98,6 +98,7 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-sub` | `text-sub` | Secondary text |
 | `--st-faint` | `text-faint` | Text dimmer than secondary, such as a tab that is not the current one |
 | `--st-meta`, `--st-clock` | `text-meta`, `text-clock` | Liquid's Now playing: the app-and-device label above the title, and the track clock (a near-black in light, where the prototype dims these differently to its own text colour) |
+| `--st-caption` | `text-caption` | Liquid's Stats: the one line under a gauge's figure — the plain colour at 82%, which is a different near-black in light from `--st-meta`'s |
 | `--st-knob-a`, `--st-knob-b` | `from-knob-a`, `to-knob-b` | Vinyl: the two ends of the gradient on a round knob |
 | `--st-knob-face` | none: Vinyl's Deck applies it | A round knob's face, as one gradient |
 | `--st-knob-shadow`, `--st-knob-ok-shadow` | `shadow-knob`, `shadow-knob-ok` | A round knob's whole shadow, and the whole shadow it takes once it has run |
@@ -122,6 +123,8 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-track`, `--st-control`, `--st-rule`, `--st-soft` | `bg-track`, `text-control`, `border-rule`, `text-soft` | Mono's and Car Mode's greys: the empty part of a bar, the transport icons, the hairlines between tiles, a tile's name |
 | `--st-warn`, `--st-bad` | `text-warn`, `text-bad` | Warning and danger |
 | `--st-gauge`, `--st-hot` | `stroke-gauge`, `stroke-hot` | Vinyl's Stats gauges: the arc's colour, and the hotter one a hard-working gauge takes (the slice keeps both into light mode) |
+| `--st-run-dot`, `--st-run-dot-shadow` | `bg-run-dot`, `shadow-run-dot` | Liquid's Stats: the dot of a running engine, and the glow that goes round it (both stay the same colour in light mode) |
+| `--st-gauge-track`, `--st-gauge-sweep`, `--st-gauge-sweep-hot` | none: Liquid's Stats applies them | Liquid's Stats gauges: the track under the arc, the arc's colour, and the warm end a gauge takes once it is working hard (all three are the accent in light mode) |
 | `--st-rad` | `rounded-look` | A panel's corner radius |
 | `--st-font` | `font-look` | The look's typeface |
 
