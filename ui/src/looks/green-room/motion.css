@@ -1,0 +1,19 @@
+/*
+ * Green Room's own movement. Only transform and opacity move. Nothing here runs on a page held
+ * still for a screenshot (data-frozen), at the lite effects level, or for someone who has asked
+ * their system for less motion.
+ */
+
+/* The cover breathes: a little bigger, then back, over and over while a track plays. */
+@keyframes green-room-breathe {
+  from { transform: scale(1); }
+  to { transform: scale(1.018); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Now playing marks the row holding the cover with data-breathe only while music plays, and
+   * drops the attribute the moment it pauses. The cover is the first thing in that row. */
+  [data-stage][data-look="green-room"][data-fx="rich"]:not([data-frozen]) [data-breathe] > :first-child {
+    animation: green-room-breathe 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate;
+  }
+}

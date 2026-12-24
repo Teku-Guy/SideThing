@@ -1,0 +1,22 @@
+/*
+ * Movement only Car Mode asks for. As in the shared motion.css, nothing here runs on a page held
+ * still for a screenshot (data-frozen), at the lite effects level, or for someone who has asked
+ * their system for less motion. Only opacity moves.
+ */
+@keyframes car-mode-tick {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The time's colon ticks like a clock's, and only while the block runs: the screen marks the
+   * colon with data-tick for that moment alone. */
+  [data-stage][data-look="car-mode"][data-fx="rich"]:not([data-frozen]) [data-tick] {
+    animation: car-mode-tick 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+}

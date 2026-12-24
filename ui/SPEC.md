@@ -94,6 +94,10 @@ Nothing to show: with no track (an empty `media.title`) Now playing gives way to
 
 Movement shared by every look is in `styles/motion.css`: a screen's parts rise in one after another when it arrives (not on Liquid, whose glass cannot see through a moving parent), and a button gives a little when pressed. Only transform and opacity move, an animation is never left applied after it ends, and nothing moves on a frozen page, at the lite effects level, or when the system asks for less motion. Movement that belongs to one look (Aurora's drifting colours, Liquid's light) goes in that look's own CSS under the same conditions.
 
+With Buddy shows set to Always, a small buddy (`moments/CornerBuddy.tsx`) sits in the bottom right corner of the four screens and never takes a touch. `styles/buddy.css` moves it where a look has something in that corner and takes it off the screens with no free corner (guess: first placements, to be looked at). `?buddyShows=always` asks for it in the address.
+
+On the Car Thing (the lite effects level) nothing inside a mascot moves: drawn that way, one moving mascot cost 30 to 70 MB there. The mascot moves as one piece instead, bobbing, swaying, jumping or shaking with its state.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

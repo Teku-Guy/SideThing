@@ -7,6 +7,7 @@ import { Gallery } from "./mascots/Gallery";
 import { Mascot } from "./mascots/Mascot";
 import { moodOf } from "./mascots/mood";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
+import { CornerBuddy } from "./moments/CornerBuddy";
 import { Empty } from "./moments/Empty";
 import { Glance } from "./moments/Glance";
 import { HoldOverlay } from "./moments/HoldOverlay";
@@ -203,6 +204,9 @@ export function App() {
           <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
         )}
       </main>
+      {settings.buddyShows === "always" && data.pcOn && !page && (
+        <CornerBuddy kind={buddyFor(settings)} mood={moodOf({ ...data, pomodoro })} still={isFrozen} />
+      )}
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
       {(volumeShown || forced === "vol") && !page && <VolumeOverlay media={data.media} />}

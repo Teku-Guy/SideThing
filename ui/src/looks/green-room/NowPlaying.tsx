@@ -13,7 +13,7 @@ export function NowPlayingScreen({ media, actions }: { media: Media; actions: Ac
   return (
     <div className="flex h-full flex-col px-7 pt-2.5">
       <div className="flex-1" />
-      <div className="grid grid-cols-[224px_1fr] items-center gap-7">
+      <div className="grid grid-cols-[224px_1fr] items-center gap-7" data-breathe={media.playing || undefined}>
         <CoverArt className="size-[224px] rounded-[8px] shadow-[0_18px_48px_black] shadow-shade/55" />
         <div className="min-w-0 leading-[normal]">
           <span className="inline-flex items-center gap-[7px] text-[15px] font-bold text-acc">

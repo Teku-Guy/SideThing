@@ -1,15 +1,19 @@
 @import "tailwindcss";
 @import "../looks/green-room/tokens.css";
+@import "../looks/green-room/motion.css";
 @import "../looks/mono/tokens.css";
 @import "../looks/vinyl/tokens.css";
 @import "../looks/bento/tokens.css";
 @import "../looks/canvas/tokens.css";
 @import "../looks/aurora/tokens.css";
+@import "../looks/aurora/motion.css";
 @import "../looks/car-mode/tokens.css";
+@import "../looks/car-mode/motion.css";
 @import "../looks/liquid/tokens.css";
 @import "../looks/liquid/glass.css";
 @import "../mascots/mascots.css";
 @import "./motion.css";
+@import "./buddy.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.

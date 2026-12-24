@@ -1,0 +1,23 @@
+/*
+ * Where the small buddy sits on each screen when Buddy shows is Always. It starts in the bottom
+ * right corner (see moments/CornerBuddy.tsx). This file moves it where a look has something
+ * there, and takes it off the screens that have no free corner at all: it must never cover
+ * words or anything that can be pressed. (guess: first placements, to be looked at.)
+ */
+/* Green Room keeps a player bar along the bottom, and volume in the corner of Now playing. */
+[data-look="green-room"] { --st-buddy-bottom: 66px; }
+[data-look="green-room"][data-screen="now"] { --st-buddy-bottom: 84px; }
+/* Canvas keeps its controls and figures along the bottom, and open sky at the top. */
+[data-look="canvas"] { --st-buddy-bottom: 344px; }
+[data-look="canvas"][data-screen="deck"] { --st-buddy-display: none; }
+/* Bento fills the whole screen with cards. */
+[data-look="bento"] { --st-buddy-display: none; }
+/* These decks are tiles edge to edge. */
+[data-look="car-mode"][data-screen="deck"],
+[data-look="aurora"][data-screen="deck"],
+[data-look="liquid"][data-screen="deck"],
+[data-look="mono"][data-screen="deck"] { --st-buddy-display: none; }
+/* Car Mode's Pomodoro writes when the block ends in that corner. */
+[data-look="car-mode"][data-screen="pomodoro"] { --st-buddy-bottom: 200px; }
+/* Vinyl's Now playing ends its volume bar in the corner. */
+[data-look="vinyl"][data-screen="now"] { --st-buddy-bottom: 64px; }

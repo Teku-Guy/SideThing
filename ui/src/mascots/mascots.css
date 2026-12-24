@@ -10,16 +10,30 @@
 /* Held still: for screenshots, and wherever movement would distract. */
 [data-still] .cn *, [data-still] .lens { animation: none !important; }
 /*
- * The lite effects level, which the Car Thing uses: mascots hold still, with no blurs, glows or
- * lens. They still change with what the PC is doing; they just do not move. Its browser draws
- * without a graphics chip, and a page of six moving mascots twice took it from 175 MB free to
- * under 30 MB in half a minute, after which it stopped answering. Taking the blurs away alone
- * did not help. One still mascot costs nothing measurable. (guess: what a single moving mascot
- * costs there has not been measured, so holding all of them still may be more than is needed.)
+ * The lite effects level, which the Car Thing uses. Its browser draws without a graphics chip:
+ * one mascot moving the way it was drawn (many small parts, each redrawn every frame) cost
+ * 30 to 70 MB there, and six at once locked the device up. So at this level nothing inside a
+ * mascot moves, and it has no blurs, glows or lens. The mascot moves as one piece instead:
+ * the whole picture bobs, sways, jumps or shakes with its state. A picture moved as one piece
+ * is drawn once and then only slid about, which is the cheapest movement there is.
  */
 [data-fx="lite"] .cn *, [data-fx="lite"] .lens { animation: none !important; }
 [data-fx="lite"] .cn .art2, [data-fx="lite"] .cn [filter] { filter: none; }
 [data-fx="lite"] .lens { backdrop-filter: none; -webkit-backdrop-filter: none; }
+@keyframes cn-one-bob { to { transform: translateY(-3px); } }
+@keyframes cn-one-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes cn-one-jump { from { transform: translateY(0) scale(1.03, 0.96); } to { transform: translateY(-14%) scale(0.98, 1.03); } }
+@keyframes cn-one-shake { to { transform: translateX(2px); } }
+@keyframes cn-one-tap { to { transform: translateY(2px); } }
+@keyframes cn-one-doze { 50% { transform: scale(1.02, 0.97); } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx="lite"]:not([data-frozen]) [data-mascot]:not([data-still]) { transform-origin: 50% 90%; will-change: transform; animation: cn-one-bob 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate; }
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="music"]:not([data-still]) { animation: cn-one-sway 1s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate; }
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="cheer"]:not([data-still]) { animation: cn-one-jump 0.7s cubic-bezier(0.3, 1.5, 0.5, 1) infinite alternate; }
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="hot"]:not([data-still]) { animation: cn-one-shake 0.16s linear infinite alternate; }
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="typing"]:not([data-still]) { animation: cn-one-tap 0.28s ease-in-out infinite alternate; }
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="nap"]:not([data-still]) { animation: cn-one-doze 5.5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+}
 /* The gallery's plain grey, so a mascot can be compared with the prototype's drawing of it. */
 [data-plain] { background: #808080; }
 .cn { width: 300px; height: 300px; flex: none; overflow: visible; }

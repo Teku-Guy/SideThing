@@ -63,7 +63,7 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
             the seconds read as one run and the colon as a piece of its own. */}
         <span role="timer" aria-label={`${leftMin} minutes ${leftSec} seconds left`}>
           {leftMin}
-          <span>:</span>
+          <span data-tick={pomodoro.running || undefined}>:</span>
           {leftSec}
         </span>
       </div>

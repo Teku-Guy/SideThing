@@ -84,7 +84,8 @@ export function readSettings(search: string, saved: string | null): Settings {
     screen: pick(url.get("screen"), SCREENS) ?? DEFAULTS.screen,
     buddy: BUDDIES.find((item) => item === stored.buddy) ?? DEFAULTS.buddy,
     buddyVersion: BUDDY_VERSIONS.find((item) => item === stored.buddyVersion) ?? DEFAULTS.buddyVersion,
-    buddyShows: pick(stored.buddyShows, BUDDY_SHOWS) ?? DEFAULTS.buddyShows,
+    // `?buddyShows=always` in the address wins, so a screenshot can ask for the buddy.
+    buddyShows: pick(from("buddyShows", "buddyShows"), BUDDY_SHOWS) ?? DEFAULTS.buddyShows,
     alwaysOn: pick(stored.alwaysOn, ALWAYS_ON) ?? DEFAULTS.alwaysOn,
     brightness: BRIGHTNESS.find((step) => step === stored.brightness) ?? DEFAULTS.brightness,
   };
