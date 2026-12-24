@@ -10,7 +10,10 @@ import { useEffect, useRef } from "react";
  *   dial hold     Enter held for HOLD_MS (a hold never also counts as a press)
  *   back          Escape
  *   settings      m (the small fifth button at the top right)
- *   buttons 1-4   the digits 1 to 4
+ *   buttons 1-4   the digits 1 to 4: a tap is `onButton`, when the key comes up
+ *   button hold   a digit held for PEEK_MS is `onPeek`, and letting go is `onPeekEnd`. A held
+ *                 button never also counts as a tap (guess: assumes the device sends the key
+ *                 coming up as well as going down)
  */
 export interface CarThingInput {
   onTurn?(steps: number): void;
@@ -19,9 +22,13 @@ export interface CarThingInput {
   onBack?(): void;
   onSettingsButton?(): void;
   onButton?(index: number): void;
+  onPeek?(index: number): void;
+  onPeekEnd?(index: number): void;
 }
 
 export const HOLD_MS = 600;
+/** How long a top button must stay down before it is a peek and no longer a tap. */
+export const PEEK_MS = 350;
 /** How far a wheel must move, in pixels, to count as one step of the dial. */
 export const WHEEL_STEP = 100;
 
@@ -34,6 +41,9 @@ export function useCarThingInput(handlers: CarThingInput): void {
     let holdTimer: ReturnType<typeof setTimeout> | undefined;
     let held = false;
     let down = false;
+    let button: number | undefined;
+    let peeking = false;
+    let peekTimer: ReturnType<typeof setTimeout> | undefined;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -57,10 +67,27 @@ export function useCarThingInput(handlers: CarThingInput): void {
       } else if (event.key === "m" || event.key === "M") {
         h.onSettingsButton?.();
       } else if (event.key >= "1" && event.key <= "4") {
-        h.onButton?.(Number(event.key) - 1);
+        // One button at a time: a second one going down while the first is held is ignored.
+        if (button !== undefined) return;
+        const index = Number(event.key) - 1;
+        button = index;
+        peeking = false;
+        peekTimer = setTimeout(() => {
+          peeking = true;
+          latest.current.onPeek?.(index);
+        }, PEEK_MS);
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
+      if (button !== undefined && event.key === String(button + 1)) {
+        const index = button;
+        button = undefined;
+        clearTimeout(peekTimer);
+        if (peeking) latest.current.onPeekEnd?.(index);
+        else latest.current.onButton?.(index);
+        peeking = false;
+        return;
+      }
       if (event.key !== "Enter" || !down) return;
       down = false;
       clearTimeout(holdTimer);
@@ -86,6 +113,10 @@ export function useCarThingInput(handlers: CarThingInput): void {
       down = false;
       held = false;
       clearTimeout(holdTimer);
+      clearTimeout(peekTimer);
+      if (button !== undefined && peeking) latest.current.onPeekEnd?.(button);
+      button = undefined;
+      peeking = false;
     };
 
     addEventListener("keydown", onKeyDown);
@@ -94,6 +125,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
     addEventListener("blur", onBlur);
     return () => {
       clearTimeout(holdTimer);
+      clearTimeout(peekTimer);
       removeEventListener("keydown", onKeyDown);
       removeEventListener("keyup", onKeyUp);
       removeEventListener("wheel", onWheel);

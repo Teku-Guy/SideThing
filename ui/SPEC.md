@@ -56,7 +56,7 @@ On the device the buttons are expected to arrive as these same keys and the dial
 
 | Control | On a PC | What it does |
 | --- | --- | --- |
-| Buttons 1 to 4 | keys 1 to 4 | Show Now playing, Pomodoro, Stats, Deck |
+| Buttons 1 to 4 | keys 1 to 4 | A tap shows Now playing, Pomodoro, Stats or Deck. Held, it peeks at that screen until let go |
 | Dial turn | Left and Right arrows, or the mouse wheel | Volume. The volume overlay shows on any screen while the dial turns and for 1.2 s after |
 | Dial press | Enter | Pause or resume the timer on Pomodoro; play or pause the music elsewhere |
 | Dial hold | Enter held for 0.6 s | Opens Settings. A hold never also counts as a press |
@@ -72,6 +72,8 @@ A moment is something shown over whatever screen is up: the volume while the dia
 A deck tile with `hold: true` (Sleep, Shut down) never runs on a plain press. Its button takes `{...holdProps(tile, actions)}` from `moments/holdProps.ts`: a finger going down starts a hold, the hold overlay fills over 1.5 s, and only a hold that lasts runs the tile. Letting go, or sliding off, cancels it. `moments/hold.ts` holds the sums, with tests.
 
 When a Pomodoro block runs out the timer stops with `pomodoro.finished` set to the block that ended and `current` already on the next one. The block-done screen shows over any screen until the person starts the next block (its first button, or a dial press) or skips it. `?left=5` starts with five seconds left on the block, to watch it happen.
+
+A top button held for 350 ms peeks at its screen (Now playing, Pomodoro or Stats) for as long as it stays down, and is not a tap. A tap switches screens when the button comes up. While a block runs and another screen is up, the timer frame shows its progress around the edge; a page frozen with `?freeze=1` leaves the frame out, so a screenshot shows the screen alone.
 
 ### The Settings page
 

@@ -4,6 +4,8 @@ import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { HoldOverlay } from "./moments/HoldOverlay";
+import { Peek, PEEKABLE } from "./moments/Peek";
+import { TimerFrame } from "./moments/TimerFrame";
 import { useFlash } from "./moments/useFlash";
 import { useHold } from "./moments/useHold";
 import { VolumeOverlay } from "./moments/VolumeOverlay";
@@ -51,6 +53,16 @@ export function App() {
   // `?moment=done` shows the block-done screen as if the first block had just run out.
   const pomodoro = forced === "done" ? { ...data.pomodoro, current: 1, finished: 0, running: false } : data.pomodoro;
   const blockJustEnded = pomodoro.finished !== undefined;
+  const [peeking, setPeeking] = useState<number | null>(null);
+  const canPeek = (index: number) => {
+    const screen = SCREENS[index];
+    return screen !== undefined && screen !== settings.screen && PEEKABLE.includes(screen);
+  };
+  const peekIndex = peeking ?? (forced === "peek" ? SCREENS.indexOf("stats") : null);
+  const peekScreen = peekIndex === null ? undefined : SCREENS[peekIndex];
+  // The frame shows a running block from every screen but the Pomodoro screen itself.
+  // A frozen page is for a screenshot of one screen alone, so it leaves the frame out.
+  const framed = forced === "frame" || (!isFrozen && pomodoro.running && settings.screen !== "pomodoro");
   const show = (screen: ScreenId) => setSettings((now) => ({ ...now, screen }));
 
   useEffect(() => saveSettings(settings), [settings]);
@@ -76,6 +88,21 @@ export function App() {
 
   useCarThingInput({
     onButton: (index) => {
+      const screen = SCREENS[index];
+      if (!screen) return;
+      showPage(null);
+      show(screen);
+    },
+    // Holding the button of another screen peeks at it. A screen with nothing to peek at, or
+    // the one already up, is treated as a tap when the button comes up.
+    onPeek: (index) => {
+      if (!page && canPeek(index)) setPeeking(index);
+    },
+    onPeekEnd: (index) => {
+      if (peeking === index) {
+        setPeeking(null);
+        return;
+      }
       const screen = SCREENS[index];
       if (!screen) return;
       showPage(null);
@@ -120,6 +147,8 @@ export function App() {
         {settings.screen === "stats" && <Stats {...data} actions={actions} />}
         {settings.screen === "deck" && <Deck {...data} actions={actions} />}
       </main>
+      {framed && !page && <TimerFrame pomodoro={pomodoro} />}
+      {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
       {(volumeShown || forced === "vol") && !page && <VolumeOverlay media={data.media} />}
       {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
       {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
