@@ -37,7 +37,12 @@ function Tile({
           <Icon name="check" />
         </span>
       )}
-      <span className="min-w-0">
+      <span
+        data-buddy-spot={done || undefined}
+        data-buddy-at={done ? "above" : undefined}
+        data-buddy-shift={done ? 0.9 : undefined}
+        className="min-w-0"
+      >
         {/* Both lines come from data and can be longer than the tile: `truncate` keeps the tiles
             beside it where they are. */}
         <span className="block truncate">{tile.label}</span>

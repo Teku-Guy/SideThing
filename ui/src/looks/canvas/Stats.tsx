@@ -29,6 +29,7 @@ function Column({
   barLabel,
   detail,
   hot = false,
+  busiest = false,
 }: {
   label: string;
   value: string;
@@ -41,9 +42,16 @@ function Column({
   detail: string;
   /** Draws the bar in the hot colour, for a reading that is this high. */
   hot?: boolean;
+  /** The reading with the highest load: the buddy stands on it. */
+  busiest?: boolean;
 }) {
   return (
-    <div className="min-w-0">
+    <div
+      data-buddy-spot={busiest || undefined}
+      data-buddy-at={busiest ? "above" : undefined}
+      data-buddy-shift={busiest ? 0.8 : undefined}
+      className="min-w-0"
+    >
       <div className="truncate text-[14px] font-bold uppercase tracking-[1.8px] text-sub">{label}</div>
       <div className="truncate text-[44px] font-extrabold leading-[1.1] tracking-[-1.6px] tabular-nums">
         {value}
@@ -90,6 +98,9 @@ export function Stats({ stats }: ScreenProps) {
   const engines = (Array.isArray(stats.engines) ? stats.engines : []).slice(0, 2);
   const threads = Math.round(reading(stats.cpuThreads));
   const ramShare = reading(stats.ramTotalGb) > 0 ? reading(stats.ramUsedGb) / reading(stats.ramTotalGb) : 0;
+  // The highest load right now, in the order the columns are drawn: CPU, RAM, then the GPUs.
+  const loads = [reading(stats.cpuLoad) / 100, ramShare, ...gpus.map((gpu) => reading(gpu.load) / 100)];
+  const busiest = loads.indexOf(Math.max(...loads));
   // The picture is named after the machine and the graphics card whose history is drawn:
   // "Desktop · GPU 0, last minute". A machine with no card in the data says only its name.
   const firstGpu = gpus[0];
@@ -111,6 +122,7 @@ export function Stats({ stats }: ScreenProps) {
           share={reading(stats.cpuLoad) / 100}
           barLabel="CPU load"
           detail={`${threads} ${threads === 1 ? "thread" : "threads"}`}
+          busiest={busiest === 0}
         />
         <Column
           label="RAM"
@@ -119,6 +131,7 @@ export function Stats({ stats }: ScreenProps) {
           share={ramShare}
           barLabel="RAM used"
           detail={`of ${amount(stats.ramTotalGb)} GB`}
+          busiest={busiest === 1}
         />
         {gpus.map((gpu, index) => (
           <Column
@@ -132,6 +145,7 @@ export function Stats({ stats }: ScreenProps) {
               gpu.tempC !== undefined && Number.isFinite(gpu.tempC) ? ` · ${Math.round(gpu.tempC)}°` : ""
             }`}
             hot={reading(gpu.load) >= HOT}
+            busiest={busiest === index + 2}
           />
         ))}
       </div>

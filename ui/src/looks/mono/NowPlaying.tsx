@@ -19,7 +19,8 @@ export function NowPlaying({ media, actions }: { media: Media; actions: Actions 
       <div className="truncate text-[24px] text-sub">{media.artist}</div>
       <div className="flex-1" />
       <ProgressBar value={playedShare(media)} label="Track position" knob hairline />
-      <div className="grid h-[104px] grid-cols-[80px_1fr_80px] items-center">
+      {/* The buddy stands on the track bar, near its end: this row's top edge is the bar. */}
+      <div className="grid h-[104px] grid-cols-[80px_1fr_80px] items-center" data-buddy-spot data-buddy-at="above" data-buddy-shift={0.95}>
         <span className="text-[15px] font-semibold tabular-nums">{trackClock(media.positionSec)}</span>
         <div className="flex items-center justify-center gap-[36px] text-[30px] text-control">
           <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={JUMP}>

@@ -6,6 +6,9 @@ type Heard = Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">;
 /** With this much of a block left, the buddy mentions it. */
 export const SOON_SEC = 5 * 60;
 
+/** What the buddy says when it is tapped, one after another. Each fits the bubble whole. */
+export const PET_LINES = ["Hi there!", "That tickles", "Good to see you", "You're doing great", "Need a stretch?"] as const;
+
 /**
  * What the buddy says about a change in the data, if anything: one short line for a moment
  * worth a glance. `before` is the data a moment ago and `after` the data now. Only one thing is

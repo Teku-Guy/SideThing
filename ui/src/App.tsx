@@ -6,7 +6,7 @@ import { buddyFor } from "./mascots/buddy";
 import { Gallery } from "./mascots/Gallery";
 import { Mascot } from "./mascots/Mascot";
 import { moodOf } from "./mascots/mood";
-import { sayAbout } from "./mascots/says";
+import { PET_LINES, sayAbout } from "./mascots/says";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { CornerBuddy } from "./moments/CornerBuddy";
 import { Empty } from "./moments/Empty";
@@ -40,6 +40,8 @@ const OPEN_SETTINGS_WITH = { settingsButton: true, dialHold: true };
 const DROWSY_MS = 45_000;
 /** How long a line the buddy says stays up. */
 const SAY_MS = 4500;
+/** How long the buddy leans after the dial turns. */
+const LEAN_MS = 400;
 
 /** How long the volume stays on screen after the dial stops turning. */
 const VOLUME_SHOWN_MS = 1200;
@@ -70,6 +72,9 @@ export function App() {
   const [forced] = useState(forcedMoment);
   const [gallery] = useState(() => new URLSearchParams(location.search).get("gallery") === "mascots");
   const [volumeShown, showVolume] = useFlash(VOLUME_SHOWN_MS);
+  // The buddy leans the way the dial last turned, for a moment.
+  const [leaning, lean] = useFlash(LEAN_MS);
+  const [leanWay, setLeanWay] = useState<"left" | "right">("right");
   const { data, actions: dataActions } = useStandIn(isFrozen);
   // A held-only tile runs when its hold is confirmed. The hold itself is the app's to time.
   const hold = useHold((id) => dataActions.runHeldTile(id));
@@ -156,6 +161,8 @@ export function App() {
       if (!data.pcOn) return;
       actions.volumeBy(steps * VOLUME_STEP);
       showVolume();
+      setLeanWay(steps > 0 ? "right" : "left");
+      lean();
     },
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
@@ -200,6 +207,13 @@ export function App() {
       say();
     }
   }, [data, say]);
+  // A tap on the buddy: it hops and says the next of its friendly lines.
+  const pets = useRef(0);
+  const pet = () => {
+    setLine(PET_LINES[pets.current++ % PET_LINES.length] ?? null);
+    say();
+    hop();
+  };
   const said = forced === "says" ? "5 minutes left" : saying ? line : null;
   const nothingPlaying = data.media.title.trim() === "";
   // On a screen with nothing to show, the buddy naps beside the words, unless it is switched off.
@@ -239,11 +253,15 @@ export function App() {
       {settings.buddyShows === "on" && data.pcOn && !page && (
         <CornerBuddy
           kind={buddyFor(settings)}
+          // It looks worried while Sleep or Shut down is being held, whatever else is going on.
           // Left alone for a while with nothing louder going on, it dozes off.
-          mood={drowsy && buddyMood === "idle" ? "nap" : buddyMood}
+          mood={hold.holding ? "hot" : drowsy && buddyMood === "idle" ? "nap" : buddyMood}
           still={isFrozen}
           says={said}
           hop={hopping}
+          lean={leaning ? leanWay : undefined}
+          // On the Deck it can stand on a tile, and a tile must always get its own taps.
+          onPet={settings.screen === "deck" ? undefined : pet}
         />
       )}
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}

@@ -51,6 +51,8 @@ function GlassTile({
       )}
       <span
         aria-hidden="true"
+        data-buddy-spot={result ? true : undefined}
+        data-buddy-at={result ? "right" : undefined}
         className="grid size-[60px] flex-none place-items-center rounded-[19px] text-[28px] text-tile-ink shadow-blobi"
         style={{ backgroundImage: gradientOf(index) }}
       >

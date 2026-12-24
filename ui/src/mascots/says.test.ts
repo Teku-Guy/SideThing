@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
-import { sayAbout, SOON_SEC } from "./says";
+import { PET_LINES, sayAbout, SOON_SEC } from "./says";
+
+describe("PET_LINES", () => {
+  it("are five different short lines in plain letters", () => {
+    expect(new Set(PET_LINES).size).toBe(5);
+    for (const line of PET_LINES) expect(line).toMatch(/^[ -~]{1,23}$/);
+  });
+});
 
 describe("sayAbout", () => {
   const cool = { ...SAMPLE, stats: { ...SAMPLE.stats, gpus: SAMPLE.stats.gpus.map((gpu) => ({ ...gpu, tempC: 50 })) } };

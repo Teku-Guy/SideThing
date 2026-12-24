@@ -16,7 +16,7 @@ export function NowPlaying({ media, actions }: { media: Media; actions: Actions 
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
       <div className="grid grid-cols-[340px_1fr] items-center gap-[26px]">
-        <div className="relative h-[232px]">
+        <div className="relative h-[232px]" data-buddy-spot data-buddy-at="bottom-right">
           <div
             aria-hidden="true"
             className="absolute left-[104px] top-0 size-[232px] rounded-full shadow-[0_10px_40px_black] shadow-shade/60"

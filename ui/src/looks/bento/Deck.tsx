@@ -78,7 +78,8 @@ function Tile({
       >
         <Icon name={tile.icon} />
       </span>
-      <span className="min-w-0">
+      {/* The tick has the top corner, so the buddy stands on the name, under the tick. */}
+      <span className="min-w-0" data-buddy-spot={done || undefined} data-buddy-at="above" data-buddy-shift={0.9}>
         <span className="line-clamp-2">{tile.label}</span>
         {tile.hold && <span className="block truncate text-[14px] font-medium text-sub">Hold to run</span>}
       </span>

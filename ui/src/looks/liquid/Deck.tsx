@@ -27,6 +27,8 @@ function Tile({
       onClick={tile.hold ? undefined : onRun}
       {...holdProps(tile, actions)}
       aria-label={result ? `${tile.label}: ${result}` : undefined}
+      data-buddy-spot={result ? true : undefined}
+      data-buddy-at={result ? "top-right" : undefined}
       className={`lg flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-[32px] px-2 ${
         result ? "on" : ""
       }`}

@@ -2,7 +2,8 @@
  * Where the small buddy sits on each screen when Buddies is On. It starts in the bottom
  * right corner (see moments/CornerBuddy.tsx). This file moves it where a look has something
  * there, and takes it off the screens that have no free corner at all: it must never cover
- * words or anything that can be pressed. (guess: first placements, to be looked at.)
+ * words or anything that can be pressed. A screen that marks a spot for the buddy with
+ * data-buddy-spot overrules all of this. (guess: first placements, to be looked at.)
  */
 /* Green Room keeps a player bar along the bottom, and volume in the corner of Now playing. */
 [data-look="green-room"] { --st-buddy-bottom: 66px; }
@@ -21,3 +22,19 @@
 [data-look="car-mode"][data-screen="pomodoro"] { --st-buddy-bottom: 200px; }
 /* Vinyl's Now playing ends its volume bar in the corner. */
 [data-look="vinyl"][data-screen="now"] { --st-buddy-bottom: 64px; }
+
+/*
+ * The buddy leans the way the dial turns. This is `rotate`, not `transform`, because the mascot's
+ * own one-piece movement is a transform animation and would win over a transform set here; the
+ * two add up instead.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-stage]:not([data-frozen]) [data-buddy] [data-mascot] { transform-origin: 50% 90%; transition: rotate 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
+  [data-stage]:not([data-frozen]) [data-buddy][data-lean="left"] [data-mascot] { rotate: -8deg; }
+  [data-stage]:not([data-frozen]) [data-buddy][data-lean="right"] [data-mascot] { rotate: 8deg; }
+}
+/* No hop on a page held still, or for someone who has asked for less motion. */
+[data-frozen] [data-buddy][data-hop] [data-mascot] { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  [data-buddy][data-hop] [data-mascot] { animation: none !important; }
+}

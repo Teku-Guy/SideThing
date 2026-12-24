@@ -94,9 +94,25 @@ Nothing to show: with no track (an empty `media.title`) Now playing gives way to
 
 Movement shared by every look is in `styles/motion.css`: a screen's parts rise in one after another when it arrives (not on Liquid, whose glass cannot see through a moving parent), and a button gives a little when pressed. Only transform and opacity move, an animation is never left applied after it ends, and nothing moves on a frozen page, at the lite effects level, or when the system asks for less motion. Movement that belongs to one look (Aurora's drifting colours, Liquid's light) goes in that look's own CSS under the same conditions.
 
-With Buddies switched on, a small buddy (`moments/CornerBuddy.tsx`) sits in the bottom right corner of the four screens and never takes a touch. `styles/buddy.css` moves it where a look has something in that corner and takes it off the screens with no free corner (guess: first placements, to be looked at). `?buddyShows=on` asks for it in the address.
+With Buddies switched on, a small buddy (`moments/CornerBuddy.tsx`) sits in the bottom right corner of the four screens. `styles/buddy.css` moves it where a look has something in that corner and takes it off the screens with no free corner (guess: first placements, to be looked at). `?buddyShows=on` asks for it in the address.
+
+A screen can give the buddy a place of its own by marking one element inside `<main>`. This wins over `styles/buddy.css`, also on a screen the buddy is otherwise taken off. The buddy is always kept whole on the stage, and slides from one place to the next.
+
+| Attribute | Value | Meaning |
+| --- | --- | --- |
+| `data-buddy-spot` | none needed | The buddy stands at this element. The first one that is drawn counts |
+| `data-buddy-at` | `above` (the default) | On top of the element, its feet on the top edge |
+| | `left`, `right` | Beside the element, its feet level with the bottom edge |
+| | `top-left`, `top-right`, `bottom-left`, `bottom-right` | Inside that corner of the element |
+| `data-buddy-shift` | 0 to 1, 0.5 if left out | For `above` only: how far along the element's width it stands. Give it the share of a block gone and the buddy walks along the progress bar |
+
+`mascots/spot.ts` holds the sums, with tests, and `moments/useBuddyPlace.ts` does the measuring. The buddy is 76 px square, and the mascot itself takes a tap, so a spot must not put it over anything that can be pressed.
+
+The buddy reacts to what your hand does. It leans the way the dial turns for 0.4 s. It looks worried (the `hot` face) while Sleep or Shut down is being held. Tapped, it hops and says the next of a few friendly lines (`PET_LINES` in `mascots/says.ts`), and the tap does not reach the screen under it. Its bubble goes to its left where a whole line fits there, and to its right otherwise.
 
 The corner buddy also notices you and speaks up. Left alone for 45 seconds with nothing louder going on it dozes off, and it hops once when the next press or turn wakes it. For a moment worth a glance it says one short line in a bubble for a few seconds (`sayAbout` in `mascots/says.ts`): a new track, five minutes left on a block, a GPU getting hot or cooling, a model finishing, the PC going to sleep or coming back. `?drowsy=2` shortens the wait and `?moment=says` holds a bubble up.
+
+Antics are the little things a calm buddy does by itself (`mascots/antics.ts`): a spin, a wiggle, a stretch, a squash, two hops, a look around, a short walk, a nod, a slow dip. One plays at random every 12 to 30 seconds, never the same one twice in a row, on any `Mascot` given `antics`, which the always-on display's buddy is. They play only while the buddy is idle or napping, and a napping one only nods or dips. Each moves the whole mascot as one piece, with transform and opacity on its wrapper (`mascots/antics.css`), because moving parts inside the drawing is what cost the Car Thing its memory. None play on a frozen page or for someone who has asked for less motion. `?antics=fast` shortens the wait to 2 seconds.
 
 On the Car Thing (the lite effects level) nothing inside a mascot moves: drawn that way, one moving mascot cost 30 to 70 MB there. The mascot moves as one piece instead, bobbing, swaying, jumping or shaking with its state.
 

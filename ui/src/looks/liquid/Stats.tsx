@@ -33,6 +33,7 @@ function Gauge({
   value,
   label,
   detail,
+  busiest,
 }: {
   gradientId: string;
   /** How far the arc has gone, 0 to 1. */
@@ -40,10 +41,16 @@ function Gauge({
   value: string;
   label: string;
   detail: string;
+  /** The gauge with the highest load: the buddy stands on it. */
+  busiest: boolean;
 }) {
   const hot = arc * 100 >= HOT;
   return (
-    <div className="lg min-w-0 rounded-look px-2 pt-4 pb-3.5 text-center">
+    <div
+      data-buddy-spot={busiest || undefined}
+      data-buddy-at={busiest ? "above" : undefined}
+      className="lg min-w-0 rounded-look px-2 pt-4 pb-3.5 text-center"
+    >
       <div className="relative mx-auto size-[104px]">
         <svg width="104" height="104" aria-hidden="true" className="block -rotate-90">
           <defs>
@@ -149,12 +156,14 @@ export function Stats({ stats }: ScreenProps) {
       detail: `${amount(gpu.usedGb)} of ${amount(gpu.totalGb)} GB`,
     })),
   ].slice(0, 4);
+  const arcs = gauges.map((gauge) => gauge.arc);
+  const busiest = arcs.indexOf(Math.max(...arcs));
 
   return (
     <div className="flex h-full flex-col justify-center gap-3 px-7 pt-3 pb-3 leading-[normal] [text-shadow:var(--st-text-shadow)]">
       <div className="grid grid-cols-4 gap-3">
         {gauges.map((gauge, index) => (
-          <Gauge key={`${gauge.label}-${index}`} gradientId={`liquid-gauge-${index}`} {...gauge} />
+          <Gauge key={`${gauge.label}-${index}`} gradientId={`liquid-gauge-${index}`} busiest={index === busiest} {...gauge} />
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3">

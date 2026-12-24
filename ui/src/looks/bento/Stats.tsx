@@ -35,6 +35,7 @@ function StatCard({
   detail,
   history,
   fill,
+  busiest,
 }: {
   label: string;
   value: string;
@@ -44,9 +45,15 @@ function StatCard({
   history: number[];
   /** The history's colour: the accent, the done colour, or the warning one. */
   fill: "acc" | "ok" | "warn";
+  /** The buddy sits on the card that is working hardest. */
+  busiest: boolean;
 }) {
   return (
-    <div className={`${CARD} flex flex-col px-[14px] pt-[14px]`}>
+    <div
+      className={`${CARD} flex flex-col px-[14px] pt-[14px]`}
+      data-buddy-spot={busiest || undefined}
+      data-buddy-at="top-right"
+    >
       <div className="truncate text-[14px] font-bold uppercase tracking-[1.2px] text-sub">
         {label}
       </div>
@@ -169,12 +176,19 @@ export function Stats({ stats, media, pomodoro, actions }: ScreenProps) {
       fill: (reading(gpu.load) >= HOT ? "warn" : "acc") as "warn" | "acc",
     })),
   ];
+  // The buddy sits by whichever of these is working hardest right now.
+  const loads = [
+    reading(stats.cpuLoad),
+    reading(stats.ramTotalGb) > 0 ? (reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100 : 0,
+    ...gpus.map((gpu) => reading(gpu.load)),
+  ];
+  const busiest = loads.indexOf(Math.max(...loads));
 
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-[10px] px-6 pt-2.5 pb-3.5 leading-[normal]">
       <div className="grid min-h-0 grid-cols-4 gap-[10px]">
         {cards.map((card, index) => (
-          <StatCard key={`${card.label}-${index}`} {...card} />
+          <StatCard key={`${card.label}-${index}`} {...card} busiest={index === busiest} />
         ))}
       </div>
       <div className="grid min-h-0 grid-cols-[1fr_1fr_1.5fr_1fr] gap-[10px]">

@@ -38,11 +38,14 @@ interface GaugeSpec {
  * One gauge: a glass panel holding a ring with the figure inside it. The arc is a stroke whose
  * dash is the share of the ring gone; its two gradient ends are this gauge's two tokens, which
  * is why they are applied through style (a gradient stop cannot read a token from a class).
+ * The buddy stands on the busiest one.
  */
-function Gauge({ gauge, index }: { gauge: GaugeSpec; index: number }) {
+function Gauge({ gauge, index, busiest }: { gauge: GaugeSpec; index: number; busiest: boolean }) {
   const arc = `aurora-gauge-${index}`;
   return (
     <div
+      data-buddy-spot={busiest || undefined}
+      data-buddy-at={busiest ? "above" : undefined}
       className="rounded-[20px] border border-glass-line px-2 pb-3.5 pt-4 text-center shadow-glass backdrop-blur-[24px]"
       style={{ backgroundImage: "var(--st-glass)" }}
     >
@@ -149,6 +152,8 @@ export function Stats({ stats }: ScreenProps) {
       share: arcShare(gpu.load),
     })),
   ];
+  const shares = gauges.map((gauge) => gauge.share);
+  const busiest = shares.indexOf(Math.max(...shares));
 
   return (
     <div className="relative flex h-full flex-col px-7 pt-[14px]">
@@ -156,7 +161,7 @@ export function Stats({ stats }: ScreenProps) {
       <div className="flex flex-1 flex-col justify-center gap-3 pb-3 leading-[normal]">
         <div className="grid grid-cols-4 gap-3">
           {gauges.map((gauge, index) => (
-            <Gauge key={`${gauge.label}-${index}`} gauge={gauge} index={index} />
+            <Gauge key={`${gauge.label}-${index}`} gauge={gauge} index={index} busiest={index === busiest} />
           ))}
         </div>
         <div className="grid grid-cols-2 gap-3">

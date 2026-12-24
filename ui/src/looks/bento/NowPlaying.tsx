@@ -51,7 +51,7 @@ export function NowPlaying({
   const load = reading(gpu?.load);
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 px-6 pb-3.5 pt-2.5">
-      <div className="grid min-h-0 grid-cols-[302px_minmax(0,1fr)] gap-2.5">
+      <div className="grid min-h-0 grid-cols-[302px_minmax(0,1fr)] gap-2.5" data-buddy-spot data-buddy-at="bottom-left">
         <CoverArt className="min-h-0 rounded-look shadow-card" />
         <div className={`flex flex-col justify-center px-[22px] py-[18px] ${CARD}`}>
           <div className={`truncate text-[14px] font-bold uppercase tracking-[1.2px] text-ok ${TIGHT}`}>{`${media.app} · ${media.device}`}</div>

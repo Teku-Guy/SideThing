@@ -34,6 +34,7 @@ function Gauge({
   hot,
   label,
   detail,
+  busiest,
 }: {
   /** The big number over the arc's foot: "23%", "21.2". */
   value: string;
@@ -43,10 +44,12 @@ function Gauge({
   hot: boolean;
   label: string;
   detail: string;
+  /** The buddy sits on the card that is working hardest. */
+  busiest: boolean;
 }) {
   const pct = Math.max(0, Math.min(100, Math.round(reading(share) * 100)));
   return (
-    <div className="min-w-0 text-center">
+    <div className="min-w-0 text-center" data-buddy-spot={busiest || undefined} data-buddy-at="above">
       <div className="relative mx-auto h-[92px] w-[160px]">
         <svg width="160" height="92" viewBox="0 0 160 92" aria-hidden="true">
           <path d={ARC_PATH} fill="none" strokeWidth="10" strokeLinecap="round" className="stroke-rule" />
@@ -139,6 +142,13 @@ export function Stats({
       detail: `${amount(gpu.usedGb)} of ${amount(gpu.totalGb)} GB · ${Math.round(reading(gpu.watts))} W`,
     })),
   ];
+  // The buddy sits by whichever of these is working hardest right now.
+  const loads = [
+    reading(stats.cpuLoad),
+    reading(stats.ramTotalGb) > 0 ? (reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100 : 0,
+    ...gpus.map((gpu) => reading(gpu.load)),
+  ];
+  const busiest = loads.indexOf(Math.max(...loads));
 
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
@@ -146,7 +156,7 @@ export function Stats({
       <div className="leading-[normal]">
         <div className="grid grid-cols-4 gap-2">
           {gauges.map((gauge, index) => (
-            <Gauge key={`${gauge.label}-${index}`} {...gauge} />
+            <Gauge key={`${gauge.label}-${index}`} {...gauge} busiest={index === busiest} />
           ))}
         </div>
         <div className="mt-[30px] grid grid-cols-2 gap-9 border-t border-rule pt-[18px]">

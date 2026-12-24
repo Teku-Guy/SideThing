@@ -38,7 +38,11 @@ export function Deck({ deck, actions }: ScreenProps) {
               <small className="mt-[5px] block text-[14px] font-bold tracking-[1.5px] opacity-[0.85]">HOLD</small>
             )}
             {tile.result && tile.result.trim() !== "" && (
-              <span className="absolute bottom-3 left-3.5 inline-flex h-[26px] max-w-[calc(100%-28px)] items-center gap-[4px] rounded-[13px] bg-bk px-2.5 text-[14px] font-bold tracking-[0.5px] text-ok">
+              <span
+                data-buddy-spot
+                data-buddy-at="above"
+                className="absolute bottom-3 left-3.5 inline-flex h-[26px] max-w-[calc(100%-28px)] items-center gap-[4px] rounded-[13px] bg-bk px-2.5 text-[14px] font-bold tracking-[0.5px] text-ok"
+              >
                 <Icon name="check" />
                 <span className="truncate leading-[normal]">{tile.result}</span>
               </span>

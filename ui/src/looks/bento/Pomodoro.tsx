@@ -34,6 +34,9 @@ export function Pomodoro({ pomodoro, media, stats, actions }: ScreenProps) {
   const running = blocks[current];
   const spent = elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
   const left = timeLeft(pomodoro.leftSec);
+  // The time sits right on top of the bar, so the buddy walks just below it, on the edge of the
+  // bottom row of cards. That row is 752 px wide; the bar starts 25 px in and is 456 px long.
+  const walked = (25 + spent * 456) / 752;
   const header = running ? `${blockName(running)} · ${current + 1} of ${blocks.length}` : "No session";
   // No end time known (the stand-in has none after a skip): show nothing, not a bare "Ends".
   const ends = pomodoro.endsAt.trim() ? `Ends ${pomodoro.endsAt.trim()}` : "";
@@ -86,7 +89,12 @@ export function Pomodoro({ pomodoro, media, stats, actions }: ScreenProps) {
           </ul>
         </div>
       </div>
-      <div className="grid min-h-0 grid-cols-[1.2fr_1.5fr_1fr] gap-2.5">
+      <div
+        className="grid min-h-0 grid-cols-[1.2fr_1.5fr_1fr] gap-2.5"
+        data-buddy-spot
+        data-buddy-at="above"
+        data-buddy-shift={walked}
+      >
         {/* The timer's controls. */}
         <div className={`${CARD} px-3.5`}>
           <div className="flex h-full items-center gap-[22px] px-2.5 text-[26px]">

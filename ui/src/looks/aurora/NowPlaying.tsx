@@ -16,7 +16,8 @@ export function NowPlaying({ media, actions }: ScreenProps) {
   return (
     <div className="flex h-full flex-col px-7 pt-3.5">
       <div className="flex-1" />
-      <div className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
+      {/* This corner of the row is the cover's own corner: the buddy sits on the art. */}
+      <div data-buddy-spot data-buddy-at="bottom-left" className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
         <CoverArt className="size-[236px] rounded-[26px] shadow-art" />
         <div className="min-w-0 leading-[normal]">
           <div className="truncate text-[14px] font-bold tracking-[1.2px] text-faint uppercase">

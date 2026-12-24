@@ -48,6 +48,8 @@ export function Deck({ deck, media: _media, actions }: { deck: DeckData; media: 
                   tile.hold ? "border-dashed" : ""
                 } ${note?.ran ? "border-acc text-acc shadow-knob-ok" : "border-line text-fg shadow-knob"}`}
                 style={{ backgroundImage: "var(--st-knob-face)" }}
+                data-buddy-spot={note?.ran || undefined}
+                data-buddy-at="right"
               >
                 <Icon name={tile.icon} />
               </span>

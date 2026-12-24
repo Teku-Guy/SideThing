@@ -11,7 +11,8 @@ export function NowPlaying({ media, actions }: { media: Media; actions: Actions 
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col justify-end px-8 leading-[normal]">
-      <div className="flex items-end justify-between">
+      {/* No cover to sit on here, so the buddy stands on the hillside, past where the words end. */}
+      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.65} className="flex items-end justify-between">
         <div className="min-w-0">
           <div className="truncate text-[14px] font-bold uppercase tracking-[1.8px] text-sub">
             {`${media.app} · ${media.device}`}

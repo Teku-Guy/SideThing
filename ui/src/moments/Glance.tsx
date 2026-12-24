@@ -44,7 +44,7 @@ export function Glance({
       {timing && <div className="absolute top-7 right-9 text-[18px] font-semibold tabular-nums text-white/38">{time}</div>}
       {buddy && (
         <div data-aod className="absolute top-1/2 left-8 -translate-y-1/2 opacity-70">
-          <Mascot kind={buddy} state={mood} size={200} still={clock !== undefined} />
+          <Mascot kind={buddy} state={mood} size={200} still={clock !== undefined} antics />
         </div>
       )}
       <div className={`absolute top-1/2 -translate-y-[54%] leading-[normal] ${buddy ? "left-[252px] max-w-[508px]" : "left-10 max-w-[720px]"}`}>

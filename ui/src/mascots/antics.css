@@ -1,0 +1,31 @@
+/*
+ * Antics: small things the buddy does now and then when it is calm (see antics.ts, whose
+ * durations must match these). Each moves the whole picture as one piece, transform and
+ * opacity only, and starts and ends at rest, so it can cut in and out of the slow idle
+ * movement. Never animate a part inside the drawing here: on the Car Thing that costs 30 to
+ * 70 MB, and moving the whole picture costs none.
+ */
+/* Turns about like a coin on its edge, so it never swings out of its own space. */
+@keyframes cn-antic-spin { 0%, 100% { transform: scaleX(1); } 25% { transform: scaleX(-1); } 50% { transform: scaleX(1); } 75% { transform: scaleX(-1); } }
+@keyframes cn-antic-wiggle { 0%, 100% { transform: rotate(0deg); } 15%, 55% { transform: rotate(-6deg); } 35%, 75% { transform: rotate(6deg); } 90% { transform: rotate(-2deg); } }
+@keyframes cn-antic-stretch-up { 0%, 100% { transform: scale(1, 1); } 20% { transform: scale(1.04, 0.95); } 45%, 70% { transform: scale(0.94, 1.1); } 88% { transform: scale(1.02, 0.98); } }
+@keyframes cn-antic-squash { 0%, 100% { transform: scale(1, 1); } 35% { transform: scale(1.1, 0.84); } 60% { transform: scale(0.96, 1.05); } 80% { transform: scale(1.02, 0.98); } }
+@keyframes cn-antic-hop-twice { 0%, 48%, 100% { transform: translateY(0) scale(1, 1); } 8%, 56% { transform: translateY(0) scale(1.05, 0.93); } 26% { transform: translateY(-14%) scale(0.98, 1.03); } 74% { transform: translateY(-9%) scale(0.98, 1.03); } 92% { transform: translateY(0) scale(1.03, 0.97); } }
+@keyframes cn-antic-look-around { 0%, 100% { transform: translateX(0) rotate(0deg); } 15%, 38% { transform: translateX(-3%) rotate(-7deg); } 58%, 82% { transform: translateX(3%) rotate(7deg); } }
+/* Out to the left and back, with a waddle. */
+@keyframes cn-antic-walk { 0%, 100% { transform: translateX(0) rotate(0deg); } 10% { transform: translateX(-3%) rotate(-4deg); } 20% { transform: translateX(-6%) rotate(4deg); } 30% { transform: translateX(-9%) rotate(-4deg); } 40%, 58% { transform: translateX(-12%) rotate(0deg); } 68% { transform: translateX(-9%) rotate(4deg); } 78% { transform: translateX(-6%) rotate(-4deg); } 88% { transform: translateX(-3%) rotate(4deg); } }
+@keyframes cn-antic-nod { 0%, 50%, 100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(1.5%) rotate(3deg); } 75% { transform: translateY(1%) rotate(2deg); } }
+@keyframes cn-antic-dip { 0%, 100% { transform: scale(1, 1); opacity: 1; } 45%, 55% { transform: scale(1.02, 0.95); opacity: 0.75; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic]:not([data-still]) { transform-origin: 50% 90%; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="spin"]:not([data-still]) { animation: cn-antic-spin 1.2s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="wiggle"]:not([data-still]) { animation: cn-antic-wiggle 0.9s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="stretch-up"]:not([data-still]) { animation: cn-antic-stretch-up 1.6s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="squash"]:not([data-still]) { animation: cn-antic-squash 1s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="hop-twice"]:not([data-still]) { animation: cn-antic-hop-twice 1.2s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="look-around"]:not([data-still]) { animation: cn-antic-look-around 3s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="walk"]:not([data-still]) { animation: cn-antic-walk 3.6s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="nod"]:not([data-still]) { animation: cn-antic-nod 1.8s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="dip"]:not([data-still]) { animation: cn-antic-dip 2.4s ease-in-out 1 !important; }
+}

@@ -47,7 +47,7 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   return (
     <div className="relative flex h-full flex-col px-7 pt-3.5">
       <div className="grid grow grid-cols-[316px_1fr] items-center gap-[34px] pb-2.5">
-        <div className="relative m-auto size-[308px]">
+        <div data-buddy-spot data-buddy-at="bottom-right" className="relative m-auto size-[308px]">
           <svg width={RING} height={RING} className="block -rotate-90" aria-hidden="true">
             <defs>
               <linearGradient id="aurora-pomo-ring" x1="0" y1="0" x2="1" y2="1">

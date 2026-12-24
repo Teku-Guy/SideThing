@@ -39,11 +39,14 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   ]
     .filter(Boolean)
     .join(" · ");
+  // The bar runs right under the big time, so the buddy walks over the hills above this row
+  // instead: it sets off past the end of the line of words and is at the far side when the block ends.
+  const walked = 0.45 + 0.5 * spent;
   const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
 
   return (
     <div className="relative flex h-full flex-col justify-end px-8 leading-[normal]">
-      <div className="flex items-end justify-between">
+      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex items-end justify-between">
         <div className="min-w-0">
           <div className="truncate text-[14px] font-bold tracking-[1.8px] text-sub uppercase">
             {kicker}

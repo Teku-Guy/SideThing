@@ -42,7 +42,7 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
     <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
       <div className="grid grow grid-cols-[296px_1fr] items-center gap-[30px] pb-3">
         {/* The time, in a round lens of glass that bends the wallpaper hardest. */}
-        <div className="lg lens grid size-[296px] place-content-center rounded-full text-center">
+        <div data-buddy-spot data-buddy-at="bottom-right" className="lg lens grid size-[296px] place-content-center rounded-full text-center">
           {/* Capped so a long name never grows past the circle; the circle is 296 px across and
               the words reach 128 px tall, so they stay inside 264 px of its widest chord. */}
           <div className="max-w-[264px]">

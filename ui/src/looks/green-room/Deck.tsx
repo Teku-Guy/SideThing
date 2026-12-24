@@ -22,6 +22,8 @@ export function DeckScreen({ deck, media, actions }: { deck: Deck; media: Media;
   // A chip of "recently run" runs the tile it names. A tile that needs a full hold is left out:
   // it must not run on a plain press, and a chip that matches nothing simply does nothing.
   const runnable = (label: string) => tiles.find((tile) => tile.label === label && !tile.hold);
+  // The tiles have no free corner, so once one has run the buddy hops to the row that lists it.
+  const hasRun = shown.some((tile) => tile.result !== undefined && tile.result.trim() !== "");
 
   return (
     <div className="relative h-full overflow-hidden px-7 pt-2.5">
@@ -65,7 +67,13 @@ export function DeckScreen({ deck, media, actions }: { deck: Deck; media: Media;
         <div className="mt-4 mb-2 truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
           Recently run
         </div>
-        <div role="group" aria-label="Recently run" className="-my-1 flex gap-2 overflow-hidden py-1">
+        <div
+          role="group"
+          aria-label="Recently run"
+          className="-my-1 flex gap-2 overflow-hidden py-1"
+          data-buddy-spot={hasRun || undefined}
+          data-buddy-at="bottom-right"
+        >
           {ran.map((name, index) => {
             const tile = runnable(name);
             return (

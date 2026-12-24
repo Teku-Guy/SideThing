@@ -49,6 +49,10 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   // Each segment and its name take the same share of the row, worked out from the data.
   const grow = (block: PomodoroBlock) => ({ flex: `${Math.max(1, minutes(block))} 1 0%` });
 
+  // The big time stands right on the first part of the bars, so the buddy walks the clear stretch
+  // to the right of it: it sets off beside the time and reaches the end when the block does.
+  const walked = 0.7 + 0.25 * spent;
+
   return (
     <div className="flex h-full flex-col px-9 pt-3.5">
       <div className="flex-1" />
@@ -67,7 +71,7 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
           {leftSec}
         </span>
       </div>
-      <div className="mt-[18px] mb-[7px] flex min-w-0 gap-1.5">
+      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="mt-[18px] mb-[7px] flex min-w-0 gap-1.5">
         {shown.map((block, offset) => {
           const index = first + offset;
           const share = index < current ? 1 : index === current ? spent : 0;

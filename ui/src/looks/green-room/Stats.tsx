@@ -29,6 +29,7 @@ function StatCard({
   detail,
   history,
   hot = false,
+  busiest,
 }: {
   label: string;
   value: string;
@@ -38,9 +39,15 @@ function StatCard({
   history: number[];
   /** Draws the history in the warning colour, for a reading that is this high. */
   hot?: boolean;
+  /** The buddy sits on the card that is working hardest. */
+  busiest: boolean;
 }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-[10px] border border-fg/6 bg-card shadow-card">
+    <div
+      className="min-w-0 overflow-hidden rounded-[10px] border border-fg/6 bg-card shadow-card"
+      data-buddy-spot={busiest || undefined}
+      data-buddy-at="top-right"
+    >
       {/* The padding is on a wrapper, so the history below it can run from edge to edge. */}
       <div className="px-[14px] pt-[14px] pb-2">
         <div className="truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
@@ -117,6 +124,13 @@ export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Me
       hot: reading(gpu.load) >= HOT,
     })),
   ];
+  // The buddy sits by whichever of these is working hardest right now.
+  const loads = [
+    reading(stats.cpuLoad),
+    reading(stats.ramTotalGb) > 0 ? (reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100 : 0,
+    ...gpus.map((gpu) => reading(gpu.load)),
+  ];
+  const busiest = loads.indexOf(Math.max(...loads));
 
   return (
     <div className="relative h-full px-7 pt-2.5">
@@ -136,7 +150,7 @@ export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Me
         </div>
         <div className="grid grid-cols-4 gap-[10px]">
           {cards.map((card, index) => (
-            <StatCard key={`${card.label}-${index}`} {...card} />
+            <StatCard key={`${card.label}-${index}`} {...card} busiest={index === busiest} />
           ))}
         </div>
         <div className="mt-2.5 grid grid-cols-2 gap-[10px]">

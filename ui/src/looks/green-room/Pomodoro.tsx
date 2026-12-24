@@ -87,7 +87,13 @@ export function PomodoroScreen({
             <span className="truncate text-[15px] font-medium text-sub">{endsLine}</span>
           </div>
         </div>
-        <div className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card">
+        {/* The time sits right on top of the bar, so the buddy walks along this card instead. */}
+        <div
+          className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card"
+          data-buddy-spot
+          data-buddy-at="above"
+          data-buddy-shift={spent}
+        >
           <div className="px-3 pt-1.5 pb-2 text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
             {cardLine}
           </div>

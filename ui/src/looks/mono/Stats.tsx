@@ -37,9 +37,9 @@ interface Gauge {
 }
 
 /** One column of the row of readings. Mono fills nothing: type, a bar, and space. */
-function GaugeColumn({ gauge }: { gauge: Gauge }) {
+function GaugeColumn({ gauge, busiest }: { gauge: Gauge; busiest: boolean }) {
   return (
-    <div className="min-w-0 overflow-hidden">
+    <div className="min-w-0 overflow-hidden" data-buddy-spot={busiest || undefined} data-buddy-at="above" data-buddy-shift={0.7}>
       <div className="truncate text-[14px] font-semibold tracking-[1.8px] text-sub uppercase">
         {gauge.label}
       </div>
@@ -125,13 +125,20 @@ export function Stats({ stats, media: _media, actions: _actions }: { stats: Stat
       hot: reading(gpu.load) >= HOT,
     })),
   ];
+  // The buddy sits by whichever of these is working hardest right now.
+  const loads = [
+    reading(stats.cpuLoad),
+    reading(stats.ramTotalGb) > 0 ? (reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100 : 0,
+    ...gpus.map((gpu) => reading(gpu.load)),
+  ];
+  const busiest = loads.indexOf(Math.max(...loads));
 
   return (
     <div className="flex h-full flex-col px-12">
       <div className="flex-1" />
       <div className="grid grid-cols-4 gap-[28px]">
         {gauges.map((gauge, index) => (
-          <GaugeColumn key={`${gauge.label}-${index}`} gauge={gauge} />
+          <GaugeColumn key={`${gauge.label}-${index}`} gauge={gauge} busiest={index === busiest} />
         ))}
       </div>
       <div className="flex-1" />

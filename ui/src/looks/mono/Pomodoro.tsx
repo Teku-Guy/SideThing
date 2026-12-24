@@ -61,7 +61,14 @@ export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: Pomod
         <div className="mt-1.5 truncate text-[14px] font-semibold tracking-[1.8px] text-sub uppercase">
           {sessionLine}
         </div>
-        <div role="list" aria-label="Blocks in this session" className="mx-auto mt-5 flex w-[320px] gap-1.5">
+        {/* There are words right above this row, so the buddy waits at its end. */}
+        <div
+          role="list"
+          aria-label="Blocks in this session"
+          className="mx-auto mt-5 flex w-[320px] gap-1.5"
+          data-buddy-spot
+          data-buddy-at="right"
+        >
           {shown.map((block, offset) => {
             const index = start + offset;
             return (
