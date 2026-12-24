@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
+import { buddyFor } from "./mascots/buddy";
 import { Gallery } from "./mascots/Gallery";
+import { moodOf } from "./mascots/mood";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { Glance } from "./moments/Glance";
 import { HoldOverlay } from "./moments/HoldOverlay";
@@ -183,7 +185,16 @@ export function App() {
       {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
       {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
-      {(forced === "glance" || (idle && !page && !blockJustEnded)) && <Glance media={data.media} pomodoro={pomodoro} clock={isFrozen ? FROZEN_CLOCK : undefined} />}
+      {(forced === "glance" || forced === "aod" || (idle && !page && !blockJustEnded)) && (
+        <Glance
+          media={data.media}
+          pomodoro={pomodoro}
+          clock={isFrozen ? FROZEN_CLOCK : undefined}
+          // `?moment=glance` is the display without a buddy and `?moment=aod` with one, whatever the settings say.
+          buddy={forced === "aod" || (forced !== "glance" && settings.buddyShows !== "off") ? buddyFor(settings) : undefined}
+          mood={moodOf({ ...data, pomodoro })}
+        />
+      )}
       {dim > 0 && <div aria-hidden data-dim className="pointer-events-none absolute inset-0 z-50 bg-black" style={{ opacity: dim }} />}
     </Stage>
   );

@@ -86,6 +86,8 @@ The drawings were brought over from the approved prototype as they were drawn th
 
 `?gallery=mascots` shows them all, `&mascot=wave` one in all six states, and `&state=music&still=1` one alone. `node scripts/mascot-compare.mjs <mascot|all> [look] [dark|light]` scores each state against the prototype's drawing and must stay at 0.00%.
 
+The buddy is the mascot the settings ask for (`buddyFor` in `mascots/buddy.ts`): the look's own, or a chosen character, in one of its three versions. What it is doing comes from the data (`moodOf` in `mascots/mood.ts`): it cheers when a block ends, sweats over a hot GPU, types along with a model, listens to music, watches the timer, and naps when nothing is going on. Unless Buddy shows is Off, it sits on the always-on display. Where it goes on the four screens when Buddy shows is Always is not decided, so Always does no more than Idle only yet. `?moment=aod` shows the always-on display with a buddy and `?moment=glance` without.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

@@ -1,15 +1,32 @@
 import { useEffect, useState } from "react";
 import { elapsedShare, timeLeft } from "../data/pomodoro";
 import type { Media, Pomodoro } from "../data/types";
+import type { MascotState } from "../mascots/engine";
+import type { MascotId } from "../mascots/families";
+import { Mascot } from "../mascots/Mascot";
 import { clockTime } from "./idle";
 
 /**
  * The always-on display: what matters at a glance, dim, on black, after the screen has been
  * left alone for a while. This is the one place that does not follow the look's colours: it is
  * always black with white text at low strength, so a lit pixel is rare. The look's accent is
- * used for the caption and the block bar. `clock` fixes the time shown, for screenshots.
+ * used for the caption and the block bar, and the buddy keeps its own colours, dimmed and
+ * slowed. `clock` fixes the time shown, for screenshots.
  */
-export function Glance({ media, pomodoro, clock }: { media: Media; pomodoro: Pomodoro; clock?: string }) {
+export function Glance({
+  media,
+  pomodoro,
+  clock,
+  buddy,
+  mood = "idle",
+}: {
+  media: Media;
+  pomodoro: Pomodoro;
+  clock?: string;
+  /** The buddy to keep on the display, when the settings ask for one: it sits at the left and the figures move over. */
+  buddy?: MascotId;
+  mood?: MascotState;
+}) {
   const [now, setNow] = useState(() => clockTime(new Date()));
   useEffect(() => {
     const timer = setInterval(() => setNow(clockTime(new Date())), 10_000);
@@ -25,11 +42,16 @@ export function Glance({ media, pomodoro, clock }: { media: Media; pomodoro: Pom
   return (
     <div role="status" aria-label="Always-on display" className="absolute inset-0 z-40 bg-black text-white">
       {timing && <div className="absolute top-7 right-9 text-[18px] font-semibold tabular-nums text-white/38">{time}</div>}
-      <div className="absolute top-1/2 left-10 max-w-[720px] -translate-y-[54%] leading-[normal]">
+      {buddy && (
+        <div data-aod className="absolute top-1/2 left-8 -translate-y-1/2 opacity-70">
+          <Mascot kind={buddy} state={mood} size={200} still={clock !== undefined} />
+        </div>
+      )}
+      <div className={`absolute top-1/2 -translate-y-[54%] leading-[normal] ${buddy ? "left-[252px] max-w-[508px]" : "left-10 max-w-[720px]"}`}>
         {timing && caption && (
           <div className="text-[14px] font-bold tracking-[1.6px] text-acc uppercase opacity-75">{caption}</div>
         )}
-        <div className="text-[176px] leading-[1.02] font-light tracking-[-7px] tabular-nums text-white/62">
+        <div className={`leading-[1.02] font-light tabular-nums text-white/62 ${buddy ? "text-[132px] tracking-[-5px]" : "text-[176px] tracking-[-7px]"}`}>
           {timing ? timeLeft(pomodoro.leftSec) : time}
         </div>
         {media.title && (
