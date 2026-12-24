@@ -6,6 +6,8 @@
 @import "../looks/canvas/tokens.css";
 @import "../looks/aurora/tokens.css";
 @import "../looks/car-mode/tokens.css";
+@import "../looks/liquid/tokens.css";
+@import "../looks/liquid/glass.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.

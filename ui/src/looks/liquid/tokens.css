@@ -1,0 +1,56 @@
+/* Liquid: a bright, colourful wallpaper seen through clear glass that bends it. */
+[data-look="liquid"] {
+  --st-fg: 255 255 255;
+  --st-bk: 29 88 216;
+  --st-shade: 12 20 70;
+  --st-acc: #fff;
+  --st-ink: #14224a;
+  --st-surf: rgb(255 255 255 / 0.16);
+  --st-line: rgb(255 255 255 / 0.5);
+  --st-chip: rgb(255 255 255 / 0.28);
+  --st-sub: rgb(255 255 255 / 0.86);
+  --st-faint: rgb(255 255 255 / 0.75);
+  --st-warn: #ffb347;
+  --st-bad: #ff6b6b;
+  --st-ok: #6dffb0;
+  --st-rad: 30px;
+  --st-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Figtree Variable", "Segoe UI Variable Display",
+    "Segoe UI", sans-serif;
+  --st-wash: none;
+  /* The soft shadow under words set straight on the wallpaper, and under a tab's name. */
+  --st-text-shadow: 0 1px 3px rgb(10 20 80 / 0.35), 0 2px 14px rgb(10 20 80 / 0.3);
+  --st-tab-shadow: 0 1px 6px rgb(20 10 60 / 0.25);
+  --st-tab-text: rgb(255 255 255 / 0.92);
+  /* The white veil over the wallpaper: none in dark. */
+  --st-veil: transparent;
+  /* The wallpaper: five small bright discs for the glass to bend, four large soft lights, and
+     a blue ground. Drawn 70 px larger than the screen on every side. */
+  --st-wallpaper: radial-gradient(circle at 16% 30%, #ff9f4a 0 7.2%, transparent 7.5%),
+    radial-gradient(circle at 84% 22%, #f0489a 0 10%, transparent 10.3%),
+    radial-gradient(circle at 70% 78%, #18b4dc 0 13%, transparent 13.3%),
+    radial-gradient(circle at 30% 84%, #7d5cf0 0 9%, transparent 9.3%),
+    radial-gradient(circle at 50% 46%, rgb(160 220 255 / 0.55) 0 4%, transparent 4.3%),
+    radial-gradient(60% 70% at 10% 10%, #ff9d6e 0, transparent 60%),
+    radial-gradient(60% 70% at 95% 5%, #ff5fa8 0, transparent 60%),
+    radial-gradient(70% 80% at 80% 105%, #37d3ff 0, transparent 62%),
+    radial-gradient(60% 70% at 0% 105%, #7a5cff 0, transparent 60%), linear-gradient(160deg, #3f55dc, #1c7fe6);
+}
+
+[data-look="liquid"][data-mode="light"] {
+  --st-fg: 20 34 74;
+  --st-shade: 20 34 110;
+  --st-acc: #14224a;
+  --st-ink: #fff;
+  --st-surf: rgb(255 255 255 / 0.7);
+  --st-line: rgb(255 255 255 / 0.95);
+  --st-chip: rgb(20 34 74 / 0.16);
+  --st-sub: rgb(20 34 74 / 0.86);
+  --st-faint: rgb(20 34 74 / 0.75);
+  --st-warn: #c9780c;
+  --st-bad: #d63a3a;
+  --st-ok: #12a150;
+  --st-text-shadow: none;
+  --st-tab-shadow: none;
+  --st-tab-text: #14224a;
+  --st-veil: rgb(255 255 255 / 0.62);
+}
