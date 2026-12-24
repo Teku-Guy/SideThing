@@ -86,6 +86,7 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-mini`, `--st-mini-shadow` | `bg-mini`, `shadow-mini` | The mini player bar and its whole shadow (offset, blur and colour) |
 | `--st-tile`, `--st-tile-shadow` | `bg-tile`, `shadow-tile` | A deck tile or a page chip, and its whole shadow (none in dark, a lift in light) |
 | `--st-tile-ink` | `text-tile-ink` | The glyph drawn on a tile's gradient square |
+| `--st-tile-glyph-shadow` | `drop-shadow-tile-glyph` | Car Mode's Deck: the whole drop shadow under a tile's big glyph, in the screen's background colour |
 | `--st-tile-1` to `--st-tile-8` | none: `DeckTile` applies it | The eight icon-square gradients of the Deck screen, in tile order |
 | `--st-tile-1-ink` to `--st-tile-8-ink` | `text-tile-1-ink` … `text-tile-8-ink` | Bento: the colour of the glyph on each tile's tinted square, in tile order |
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |

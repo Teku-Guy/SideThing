@@ -32,6 +32,21 @@
     linear-gradient(193deg, transparent 0, transparent 71%, #55183c 71.4%),
     linear-gradient(#ff6f3c, #ffa85c 58%, #ffd9a0);
   --st-art-shadow: 0 20px 60px rgb(255 110 50 / 0.22);
+  /* Deck: the eight tile gradients, in tile order, each fading into the screen background.
+     They mix in rgb(var(--st-bk)) — the look's own value, worked out on this very element —
+     so the fade turns pale with the white background in light mode, as the slice has it. */
+  --st-tile-1: linear-gradient(160deg, #dc148c, color-mix(in srgb, #dc148c 62%, rgb(var(--st-bk))));
+  --st-tile-2: linear-gradient(160deg, #e8115b, color-mix(in srgb, #e8115b 62%, rgb(var(--st-bk))));
+  --st-tile-3: linear-gradient(160deg, #148a08, color-mix(in srgb, #148a08 62%, rgb(var(--st-bk))));
+  --st-tile-4: linear-gradient(160deg, #5038a0, color-mix(in srgb, #5038a0 62%, rgb(var(--st-bk))));
+  --st-tile-5: linear-gradient(160deg, #e1761c, color-mix(in srgb, #e1761c 62%, rgb(var(--st-bk))));
+  --st-tile-6: linear-gradient(160deg, #477d95, color-mix(in srgb, #477d95 62%, rgb(var(--st-bk))));
+  --st-tile-7: linear-gradient(160deg, #1e3264, color-mix(in srgb, #1e3264 62%, rgb(var(--st-bk))));
+  --st-tile-8: linear-gradient(160deg, #8c1932, color-mix(in srgb, #8c1932 62%, rgb(var(--st-bk))));
+  /* Deck: the words and the big glyph drawn on a tile. White over every gradient, both modes. */
+  --st-tile-ink: #fff;
+  /* Deck: the whole drop shadow under a tile's big glyph, in the screen background colour. */
+  --st-tile-glyph-shadow: 0 4px 10px rgb(var(--st-bk) / 0.25);
 }
 
 [data-look="car-mode"][data-mode="light"] {

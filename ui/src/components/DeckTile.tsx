@@ -7,8 +7,9 @@ const SQUARES = 8;
 /**
  * The square's gradient, from the look: the tile only says which of the eight it is.
  * A tile past the eighth starts at the first again, so it is never left without a colour.
+ * Exported because a look that paints whole tiles, not squares, reads the same eight tokens.
  */
-function gradientOf(index: number): string {
+export function gradientOf(index: number): string {
   const wanted = Number.isFinite(index) ? Math.trunc(index) : 0;
   return `var(--st-tile-${(Math.max(0, wanted) % SQUARES) + 1})`;
 }
