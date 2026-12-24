@@ -92,6 +92,8 @@ PC off: `pcOn` in the data is false while the PC is off or asleep. Now playing, 
 
 Nothing to show: with no track (an empty `media.title`) Now playing gives way to `moments/Empty.tsx` saying "Nothing playing", and a Deck with no tiles to "No tiles yet", each with the buddy napping beside the words unless Buddy shows is Off. These two screens were not in the approved mock-ups (guess: a first design). `?empty=now`, `?empty=deck` or `?empty=all` starts that way.
 
+Movement shared by every look is in `styles/motion.css`: a screen's parts rise in one after another when it arrives (not on Liquid, whose glass cannot see through a moving parent), and a button gives a little when pressed. Only transform and opacity move, an animation is never left applied after it ends, and nothing moves on a frozen page, at the lite effects level, or when the system asks for less motion. Movement that belongs to one look (Aurora's drifting colours, Liquid's light) goes in that look's own CSS under the same conditions.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

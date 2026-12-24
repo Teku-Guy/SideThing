@@ -6,9 +6,10 @@ export const STAGE_H = 480;
 
 /**
  * The Car Thing's screen: always laid out at 800x480, then scaled to fit the window.
- * It also carries the look, mode and effects level that every component styles from.
+ * It also carries the look, mode and effects level that every component styles from, and
+ * `data-frozen` on a page held still for a screenshot, where nothing may move.
  */
-export function Stage({ settings, children }: { settings: Settings; children: ReactNode }) {
+export function Stage({ settings, frozen = false, children }: { settings: Settings; frozen?: boolean; children: ReactNode }) {
   // `snug` is a window a pixel short of full size: drawn at full size from the top left corner,
   // because centring it would put every edge on a half pixel.
   const [{ scale, snug }, setFit] = useState({ scale: 1, snug: false });
@@ -36,6 +37,7 @@ export function Stage({ settings, children }: { settings: Settings; children: Re
         data-mode={settings.mode}
         data-fx={settings.effects}
         data-screen={settings.screen}
+        data-frozen={frozen || undefined}
         className="relative grid shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[52px_428px] overflow-hidden bg-bk font-look text-fg antialiased"
         style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, backgroundImage: "var(--st-wash)" }}
       >

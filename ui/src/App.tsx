@@ -175,7 +175,7 @@ export function App() {
   // `?gallery=mascots` shows the mascots on their own, for looking at and for screenshots.
   if (gallery) {
     return (
-      <Stage settings={settings}>
+      <Stage settings={settings} frozen={isFrozen}>
         {Backdrop && <Backdrop />}
         <div className="relative row-span-2">
           <Gallery />
@@ -185,7 +185,7 @@ export function App() {
   }
 
   return (
-    <Stage settings={settings}>
+    <Stage settings={settings} frozen={isFrozen}>
       {Backdrop && <Backdrop />}
       <Tabs current={settings.screen} onPick={show} />
       <main className="relative">

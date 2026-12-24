@@ -1,0 +1,26 @@
+/*
+ * Movement every look shares. Only transform and opacity move. Nothing here runs on a page held
+ * still for a screenshot (data-frozen), at the lite effects level, or for someone who has asked
+ * their system for less motion.
+ *
+ * Each rule ends with the animation no longer applied (fill "backwards", never "both"): an
+ * animation left applied would make its element a layer of its own, and Liquid's glass cannot
+ * see through a layer. Liquid is left out of the entrance for the same reason: its glass would
+ * lose what is behind it while its parent moved.
+ */
+@keyframes st-rise { from { opacity: 0; transform: translateY(10px); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A screen arrives: its parts rise in one after another. */
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > * {
+    animation: st-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(2) { animation-delay: 0.05s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(3) { animation-delay: 0.1s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(4) { animation-delay: 0.15s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(n + 5) { animation-delay: 0.2s; }
+
+  /* A press is felt: the button gives a little under the finger. */
+  [data-stage]:not([data-frozen]) main button { transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1); }
+  [data-stage]:not([data-frozen]) main button:active { transform: scale(0.95); }
+}
