@@ -1,4 +1,5 @@
 import { Icon } from "../../components/Icon";
+import { holdProps } from "../../moments/holdProps";
 import type { Deck as DeckData, DeckTile, Media } from "../../data/types";
 import type { Actions } from "../../state/actions";
 
@@ -7,7 +8,17 @@ import type { Actions } from "../../state/actions";
  * or for a tile that only runs after a full hold. Mono has no fills, so the tiles are
  * separated by hairlines instead of panels.
  */
-function Tile({ tile, index, onRun }: { tile: DeckTile; index: number; onRun: () => void }) {
+function Tile({
+  tile,
+  index,
+  onRun,
+  actions,
+}: {
+  tile: DeckTile;
+  index: number;
+  onRun: () => void;
+  actions: Actions;
+}) {
   const label = typeof tile.label === "string" ? tile.label.trim() : "";
   const result = typeof tile.result === "string" && tile.result.trim() !== "" ? tile.result.trim() : undefined;
   // With no name to read, the tile shows only its icon, so the name moves into the aria-label.
@@ -19,8 +30,9 @@ function Tile({ tile, index, onRun }: { tile: DeckTile; index: number; onRun: ()
   return (
     <button
       type="button"
-      // A hold tile waits for the hold-to-confirm ticket, so it gets no onClick at all.
+      // A hold tile never runs on a plain press: it runs once the hold lasts.
       onClick={tile.hold ? undefined : onRun}
+      {...holdProps(tile, actions)}
       aria-label={label === "" ? fallback : undefined}
       className={`flex min-w-0 flex-col items-center justify-center gap-3.5 px-2 ${edges} text-center transition-transform active:scale-95 text-[16px] font-medium text-soft`}
     >
@@ -53,7 +65,13 @@ export function Deck({ deck, actions }: { deck: DeckData; media: Media; actions:
     <div className="relative flex h-full flex-col px-12">
       <div className="-mx-5 mt-2.5 grid flex-1 grid-cols-4 grid-rows-[repeat(2,minmax(0,1fr))]">
         {shown.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} index={index} onRun={() => actions.runTile(tile.id)} />
+          <Tile
+            key={`${tile.id}-${index}`}
+            tile={tile}
+            index={index}
+            onRun={() => actions.runTile(tile.id)}
+            actions={actions}
+          />
         ))}
       </div>
       <div className="h-3.5" />

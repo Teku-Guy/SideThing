@@ -1,4 +1,5 @@
 import { Icon } from "../../components/Icon";
+import { holdProps } from "../../moments/holdProps";
 import type { Deck as DeckData, DeckTile, Media } from "../../data/types";
 import type { Actions } from "../../state/actions";
 
@@ -34,9 +35,10 @@ export function Deck({ deck, media: _media, actions }: { deck: DeckData; media: 
             <button
               key={`${tile.id}-${index}`}
               type="button"
-              // A control that needs a full hold is left without a click: hold-to-confirm is a
-              // later ticket, so it must never run on a plain press.
+              // A control that needs a full hold never runs on a plain press: it runs once the
+              // hold lasts.
               onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
+              {...holdProps(tile, actions)}
               aria-label={tile.hold ? `${tile.label}, hold to run` : undefined}
               className="flex min-w-0 flex-col items-center gap-[10px] text-center text-[15px] font-semibold"
             >

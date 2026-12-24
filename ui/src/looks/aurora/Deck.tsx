@@ -1,4 +1,5 @@
 import { Icon } from "../../components/Icon";
+import { holdProps } from "../../moments/holdProps";
 import type { Deck as DeckData, DeckTile } from "../../data/types";
 import type { Actions } from "../../state/actions";
 
@@ -16,23 +17,26 @@ function gradientOf(index: number): string {
  * One glass tile of the deck: a gradient square with its icon, the name under it, and for a
  * tile that only runs after a full hold the line saying so. A tile with a result wears the
  * check as its badge; the check is the whole meaning, so the badge says it to a reader and the
- * result's words stay out of the picture. A hold tile gets no click: hold-to-confirm is a later
- * ticket, so it must never run on a plain press.
+ * result's words stay out of the picture. A hold tile never runs on a plain press: it runs once
+ * the hold lasts.
  */
 function GlassTile({
   tile,
   index,
   onRun,
+  actions,
 }: {
   tile: DeckTile;
   index: number;
   onRun?: () => void;
+  actions: Actions;
 }) {
   const result = tile.result && tile.result.trim() !== "" ? tile.result.trim() : undefined;
   return (
     <button
       type="button"
       onClick={onRun}
+      {...holdProps(tile, actions)}
       className="relative flex min-w-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-[20px] border border-glass-line text-center text-[16px] font-bold leading-[normal] shadow-glass backdrop-blur-[24px]"
       style={{ backgroundImage: "var(--st-glass)" }}
     >
@@ -88,6 +92,7 @@ export function Deck({ deck, actions }: { deck: DeckData; actions: Actions }) {
             tile={tile}
             index={index}
             onRun={tile.hold ? undefined : () => actions.runTile(tile.id)}
+            actions={actions}
           />
         ))}
       </div>

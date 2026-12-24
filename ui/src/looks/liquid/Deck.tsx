@@ -1,4 +1,5 @@
 import { Icon } from "../../components/Icon";
+import { holdProps } from "../../moments/holdProps";
 import type { DeckTile } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
@@ -6,16 +7,25 @@ import type { ScreenProps } from "../registry";
  * One tile of Liquid's deck: a whole panel of glass with the icon over the name, and a quiet
  * line under the name — "On" for a tile that is on, "Hold" for one that only runs after a full
  * hold. A tile with a result wears the filled glass, so the result's own words stay out of the
- * picture and go to the label instead. `onRun` is the screen's action for this tile; a tile
- * that needs a hold is left without a click: hold-to-confirm is a later ticket.
+ * picture and go to the label instead. `onRun` is the screen's action for this tile; a tile that
+ * needs a hold never runs on a plain press: it runs once the hold lasts.
  */
-function Tile({ tile, onRun }: { tile: DeckTile; onRun?: () => void }) {
+function Tile({
+  tile,
+  onRun,
+  actions,
+}: {
+  tile: DeckTile;
+  onRun?: () => void;
+  actions: ScreenProps["actions"];
+}) {
   const result = typeof tile.result === "string" && tile.result.trim() !== "" ? tile.result.trim() : undefined;
   const line = result ? "On" : tile.hold ? "Hold" : undefined;
   return (
     <button
       type="button"
       onClick={tile.hold ? undefined : onRun}
+      {...holdProps(tile, actions)}
       aria-label={result ? `${tile.label}: ${result}` : undefined}
       className={`lg flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-[32px] px-2 ${
         result ? "on" : ""
@@ -51,7 +61,7 @@ export function Deck({ deck, actions }: ScreenProps) {
     <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
       <div className="grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
         {tiles.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} />
+          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} />
         ))}
       </div>
       {/* The slice's dots are an indicator, not a control: the wide one is the page in view,

@@ -2,6 +2,7 @@ import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { PlayingBars } from "../../components/PlayingBars";
 import { ProgressBar } from "../../components/ProgressBar";
+import { holdProps } from "../../moments/holdProps";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { Deck as DeckData, Media, Pomodoro, Stats } from "../../data/types";
 import type { Actions } from "../../state/actions";
@@ -43,19 +44,22 @@ function Tile({
   tile,
   index,
   onRun,
+  actions,
 }: {
   tile: DeckData["tiles"][number];
   index: number;
   onRun?: () => void;
+  actions: Actions;
 }) {
   // The tick means this tile has run, and says so in words a screen reader hears, because the
-  // prototype shows only the dot. A tile that needs a full hold is left without a click for
-  // now: hold-to-confirm is a later ticket, so it never runs on a plain press.
+  // prototype shows only the dot. A tile that needs a full hold never runs on a plain press: it
+  // runs once the hold lasts.
   const done = Boolean(tile.result && tile.result.trim() !== "");
   return (
     <button
       type="button"
       onClick={tile.hold ? undefined : onRun}
+      {...holdProps(tile, actions)}
       className="relative flex min-w-0 flex-col justify-between overflow-hidden rounded-look border border-fg/6 bg-card p-4 text-left text-[16px] font-bold leading-[1.2] shadow-card"
     >
       {done && (
@@ -117,7 +121,13 @@ export function Deck({
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 overflow-hidden px-6 pb-3.5 pt-2.5">
       <div className="grid min-h-0 grid-cols-4 grid-rows-2 gap-2.5">
         {shown.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} index={index} onRun={() => actions.runTile(tile.id)} />
+          <Tile
+            key={`${tile.id}-${index}`}
+            tile={tile}
+            index={index}
+            onRun={() => actions.runTile(tile.id)}
+            actions={actions}
+          />
         ))}
       </div>
       <div className="grid min-h-0 grid-cols-[1.5fr_1fr_1fr] gap-2.5">

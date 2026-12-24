@@ -1,5 +1,6 @@
 import { gradientOf } from "../../components/DeckTile";
 import { Icon } from "../../components/Icon";
+import { holdProps } from "../../moments/holdProps";
 import type { ScreenProps } from "../registry";
 
 /**
@@ -25,9 +26,10 @@ export function Deck({ deck, actions }: ScreenProps) {
           <button
             key={`${tile.id}-${index}`}
             type="button"
-            // A tile that needs a full hold gets no click: hold-to-confirm is a later ticket,
-            // so it never runs on a plain press. The tile says HOLD in words instead.
+            // A tile that needs a full hold never runs on a plain press: it runs once the hold
+            // lasts. The tile says HOLD in words instead.
             onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
+            {...holdProps(tile, actions)}
             className="relative flex min-w-0 flex-col overflow-hidden rounded-[10px] p-3.5 text-left text-[20px] leading-[1.1] font-extrabold tracking-[-0.3px] text-tile-ink"
             style={{ backgroundImage: gradientOf(index) }}
           >

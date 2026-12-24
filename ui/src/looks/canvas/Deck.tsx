@@ -1,20 +1,30 @@
 import { Icon } from "../../components/Icon";
+import { holdProps } from "../../moments/holdProps";
 import type { DeckTile } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
 /**
  * One frosted tile of Canvas's deck: the icon at the top of the tile, the name at the bottom, a
  * quiet line under the name for a tile that only runs after a full hold, and a mint check in the
- * corner for one that has run. `onRun` is the screen's action for this tile; a tile that needs a
- * hold is left without a click, so it never runs on a plain press.
+ * corner for one that has run. `onRun` is the screen's action for this tile; a tile that needs
+ * a hold never runs on a plain press: it runs once the hold lasts.
  */
-function Tile({ tile, onRun }: { tile: DeckTile; onRun?: () => void }) {
+function Tile({
+  tile,
+  onRun,
+  actions,
+}: {
+  tile: DeckTile;
+  onRun?: () => void;
+  actions: ScreenProps["actions"];
+}) {
   const done = tile.result !== undefined && tile.result.trim() !== "";
   // The check in the corner is a picture, so the tile's own words carry what it shows.
   return (
     <button
       type="button"
       onClick={tile.hold ? undefined : onRun}
+      {...holdProps(tile, actions)}
       aria-label={done ? `${tile.label}: ${tile.result}` : undefined}
       className="relative flex min-w-0 flex-col justify-between rounded-look border border-frost-line bg-frost p-4 text-left text-[17px] leading-[1.15] font-bold backdrop-blur-[20px]"
     >
@@ -54,7 +64,7 @@ export function Deck({ deck, actions }: ScreenProps) {
     <div className="flex h-full flex-col px-8">
       <div className="mt-2 grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
         {tiles.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} />
+          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} />
         ))}
       </div>
       {/* The slice's dots are an indicator, not a control: the wide one is the page in view, and
