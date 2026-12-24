@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
+import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { HoldOverlay } from "./moments/HoldOverlay";
 import { useFlash } from "./moments/useFlash";
 import { useHold } from "./moments/useHold";
@@ -47,6 +48,9 @@ export function App() {
     [dataActions, hold.start, hold.end],
   );
   const heldTile = data.deck.tiles.find((tile) => tile.id === hold.holding) ?? (forced === "hold" ? [...data.deck.tiles].reverse().find((tile) => tile.hold) : undefined);
+  // `?moment=done` shows the block-done screen as if the first block had just run out.
+  const pomodoro = forced === "done" ? { ...data.pomodoro, current: 1, finished: 0, running: false } : data.pomodoro;
+  const blockJustEnded = pomodoro.finished !== undefined;
   const show = (screen: ScreenId) => setSettings((now) => ({ ...now, screen }));
 
   useEffect(() => saveSettings(settings), [settings]);
@@ -89,7 +93,7 @@ export function App() {
     },
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
-      else if (settings.screen === "pomodoro") actions.togglePomodoro();
+      else if (blockJustEnded || settings.screen === "pomodoro") actions.togglePomodoro();
       else actions.togglePlay();
     },
     onHold: () => {
@@ -118,6 +122,7 @@ export function App() {
       </main>
       {(volumeShown || forced === "vol") && !page && <VolumeOverlay media={data.media} />}
       {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
+      {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
     </Stage>
   );

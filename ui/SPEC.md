@@ -71,6 +71,8 @@ A moment is something shown over whatever screen is up: the volume while the dia
 
 A deck tile with `hold: true` (Sleep, Shut down) never runs on a plain press. Its button takes `{...holdProps(tile, actions)}` from `moments/holdProps.ts`: a finger going down starts a hold, the hold overlay fills over 1.5 s, and only a hold that lasts runs the tile. Letting go, or sliding off, cancels it. `moments/hold.ts` holds the sums, with tests.
 
+When a Pomodoro block runs out the timer stops with `pomodoro.finished` set to the block that ended and `current` already on the next one. The block-done screen shows over any screen until the person starts the next block (its first button, or a dial press) or skips it. `?left=5` starts with five seconds left on the block, to watch it happen.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

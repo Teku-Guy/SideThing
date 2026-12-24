@@ -1,5 +1,5 @@
 import { trackClock } from "./media";
-import type { PomodoroBlock } from "./types";
+import type { Pomodoro, PomodoroBlock } from "./types";
 
 /**
  * The big time left on a block, as the Pomodoro screen writes it: "37:42".
@@ -23,4 +23,22 @@ export function sessionLength(blocks: PomodoroBlock[]): string {
   if (hours === 0) return `${rest} min`;
   if (rest === 0) return `${hours} h`;
   return `${hours} h ${rest} min`;
+}
+
+/**
+ * What to say when a block has just ended: which one it was (counted among all the blocks, as
+ * the Pomodoro screens count them), what comes next and for how long.
+ * Null when no block has just ended.
+ */
+export function blockDone(pomodoro: Pomodoro): { caption: string; headline: string; length: string; start: string } | null {
+  const ended = pomodoro.finished === undefined ? undefined : pomodoro.blocks[pomodoro.finished];
+  const next = pomodoro.blocks[pomodoro.current];
+  if (!ended || !next || pomodoro.finished === undefined) return null;
+  const minutes = Math.round(Number.isFinite(next.minutes) ? Math.max(0, next.minutes) : 0);
+  return {
+    caption: `${ended.kind === "work" ? "Work block" : "Break"} ${pomodoro.finished + 1} of ${pomodoro.blocks.length} done`,
+    headline: next.kind === "break" ? "Break time" : "Back to work",
+    length: `${minutes} ${minutes === 1 ? "minute" : "minutes"}`,
+    start: next.kind === "break" ? "Start break" : "Start work",
+  };
 }

@@ -41,7 +41,21 @@ function withBlock(data: SampleData, index: number): SampleData {
   if (blocks.length === 0) return data;
   const current = ((index % blocks.length) + blocks.length) % blocks.length;
   // The stand-in has no clock of its own, so it cannot say when a new block ends.
-  return { ...data, pomodoro: { ...data.pomodoro, current, leftSec: finite(blocks[current]!.minutes) * 60, endsAt: "" } };
+  const { finished: _finished, ...pomodoro } = data.pomodoro;
+  return { ...data, pomodoro: { ...pomodoro, current, leftSec: finite(blocks[current]!.minutes) * 60, endsAt: "" } };
+}
+
+/** A block ran out: the next one is lined up but not started, until the person says so. */
+function blockEnded(data: SampleData): SampleData {
+  const ended = data.pomodoro.current;
+  const next = withBlock(data, ended + 1);
+  return { ...next, pomodoro: { ...next.pomodoro, running: false, finished: ended } };
+}
+
+function unfinished(data: SampleData): SampleData {
+  if (data.pomodoro.finished === undefined) return data;
+  const { finished: _finished, ...pomodoro } = data.pomodoro;
+  return { ...data, pomodoro };
 }
 
 export function reduce(data: SampleData, event: Event): SampleData {
@@ -60,7 +74,7 @@ export function reduce(data: SampleData, event: Event): SampleData {
         const left = data.pomodoro.leftSec - seconds;
         next =
           left <= 0
-            ? withBlock(next, next.pomodoro.current + 1)
+            ? blockEnded(next)
             : { ...next, pomodoro: { ...next.pomodoro, leftSec: left } };
       }
       return next;
@@ -90,9 +104,12 @@ export function reduce(data: SampleData, event: Event): SampleData {
         media: { ...data.media, volume: clamp(Math.round((data.media.volume + finite(event.share)) * 100) / 100, 0, 1) },
       };
     case "togglePomodoro":
-      return { ...data, pomodoro: { ...data.pomodoro, running: !data.pomodoro.running } };
-    case "skipBlock":
-      return withBlock(data, data.pomodoro.current + 1);
+      return unfinished({ ...data, pomodoro: { ...data.pomodoro, running: !data.pomodoro.running } });
+    case "skipBlock": {
+      // Skipping the block on offer after one ended goes straight into the one after it.
+      const skipped = withBlock(data, data.pomodoro.current + 1);
+      return data.pomodoro.finished === undefined ? skipped : { ...skipped, pomodoro: { ...skipped.pomodoro, running: true } };
+    }
     case "resetBlock":
       return withBlock(data, data.pomodoro.current);
     case "runTile":

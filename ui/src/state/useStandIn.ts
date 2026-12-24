@@ -8,11 +8,20 @@ import { reduce } from "./standin";
  * The data the screens show and the actions that change it, from the stand-in state.
  * `frozen` stops the clock, so a screenshot shows the same moment every time.
  */
+/**
+ * `?left=5` starts with that many seconds left on the running block, so the end of a block can
+ * be watched without waiting 37 minutes.
+ */
+function startingData(sample: SampleData): SampleData {
+  const left = Number(new URLSearchParams(location.search).get("left") ?? "");
+  return Number.isFinite(left) && left > 0 ? { ...sample, pomodoro: { ...sample.pomodoro, leftSec: left } } : sample;
+}
+
 /** The stand-in's actions, without the two for holds: those need a clock, which App owns. */
 export type DataActions = Omit<Actions, "holdStart" | "holdEnd"> & { runHeldTile(id: string): void };
 
 export function useStandIn(frozen: boolean): { data: SampleData; actions: DataActions } {
-  const [data, send] = useReducer(reduce, SAMPLE);
+  const [data, send] = useReducer(reduce, SAMPLE, startingData);
 
   useEffect(() => {
     if (frozen) return;

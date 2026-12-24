@@ -33,6 +33,11 @@ export interface Pomodoro {
   running: boolean;
   /** Clock time the running block ends, already formatted, such as "3:10 PM". */
   endsAt: string;
+  /**
+   * Set when a block has just run out: the index of the block that ended. `current` is already
+   * the next block, waiting to be started or skipped. Unset the rest of the time.
+   */
+  finished?: number;
 }
 
 export interface Gpu {

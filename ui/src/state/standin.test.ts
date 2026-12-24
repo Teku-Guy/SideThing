@@ -92,4 +92,17 @@ describe("the stand-in state", () => {
     reduce(SAMPLE, { type: "tick", seconds: 99999 });
     expect(JSON.stringify(SAMPLE)).toBe(before);
   });
+
+  it("stops when a block runs out, and waits to be told to start or skip the next", () => {
+    const ended = reduce(SAMPLE, { type: "tick", seconds: SAMPLE.pomodoro.leftSec + 5 });
+    expect(ended.pomodoro).toMatchObject({ current: 1, finished: 0, running: false, leftSec: 600 });
+    // More time passing changes nothing while it waits.
+    expect(reduce(ended, { type: "tick", seconds: 30 }).pomodoro.leftSec).toBe(600);
+    const started = reduce(ended, { type: "togglePomodoro" });
+    expect(started.pomodoro.running).toBe(true);
+    expect(started.pomodoro.finished).toBeUndefined();
+    const skipped = reduce(ended, { type: "skipBlock" });
+    expect(skipped.pomodoro).toMatchObject({ current: 2, running: true });
+    expect(skipped.pomodoro.finished).toBeUndefined();
+  });
 });
