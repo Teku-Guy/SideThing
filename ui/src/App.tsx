@@ -409,6 +409,7 @@ export function App() {
           // It looks worried while Sleep or Shut down is being held, whatever else is going on.
           // Left alone for a while with nothing louder going on, it dozes off.
           mood={heldTile ? "hot" : drowsy && buddyMood === "idle" ? "nap" : buddyMood}
+          variant={heldTile ? "worried" : undefined}
           still={isFrozen}
           // On the Deck the buddy stands on a tile, and a bubble there would cover the next one.
           says={settings.screen === "deck" ? null : said}
