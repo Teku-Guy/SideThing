@@ -233,6 +233,7 @@ Run these in `ui/`.
 | `tailwindcss`, `@tailwindcss/vite` | Styling, chosen by the owner. Version 4: configured in CSS, no config file. |
 | `typescript`, `@types/react`, `@types/react-dom` | Type checking, so mistakes are caught before review. |
 | `vitest` | Unit tests. |
+| `jsdom`, `@testing-library/react`, `@testing-library/dom` | A page for the tests named `*.dom.test.tsx`, which check that holds and waking are wired to real events. The second needs the third. Development only. |
 | `@fontsource-variable/figtree`, `@fontsource-variable/manrope` | The two typefaces the looks use, as files in the build, so nothing loads from the network. SIL Open Font License. |
 | `pngjs`, `pixelmatch` | Read and compare screenshots in `scripts/compare.mjs`. Development only. |
 

@@ -7,7 +7,8 @@ const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok", hot: "
  * `hairline` draws the quiet way: 2 px high, square ends, the empty part in `track`,
  * and a small handle with no shadow. Off by default, which keeps the roomy bar.
  * `head` draws the wide one a look runs across the whole screen: 6 px high, square ends,
- * and the filled part rounded only at its right end. Off by default, which keeps the roomy bar.
+ * the filled part rounded only at its right end, and a small glowing dot there,
+ * which takes the place of a plain `knob`. Off by default, which keeps the roomy bar.
  * `stat` draws the short reading bar under a Stats row: 6 px high, round ends, the empty
  * part in `track`. Off by default, which keeps today's bars.
  * `thick` draws the glass-bar way: 8 px high, round ends, the empty part in `chip` with a
@@ -96,6 +97,15 @@ export function ProgressBar({
           <span
             className="absolute -right-2.5 top-1/2 size-5 -translate-y-1/2 rounded-full shadow-track-knob"
             style={{ backgroundImage: "var(--st-track-knob)" }}
+          />
+        ) : head ? (
+          <span
+            data-head-glow
+            className="absolute -top-[5px] -right-0.5 size-4 rounded-full"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle, color-mix(in srgb, var(--st-acc) 35%, white) 0 22%, color-mix(in srgb, var(--st-acc) 55%, transparent) 30%, transparent 70%)",
+            }}
           />
         ) : knob ? (
           <span

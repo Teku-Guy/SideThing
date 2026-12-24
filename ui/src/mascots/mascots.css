@@ -36,9 +36,35 @@
   /* A flipbook (flipbook.css) carries the movement itself. Antics, the hop and the lean still play on top. */
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-flipbook]:not([data-still]) { animation: none; }
 }
-/* The buddy hops once as it wakes, at either effects level: the whole picture, one jump. */
+/*
+ * One jump of the whole picture, at either effects level, for a touch or as it wakes. A touch
+ * comes before everything else it does. The same jump under two names: going from one to the
+ * other starts it over, so every tap gets a jump of its own.
+ */
 @keyframes cn-one-hop { 40% { transform: translateY(-22%) scale(0.97, 1.04); } }
-[data-hop] [data-mascot] { transform-origin: 50% 90%; animation: cn-one-hop 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) !important; }
+@keyframes cn-one-hop-again { 40% { transform: translateY(-22%) scale(0.97, 1.04); } }
+[data-mascot][data-hop] { transform-origin: 50% 90%; animation: cn-one-hop 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) !important; }
+[data-mascot][data-hop="again"] { animation-name: cn-one-hop-again !important; }
+[data-frozen] [data-mascot][data-hop] { animation: none !important; }
+/* A change of state is one quick squash, and the picture is changed at the bottom of it (SWAP_MS in Mascot.tsx). */
+@keyframes cn-one-swap { 50% { transform: scale(1.03, 0.88); } }
+@media (prefers-reduced-motion: reduce) { [data-stage] [data-mascot][data-hop] { animation: none !important; } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx]:not([data-frozen]) [data-mascot][data-swap]:not([data-hop]):not([data-still]) { transform-origin: 50% 90%; animation: cn-one-swap 0.22s ease-in-out 1 !important; }
+}
+/*
+ * The worried face for a hold (drawAs.ts): the hot drawing with no red over it, and the brows
+ * turned over, from angry to anxious. Most mascots have both brows in one shape. The wav file
+ * and the cube have two, each turned by an attribute that a transform here overrules.
+ */
+.cn-worried .heat { display: none; }
+.cn-worried .eyes > path:first-child:not(:only-child), .cn-worried .eyes + path { transform-origin: 50% 50%; transform: scaleY(-1); }
+.cn-worried .eyes > path[transform] { transform-box: fill-box; transform-origin: 50% 50%; transform: rotate(-32deg); }
+.cn-worried .eyes > path[transform^="rotate(-"] { transform: none; }
+.cn-worried .drop { animation: cn-drop 1.6s cubic-bezier(.5,0,.9,.6) infinite; }
+.cn-worried .drop:nth-child(2) { animation-delay: .5s; }
+.cn-worried .drop:nth-child(3) { animation-delay: 1s; }
+.cn-worried .steam { display: none; }
 /* The gallery's plain grey, so a mascot can be compared with the prototype's drawing of it. */
 [data-plain] { background: #808080; }
 .cn { width: 300px; height: 300px; flex: none; overflow: visible; }

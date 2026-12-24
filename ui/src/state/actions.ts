@@ -5,7 +5,7 @@
 export interface Actions {
   /** Play if paused, pause if playing. */
   togglePlay(): void;
-  /** Jump within the track by this many seconds, forward or back. */
+  /** Jump within the track by this many seconds, forward or back. Does nothing on a live stream. */
   seekBy(seconds: number): void;
   nextTrack(): void;
   previousTrack(): void;
@@ -13,11 +13,15 @@ export interface Actions {
   volumeBy(share: number): void;
   /** Pause the running block, or carry on with it. */
   togglePomodoro(): void;
-  /** Move on to the next block. */
+  /** Move on to the next block. It waits, ready, until it is started. */
   skipBlock(): void;
-  /** Start the running block again from its full length. */
+  /** Stop, and put the current block back to its full length, ready to set or start again. */
   resetBlock(): void;
-  /** Run a deck tile by its id. A tile that needs a hold does not run this way. */
+  /** Make the current block this many minutes longer or shorter. Only while it is ready (`isReady`). */
+  adjustBlockMinutes(deltaMin: number): void;
+  /** Stop: the current block is ready again. If a block had just ended, the first block is. */
+  stopTimer(): void;
+  /** Run a tile of the open deck page by its id; its `status` says how it goes. A tile that needs a hold does not run this way. */
   runTile(id: string): void;
   /**
    * A finger or the dial went down on a tile that needs a full hold (Sleep, Shut down). The
@@ -28,7 +32,7 @@ export interface Actions {
   holdEnd(): void;
   /** The track bar was tapped: the dial moves through the track until it is left alone. */
   scrubStart(): void;
-  /** Show a deck page by its index. */
+  /** Show a deck page by its index. One past the end shows the last page. */
   showDeckPage(index: number): void;
 }
 
@@ -42,6 +46,8 @@ export const NO_ACTIONS: Actions = {
   togglePomodoro() {},
   skipBlock() {},
   resetBlock() {},
+  adjustBlockMinutes() {},
+  stopTimer() {},
   runTile() {},
   holdStart() {},
   holdEnd() {},

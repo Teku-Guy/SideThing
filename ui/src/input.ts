@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { swipeOf } from "./swipe";
+import { maySwipeFrom, swipeOf } from "./swipe";
 
 /**
  * The Car Thing's controls, as the page hears them. On the device the buttons arrive as keys
@@ -15,7 +15,8 @@ import { swipeOf } from "./swipe";
  *                 window loses focus with the dial down, so a hold can never be left running
  *   back          Escape
  *   settings      m (the small fifth button at the top right)
- *   swipe         a quick sideways stroke of a finger (or the mouse) across the screen
+ *   swipe         a quick sideways stroke of a finger (or the mouse) across the screen. One that
+ *                 begins inside `[data-no-swipe]`, such as the track bar, is never a swipe
  *   buttons 1-4   the digits 1 to 4: a tap is `onButton`, when the key comes up
  *   button hold   a digit held for PEEK_MS is `onPeek`, and letting go is `onPeekEnd`. A held
  *                 button never also counts as a tap (guess: assumes the device sends the key
@@ -140,6 +141,8 @@ export function useCarThingInput(handlers: CarThingInput): void {
     // in is swallowed, so swiping across a button does not also press it.
     let from: { x: number; y: number; at: number; id: number } | undefined;
     const onPointerDown = (event: PointerEvent) => {
+      from = undefined;
+      if (!maySwipeFrom(event.target as Element | null)) return;
       from = { x: event.clientX, y: event.clientY, at: event.timeStamp, id: event.pointerId };
     };
     const onPointerUp = (event: PointerEvent) => {

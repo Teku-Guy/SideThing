@@ -1,0 +1,16 @@
+/*
+ * Vinyl's own movement: the record turns while a track plays. Only the light on it moves, a layer
+ * of its own over the grooves, by transform alone. It stops where it is on a pause. Nothing here
+ * runs on a page held still for a screenshot (data-frozen), at the lite effects level, or for
+ * someone who has asked their system for less motion.
+ */
+@keyframes vinyl-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) [data-disc-sheen] {
+    animation: vinyl-spin 6s linear infinite paused;
+  }
+  [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) [data-disc-sheen][data-playing] {
+    animation-play-state: running;
+  }
+}

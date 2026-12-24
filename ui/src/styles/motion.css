@@ -1,7 +1,7 @@
 /*
  * Movement every look shares. Only transform and opacity move. Nothing here runs on a page held
- * still for a screenshot (data-frozen), at the lite effects level, or for someone who has asked
- * their system for less motion.
+ * still for a screenshot (data-frozen) or for someone who has asked their system for less motion.
+ * At the lite effects level only the short answers are left: a press, and a moment fading in.
  *
  * Each rule ends with the animation no longer applied (fill "backwards", never "both"): an
  * animation left applied would make its element a layer of its own, and Liquid's glass cannot
@@ -9,6 +9,10 @@
  * lose what is behind it while its parent moved.
  */
 @keyframes st-rise { from { opacity: 0; transform: translateY(10px); } }
+
+@keyframes st-fade { from { opacity: 0; } }
+/* One ring swells and brightens, then settles back to how it is drawn. */
+@keyframes st-ripple { 25% { opacity: 0.55; transform: scale(1.05); } 60% { opacity: 0.25; transform: none; } }
 
 @media (prefers-reduced-motion: no-preference) {
   /* A screen arrives: its parts rise in one after another. */
@@ -21,6 +25,33 @@
   [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(n + 5) { animation-delay: 0.2s; }
 
   /* A press is felt: the button gives a little under the finger. */
-  [data-stage]:not([data-frozen]) main button { transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1); }
-  [data-stage]:not([data-frozen]) main button:active { transform: scale(0.95); }
+  [data-stage]:not([data-frozen]) :is(main, nav, [role="alertdialog"]) button { transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1); }
+  [data-stage]:not([data-frozen]) :is(main, nav, [role="alertdialog"]) button:active { transform: scale(0.95); }
+
+  /* The volume fades in over the screen. */
+  [data-stage]:not([data-frozen]) [data-volume] { animation: st-fade 0.12s ease-out backwards; }
+
+  /* A block has ended: the screen fades over, and its words rise. */
+  [data-stage]:not([data-frozen]) [role="alertdialog"] { animation: st-fade 0.2s ease-out backwards; }
+  [data-stage]:not([data-frozen]) [data-done-words] { animation: st-rise 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  /* The rings ripple outward one after another, a few times, and then rest. */
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple] { animation: st-ripple 2.4s ease-in-out 0.3s 6; }
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple]:nth-child(2) { animation-delay: 0.55s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple]:nth-child(3) { animation-delay: 0.8s; }
 }
+
+/* The bars that mean "playing" move, each at its own speed. The tallest height is the one drawn. */
+@keyframes st-bar { from { transform: scaleY(0.45); } }
+/* The dot at the head of a bar dims and comes back. */
+@keyframes st-glow { 50% { opacity: 0.5; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-playing-bars] > i { animation: st-bar 0.52s ease-in-out infinite alternate; }
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-playing-bars] > i:nth-child(2) { animation-duration: 0.71s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-playing-bars] > i:nth-child(3) { animation-duration: 0.43s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]) [data-head-glow] { animation: st-glow 2s ease-in-out infinite; }
+}
+
+/* A button with no fill of its own barely shows that it shrinks, so one that asks is tinted too.
+   Not motion, so it is there for everyone. */
+[data-stage] main button[data-press="tint"]:active { border-radius: var(--st-rad); background-color: rgb(var(--st-fg) / 0.14); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { startPage, stepPage, type PageEvent, type PageState, type Row } from "./model";
+import { groupCount, groupOf, groupTurn, startPage, stepPage, type PageEvent, type PageState, type Row } from "./model";
 
 const ROWS: Row[] = [
   { id: "look", label: "Look", options: ["Green Room", "Mono", "Aurora"], opens: "page" },
@@ -26,8 +26,37 @@ describe("the Settings page", () => {
     expect(edited.state.mode).toBe("editing");
     expect(run(edited.state, turn(1)).state.values.mode).toBe(0);
     expect(run(edited.state, press).state.mode).toBe("list");
-    // Back keeps an in-place change: it was applied as the dial turned.
-    expect(run(edited.state, back).state.values.mode).toBe(1);
+  });
+
+  it("keeps an in-place change on a press or a tap on its label, and undoes it on back", () => {
+    const edited = run(start(), turn(1), press, turn(1));
+    expect(run(edited.state, press).state.values.mode).toBe(1);
+    expect(run(edited.state, { type: "tapRow", row: 1 }).state.values.mode).toBe(1);
+    const undone = run(edited.state, back);
+    expect(undone).toMatchObject({ close: false, state: { mode: "list", row: 1, values: { mode: 0 } } });
+    // A kept change is what the next edit goes back to.
+    expect(run(edited.state, press, press, turn(1), back).state.values.mode).toBe(1);
+  });
+
+  it("undoes only the row being edited after moving straight from one to another", () => {
+    const moved = run(start(), { type: "tapRow", row: 1 }, turn(1), { type: "tapRow", row: 2 }, turn(1), back);
+    expect(moved.state.values).toEqual({ look: 0, mode: 1, brightness: 1 });
+  });
+
+  it("treats a hold of the dial exactly as a press", () => {
+    const hold: PageEvent = { type: "hold" };
+    const states = [start(), run(start(), press, turn(2)).state, run(start(), turn(1), press, turn(1)).state];
+    for (const state of states) expect(run(state, hold)).toEqual(run(state, press));
+  });
+
+  it("turns by a group of eight, round and round, landing in a shorter last group", () => {
+    expect([groupCount(8), groupCount(14), groupCount(0)]).toEqual([1, 2, 1]);
+    expect([groupOf(7, 14), groupOf(8, 14), groupOf(99, 14)]).toEqual([0, 1, 1]);
+    expect(groupTurn(3, 14, 1)).toBe(8);
+    expect(groupTurn(7, 14, 1)).toBe(6);
+    expect(groupTurn(13, 14, 1)).toBe(-8);
+    expect(groupTurn(0, 14, -1)).toBe(8);
+    expect(groupTurn(2, 8, 1)).toBe(0);
   });
 
   it("stops at the ends of a row that clamps", () => {
@@ -88,6 +117,7 @@ describe("the Settings page", () => {
     const state = start();
     expect(run(state, turn(1)).state.values).toBe(state.values);
     expect(run(state, press).state.values).toBe(state.values);
+    expect(run(state, turn(1), press, back).state.values).toBe(state.values);
     expect(run(state, turn(1), press, turn(1)).state.values).not.toBe(state.values);
   });
 

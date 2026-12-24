@@ -1,6 +1,7 @@
 import { DeckTile } from "../../components/DeckTile";
 import { holdProps } from "../../moments/holdProps";
 import { MiniPlayer } from "../../components/MiniPlayer";
+import { pageIndex, pageNames, tilesToShow, tileState } from "../../data/deck";
 import type { Deck, Media } from "../../data/types";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
@@ -10,21 +11,16 @@ import type { Actions } from "../../state/actions";
  * all above the mini player.
  */
 export function DeckScreen({ deck, media, actions, focus }: { deck: Deck; media: Media; actions: Actions; focus?: Focus }) {
-  const pages = Array.isArray(deck.pages) ? deck.pages : [];
-  const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
+  const page = pageIndex(deck);
+  const { shown, more } = tilesToShow(deck);
+  // The row has room for four recent runs.
   const recent = Array.isArray(deck.recent) ? deck.recent : [];
-  // An index that is missing, odd or past the end marks nothing, rather than the wrong chip.
-  const page = Number.isInteger(deck.page) && deck.page >= 0 && deck.page < pages.length ? deck.page : -1;
-  // The screen has room for eight tiles in two rows and four recent runs. More than that is a
-  // design that does not exist yet, so the extra ones are left off instead of pushing the row
-  // of chips under the mini player.
-  const shown = tiles.slice(0, 8);
   const ran = recent.slice(0, 4);
   // A chip of "recently run" runs the tile it names. A tile that needs a full hold is left out:
   // it must not run on a plain press, and a chip that matches nothing simply does nothing.
-  const runnable = (label: string) => tiles.find((tile) => tile.label === label && !tile.hold);
+  const runnable = (label: string) => shown.find((tile) => tile.label === label && !tile.hold);
   // The tiles have no free corner, so once one has run the buddy hops to the row that lists it.
-  const hasRun = shown.some((tile) => tile.result !== undefined && tile.result.trim() !== "");
+  const hasRun = shown.some((tile) => tileState(tile) !== "idle");
 
   return (
     <div className="relative h-full overflow-hidden px-7 pt-2.5">
@@ -37,14 +33,14 @@ export function DeckScreen({ deck, media, actions, focus }: { deck: Deck; media:
             {deck.greeting}
           </div>
           <div role="group" aria-label="Deck pages" className="flex shrink-0 items-center gap-2">
-            {pages.map((name, index) => (
+            {pageNames(deck).map((name, index) => (
               <button
                 key={`${name}-${index}`}
                 type="button"
                 aria-pressed={index === page}
                 onClick={() => actions.showDeckPage(index)}
                 className={`h-12 shrink-0 rounded-full px-[18px] text-[15px] font-semibold whitespace-nowrap ${
-                  index === page ? "bg-fg text-shade shadow-tile" : "bg-tile shadow-tile"
+                  index === page ? "bg-fg text-shade shadow-tile active:opacity-75" : "bg-tile shadow-tile active:bg-fg/25"
                 }`}
               >
                 {name}
@@ -66,8 +62,9 @@ export function DeckScreen({ deck, media, actions, focus }: { deck: Deck; media:
             />
           ))}
         </div>
-        <div className="mt-4 mb-2 truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
-          Recently run
+        <div className="mt-4 mb-2 flex justify-between text-[14px] font-bold text-sub">
+          <span className="tracking-[1.4px] uppercase">Recently run</span>
+          {more > 0 && <span>{`+${more} more ${more === 1 ? "tile" : "tiles"}`}</span>}
         </div>
         <div
           role="group"
@@ -83,7 +80,7 @@ export function DeckScreen({ deck, media, actions, focus }: { deck: Deck; media:
                 key={`${name}-${index}`}
                 type="button"
                 onClick={tile ? () => actions.runTile(tile.id) : undefined}
-                className="h-12 shrink-0 rounded-full bg-tile px-[18px] text-[15px] font-semibold whitespace-nowrap shadow-tile"
+                className="h-12 shrink-0 rounded-full bg-tile px-[18px] text-[15px] font-semibold whitespace-nowrap shadow-tile active:bg-fg/25"
               >
                 {name}
               </button>

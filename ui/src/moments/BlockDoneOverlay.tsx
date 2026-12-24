@@ -1,38 +1,70 @@
+import type { ReactNode } from "react";
 import { blockDone } from "../data/pomodoro";
 import type { Pomodoro } from "../data/types";
 import type { Actions } from "../state/actions";
 
+/** The three rings, from the inside out. */
+const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
+
 /**
- * Takes over the screen when a block runs out: what ended, what is next, and two buttons.
- * The whole screen turns to the accent with ink text, three faint rings held at the right edge
- * behind the words, and the block's words in a column at the left. Token classes only, so every
- * look and both modes draw it right. The rings are still for now: a later ticket makes them
- * ripple outward, one after another, and each one already carries `data-ripple` for it.
+ * Takes over the screen when a block runs out: what ended, what is next, and two buttons, one to
+ * keep going and one to stop. After the last block they start the session again or close it.
+ * A look colours it with `--st-done-bg` and `--st-done-fg`; left alone they are its accent.
+ * `art` is a large buddy, about 210 px, drawn in the middle of the rings. With it the headline
+ * takes two lines, so that neither the buddy nor a ring crosses the words. Without it the rings
+ * sit further off the right edge and the headline has one line.
+ * How it arrives, and the rings' ripple (`data-ripple`), are in `styles/motion.css`.
  */
-export function BlockDoneOverlay({ pomodoro, actions }: { pomodoro: Pomodoro; actions: Pick<Actions, "togglePomodoro" | "skipBlock"> }) {
+export function BlockDoneOverlay({
+  pomodoro,
+  actions,
+  art,
+}: {
+  pomodoro: Pomodoro;
+  actions: Pick<Actions, "togglePomodoro" | "stopTimer">;
+  art?: ReactNode;
+}) {
   const words = blockDone(pomodoro);
   if (!words) return null;
+  // On one line the longer headlines are set smaller, to end before the outermost ring.
+  const headline = art
+    ? "max-w-[370px] text-[92px] leading-[0.98]"
+    : `leading-[1.05] whitespace-nowrap ${words.headline.length > 10 ? "text-[84px]" : "text-[98px]"}`;
   return (
-    <div role="alertdialog" aria-label={`${words.caption}. ${words.headline}, ${words.length}`} className="absolute inset-0 z-30 overflow-hidden bg-acc text-ink">
-      {/* Three rings, all in the same place, 40 px past the right edge and centred top to bottom. */}
-      {[0, 1, 2].map((ring) => (
-        <i key={ring} data-ripple aria-hidden="true" className="absolute top-1/2 -right-10 size-[420px] -translate-y-1/2 rounded-full border-[3px] border-ink opacity-25" />
-      ))}
+    <div
+      role="alertdialog"
+      aria-label={`${words.caption}. ${words.headline}, ${words.length}`}
+      className="absolute inset-0 z-30 overflow-hidden bg-done-bg text-done-fg"
+    >
+      {/* A point the rings and the buddy are centred on. */}
+      <div className={`pointer-events-none absolute top-1/2 ${art ? "left-[685px]" : "left-[860px]"}`}>
+        {RINGS.map((size) => (
+          <i
+            key={size}
+            data-ripple
+            aria-hidden="true"
+            className={`absolute top-0 left-0 ${size} -translate-1/2 rounded-full border-[3px] border-done-fg opacity-25`}
+          />
+        ))}
+        {art && <div className="absolute top-0 left-0 grid size-[210px] -translate-1/2 place-items-center">{art}</div>}
+      </div>
       {/* `leading-[normal]` is the slice's inherited line-height; without it the small lines take
           the page's 1.5, the column grows 12 px and its top and bottom drift 6 px each way. */}
-      <div className="absolute top-1/2 left-11 -translate-y-1/2 leading-[normal]">
-        <div className="text-[15px] font-bold tracking-[1.6px] uppercase opacity-70">{words.caption}</div>
-        <div className="text-[98px] leading-[1.05] font-extrabold tracking-[-4px]">{words.headline}</div>
-        <div className="text-[26px] font-semibold opacity-80">{words.length}</div>
+      <div data-done-words className="absolute top-1/2 left-11 -translate-y-1/2 leading-[normal]">
+        <div className="text-[15px] font-bold tracking-[1.6px] uppercase">{words.caption}</div>
+        <div className={`font-display tracking-[-4px] ${headline}`}>
+          {words.headline}
+        </div>
+        <div className="text-[26px] font-semibold">{words.length}</div>
         <div className="mt-7 flex gap-3">
-          <button type="button" onClick={actions.togglePomodoro} className="h-16 rounded-full bg-ink px-[30px] text-[19px] font-bold text-acc">
+          <button type="button" onClick={actions.togglePomodoro} className="h-16 rounded-full bg-done-fg px-[30px] text-[19px] font-bold whitespace-nowrap text-done-bg">
             {words.start}
           </button>
-          <button type="button" onClick={actions.skipBlock} className="h-16 rounded-full border-2 border-ink px-[26px] text-[19px] font-bold">
-            Skip it
+          <button type="button" onClick={actions.stopTimer} className="h-16 rounded-full border-2 border-done-fg px-[26px] text-[19px] font-bold whitespace-nowrap">
+            {words.over ? words.dismiss : "Stop"}
           </button>
         </div>
-        <div className="mt-3.5 text-[15px] font-semibold opacity-65">or press the dial</div>
+        <div className="mt-3.5 text-[15px] font-semibold">or press the dial</div>
       </div>
     </div>
   );

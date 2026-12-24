@@ -1,4 +1,7 @@
-import type { SampleData } from "../data/types";
+import { clampMinutes, currentIndex, isReady } from "../data/pomodoro";
+import type { DeckTile, SampleData } from "../data/types";
+import { DONE } from "../data/words";
+import { clockTime } from "../moments/idle";
 
 /**
  * The stand-in for the backend: made-up data that reacts to the controls, so the front end can
@@ -6,18 +9,25 @@ import type { SampleData } from "../data/types";
  * data to the new, which is what makes it testable and what the real connection will replace.
  */
 export type Event =
-  | { type: "tick"; seconds: number }
+  | { type: "tick"; seconds: number; now?: number }
   | { type: "togglePlay" }
   | { type: "seekBy"; seconds: number }
   | { type: "nextTrack" }
   | { type: "previousTrack" }
   | { type: "volumeBy"; share: number }
-  | { type: "togglePomodoro" }
-  | { type: "skipBlock" }
+  /** `now` is the time in milliseconds, to say when the block ends. Without it nobody knows. */
+  | { type: "togglePomodoro"; now?: number }
+  | { type: "skipBlock"; now?: number }
   | { type: "resetBlock" }
+  | { type: "adjustBlockMinutes"; deltaMin: number }
+  | { type: "stopTimer" }
   | { type: "runTile"; id: string }
   /** A full hold on a held-only tile ended: now it runs. */
   | { type: "runHeldTile"; id: string }
+  /** The PC answered: the tile's action worked, or it did not. */
+  | { type: "tileAnswer"; id: string; ok: boolean; message?: string }
+  /** The answer has been up long enough. */
+  | { type: "tileQuiet"; id: string }
   | { type: "showDeckPage"; index: number };
 
 /** The made-up album the stand-in plays through. The first one is the prototype's. */
@@ -30,6 +40,29 @@ export const TRACKS = [
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 export const finite = (value: number) => (Number.isFinite(value) ? value : 0);
 
+/** True for something with no end, such as a radio stream. */
+const endless = (data: SampleData) => !(data.media.durationSec > 0);
+
+/** Says when the block that is running ends, or nothing while the timer stands still or the time is not known. */
+export function withEnd(data: SampleData, now: number | undefined): SampleData {
+  const { pomodoro } = data;
+  const endsAt = pomodoro.running && now !== undefined ? clockTime(new Date(now + finite(pomodoro.leftSec) * 1000)) : "";
+  return endsAt === pomodoro.endsAt ? data : { ...data, pomodoro: { ...pomodoro, endsAt } };
+}
+
+/** Changes one tile wherever it is, on the open page and in the list of pages. */
+function withTile(data: SampleData, id: string, change: (tile: DeckTile) => DeckTile): SampleData {
+  const { deck } = data;
+  const changed = (tiles: DeckTile[]) => tiles.map((tile) => (tile.id === id ? change(tile) : tile));
+  return { ...data, deck: { ...deck, tiles: changed(deck.tiles), pages: deck.pages.map((page) => ({ ...page, tiles: changed(page.tiles) })) } };
+}
+
+/** The tile with nothing to say about an earlier run. */
+function quiet(tile: DeckTile): DeckTile {
+  const { status: _status, message: _message, result: _result, ...rest } = tile;
+  return rest;
+}
+
 function withTrack(data: SampleData, step: number): SampleData {
   const at = TRACKS.findIndex((track) => track.title === data.media.title);
   const next = TRACKS[(Math.max(0, at) + step + TRACKS.length) % TRACKS.length]!;
@@ -40,9 +73,14 @@ function withBlock(data: SampleData, index: number): SampleData {
   const { blocks } = data.pomodoro;
   if (blocks.length === 0) return data;
   const current = ((index % blocks.length) + blocks.length) % blocks.length;
-  // The stand-in has no clock of its own, so it cannot say when a new block ends.
   const { finished: _finished, ...pomodoro } = data.pomodoro;
   return { ...data, pomodoro: { ...pomodoro, current, leftSec: finite(blocks[current]!.minutes) * 60, endsAt: "" } };
+}
+
+/** Lines a block up at its full length, not started. */
+function readyBlock(data: SampleData, index: number): SampleData {
+  const next = withBlock(data, index);
+  return next === data ? data : { ...next, pomodoro: { ...next.pomodoro, running: false } };
 }
 
 /** A block ran out: the next one is lined up but not started, until the person says so. */
@@ -66,7 +104,7 @@ export function reduce(data: SampleData, event: Event): SampleData {
       if (data.media.playing) {
         const position = data.media.positionSec + seconds;
         next =
-          position >= data.media.durationSec
+          !endless(data) && position >= data.media.durationSec
             ? withTrack(next, 1)
             : { ...next, media: { ...next.media, positionSec: position } };
       }
@@ -82,6 +120,8 @@ export function reduce(data: SampleData, event: Event): SampleData {
     case "togglePlay":
       return { ...data, media: { ...data.media, playing: !data.media.playing } };
     case "seekBy":
+      // A live stream has no other place to go to.
+      if (endless(data)) return data;
       return {
         ...data,
         media: {
@@ -94,7 +134,7 @@ export function reduce(data: SampleData, event: Event): SampleData {
     case "previousTrack":
       // As players do: back goes to the start of this track first, and to the one before it
       // only when this one has barely begun.
-      return data.media.positionSec > 3
+      return data.media.positionSec > 3 && !endless(data)
         ? { ...data, media: { ...data.media, positionSec: 0 } }
         : withTrack(data, -1);
     case "volumeBy":
@@ -104,33 +144,50 @@ export function reduce(data: SampleData, event: Event): SampleData {
         media: { ...data.media, volume: clamp(Math.round((data.media.volume + finite(event.share)) * 100) / 100, 0, 1) },
       };
     case "togglePomodoro":
-      return unfinished({ ...data, pomodoro: { ...data.pomodoro, running: !data.pomodoro.running } });
+      return withEnd(unfinished({ ...data, pomodoro: { ...data.pomodoro, running: !data.pomodoro.running } }), event.now);
     case "skipBlock": {
       // Skipping the block on offer after one ended goes straight into the one after it.
-      const skipped = withBlock(data, data.pomodoro.current + 1);
-      return data.pomodoro.finished === undefined ? skipped : { ...skipped, pomodoro: { ...skipped.pomodoro, running: true } };
+      // Any other skip leaves the next block ready, so its length can be set first.
+      const skipped = readyBlock(data, data.pomodoro.current + 1);
+      if (data.pomodoro.finished === undefined || skipped === data) return skipped;
+      return withEnd({ ...skipped, pomodoro: { ...skipped.pomodoro, running: true } }, event.now);
     }
     case "resetBlock":
-      return withBlock(data, data.pomodoro.current);
+      return readyBlock(data, data.pomodoro.current);
+    case "stopTimer":
+      return readyBlock(data, data.pomodoro.finished === undefined ? data.pomodoro.current : 0);
+    case "adjustBlockMinutes": {
+      const { pomodoro } = data;
+      if (!isReady(pomodoro)) return data;
+      const current = currentIndex(pomodoro);
+      const before = pomodoro.blocks[current]!.minutes;
+      const minutes = clampMinutes(before + finite(event.deltaMin));
+      if (minutes === before) return data;
+      const blocks = pomodoro.blocks.map((block, index) => (index === current ? { ...block, minutes } : block));
+      return { ...data, pomodoro: { ...pomodoro, blocks, current, leftSec: minutes * 60, endsAt: "" } };
+    }
     case "runTile":
     case "runHeldTile": {
       const ran = data.deck.tiles.find((tile) => tile.id === event.id);
       // A tile that needs a full hold (Sleep, Shut down) never runs from a plain press, and a
       // confirmed hold only runs a tile that asks for one.
       if (!ran || Boolean(ran.hold) !== (event.type === "runHeldTile")) return data;
-      return {
-        ...data,
-        deck: {
-          ...data.deck,
-          // One result at a time: the tile that just ran says so, the others go quiet.
-          tiles: data.deck.tiles.map((tile) => ({ ...tile, result: tile.id === event.id ? "Done" : undefined })),
-          recent: [ran.label, ...data.deck.recent.filter((label) => label !== ran.label)].slice(0, 4),
-        },
-      };
+      const begun = withTile(data, event.id, (tile) => ({ ...quiet(tile), status: "running" }));
+      const recent = [ran.label, ...data.deck.recent.filter((label) => label !== ran.label)].slice(0, 4);
+      return { ...begun, deck: { ...begun.deck, recent } };
     }
-    case "showDeckPage":
-      return Number.isInteger(event.index) && event.index >= 0 && event.index < data.deck.pages.length
-        ? { ...data, deck: { ...data.deck, page: event.index } }
-        : data;
+    case "tileAnswer":
+      return withTile(data, event.id, (tile) => ({
+        ...quiet(tile),
+        ...(event.ok ? { status: "ok", result: DONE } : { status: "failed" }),
+        ...(event.message && { message: event.message }),
+      }));
+    case "tileQuiet":
+      return withTile(data, event.id, quiet);
+    case "showDeckPage": {
+      if (!Number.isFinite(event.index) || data.deck.pages.length === 0) return data;
+      const page = clamp(Math.round(event.index), 0, data.deck.pages.length - 1);
+      return page === data.deck.page ? data : { ...data, deck: { ...data.deck, page, tiles: data.deck.pages[page]!.tiles } };
+    }
   }
 }

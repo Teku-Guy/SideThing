@@ -1,26 +1,40 @@
 import { Icon } from "../../components/Icon";
-import { elapsedShare, timeLeft } from "../../data/pomodoro";
-import type { Media, Pomodoro as PomodoroData, PomodoroBlock } from "../../data/types";
+import {
+  MAX_BLOCK_MIN,
+  MIN_BLOCK_MIN,
+  STEP_MIN,
+  bigTime,
+  blockCaption,
+  blockFill,
+  blockLength,
+  blockMinutes,
+  blockName,
+  blockWindow,
+  currentIndex,
+  hasTimer,
+  isReady,
+  noTimerWords,
+  primaryLabel,
+  spentShare,
+  statusLine,
+} from "../../data/pomodoro";
+import type { Media, Pomodoro as PomodoroData } from "../../data/types";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /** Rows of blocks the dial's height has room for; the rest would push past the record. */
 const VISIBLE_BLOCKS = 4;
 
-/** What a block is called in a line of text: "Work", "Break". */
-function blockName(block: PomodoroBlock): string {
-  return block.kind === "break" ? "Break" : "Work";
-}
-
-/** A block's length on its own line: "50 min". An odd length reads as 0. */
-function blockLength(block: PomodoroBlock): string {
-  const minutes = Number.isFinite(block.minutes) ? Math.max(0, Math.round(block.minutes)) : 0;
-  return `${minutes} min`;
-}
+/** The dial's highlight: a ring in the text colour, so it also shows round the accent button. */
+const RING = "outline-offset-4 outline-fg data-focus:outline-4";
+/** A round outlined control: filled with the accent while it is pressed. */
+const ROUND =
+  "grid flex-none place-items-center rounded-full border-[1.5px] border-fg/35 active:border-acc active:bg-acc active:text-ink disabled:pointer-events-none disabled:opacity-35";
 
 /**
- * Vinyl's Pomodoro screen: the time left inside a dial of ticks with the gone part
- * swept in the accent, and beside it the list of blocks over the three controls.
+ * Vinyl's Pomodoro screen: the time left inside a dial of ticks with the gone part swept in the
+ * accent, and beside it the list of blocks over the three controls. Before a block has begun
+ * the dial also holds a minus and a plus, to set how long it will run.
  */
 export function Pomodoro({
   pomodoro,
@@ -31,27 +45,26 @@ export function Pomodoro({
   pomodoro: PomodoroData;
   media: Media;
   actions: Actions;
-  focus?: Focus;
+  focus?: Focus & { setting?: boolean };
 }) {
-  const blocks = pomodoro.blocks;
-  // An index that is missing, odd or past the end falls back to the first block.
-  const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
-  const current = Math.max(0, Math.min(asked, blocks.length - 1));
-  const running = blocks[current];
-  const spent = elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
+  const timer = hasTimer(pomodoro);
+  const ready = isReady(pomodoro);
+  const setting = ready && focus?.setting === true;
+  const current = currentIndex(pomodoro);
+  const block = pomodoro.blocks?.[current];
+  const minutes = block ? blockMinutes(block) : 0;
+  const spent = spentShare(pomodoro);
   // The dial is a clock: the share gone is the share of the circle swept in the accent.
   const sweep = `${Math.round(spent * 360 * 100) / 100}deg`;
-  const kicker = running ? `${blockName(running)} · ${current + 1} of ${blocks.length}` : "No session";
-  // No end time known (the stand-in has none after a skip): show nothing, not a bare "Ends".
-  const endsLine = pomodoro.endsAt.trim() ? `Ends ${pomodoro.endsAt.trim()}` : "";
+  const time = bigTime(pomodoro.leftSec);
+  const label = primaryLabel(pomodoro);
+  const list = blockWindow(pomodoro, VISIBLE_BLOCKS);
+  const hidden = list.before + list.after;
 
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
       <div className="grid grid-cols-[316px_1fr] items-center gap-10">
-        <div
-          className="relative size-[316px] flex-none rounded-full"
-          style={{ backgroundImage: "var(--st-dial-ticks)" }}
-        >
+        <div className="relative size-[316px] flex-none rounded-full" style={{ backgroundImage: "var(--st-dial-ticks)" }}>
           <div
             className="absolute inset-0 rounded-full"
             // The sweep is built here, not kept as a token: a token is worked out where the look
@@ -63,67 +76,116 @@ export function Pomodoro({
             }}
           />
           <div className="absolute inset-[14px] flex flex-col items-center justify-center rounded-full bg-bk text-center">
-            <div className="max-w-full truncate text-[14px] font-bold tracking-[1.6px] text-acc uppercase">
-              {kicker}
-            </div>
-            <div
-              role="timer"
-              aria-label={`${timeLeft(pomodoro.leftSec)} left in the block`}
-              className="max-w-full text-[84px] leading-[1.08] font-extrabold tracking-[-3px] tabular-nums"
-            >
-              {timeLeft(pomodoro.leftSec)}
-            </div>
-            {endsLine ? <div className="max-w-full truncate text-[15px] font-medium text-sub">{endsLine}</div> : null}
+            {timer ? (
+              <>
+                <div className="max-w-full truncate text-[14px] font-bold tracking-[1.6px] text-acc uppercase">{blockCaption(pomodoro)}</div>
+                <div
+                  role="timer"
+                  aria-label={time.spoken}
+                  className={`relative max-w-full text-[84px] leading-[1.08] font-extrabold tracking-normal whitespace-nowrap tabular-nums ${
+                    pomodoro.running || ready ? "" : "text-sub"
+                  }`}
+                >
+                  {time.text}
+                  {time.unit && <span className="ml-1 text-[32px] tracking-normal">{time.unit}</span>}
+                  {/* The dial is setting this number: the same accent line that marks the current tab. */}
+                  {setting && <i aria-hidden="true" className="absolute inset-x-1 bottom-0 h-1 rounded-full bg-acc" />}
+                </div>
+                {/* Always there and always this high, so nothing moves when its words change. */}
+                <div className="h-[23px] max-w-full truncate text-[15px] leading-[23px] font-medium text-sub">{statusLine(pomodoro)}</div>
+                {ready && (
+                  <div className="absolute inset-x-0 bottom-3 flex justify-center gap-4">
+                    <button
+                      type="button"
+                      aria-label={`${STEP_MIN} minutes less`}
+                      disabled={minutes <= MIN_BLOCK_MIN}
+                      onClick={() => actions.adjustBlockMinutes(-STEP_MIN)}
+                      className={`${ROUND} size-[50px] text-[28px] leading-none font-semibold`}
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`${STEP_MIN} minutes more`}
+                      disabled={minutes >= MAX_BLOCK_MIN}
+                      onClick={() => actions.adjustBlockMinutes(STEP_MIN)}
+                      className={`${ROUND} size-[50px] text-[28px] leading-none font-semibold`}
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="text-[30px] leading-tight font-extrabold">{noTimerWords.title}</div>
+                <div className="mt-2 text-[15px] font-medium text-sub">{noTimerWords.line}</div>
+              </>
+            )}
           </div>
         </div>
-        <div className="min-w-0">
+        <div className="relative min-w-0">
           {/* The buddy walks over the list, from its near end to its far end as the block goes by. */}
           <ul data-buddy-spot data-buddy-at="above" data-buddy-shift={spent}>
-            {blocks.slice(0, VISIBLE_BLOCKS).map((block, index) => (
-              <li
-                key={`${block.kind}-${index}`}
-                aria-current={index === current ? "step" : undefined}
-                className={`flex h-12 min-w-0 items-center justify-between border-b border-rule text-[17px] ${
-                  index === current ? "font-bold text-fg" : "font-medium text-sub"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <i aria-hidden="true" className={`size-2 flex-none rounded-full ${index === current ? "bg-acc" : "bg-line"}`} />
-                  <span className="min-w-0 truncate">{blockName(block)}</span>
-                </span>
-                <span className="tabular-nums">{blockLength(block)}</span>
-              </li>
-            ))}
+            {list.blocks.map((item, row) => {
+              const index = list.first + row;
+              const isCurrent = index === current;
+              const fill = blockFill(pomodoro, index);
+              return (
+                <li
+                  key={index}
+                  aria-current={isCurrent ? "step" : undefined}
+                  className={`relative flex h-12 min-w-0 items-center justify-between border-b border-rule text-[17px] ${
+                    isCurrent ? "font-bold text-fg" : "font-medium text-sub"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <i aria-hidden="true" className={`size-2 flex-none rounded-full ${isCurrent || fill >= 1 ? "bg-acc" : "bg-line"}`} />
+                    <span className="min-w-0 truncate">{blockName(item)}</span>
+                  </span>
+                  <span className="tabular-nums">{blockLength(item)}</span>
+                  {/* The rule under a row fills as its block goes by. */}
+                  <i aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 bg-acc" style={{ width: `${fill * 100}%` }} />
+                </li>
+              );
+            })}
           </ul>
           <div className="mt-[26px] flex items-center gap-3.5">
             <button
               type="button"
-              aria-label={pomodoro.running ? "Pause the block" : "Resume the block"}
+              aria-label={`${label} the block`}
+              disabled={!timer}
               onClick={() => actions.togglePomodoro()}
               data-focus={focus?.index === 0 || undefined}
-              className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink text-[26px] outline-offset-3 outline-acc data-focus:outline-3"
+              className={`flex h-16 w-[148px] flex-none items-center justify-center gap-2.5 rounded-full bg-acc text-[19px] font-bold text-ink active:bg-fg active:text-bk disabled:opacity-35 ${RING}`}
             >
-              <Icon name={pomodoro.running ? "pause" : "play"} />
+              <Icon name={pomodoro.running && timer ? "pause" : "play"} />
+              {label}
             </button>
             <button
               type="button"
               aria-label="Skip to the next block"
+              disabled={!timer}
               onClick={() => actions.skipBlock()}
               data-focus={focus?.index === 1 || undefined}
-              className="grid size-[62px] flex-none place-items-center rounded-full border-[1.5px] border-line text-[22px] outline-offset-3 outline-acc data-focus:outline-3"
+              className={`${ROUND} ${RING} size-[62px] text-[22px]`}
             >
               <Icon name="skip" />
             </button>
             <button
               type="button"
               aria-label="Restart the block"
+              disabled={!timer || ready}
               onClick={() => actions.resetBlock()}
               data-focus={focus?.index === 2 || undefined}
-              className="grid size-[62px] flex-none place-items-center rounded-full border-[1.5px] border-line text-[22px] outline-offset-3 outline-acc data-focus:outline-3"
+              className={`${ROUND} ${RING} size-[62px] text-[22px]`}
             >
               <Icon name="reset" />
             </button>
+            {hidden > 0 && <span className="ml-auto text-[15px] font-semibold whitespace-nowrap text-sub">{`+${hidden}`}</span>}
           </div>
+          {/* Hung under the controls, so it takes no room and nothing moves when it comes or goes. */}
+          {setting && <div className="absolute top-full left-0 mt-3 text-[15px] leading-5 font-semibold text-sub">Turn to set · press to start</div>}
         </div>
       </div>
     </div>

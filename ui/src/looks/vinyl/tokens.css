@@ -9,12 +9,11 @@
   --st-line: #3a332e;
   --st-chip: rgb(245 239 230 / 0.08);
   --st-sub: #a1978b;
-  --st-faint: #7d746a;
+  --st-faint: #958b7f;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   /* The Stats gauges: the arc's colour, and the hotter one a hard-working gauge takes.
-     The slice paints both in dark hexes that its .light rules never change, so they
-     stay these values in light mode too. */
+     Light sets its own: on paper these two are too pale to see. */
   --st-gauge: #ff8a4c;
   --st-hot: #ffd27a;
   --st-rad: 14px;
@@ -38,11 +37,15 @@
   --st-knob-ok-shadow:
     0 0 0 3px rgb(255 138 76 / 0.18),
     0 10px 24px rgb(0 0 0 / 0.45);
-  /* The record: the light sweeping across it, the hole, the label, the grooves.
-     The hole and the label follow the look, so light needs no second value. */
+  /* The record: the light sweeping across it, a layer of its own so that it can turn (motion.css),
+     and under it the hole, the label and the grooves. The record is black in light mode too, so
+     its light is always cream. */
+  --st-disc-sheen: conic-gradient(from 20deg, transparent 0 8%, rgb(245 239 230 / 0.14) 12%, transparent 18% 58%,
+        rgb(245 239 230 / 0.1) 62%, transparent 68%);
+  /* The shadows of the record on the table and of the cover on the record. */
+  --st-disc-shadow: 0 10px 40px rgb(0 0 0 / 0.6);
+  --st-sleeve-shadow: 12px 0 30px rgb(0 0 0 / 0.5);
   --st-disc:
-    conic-gradient(from 20deg, transparent 0 8%, rgb(var(--st-fg) / 0.14) 12%, transparent 18% 58%,
-        rgb(var(--st-fg) / 0.1) 62%, transparent 68%),
     radial-gradient(circle, rgb(var(--st-bk)) 0 3%, transparent 3.5%),
     radial-gradient(circle, var(--st-acc) 0 17%, transparent 17.5%),
     repeating-radial-gradient(circle, #1c1917 0 2px, #0c0a09 2px 4px);
@@ -69,15 +72,19 @@
   --st-fg: 42 31 24;
   --st-bk: 246 241 234;
   --st-shade: 255 255 255;
-  --st-acc: #e0622a;
+  --st-acc: #b8450f;
   --st-ink: #fff;
   --st-surf: #fffaf4;
   --st-line: #d6cabf;
   --st-chip: rgb(42 31 24 / 0.06);
   --st-sub: #6d645a;
-  --st-faint: #8a8177;
+  --st-faint: #6d645a;
   --st-warn: #c9780c;
-  --st-bad: #d63a3a;
+  --st-bad: #b3261e;
+  --st-gauge: #e0622a;
+  --st-hot: #b3261e;
+  --st-disc-shadow: 0 10px 30px rgb(120 80 40 / 0.3);
+  --st-sleeve-shadow: 8px 2px 18px rgb(60 35 15 / 0.32);
   --st-wash: radial-gradient(700px 420px at 20% 60%, #ffe3cf 0, transparent 70%);
   --st-rule: #e6ddd3;
   --st-knob-a: #e6ddd3;

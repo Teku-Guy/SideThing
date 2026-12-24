@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULTS } from "../settings";
-import { applyValues, mascotOf, ROWS, valuesOf } from "./rows";
+import { applyValues, buddiesOn, mascotOf, modeOf, ROWS, valuesOf } from "./rows";
 
 describe("the Settings rows", () => {
   it("reads the settings into one option per row, and back again unchanged", () => {
@@ -32,6 +32,12 @@ describe("the Settings rows", () => {
     expect([0, 1, 2].map((option) => version.says!(option, cairn))).toEqual(["Columns", "Stones", "Volcano"]);
     expect(mascotOf({ ...cairn, buddyVersion: 2 })).toBe("cairnC");
     expect(applyValues(DEFAULTS, { ...cairn, buddyVersion: 2, buddyShows: 1 })).toMatchObject({ buddy: "cairn", buddyVersion: 2, buddyShows: "on" });
+  });
+
+  it("tells whether the buddies are on, and the mode", () => {
+    const own = valuesOf(DEFAULTS);
+    expect([buddiesOn(own), buddiesOn({ ...own, buddyShows: 1 }), buddiesOn({})]).toEqual([false, true, false]);
+    expect([modeOf(own), modeOf({ ...own, mode: 1 }), modeOf({})]).toEqual(["dark", "light", "dark"]);
   });
 
   it("ignores an option that does not exist", () => {

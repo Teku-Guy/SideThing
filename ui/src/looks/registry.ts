@@ -32,8 +32,9 @@ export interface ScreenProps {
   /**
    * What the dial has selected: the highlighted tile (Deck) or control (Pomodoro), in reading
    * order, and whether the track bar has the dial (Now playing). Left out, nothing is.
+   * `setting` is true while the dial sets the length of the current block (Pomodoro, ready).
    */
-  focus?: Focus;
+  focus?: Focus & { setting?: boolean };
 }
 
 export interface LookParts {

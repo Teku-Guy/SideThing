@@ -11,6 +11,7 @@ export interface Media {
   /** The app playing it, such as "Spotify". Looks join the two in their own order. */
   app: string;
   positionSec: number;
+  /** 0 for something with no end, such as a radio stream. */
   durationSec: number;
   playing: boolean;
   /** 0 to 1. */
@@ -31,7 +32,7 @@ export interface Pomodoro {
   current: number;
   blocks: PomodoroBlock[];
   running: boolean;
-  /** Clock time the running block ends, already formatted, such as "3:10 PM". */
+  /** Clock time the running block ends, already formatted, such as "3:10 PM". "" while it stands still. */
   endsAt: string;
   /**
    * Set when a block has just run out: the index of the block that ended. `current` is already
@@ -80,16 +81,28 @@ export interface DeckTile {
   id: string;
   label: string;
   icon: DeckIcon;
-  /** A short result shown on the tile, such as "Done". */
+  /** What its last run is doing. Unset when it has not run, or ran a while ago. */
+  status?: "running" | "ok" | "failed";
+  /** What the PC said about the last run, such as why it failed. */
+  message?: string;
+  /** A short result shown on the tile, such as "Done". Set together with the status "ok". */
   result?: string;
   /** True for actions that only run after a full hold. */
   hold?: boolean;
 }
 
+export interface DeckPage {
+  name: string;
+  tiles: DeckTile[];
+}
+
 export interface Deck {
   greeting: string;
-  pages: string[];
+  /** Every page with its own tiles. */
+  pages: DeckPage[];
+  /** Index into pages of the one that is open. */
   page: number;
+  /** The tiles of the page that is open, for the screens to read. */
   tiles: DeckTile[];
   recent: string[];
 }

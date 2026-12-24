@@ -5,7 +5,7 @@ import type { Pomodoro } from "../data/types";
  * While a block is running and another screen is up, the edge of the screen shows how far the
  * block has got: a thin line all the way round the screen that fills clockwise from the top-left,
  * exactly like the prototype's frame. A track in the text colour at 10%, and the part that has
- * passed in the accent, drawn as one dash of a rounded rectangle whose total length is 1.
+ * passed in the look's frame colour, drawn as one dash of a rounded rectangle whose total length is 1.
  */
 export function TimerFrame({ pomodoro }: { pomodoro: Pomodoro }) {
   const block = pomodoro.blocks[pomodoro.current];
@@ -28,7 +28,7 @@ export function TimerFrame({ pomodoro }: { pomodoro: Pomodoro }) {
             strokeDasharray={`${share} 1`}
             strokeWidth={4}
             strokeLinecap="round"
-            className="stroke-acc"
+            className="stroke-frame"
           />
         )}
       </svg>

@@ -33,6 +33,8 @@ export interface Track {
   /** Starts this many frames late, going round. */
   late?: number;
   ease?: "even" | "soft";
+  /** In a clip with a `loop`: keyed over all the frames, not only over the loop. */
+  all?: boolean;
   keys: readonly (readonly [frame: number, move: Move])[];
 }
 
@@ -40,6 +42,13 @@ export interface Clip {
   frames: number;
   fps: number;
   tracks: readonly Track[];
+  /**
+   * Where a clip is not simply played round and round (see `playlist`): this many frames are the
+   * loop, and the rest are poses to cut to. `stands` says, for each of those, which frame of the
+   * loop it is a version of, so a tail or a leaf does not jump when the eyes close.
+   */
+  loop?: number;
+  stands?: readonly number[];
 }
 
 const TOP_RIGHT = "100% 0";
@@ -50,32 +59,76 @@ const MIDDLE = "50% 50%";
 /** The confetti: where each piece flies to, in the order the engine draws them. */
 const BITS = [[-70, -80], [70, -90], [-96, -30], [98, -40], [-40, -92], [36, -94], [-110, -70], [108, -76]] as const;
 
-/** Parts only some mascots have, moving gently, for the calm states. */
+/** The idle clip: twelve frames of breathing, and twelve poses to cut to from them. */
+const LOOP = 12;
+export const IDLE = {
+  /** The half shut and the shut eye, for the top and for the bottom of a breath. */
+  blink: { 0: [12, 13], 6: [14, 15] },
+  /** On the way there, looking (two frames to move between), and a blink while looking. */
+  left: { turn: 16, hold: [17, 18], shut: 19 },
+  right: { turn: 20, hold: [21, 22], shut: 23 },
+} as const;
+const STANDS = [0, 0, 6, 6, 0, 1, 2, 1, 0, 1, 2, 1];
+
+/** Parts only some mascots have, moving gently, over one breath. */
 const CALM_EXTRAS: readonly Track[] = [
-  { part: ".tail", keys: [[0, {}], [6, { r: 12 }], [18, { r: -8 }]] },
-  { part: ".sprig", keys: [[0, {}], [6, { r: -8 }], [18, { r: 3 }]] },
-  { part: ".leaf", keys: [[0, {}], [6, { r: -8 }], [18, { r: 3 }]] },
-  { part: ".flick", every: 8, keys: [[0, {}], [4, { sx: 0.96, sy: 1.06 }]] },
-  { part: ".wv:nth-of-type(odd)", every: 12, keys: [[0, {}], [6, { sy: 0.5 }]] },
-  { part: ".wv:nth-of-type(even)", every: 12, keys: [[0, {}], [3, { sy: 1.25 }], [9, { sy: 0.6 }]] },
-  { part: ".spark", keys: [[0, {}], [12, { sx: 0.3, sy: 0.3, o: 0.2 }], [23, { o: 1 }]] },
+  { part: ".tail", keys: [[0, {}], [3, { r: 10 }], [9, { r: -7 }]] },
+  { part: ".sprig", keys: [[0, {}], [3, { r: -8 }], [9, { r: 3 }]] },
+  { part: ".leaf", keys: [[0, {}], [3, { r: -8 }], [9, { r: 3 }]] },
+  { part: ".lfL", keys: [[0, {}], [3, { r: 6 }], [8, { r: -12 }]] },
+  { part: ".lfR", keys: [[0, {}], [3, { r: -6 }], [8, { r: 12 }]] },
+  { part: ".flick", every: 4, keys: [[0, {}], [2, { sx: 0.95, sy: 1.07 }]] },
+  { part: ".wv:nth-of-type(odd)", every: 6, keys: [[0, {}], [3, { sy: 0.5 }]] },
+  { part: ".wv:nth-of-type(even)", every: 6, keys: [[0, {}], [2, { sy: 1.25 }], [4, { sy: 0.6 }]] },
+  { part: ".spark", keys: [[0, {}], [6, { sx: 0.3, sy: 0.3, o: 0.2 }], [11, { o: 1 }]] },
+  { part: ".bulb", ease: "even", keys: [[0, { o: 1 }], [6, { o: 1 }], [7, { o: 0.25 }], [9, { o: 0.25 }], [10, { o: 1 }]] },
+  { part: ".sheen", keys: [[0, {}], [3, { r: 32 }], [9, { r: -32 }]] },
+  { part: ".inner", keys: [[0, {}], [3, { r: 24 }], [9, { r: -24 }]] },
+  { part: ".corona", keys: [[0, {}], [6, { sx: 1.12, sy: 1.12 }]] },
+  // Eight rays alike: an eighth of a turn looks like none, so it goes round without a jump.
+  { part: ".rays", ease: "even", keys: [[0, {}], [11, { r: 41.25 }]] },
+  { part: ".needle", keys: [[0, {}], [3, { r: -14 }], [9, { r: 10 }]] },
+  ...[".lava", ".lavaf"].map((part): Track => ({ part, keys: [[0, { o: 1 }], [6, { o: 0.5 }]] })),
 ];
 
+/**
+ * Sparks that rise off a fire, fade, and start again from below, each at its own moment. They
+ * are told apart by how many came before, because they sit among other shapes of the drawing.
+ */
+const rising = (every: number): Track[] =>
+  [0.35, 0.65, 0.15].map((top, i): Track => {
+    const gone = Math.max(1, Math.round(top * every));
+    return {
+      part: Array.from({ length: i + 1 }, () => ".ember-s").join(" ~ "),
+      every,
+      ease: "even",
+      keys: [[0, { o: 1 }], [gone, { y: -44 * top - 8, sx: 0.8, sy: 0.8, o: 0 }], [gone + 1, { y: 44 * (1 - top) + 6, sx: 0.4, sy: 0.4, o: 0 }], [gone + 2, { y: 44 * (1 - top), sx: 0.5, sy: 0.5, o: 0.8 }]],
+    };
+  });
+
+/** A light that goes on and off. */
+const light = (every: number): Track => ({ part: ".bulb", every, ease: "even", keys: [[0, { o: 1 }], [every / 2 - 1, { o: 1 }], [every / 2, { o: 0.25 }], [every - 1, { o: 0.25 }]] });
+
 export const CLIPS: Record<MascotState, Clip> = {
-  // Sits, blinks, looks left, looks right, blinks. The body leans a little into each look.
+  // Breathes. The blinks and the looks to either side are poses, put in by `playlist`.
   idle: {
     frames: 24,
-    fps: 8,
+    fps: 5,
+    loop: LOOP,
+    stands: STANDS,
     tracks: [
-      { part: ".body", origin: FEET, keys: [[0, {}], [3, { sx: 1.015, sy: 0.985 }], [6, { r: -1.5, sy: 1.01 }], [10, { r: -1.5, sx: 1.02, sy: 0.98 }], [13, { r: 1.5, sy: 1.01 }], [18, { r: 1.5, sx: 1.02, sy: 0.98 }], [21, { sx: 1.02, sy: 0.975 }]] },
-      { part: ".eyes", ease: "even", keys: [[0, {}], [2, {}], [3, { sy: 0.1 }], [4, {}], [5, {}], [6, { x: -4 }], [11, { x: -4 }], [12, { x: 0 }], [13, { x: 4 }], [18, { x: 4 }], [19, {}], [20, {}], [21, { sy: 0.1 }], [22, {}]] },
-      { part: ".armL", origin: TOP_RIGHT, keys: [[0, {}], [6, { r: 7 }], [13, { r: -3 }], [18, { r: 4 }]] },
-      { part: ".armR", origin: TOP_LEFT, keys: [[0, {}], [6, { r: 3 }], [13, { r: -7 }], [18, { r: -4 }]] },
-      { part: ".top", keys: [[0, {}], [7, { r: -3, x: -1.5 }], [16, { r: 3, x: 1.5 }]] },
-      { part: ".ring", keys: [[0, {}], [6, { r: -20 }], [11, { r: -20 }], [15, { r: 20 }], [19, { r: 20 }]] },
-      { part: ".tl.t3", every: 24, keys: [[0, {}], [8, {}], [10, { y: -7 }], [12, {}]] },
-      { part: ".earR", keys: [[0, {}], [14, {}], [15, { r: 10 }], [16, { r: -4 }], [17, {}]] },
+      { part: ".body", origin: FEET, all: true, keys: [[0, {}], [6, { sx: 1.02, sy: 0.97 }], [12, {}], [13, {}], [14, { sx: 1.02, sy: 0.97 }], [15, { sx: 1.02, sy: 0.97 }], [16, { r: -1.5, sy: 0.985 }], [17, { r: -3 }], [18, { r: -3, sx: 1.01, sy: 0.985 }], [19, { r: -3 }], [20, { r: 1.5, sy: 0.985 }], [21, { r: 3 }], [22, { r: 3, sx: 1.01, sy: 0.985 }], [23, { r: 3 }]] },
+      { part: ".eyes", ease: "even", all: true, keys: [[0, {}], [11, {}], [12, { sy: 0.5 }], [13, { sy: 0.1 }], [14, { sy: 0.5 }], [15, { sy: 0.1 }], [16, { x: -5, sy: 0.7 }], [17, { x: -9 }], [18, { x: -9 }], [19, { x: -9, sy: 0.1 }], [20, { x: 5, sy: 0.7 }], [21, { x: 9 }], [22, { x: 9 }], [23, { x: 9, sy: 0.1 }]] },
+      { part: ".armL", origin: TOP_RIGHT, keys: [[0, {}], [6, { r: 8 }]] },
+      { part: ".armR", origin: TOP_LEFT, keys: [[0, {}], [6, { r: -8 }]] },
+      { part: ".top", all: true, keys: [[0, {}], [3, { r: -2, x: -1 }], [9, { r: 2, x: 1 }], [12, {}], [13, {}], [14, {}], [15, {}], [16, { r: -2, x: -1 }], [17, { r: -4, x: -2 }], [19, { r: -4, x: -2 }], [20, { r: 2, x: 1 }], [21, { r: 4, x: 2 }], [23, { r: 4, x: 2 }]] },
+      { part: ".ring", all: true, keys: [[0, {}], [3, { r: -8 }], [9, { r: 8 }], [12, {}], [15, {}], [16, { r: -14 }], [17, { r: -26 }], [19, { r: -26 }], [20, { r: 14 }], [21, { r: 26 }], [23, { r: 26 }]] },
+      { part: ".pupil", ease: "even", all: true, keys: [[0, {}], [16, {}], [17, { sx: 1.7 }], [19, { sx: 1.7 }], [20, {}], [21, { sx: 1.7 }], [23, { sx: 1.7 }]] },
+      { part: ".tl.t3", keys: [[0, {}], [8, {}], [10, { y: -6 }]] },
+      // The ear flicks along with one of the two blinks.
+      { part: ".earR", ease: "even", all: true, keys: [[0, {}], [13, {}], [14, { r: 12 }], [15, { r: -5 }], [16, {}]] },
       ...CALM_EXTRAS,
+      ...rising(LOOP),
     ],
   },
   // Two sways to the clip, a bounce on every beat (six frames), and a note for each sway.
@@ -105,6 +158,10 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".wv:nth-of-type(odd)", every: 6, keys: [[0, { sy: 0.4 }], [3, { sy: 1.4 }]] },
       { part: ".wv:nth-of-type(even)", every: 6, keys: [[0, { sy: 1.4 }], [3, { sy: 0.4 }]] },
       { part: ".rays", ease: "even", keys: [[0, {}], [23, { r: 43.1 }]] },
+      ...rising(12),
+      light(6),
+      { part: ".inner", every: 12, keys: [[0, { r: -30 }], [6, { r: 30 }]] },
+      { part: ".corona", every: 6, keys: [[0, {}], [3, { sx: 1.14, sy: 1.14 }]] },
     ],
   },
   // The arms tap in turn, the three dots hop one after another, and the eyes follow the words.
@@ -126,6 +183,13 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".wv:nth-of-type(even)", every: 8, keys: [[0, { sy: 1.15 }], [4, { sy: 0.6 }]] },
       { part: ".tl.t0", every: 8, keys: [[0, {}], [2, { y: -4 }], [4, {}]] },
       { part: ".tl.t1", every: 8, late: 2, keys: [[0, {}], [2, { y: -4 }], [4, {}]] },
+      ...rising(16),
+      light(4),
+      { part: ".sheen", keys: [[0, { r: -32 }], [8, { r: 32 }]] },
+      { part: ".inner", keys: [[0, { r: -24 }], [8, { r: 24 }]] },
+      { part: ".lfL", every: 8, keys: [[0, { r: 4 }], [4, { r: -8 }]] },
+      { part: ".lfR", every: 8, keys: [[0, { r: -4 }], [4, { r: 8 }]] },
+      { part: ".rays", ease: "even", keys: [[0, {}], [15, { r: 42.2 }]] },
     ],
   },
   // Two jumps, flat on landing and long in the air, arms waving, confetti all the while.
@@ -146,6 +210,13 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".wv:nth-of-type(even)", every: 6, keys: [[0, { sy: 1.4 }], [3, { sy: 0.4 }]] },
       { part: ".rays", ease: "even", keys: [[0, {}], [23, { r: 43.1 }]] },
       { part: ".ring", every: 12, keys: [[0, { r: -24 }], [6, { r: 24 }]] },
+      ...rising(12),
+      light(6),
+      { part: ".sheen", every: 12, keys: [[0, { r: -40 }], [6, { r: 40 }]] },
+      { part: ".inner", every: 12, keys: [[0, { r: -30 }], [6, { r: 30 }]] },
+      // Held up, as they are drawn for a cheer.
+      { part: ".lfL", every: 6, keys: [[0, { r: 38 }], [3, { r: 18 }]] },
+      { part: ".lfR", every: 6, keys: [[0, { r: -38 }], [3, { r: -18 }]] },
     ],
   },
   // Shivers, with drops running down one after another and steam going up.
@@ -162,6 +233,8 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".wv:nth-of-type(odd)", every: 2, ease: "even", keys: [[0, { sy: 0.5 }], [1, { sy: 1.4 }]] },
       { part: ".wv:nth-of-type(even)", every: 2, ease: "even", keys: [[0, { sy: 1.4 }], [1, { sy: 0.5 }]] },
       { part: ".rays", ease: "even", keys: [[0, {}], [15, { r: 42.2 }]] },
+      ...rising(8),
+      light(4),
     ],
   },
   // One slow breath, with three "z"s drifting up one after another.
@@ -179,6 +252,109 @@ export const CLIPS: Record<MascotState, Clip> = {
     ],
   },
 };
+
+/**
+ * The nervous face for a hold on Sleep or Shut down: the hot clip without its heat. The drawing's
+ * brows are turned over by `.cn-worried` in mascots.css. A small tremble and darting eyes.
+ */
+const WORRIED: Clip = {
+  ...CLIPS.hot,
+  tracks: [
+    ...CLIPS.hot.tracks.filter(({ part }) => !/^\.(body|eyes)$|heat/.test(part)),
+    { part: ".body", every: 4, keys: [[0, { x: -1 }], [2, { x: 1 }]] },
+    { part: ".eyes", ease: "even", keys: [[0, { x: -4 }], [6, { x: -4 }], [7, { x: 4 }], [13, { x: 4 }], [14, { sy: 0.1 }]] },
+  ],
+};
+
+/** A different way to show a state. `worried` is `hot` as nerves and not as heat. */
+export type Variant = "worried";
+export const clipOf = (state: MascotState, variant?: Variant): Clip => (variant === "worried" && state === "hot" ? WORRIED : CLIPS[state]);
+
+/* ---------- The order the frames are shown in ---------- */
+
+/** One frame on show, and for how long. */
+export interface Step {
+  frame: number;
+  ms: number;
+}
+
+const between = (random: () => number, low: number, high: number) => low + random() * (high - low);
+
+/**
+ * The idle buddy's life, for ever: it breathes for 3 to 7 seconds, blinks (sometimes twice) or
+ * looks to one side for a second or two, and breathes again. No two breaths take the same time,
+ * so nothing comes round on a beat. It only leaves the loop at frames that have a pose to match.
+ */
+function* idleSteps(random: () => number): Generator<Step> {
+  let at = 0;
+  for (;;) {
+    // Settles on what comes next first: a look starts from the top of a breath only.
+    const looks = random() < 0.4;
+    // It rests on until such a frame, so a little under the 7 seconds.
+    const rest = between(random, 3000, looks ? 4100 : 5500);
+    let rested = 0;
+    let pace = between(random, 170, 240);
+    do {
+      yield { frame: at, ms: pace };
+      rested += pace;
+      at = (at + 1) % LOOP;
+      if (at === 0) pace = between(random, 170, 240);
+    } while (rested < rest || !(at === 0 || (at === 6 && !looks)));
+    if (looks) {
+      const { turn, hold, shut } = random() < 0.5 ? IDLE.left : IDLE.right;
+      yield { frame: turn, ms: 70 };
+      const until = between(random, 1000, 2000);
+      const blinks = random() < 0.6 ? between(random, 300, until - 300) : Infinity;
+      let blinked = false;
+      for (let held = 0, i = 0; held < until; i++) {
+        if (!blinked && held >= blinks) {
+          blinked = true;
+          yield { frame: shut, ms: 110 };
+          held += 110;
+        }
+        const ms = Math.min(between(random, 260, 420), Math.max(60, until - held));
+        yield { frame: hold[i % 2]!, ms };
+        held += ms;
+      }
+      yield { frame: turn, ms: 70 };
+    } else {
+      const [half, shut] = IDLE.blink[at === 6 ? 6 : 0];
+      const times = random() < 0.2 ? 2 : 1;
+      for (let i = 0; i < times; i++) {
+        if (i > 0) yield { frame: at, ms: 130 };
+        yield { frame: half, ms: 50 };
+        yield { frame: shut, ms: 90 };
+        yield { frame: half, ms: 60 };
+      }
+    }
+  }
+}
+
+/** Sleep: the same slow breath, but each one takes its own time. */
+function* napSteps(random: () => number): Generator<Step> {
+  for (;;) {
+    const ms = between(random, 150, 230);
+    for (let frame = 0; frame < CLIPS.nap.frames; frame++) yield { frame, ms };
+  }
+}
+
+/** What a state's frames are played in, or null for a clip that just goes round and round. */
+export const playlist = (state: MascotState, random: () => number): Generator<Step> | null =>
+  state === "idle" ? idleSteps(random) : state === "nap" ? napSteps(random) : null;
+
+/** The next steps of a playlist, at least `ms` long together. */
+export function nextSteps(list: Generator<Step>, ms: number): Step[] {
+  const steps: Step[] = [];
+  for (let total = 0; total < ms; ) {
+    const { value, done } = list.next();
+    if (done) break;
+    steps.push(value);
+    total += value.ms;
+  }
+  return steps;
+}
+
+/* ---------- Posing and drawing the frames ---------- */
 
 const REST = { x: 0, y: 0, r: 0, sx: 1, sy: 1, o: 1 };
 
@@ -198,6 +374,12 @@ export function moveAt(track: Track, frame: number, frames: number): Required<Mo
     return a + ((to[1][name] ?? REST[name]) - a) * share;
   };
   return { x: blend("x"), y: blend("y"), r: blend("r"), sx: blend("sx"), sy: blend("sy"), o: blend("o") };
+}
+
+/** Where a track's part is at a frame of a clip, whose poses outside the loop follow the loop's. */
+export function poseAt(clip: Clip, track: Track, frame: number): Required<Move> {
+  if (clip.loop === undefined || track.all) return moveAt(track, frame, clip.frames);
+  return moveAt(track, frame < clip.loop ? frame : (clip.stands?.[frame - clip.loop] ?? 0), clip.loop);
 }
 
 const short = (value: number) => String(Math.round(value * 1000) / 1000 || 0);
@@ -221,7 +403,7 @@ export function poseCss(clip: Clip): string {
     .map((track) => {
       const alike = new Map<string, string[]>();
       for (let frame = 0; frame < clip.frames; frame++) {
-        const css = moveCss(moveAt(track, frame, clip.frames), track);
+        const css = moveCss(poseAt(clip, track, frame), track);
         if (css) alike.set(css, [...(alike.get(css) ?? []), `.f${frame} ${track.part}`]);
       }
       return [...alike].map(([css, where]) => `${where.join(",")}{${css}}`).join("\n");

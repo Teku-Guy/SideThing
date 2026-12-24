@@ -10,13 +10,15 @@
   --st-line: #303030;
   --st-chip: rgb(255 255 255 / 0.08);
   --st-sub: #a7a7a7;
-  --st-faint: #6f6f6f;
+  --st-faint: #8a8a8a;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-ok: #1ed760;
   --st-rad: 18px;
   --st-font: "Figtree Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --st-wash: none;
+  /* The timer frame round the edge: not the accent, which the bars and the tab mark have. */
+  --st-frame: rgb(255 255 255 / 0.55);
   /* The outline of a quiet pill, and the hairline under a row. */
   --st-control: #4d4d4d;
   --st-rule: #1c1c1c;
@@ -33,13 +35,12 @@
     linear-gradient(#ff6f3c, #ffa85c 58%, #ffd9a0);
   --st-art-shadow: 0 20px 60px rgb(255 110 50 / 0.22);
   /* Deck: the eight tile gradients, in tile order, each fading into the screen background.
-     They mix in rgb(var(--st-bk)) — the look's own value, worked out on this very element —
-     so the fade turns pale with the white background in light mode, as the slice has it. */
+     Light mode has its own set below: fading into white would lose the white words. */
   --st-tile-1: linear-gradient(160deg, #dc148c, color-mix(in srgb, #dc148c 62%, rgb(var(--st-bk))));
   --st-tile-2: linear-gradient(160deg, #e8115b, color-mix(in srgb, #e8115b 62%, rgb(var(--st-bk))));
   --st-tile-3: linear-gradient(160deg, #148a08, color-mix(in srgb, #148a08 62%, rgb(var(--st-bk))));
   --st-tile-4: linear-gradient(160deg, #5038a0, color-mix(in srgb, #5038a0 62%, rgb(var(--st-bk))));
-  --st-tile-5: linear-gradient(160deg, #e1761c, color-mix(in srgb, #e1761c 62%, rgb(var(--st-bk))));
+  --st-tile-5: linear-gradient(160deg, #c8640f, color-mix(in srgb, #c8640f 62%, rgb(var(--st-bk))));
   --st-tile-6: linear-gradient(160deg, #477d95, color-mix(in srgb, #477d95 62%, rgb(var(--st-bk))));
   --st-tile-7: linear-gradient(160deg, #1e3264, color-mix(in srgb, #1e3264 62%, rgb(var(--st-bk))));
   --st-tile-8: linear-gradient(160deg, #8c1932, color-mix(in srgb, #8c1932 62%, rgb(var(--st-bk))));
@@ -53,26 +54,37 @@
   --st-fg: 22 22 26;
   --st-bk: 255 255 255;
   --st-shade: 255 255 255;
-  --st-acc: #12a150;
+  --st-acc: #0b7a3b;
   --st-ink: #fff;
   --st-surf: #fff;
   --st-line: #d8d8d8;
   --st-chip: rgb(0 0 0 / 0.06);
   --st-sub: #5a5a5a;
-  --st-faint: #8c8c8c;
-  --st-warn: #c9780c;
+  --st-faint: #6b6b6b;
+  --st-warn: #a85f00;
   --st-bad: #d63a3a;
-  --st-ok: #12a150;
+  --st-ok: #0b7a3b;
   --st-control: #b0b0b0;
   --st-rule: #e8e8e8;
   --st-track: #e2e2e2;
   --st-off: #b8b8b8;
+  --st-frame: rgb(0 0 0 / 0.5);
+  /* Deck: the same colours, fading a little towards black, so white reads on all of a tile. */
+  --st-tile-1: linear-gradient(160deg, #dc148c, color-mix(in srgb, #dc148c 80%, #000));
+  --st-tile-2: linear-gradient(160deg, #e8115b, color-mix(in srgb, #e8115b 80%, #000));
+  --st-tile-3: linear-gradient(160deg, #148a08, color-mix(in srgb, #148a08 80%, #000));
+  --st-tile-4: linear-gradient(160deg, #5038a0, color-mix(in srgb, #5038a0 80%, #000));
+  --st-tile-5: linear-gradient(160deg, #b85a0c, color-mix(in srgb, #b85a0c 80%, #000));
+  --st-tile-6: linear-gradient(160deg, #477d95, color-mix(in srgb, #477d95 80%, #000));
+  --st-tile-7: linear-gradient(160deg, #1e3264, color-mix(in srgb, #1e3264 80%, #000));
+  --st-tile-8: linear-gradient(160deg, #8c1932, color-mix(in srgb, #8c1932 80%, #000));
 }
 
-/* A warm glow behind the top right of Now playing. */
-[data-look="car-mode"][data-screen="now"] {
+/* A warm glow behind the cover. Only while the screen draws one: not with the PC off, and not
+   when nothing plays. */
+[data-look="car-mode"][data-screen="now"]:has([data-car-now]) {
   --st-wash: radial-gradient(circle 280px at 640px 240px, rgb(255 122 60 / 0.42), transparent);
 }
-[data-look="car-mode"][data-mode="light"][data-screen="now"] {
+[data-look="car-mode"][data-mode="light"][data-screen="now"]:has([data-car-now]) {
   --st-wash: radial-gradient(circle 280px at 640px 240px, rgb(255 150 90 / 0.5), transparent);
 }

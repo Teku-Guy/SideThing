@@ -18,3 +18,20 @@ export function moodOf(data: Pick<SampleData, "media" | "pomodoro" | "stats"> & 
   if (data.media.playing) return "music";
   return data.pomodoro.running ? "idle" : "nap";
 }
+
+/** Left alone this long, a buddy with nothing louder going on falls asleep. */
+export const AWAKE_MS = 4 * 60_000;
+/** Asleep this long, it stirs: awake for a little, and off again. */
+export const STIR_EVERY_MS = 4 * 60_000;
+export const STIR_MS = 20_000;
+
+/**
+ * Whether a calm buddy is awake, asleep, or stirring in between. A louder mood is always awake.
+ * `msSinceLastStir` counts from when the last stir began, and is Infinity when it has not
+ * stirred since the last touch or turn.
+ */
+export function restlessness(state: MascotState, msSinceInput: number, msSinceLastStir: number): "awake" | "nap" | "stir" {
+  if ((state !== "idle" && state !== "nap") || msSinceInput < AWAKE_MS) return "awake";
+  if (msSinceLastStir < STIR_MS) return "stir";
+  return Math.min(msSinceLastStir, msSinceInput - AWAKE_MS) >= STIR_EVERY_MS ? "stir" : "nap";
+}

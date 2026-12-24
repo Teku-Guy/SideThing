@@ -2,7 +2,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ANTICS, canAntic, GAP_MAX_MS, GAP_MIN_MS, nextAntic, nextGapMs } from "./antics";
-import { MASCOT_STATES } from "./engine";
+import { drawMascot, MASCOT_STATES, type MascotState } from "./engine";
+import { FAMILIES, type MascotId } from "./families";
+import { MASCOTS } from "./registry";
 
 const css: string = readFileSync(new URL("./antics.css", import.meta.url), "utf8");
 
@@ -16,24 +18,31 @@ function seeded(seed: number): () => number {
   };
 }
 
-function draw(times: number, state: "idle" | "nap"): string[] {
+function draw(times: number, state: MascotState, kind?: MascotId): string[] {
   const random = seeded(7);
   const names: string[] = [];
-  for (let i = 0; i < times; i++) names.push(nextAntic(names.at(-1) ?? null, random, state).name);
+  for (let i = 0; i < times; i++) names.push(nextAntic(names.at(-1) ?? null, random, state, kind).name);
   return names;
 }
 
 describe("nextAntic", () => {
-  it("never plays the same antic twice in a row, and gets round to them all", () => {
-    const names = draw(2000, "idle");
-    expect(names.some((name, i) => name === names[i - 1])).toBe(false);
-    expect(new Set(names)).toEqual(new Set(ANTICS.map((antic) => antic.name)));
+  const namesFor = (state: MascotState) => ANTICS.filter((antic) => antic.state === state).map((antic) => antic.name);
+
+  it.each(["idle", "nap", "music"] as const)("%s: never the same antic twice in a row, and gets round to all of its own", (state) => {
+    const names = draw(2000, state);
+    expect(names.some((name, i) => name === names[i - 1]) && namesFor(state).length > 1).toBe(false);
+    expect(new Set(names)).toEqual(new Set(namesFor(state)));
   });
 
-  it("keeps a nap to the two gentle ones", () => {
-    const names = draw(200, "nap");
-    expect(names.some((name, i) => name === names[i - 1])).toBe(false);
-    expect(new Set(names)).toEqual(new Set(["nod", "dip"]));
+  it("never mirrors a mascot with writing on it", () => {
+    const written = FAMILIES.flat().filter((id) => drawMascot(MASCOTS[id], id, "idle", 76, "s").includes("<text"));
+    expect(written).toEqual(["wave", "dial"]);
+    for (const id of [...written, "waveB", "dialB"] as MascotId[]) {
+      expect(draw(300, "idle", id)).not.toContain("spin");
+      // Its one other dance plays every time.
+      expect(new Set(draw(50, "music", id))).toEqual(new Set(["big-bounce"]));
+    }
+    expect(draw(300, "idle", "mochi")).toContain("spin");
   });
 });
 
@@ -51,8 +60,8 @@ describe("nextGapMs", () => {
 });
 
 describe("canAntic", () => {
-  it("is for the calm states only", () => {
-    expect(MASCOT_STATES.filter(canAntic).sort()).toEqual(["idle", "nap"]);
+  it("is for the calm states and music only", () => {
+    expect(MASCOT_STATES.filter(canAntic).sort()).toEqual(["idle", "music", "nap"]);
   });
 });
 
@@ -68,9 +77,9 @@ describe("antics.css", () => {
     expect(timed).toEqual(ANTICS.map(({ name, ms }) => ({ rule: name, keyframes: name, ms })));
   });
 
-  it("moves only transform and opacity", () => {
+  it("moves only transform", () => {
     const bodies = css.split("\n").filter((line) => line.startsWith("@keyframes"));
     const moved = bodies.flatMap((line) => [...line.matchAll(/([\w-]+):/g)].map((match) => match[1]));
-    expect(new Set(moved)).toEqual(new Set(["transform", "opacity"]));
+    expect(new Set(moved)).toEqual(new Set(["transform"]));
   });
 });

@@ -51,7 +51,7 @@ describe("the stand-in state", () => {
     expect(ended.pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[1]!.minutes * 60);
     // The same tick also ended the track: neither change may drop the other.
     expect(ended.media.title).toBe(TRACKS[1].title);
-    // The stand-in cannot know when the new block ends, so it must not keep the old time.
+    // The new block has not started, so it must not keep the old end time.
     expect(ended.pomodoro.endsAt).toBe("");
     const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
     expect(last.pomodoro.current).toBe(2);
@@ -69,21 +69,57 @@ describe("the stand-in state", () => {
 
   it("marks the tile that ran and puts it first in recent, without repeats", () => {
     const after = reduce(SAMPLE, { type: "runTile", id: "terminal" });
-    expect(after.deck.tiles.filter((tile) => tile.result).map((tile) => tile.id)).toEqual(["terminal"]);
+    expect(after.deck.tiles.filter((tile) => tile.status === "running").map((tile) => tile.id)).toEqual(["terminal"]);
     expect(after.deck.recent).toEqual(["Terminal", "Record", "Mute Discord", "Screenshot"]);
     expect(reduce(SAMPLE, { type: "runTile", id: "nope" })).toBe(SAMPLE);
     // Sleep and Shut down need a full hold: a plain run changes nothing.
     expect(reduce(SAMPLE, { type: "runTile", id: "shutdown" })).toBe(SAMPLE);
     // After a full hold it does run, and a tile that needs no hold is not run by one.
     const held = reduce(SAMPLE, { type: "runHeldTile", id: "shutdown" });
-    expect(held.deck.tiles.find((tile) => tile.id === "shutdown")?.result).toBe("Done");
+    expect(held.deck.tiles.find((tile) => tile.id === "shutdown")?.status).toBe("running");
     expect(reduce(SAMPLE, { type: "runHeldTile", id: "terminal" })).toBe(SAMPLE);
   });
 
-  it("only shows deck pages that exist", () => {
-    expect(reduce(SAMPLE, { type: "showDeckPage", index: 2 }).deck.page).toBe(2);
-    expect(reduce(SAMPLE, { type: "showDeckPage", index: 9 })).toBe(SAMPLE);
-    expect(reduce(SAMPLE, { type: "showDeckPage", index: -1 })).toBe(SAMPLE);
+  it("shows the tiles of the page that is open, and only pages that exist", () => {
+    const show = (index: number, data = SAMPLE) => reduce(data, { type: "showDeckPage", index });
+    for (const [asked, page] of [[1, 1], [2, 2], [9, 2]] as const) {
+      expect(show(asked).deck.page).toBe(page);
+      expect(show(asked).deck.tiles).toBe(SAMPLE.deck.pages[page]!.tiles);
+    }
+    for (const same of [0, -1, NaN]) expect(show(same)).toBe(SAMPLE);
+    expect(show(0, show(2)).deck).toEqual(SAMPLE.deck);
+    const none = { ...SAMPLE, deck: { ...SAMPLE.deck, pages: [], tiles: [] } };
+    expect(show(1, none)).toBe(none);
+  });
+
+  it("runs a tile only on the open page, and keeps its state there", () => {
+    const models = reduce(SAMPLE, { type: "showDeckPage", index: 1 });
+    expect(reduce(models, { type: "runTile", id: "terminal" })).toBe(models);
+    const ran = reduce(models, { type: "runTile", id: "model-load" });
+    const back = reduce(reduce(ran, { type: "showDeckPage", index: 0 }), { type: "showDeckPage", index: 1 });
+    expect(back.deck.tiles[0]).toMatchObject({ id: "model-load", status: "running" });
+  });
+
+  it("plays a live stream on and on, and cannot jump in it", () => {
+    for (const durationSec of [0, -1, NaN]) {
+      const live = { ...SAMPLE, media: { ...SAMPLE.media, durationSec } };
+      expect(reduce(live, { type: "tick", seconds: 9999 }).media).toMatchObject({ title: "Night Drive", positionSec: 108 + 9999 });
+      expect(reduce(live, { type: "seekBy", seconds: 10 })).toBe(live);
+      expect(reduce(live, { type: "nextTrack" }).media.title).toBe(TRACKS[1].title);
+      expect(reduce(live, { type: "previousTrack" }).media.title).toBe(TRACKS[2].title);
+    }
+  });
+
+  it("says when a block ends as it starts, and takes it back when it stops", () => {
+    const now = new Date(2026, 11, 23, 23, 50).getTime();
+    const paused = reduce(SAMPLE, { type: "togglePomodoro", now });
+    expect(paused.pomodoro.endsAt).toBe("");
+    expect(reduce(paused, { type: "togglePomodoro", now }).pomodoro.endsAt).toBe("12:27 AM");
+    expect(reduce(paused, { type: "togglePomodoro" }).pomodoro.endsAt).toBe("");
+    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
+    expect(reduce(ended, { type: "skipBlock", now }).pomodoro).toMatchObject({ running: true, endsAt: "12:40 AM" });
+    expect(reduce(SAMPLE, { type: "skipBlock", now }).pomodoro.endsAt).toBe("");
+    for (const type of ["resetBlock", "stopTimer"] as const) expect(reduce(SAMPLE, { type }).pomodoro.endsAt).toBe("");
   });
 
   it("never changes the data it was given", () => {
@@ -104,5 +140,48 @@ describe("the stand-in state", () => {
     const skipped = reduce(ended, { type: "skipBlock" });
     expect(skipped.pomodoro).toMatchObject({ current: 2, running: true });
     expect(skipped.pomodoro.finished).toBeUndefined();
+  });
+});
+
+describe("setting and stopping the timer", () => {
+  const ready = reduce(SAMPLE, { type: "resetBlock" });
+  const adjust = (data: typeof SAMPLE, deltaMin: number) => reduce(data, { type: "adjustBlockMinutes", deltaMin });
+
+  it("reset stops at the full length, and skip leaves the next block ready", () => {
+    expect(ready.pomodoro).toMatchObject({ current: 0, running: false, leftSec: 3000, endsAt: "" });
+    expect(reduce(SAMPLE, { type: "skipBlock" }).pomodoro).toMatchObject({ current: 1, running: false, leftSec: 600 });
+  });
+
+  it("changes the current block only, and counts down from the new length", () => {
+    const longer = adjust(ready, 15);
+    expect(longer.pomodoro.blocks.map((block) => block.minutes)).toEqual([65, 10, 50]);
+    expect(longer.pomodoro.leftSec).toBe(65 * 60);
+    expect(adjust(longer, -20).pomodoro.leftSec).toBe(45 * 60);
+    const running = reduce(reduce(longer, { type: "togglePomodoro" }), { type: "tick", seconds: 10 });
+    expect(running.pomodoro).toMatchObject({ running: true, leftSec: 65 * 60 - 10 });
+    expect(reduce(running, { type: "resetBlock" }).pomodoro.leftSec).toBe(65 * 60);
+  });
+
+  it("stays from 5 to 180 minutes", () => {
+    expect(adjust(ready, 999).pomodoro.leftSec).toBe(180 * 60);
+    expect(adjust(ready, -999).pomodoro.leftSec).toBe(5 * 60);
+    expect(adjust(ready, NaN)).toBe(ready);
+  });
+
+  it("does nothing while running, part way through, after a block ended, or with no blocks", () => {
+    const paused = reduce(SAMPLE, { type: "togglePomodoro" });
+    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
+    const empty = { ...ready, pomodoro: { ...ready.pomodoro, blocks: [] } };
+    for (const data of [SAMPLE, paused, ended, empty]) expect(adjust(data, 5)).toBe(data);
+    expect(reduce(empty, { type: "stopTimer" })).toBe(empty);
+  });
+
+  it("stop makes the current block ready, or the first one when a block had just ended", () => {
+    const paused = reduce(SAMPLE, { type: "togglePomodoro" });
+    for (const data of [SAMPLE, paused]) expect(reduce(data, { type: "stopTimer" }).pomodoro).toEqual(ready.pomodoro);
+    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
+    const stopped = reduce(ended, { type: "stopTimer" }).pomodoro;
+    expect(stopped).toMatchObject({ current: 0, running: false, leftSec: 3000 });
+    expect(stopped.finished).toBeUndefined();
   });
 });

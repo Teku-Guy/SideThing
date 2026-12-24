@@ -1,7 +1,7 @@
 /*
  * Antics: small things the buddy does now and then when it is calm (see antics.ts, whose
- * durations must match these). Each moves the whole picture as one piece, transform and
- * opacity only, and starts and ends at rest, so it can cut in and out of the slow idle
+ * durations must match these). Each moves the whole picture as one piece, by its transform
+ * only, and starts and ends at rest, so it can cut in and out of the slow idle
  * movement. Never animate a part inside the drawing here: on the Car Thing that costs 30 to
  * 70 MB, and moving the whole picture costs none.
  */
@@ -12,20 +12,36 @@
 @keyframes cn-antic-squash { 0%, 100% { transform: scale(1, 1); } 35% { transform: scale(1.1, 0.84); } 60% { transform: scale(0.96, 1.05); } 80% { transform: scale(1.02, 0.98); } }
 @keyframes cn-antic-hop-twice { 0%, 48%, 100% { transform: translateY(0) scale(1, 1); } 8%, 56% { transform: translateY(0) scale(1.05, 0.93); } 26% { transform: translateY(-14%) scale(0.98, 1.03); } 74% { transform: translateY(-9%) scale(0.98, 1.03); } 92% { transform: translateY(0) scale(1.03, 0.97); } }
 @keyframes cn-antic-look-around { 0%, 100% { transform: translateX(0) rotate(0deg); } 15%, 38% { transform: translateX(-3%) rotate(-7deg); } 58%, 82% { transform: translateX(3%) rotate(7deg); } }
-/* Out to the left and back, with a waddle. */
-@keyframes cn-antic-walk { 0%, 100% { transform: translateX(0) rotate(0deg); } 10% { transform: translateX(-3%) rotate(-4deg); } 20% { transform: translateX(-6%) rotate(4deg); } 30% { transform: translateX(-9%) rotate(-4deg); } 40%, 58% { transform: translateX(-12%) rotate(0deg); } 68% { transform: translateX(-9%) rotate(4deg); } 78% { transform: translateX(-6%) rotate(-4deg); } 88% { transform: translateX(-3%) rotate(4deg); } }
-@keyframes cn-antic-nod { 0%, 50%, 100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(1.5%) rotate(3deg); } 75% { transform: translateY(1%) rotate(2deg); } }
-@keyframes cn-antic-dip { 0%, 100% { transform: scale(1, 1); opacity: 1; } 45%, 55% { transform: scale(1.02, 0.95); opacity: 0.75; } }
+/* Out to one side and back, with a waddle. --cn-way is the side: -1 for left, 1 for right. */
+@keyframes cn-antic-walk { 0%, 100% { transform: translateX(0) rotate(0deg); } 8% { transform: translateX(calc(var(--cn-way, -1) * 9%)) rotate(-5deg); } 16% { transform: translateX(calc(var(--cn-way, -1) * 18%)) rotate(5deg); } 24% { transform: translateX(calc(var(--cn-way, -1) * 27%)) rotate(-5deg); } 32% { transform: translateX(calc(var(--cn-way, -1) * 36%)) rotate(5deg); } 40%, 58% { transform: translateX(calc(var(--cn-way, -1) * 45%)) rotate(0deg); } 66% { transform: translateX(calc(var(--cn-way, -1) * 36%)) rotate(-5deg); } 74% { transform: translateX(calc(var(--cn-way, -1) * 27%)) rotate(5deg); } 82% { transform: translateX(calc(var(--cn-way, -1) * 18%)) rotate(-5deg); } 90% { transform: translateX(calc(var(--cn-way, -1) * 9%)) rotate(5deg); } }
+/* In its sleep: the head drops and comes back, a deep breath, a turn onto the other side, a snore, a twitch. */
+@keyframes cn-antic-nod { 0%, 50%, 100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(4%) rotate(8deg); } 75% { transform: translateY(3%) rotate(6deg); } }
+@keyframes cn-antic-dip { 0%, 100% { transform: scale(1, 1); } 45%, 55% { transform: scale(1.06, 0.89); } }
+@keyframes cn-antic-roll-over { 0%, 100% { transform: rotate(0deg) scale(1, 1); } 10% { transform: rotate(3deg) scale(1.03, 0.95); } 28% { transform: rotate(-15deg) scale(1, 1); } 36%, 78% { transform: rotate(-12deg) scale(1.03, 0.96); } 92% { transform: rotate(2deg) scale(1.02, 0.97); } }
+@keyframes cn-antic-snore-puff { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.1, 1.09); } 58% { transform: scale(1.1, 1.09); } 70% { transform: scale(0.97, 0.95); } 85% { transform: scale(1.01, 1.01); } }
+@keyframes cn-antic-twitch { 0%, 60%, 100% { transform: rotate(0deg) translateX(0); } 15% { transform: rotate(-5deg) translateX(-2%); } 30% { transform: rotate(4deg) translateX(2%); } 45% { transform: rotate(-3deg) translateX(-1%); } }
+/* To music. */
+@keyframes cn-antic-big-bounce { 0%, 50%, 100% { transform: translateY(0) scale(1, 1); } 8%, 58% { transform: translateY(0) scale(1.1, 0.86); } 28% { transform: translateY(-24%) scale(0.95, 1.07) rotate(-8deg); } 78% { transform: translateY(-24%) scale(0.95, 1.07) rotate(8deg); } 95% { transform: translateY(0) scale(1.06, 0.92); } }
+@keyframes cn-antic-twirl { 0%, 100% { transform: translateY(0) scaleX(1); } 25% { transform: translateY(-8%) scaleX(-1); } 50% { transform: translateY(-12%) scaleX(1); } 75% { transform: translateY(-8%) scaleX(-1); } }
 
+/*
+ * A touch comes before all of this. While it hops, or changes its pose, the wrapper has no
+ * data-antic at all (Mascot.tsx), so the two never compete for the one animation.
+ */
 @media (prefers-reduced-motion: no-preference) {
   [data-fx]:not([data-frozen]) [data-mascot][data-antic]:not([data-still]) { transform-origin: 50% 90%; }
-  [data-fx]:not([data-frozen]) [data-mascot][data-antic="spin"]:not([data-still]) { animation: cn-antic-spin 1.2s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="wiggle"]:not([data-still]) { animation: cn-antic-wiggle 0.9s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="spin"]:not([data-still]) { animation: cn-antic-spin 1.2s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="stretch-up"]:not([data-still]) { animation: cn-antic-stretch-up 1.6s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="squash"]:not([data-still]) { animation: cn-antic-squash 1s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="hop-twice"]:not([data-still]) { animation: cn-antic-hop-twice 1.2s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="look-around"]:not([data-still]) { animation: cn-antic-look-around 3s ease-in-out 1 !important; }
-  [data-fx]:not([data-frozen]) [data-mascot][data-antic="walk"]:not([data-still]) { animation: cn-antic-walk 3.6s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="walk"]:not([data-still]) { animation: cn-antic-walk 4.4s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="nod"]:not([data-still]) { animation: cn-antic-nod 1.8s ease-in-out 1 !important; }
   [data-fx]:not([data-frozen]) [data-mascot][data-antic="dip"]:not([data-still]) { animation: cn-antic-dip 2.4s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="roll-over"]:not([data-still]) { animation: cn-antic-roll-over 5s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="snore-puff"]:not([data-still]) { animation: cn-antic-snore-puff 3.2s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="twitch"]:not([data-still]) { animation: cn-antic-twitch 0.6s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="big-bounce"]:not([data-still]) { animation: cn-antic-big-bounce 1.4s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-antic="twirl"]:not([data-still]) { animation: cn-antic-twirl 1s ease-in-out 1 !important; }
 }

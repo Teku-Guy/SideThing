@@ -1,4 +1,4 @@
-import type { SampleData } from "./types";
+import type { DeckTile, SampleData } from "./types";
 
 /** Thirty made-up readings that wander around a level, for the sparklines. */
 export function wander(level: number, seed: number): number[] {
@@ -6,6 +6,36 @@ export function wander(level: number, seed: number): number[] {
     Math.round(Math.max(0, Math.min(100, level + Math.sin(i * seed) * 12 + Math.cos(i * 1.7 + seed) * 8))),
   );
 }
+
+const EVERYDAY: DeckTile[] = [
+  { id: "mute", label: "Mute Discord", icon: "mic" },
+  { id: "record", label: "Record", icon: "rec", status: "ok", result: "Done" },
+  { id: "terminal", label: "Terminal", icon: "term" },
+  { id: "basalt", label: "Basalt", icon: "chip" },
+  { id: "screenshot", label: "Screenshot", icon: "cam" },
+  { id: "lock", label: "Lock PC", icon: "lock" },
+  { id: "sleep", label: "Sleep", icon: "moon", hold: true },
+  { id: "shutdown", label: "Shut down", icon: "power", hold: true },
+];
+
+const MODELS: DeckTile[] = [
+  { id: "model-load", label: "Load coder", icon: "chip" },
+  { id: "model-chat", label: "Load chat", icon: "chip" },
+  { id: "model-start", label: "Start llama.cpp", icon: "play" },
+  { id: "model-restart", label: "Restart Basalt", icon: "reset" },
+  { id: "model-logs", label: "Engine logs", icon: "term" },
+  { id: "model-unload", label: "Unload all", icon: "power", hold: true },
+];
+
+const STREAMING: DeckTile[] = [
+  { id: "stream-live", label: "Go live", icon: "rec", hold: true },
+  { id: "stream-mic", label: "Mute mic", icon: "mic" },
+  { id: "stream-camera", label: "Camera", icon: "cam" },
+  { id: "stream-scene", label: "Next scene", icon: "next" },
+  { id: "stream-pause", label: "Be right back", icon: "pause" },
+  { id: "stream-sound", label: "Mute desktop", icon: "vol" },
+  { id: "stream-screen", label: "Share screen", icon: "pc" },
+];
 
 /** Made-up data, the same values the prototype shows, so screenshots can be compared. */
 export const SAMPLE: SampleData = {
@@ -51,18 +81,13 @@ export const SAMPLE: SampleData = {
   },
   deck: {
     greeting: "Good afternoon",
-    pages: ["Everyday", "Models", "Streaming"],
-    page: 0,
-    tiles: [
-      { id: "mute", label: "Mute Discord", icon: "mic" },
-      { id: "record", label: "Record", icon: "rec", result: "Done" },
-      { id: "terminal", label: "Terminal", icon: "term" },
-      { id: "basalt", label: "Basalt", icon: "chip" },
-      { id: "screenshot", label: "Screenshot", icon: "cam" },
-      { id: "lock", label: "Lock PC", icon: "lock" },
-      { id: "sleep", label: "Sleep", icon: "moon", hold: true },
-      { id: "shutdown", label: "Shut down", icon: "power", hold: true },
+    pages: [
+      { name: "Everyday", tiles: EVERYDAY },
+      { name: "Models", tiles: MODELS },
+      { name: "Streaming", tiles: STREAMING },
     ],
+    page: 0,
+    tiles: EVERYDAY,
     recent: ["Record", "Terminal", "Mute Discord", "Screenshot"],
   },
 };

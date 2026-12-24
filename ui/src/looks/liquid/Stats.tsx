@@ -1,176 +1,138 @@
+import {
+  amount,
+  busiest,
+  cpuDetail,
+  engineLine,
+  enginesToShow,
+  gpuDetail,
+  gpusToShow,
+  isHot,
+  loadShare,
+  percent,
+  ramDetail,
+  ramPercent,
+  shortGpuName,
+} from "../../data/stats";
 import type { Engine } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
-/** A reading that is missing or not a number reads as 0, so the screen never prints NaN. */
-function reading(value: number | undefined): number {
-  return value !== undefined && Number.isFinite(value) ? value : 0;
-}
-
-/** A reading written with one decimal and no trailing zero: "21.2", "32", "42.6". */
-function amount(value: number | undefined): string {
-  return String(Math.round(reading(value) * 10) / 10);
-}
-
-/** A load as the whole share of a ring, 0 to 1: 23 -> 0.23. The figure and its ring agree. */
-function share(value: number): number {
-  return Math.max(0, Math.min(1, Math.round(reading(value)) / 100));
-}
-
-/** How hard a gauge has to work before its arc takes the warm end. */
-const HOT = 85;
-
-/** The length of a whole ring of this radius, as the prototype draws it. */
-const RING = 2 * Math.PI * 47.5;
+/** The length of a whole ring of this radius. */
+const RADIUS = 65;
+const RING = 2 * Math.PI * RADIUS;
 
 /**
  * One gauge: a ring of glass with the figure in the middle, a name under it and one line about it.
- * The arc is a share of the ring, so it is built here from the reading; the colours it uses are
- * the look's tokens.
+ * The arc is a share of the ring; its colours are the look's tokens. A hot one takes the warning
+ * colour, arc and figure both.
  */
 function Gauge({
-  gradientId,
   arc,
+  hot,
   value,
   label,
   detail,
-  busiest,
+  buddy,
 }: {
-  gradientId: string;
   /** How far the arc has gone, 0 to 1. */
   arc: number;
+  hot: boolean;
   value: string;
   label: string;
   detail: string;
   /** The gauge with the highest load: the buddy stands on it. */
-  busiest: boolean;
+  buddy: boolean;
 }) {
-  const hot = arc * 100 >= HOT;
   return (
     <div
-      data-buddy-spot={busiest || undefined}
-      data-buddy-at={busiest ? "above" : undefined}
+      data-buddy-spot={buddy || undefined}
+      data-buddy-at={buddy ? "above" : undefined}
       className="lg min-w-0 rounded-look px-2 pt-4 pb-3.5 text-center"
     >
-      <div className="relative mx-auto size-[104px]">
-        <svg width="104" height="104" aria-hidden="true" className="block -rotate-90">
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" style={{ stopColor: "var(--st-gauge-sweep)" }} />
-              <stop offset="1" style={{ stopColor: hot ? "var(--st-gauge-sweep-hot)" : "var(--st-gauge-sweep)" }} />
-            </linearGradient>
-          </defs>
-          <circle
-            cx="52"
-            cy="52"
-            r="47.5"
-            fill="none"
-            strokeWidth="9"
-            style={{ stroke: "var(--st-gauge-track)" }}
-          />
+      <div className="relative mx-auto size-[140px]">
+        <svg width="140" height="140" aria-hidden="true" className="block -rotate-90">
+          <circle cx="70" cy="70" r={RADIUS} fill="none" strokeWidth="10" style={{ stroke: "var(--st-gauge-track)" }} />
           {arc > 0 && (
             <circle
-              cx="52"
-              cy="52"
-              r="47.5"
+              cx="70"
+              cy="70"
+              r={RADIUS}
               fill="none"
-              strokeWidth="9"
+              strokeWidth="10"
               strokeLinecap="round"
-              stroke={`url(#${gradientId})`}
+              style={{ stroke: hot ? "var(--st-gauge-sweep-hot)" : "var(--st-gauge-sweep)" }}
               strokeDasharray={`${RING * arc} ${RING}`}
             />
           )}
         </svg>
-        <div className="absolute inset-0 grid place-content-center text-center">
-          <div className="text-[24px] font-bold tracking-[-0.6px] tabular-nums">{value}</div>
+        <div className={`absolute inset-0 grid place-content-center text-[38px] font-bold tracking-[-0.6px] tabular-nums ${hot ? "text-(--st-gauge-sweep-hot)" : ""}`}>
+          {value}
         </div>
       </div>
-      <div className="mt-2.5 truncate text-[17px] font-bold">{label}</div>
-      <div className="truncate text-[14px] text-caption">{detail}</div>
+      <div className="mt-2 truncate text-[19px] font-bold">{label}</div>
+      <div className="truncate text-[14px] font-semibold text-caption">{detail}</div>
     </div>
   );
 }
 
-/**
- * One engine on a bar of glass: its name, what it is running, and what it is doing now.
- * An engine that is not running is dimmed and says so in words.
- */
+/** One engine on a bar of glass: its name over the model it runs, and what it is doing now. */
 function EngineBar({ engine }: { engine: Engine }) {
-  const rate = engine.tokensPerSec;
-  const value = !engine.running
-    ? ""
-    : rate !== undefined && Number.isFinite(rate)
-      ? `${amount(rate)} tok/s`
-      : "Running";
+  const model = engine.running ? (engine.model ?? "") : "";
   return (
-    <div
-      className={`lg flex h-16 min-w-0 items-center justify-between gap-3 rounded-full px-[22px] text-[17px] font-semibold ${
-        engine.running ? "" : "opacity-70"
-      }`}
-    >
-      <span className="flex min-w-0 items-center gap-2.5">
-        <i
-          aria-hidden="true"
-          className={`size-[10px] flex-none rounded-full ${engine.running ? "bg-run-dot shadow-run-dot" : "bg-off"}`}
-        />
-        <span className="min-w-0 truncate">{engine.name}</span>
-        <span className="min-w-0 truncate font-medium opacity-80">
-          {engine.running ? (engine.model ?? "") : "off"}
+    <div className="lg flex h-[76px] min-w-0 items-center justify-between gap-3 rounded-full px-[26px]">
+      <span className="flex min-w-0 items-center gap-3">
+        <i aria-hidden="true" className={`size-[10px] flex-none rounded-full ${engine.running ? "bg-run-dot shadow-run-dot" : "bg-off"}`} />
+        <span className="min-w-0">
+          <span className="block truncate text-[19px] font-bold">{engine.name}</span>
+          {model && <span className="block truncate text-[14px] font-semibold text-caption">{model}</span>}
         </span>
       </span>
       {/* The figure is short and never cut: the name beside it is what gives way. */}
-      <span className="shrink-0 whitespace-nowrap tabular-nums">{value}</span>
+      <span className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${engine.running ? "text-[22px]" : "text-[16px] text-caption"}`}>
+        {engineLine(engine)}
+      </span>
     </div>
   );
 }
 
 /**
- * Liquid's Stats screen: four gauges of glass in a row, then an engine on a bar of glass each.
- * The wallpaper and the glass are already drawn by the look; words sit straight on the wallpaper,
- * so the screen's outer element carries its text shadow.
+ * Liquid's Stats screen: up to four gauges of glass in a row, then an engine on a bar of glass
+ * each. The wallpaper and the glass are already drawn by the look; words sit straight on the
+ * wallpaper, so the screen's outer element carries its text shadow.
  */
 export function Stats({ stats }: ScreenProps) {
-  // The screen has room for four gauges and two engines. More than that is a design that does not
-  // exist yet, so the extra ones are left off instead of running past the edge.
-  const gpus = (Array.isArray(stats.gpus) ? stats.gpus : []).slice(0, 2);
-  const engines = (Array.isArray(stats.engines) ? stats.engines : []).slice(0, 2);
-  const threads = Math.round(reading(stats.cpuThreads));
-  const ram = share((reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100);
-  // One gauge for the CPU, one for the memory, then one per GPU: the prototype's row of four.
+  const gpus = gpusToShow(stats);
+  const engines = enginesToShow(stats);
+  const ram = ramPercent(stats);
   const gauges = [
-    {
-      value: `${Math.round(reading(stats.cpuLoad))}%`,
-      arc: share(stats.cpuLoad),
-      label: "CPU",
-      detail: `${threads} ${threads === 1 ? "thread" : "threads"}`,
-    },
-    {
-      value: amount(stats.ramUsedGb),
-      arc: ram,
-      label: "RAM",
-      detail: `of ${amount(stats.ramTotalGb)} GB`,
-    },
-    ...gpus.map((gpu) => ({
-      value: `${Math.round(reading(gpu.load))}%`,
-      arc: share(gpu.load),
-      label: gpu.name,
-      detail: `${amount(gpu.usedGb)} of ${amount(gpu.totalGb)} GB`,
-    })),
-  ].slice(0, 4);
-  const arcs = gauges.map((gauge) => gauge.arc);
-  const busiest = arcs.indexOf(Math.max(...arcs));
+    { value: percent(stats.cpuLoad), load: stats.cpuLoad, hot: isHot({ load: stats.cpuLoad }), label: "CPU", detail: cpuDetail(stats) },
+    { value: amount(stats.ramUsedGb), load: ram, hot: isHot({ load: ram ?? 0 }), label: "RAM", detail: ramDetail(stats) },
+    ...gpus.shown.map((gpu) => ({ value: percent(gpu.load), load: gpu.load, hot: isHot(gpu), label: shortGpuName(gpu.name), detail: gpuDetail(gpu) })),
+  ];
+  const top = busiest(stats);
+  const more = [
+    gpus.more > 0 ? `+${gpus.more} ${gpus.more === 1 ? "GPU" : "GPUs"}` : "",
+    engines.more > 0 ? `+${engines.more} ${engines.more === 1 ? "engine" : "engines"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="flex h-full flex-col justify-center gap-3 px-7 pt-3 pb-3 leading-[normal] [text-shadow:var(--st-text-shadow)]">
-      <div className="grid grid-cols-4 gap-3">
-        {gauges.map((gauge, index) => (
-          <Gauge key={`${gauge.label}-${index}`} gradientId={`liquid-gauge-${index}`} busiest={index === busiest} {...gauge} />
+      <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${gauges.length}, minmax(0, 1fr))` }}>
+        {gauges.map(({ load, ...gauge }, index) => (
+          <Gauge key={`${gauge.label}-${index}`} arc={loadShare(load)} buddy={index === top} {...gauge} />
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {engines.map((engine, index) => (
+        {engines.shown.map((engine, index) => (
           <EngineBar key={`${engine.name}-${index}`} engine={engine} />
         ))}
       </div>
+      {more && (
+        <div className="lg self-center rounded-full px-4 py-1.5 text-[14px] font-semibold">
+          <span>{more}</span>
+        </div>
+      )}
     </div>
   );
 }

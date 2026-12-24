@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { drawMascot, MASCOT_STATES } from "./engine";
-import { cellOf, CLIPS, MAX_FRAMES, moveAt, padOf, poseCss, stripSvg, type Clip, type Track } from "./flipbook";
+import { cellOf, clipOf, CLIPS, MAX_FRAMES, moveAt, nextSteps, padOf, playlist, poseAt, poseCss, stripSvg, type Clip, type Step, type Track } from "./flipbook";
 import { MASCOTS } from "./registry";
 
 const near = { x: 0, y: 0, r: 0, sx: 1, sy: 1, o: 1 };
@@ -32,11 +32,14 @@ describe("moveAt", () => {
 
 describe("the clips", () => {
   it.each(MASCOT_STATES)("%s stays within its frames and loops cleanly", (state) => {
-    const { frames, fps, tracks } = CLIPS[state];
+    const { frames, fps, tracks, loop, stands } = CLIPS[state];
     expect(frames).toBeLessThanOrEqual(MAX_FRAMES);
     expect(fps).toBeGreaterThan(0);
-    for (const { part, every = frames, late = 0, keys } of tracks) {
-      expect(frames % every, `${part} repeats a whole number of times`).toBe(0);
+    // Every pose outside the loop stands for a frame in it.
+    expect(stands?.length ?? 0).toBe(frames - (loop ?? frames));
+    for (const at of stands ?? []) expect(at).toBeLessThan(loop ?? 0);
+    for (const { part, all, every = all ? frames : (loop ?? frames), late = 0, keys } of tracks) {
+      expect((all ? frames : (loop ?? frames)) % every, `${part} repeats a whole number of times`).toBe(0);
       expect(late, part).toBeLessThan(every);
       const at = keys.map(([frame]) => frame);
       expect(at, part).toEqual([...new Set(at)].sort((a, b) => a - b));
@@ -45,7 +48,7 @@ describe("the clips", () => {
   });
 
   it("starts idle at rest, so the flipbook takes over from the drawing without a jump", () => {
-    for (const track of CLIPS.idle.tracks) expect({ part: track.part, ...moveAt(track, 0, CLIPS.idle.frames) }).toEqual({ part: track.part, ...near });
+    for (const track of CLIPS.idle.tracks) expect({ part: track.part, ...poseAt(CLIPS.idle, track, 0) }).toEqual({ part: track.part, ...near });
   });
 
   it("names only parts some mascot has in that state", () => {
@@ -56,6 +59,80 @@ describe("the clips", () => {
         for (const [, name] of part.matchAll(/\.([\w-]+)/g)) expect(names.has(name ?? ""), `${state}: ${part}`).toBe(true);
       }
     }
+  });
+});
+
+/** A small seeded random (mulberry32), so a failure repeats. */
+function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("playlist", () => {
+  const MINUTES = 60;
+  const play = (state: "idle" | "nap", seed: number) => nextSteps(playlist(state, seeded(seed))!, MINUTES * 60_000);
+  const eyes = CLIPS.idle.tracks.find((track) => track.part === ".eyes")!;
+  const isGlance = ({ frame }: Step) => Math.abs(poseAt(CLIPS.idle, eyes, frame).x) > 0;
+  const isShut = ({ frame }: Step) => poseAt(CLIPS.idle, eyes, frame).sy < 0.2;
+
+  it.each(["idle", "nap"] as const)("%s shows only frames there are, each for a while", (state) => {
+    for (const { frame, ms } of play(state, 1)) {
+      expect(Number.isInteger(frame) && frame >= 0 && frame < CLIPS[state].frames).toBe(true);
+      expect(ms).toBeGreaterThanOrEqual(40);
+    }
+  });
+
+  it("uses every idle frame it costs memory for", () => {
+    expect(new Set(play("idle", 2).map(({ frame }) => frame)).size).toBe(CLIPS.idle.frames);
+  });
+
+  it.each([1, 2, 3])("blinks 8 to 20 times a minute over an hour (seed %i)", (seed) => {
+    const steps = play("idle", seed);
+    const blinks = steps.filter((step, i) => isShut(step) && !(steps[i - 1] && isShut(steps[i - 1]!))).length;
+    expect(blinks / MINUTES).toBeGreaterThan(8);
+    expect(blinks / MINUTES).toBeLessThan(20);
+  });
+
+  it("rests 3 to 7 seconds between one thing and the next, and holds a look for 1 to 2", () => {
+    const steps = play("idle", 4);
+    const loop = CLIPS.idle.loop!;
+    const rests: number[] = [], looks: number[] = [];
+    let last: "rest" | "look" | "blink" | undefined;
+    for (const step of steps) {
+      const now = isGlance(step) ? "look" : step.frame < loop ? "rest" : "blink";
+      const list = now === "rest" ? rests : now === "look" ? looks : undefined;
+      if (list && now === last) list[list.length - 1]! += step.ms;
+      else list?.push(step.ms);
+      last = now;
+    }
+    // The short moment between the two halves of a double blink is not a rest.
+    const long = rests.slice(0, -1).filter((ms) => ms !== 130);
+    expect(Math.min(...long)).toBeGreaterThanOrEqual(3000);
+    expect(Math.max(...long)).toBeLessThanOrEqual(7000);
+    expect(Math.min(...looks)).toBeGreaterThanOrEqual(1000);
+    expect(Math.max(...looks)).toBeLessThanOrEqual(2500);
+    // Two looks were never run together: there is a long rest for every look.
+    expect(looks.length).toBeGreaterThan(200);
+    expect(long.length).toBeGreaterThanOrEqual(looks.length);
+    // And no fixed beat: the rests are all different.
+    expect(new Set(long.map(Math.round)).size).toBeGreaterThan(long.length / 2);
+  });
+
+  it("leaves the other clips to go round and round", () => {
+    expect(playlist("music", Math.random)).toBeNull();
+  });
+});
+
+describe("clipOf", () => {
+  it("worries without the red, in as many frames", () => {
+    const worried = clipOf("hot", "worried");
+    expect(worried.frames).toBe(CLIPS.hot.frames);
+    expect(worried.tracks.some(({ part }) => part.includes("heat"))).toBe(false);
+    expect(clipOf("nap", "worried")).toBe(CLIPS.nap);
   });
 });
 

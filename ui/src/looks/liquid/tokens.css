@@ -5,21 +5,22 @@
   --st-shade: 12 20 70;
   --st-acc: #fff;
   --st-ink: #14224a;
-  --st-surf: rgb(255 255 255 / 0.16);
+  /* The panels of the moments (Peek, Hold, Settings): dark enough for white words. */
+  --st-surf: rgb(24 38 118 / 0.74);
   --st-line: rgb(255 255 255 / 0.5);
   --st-chip: rgb(255 255 255 / 0.28);
-  --st-sub: rgb(255 255 255 / 0.86);
+  --st-sub: rgb(255 255 255 / 0.96);
   --st-faint: rgb(255 255 255 / 0.75);
   /* Now playing: the app-and-device label above the title, and the track clock. */
-  --st-meta: rgb(255 255 255 / 0.82);
-  --st-clock: rgb(255 255 255 / 0.85);
+  --st-meta: rgb(255 255 255 / 0.96);
+  --st-clock: rgb(255 255 255 / 0.96);
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-ok: #6dffb0;
   --st-off: rgb(255 255 255 / 0.5);
   /* Stats: the line under a gauge's figure. The prototype dims the plain colour to 82%, which is
      not what --st-meta does once the wallpaper is bright, so it is its own colour. */
-  --st-caption: rgb(255 255 255 / 0.82);
+  --st-caption: rgb(255 255 255 / 0.96);
   /* Stats: the dot of a running engine, and the glow that goes round it. */
   --st-run-dot: #7dffbd;
   --st-run-dot-shadow: 0 0 10px #7dffbd;
@@ -27,7 +28,14 @@
      once it is working hard. */
   --st-gauge-track: rgb(255 255 255 / 0.12);
   --st-gauge-sweep: #fff;
-  --st-gauge-sweep-hot: #ffd27a;
+  --st-gauge-sweep-hot: #ffc163;
+  /* The round white buttons' lift. Always navy: --st-shade is white in light mode. */
+  --st-lift: 0 4px 14px rgb(12 20 70 / 0.25);
+  /* Pomodoro: how far the current block has gone, inside its white row (navy in light). */
+  --st-block-fill: #b7c7ff;
+  /* Block done: a deep navy, because the accent is a pure white and would glare. */
+  --st-done-bg: #17266f;
+  --st-done-fg: #fff;
   --st-rad: 30px;
   --st-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Figtree Variable", "Segoe UI Variable Display",
     "Segoe UI", sans-serif;
@@ -49,13 +57,12 @@
   /* The track bar's chunky handle: its glass-ball face, and its whole shadow (a lift and a ring). */
   --st-track-knob: radial-gradient(circle at 35% 30%, #fff, rgb(255 255 255 / 0.75));
   --st-track-knob-shadow: 0 2px 10px rgb(12 20 70 / 0.35), 0 0 0 5px rgb(255 255 255 / 0.22);
-  /* The wallpaper: five small bright discs for the glass to bend, four large soft lights, and
+  /* The wallpaper: four small bright discs for the glass to bend, four large soft lights, and
      a blue ground. Drawn 70 px larger than the screen on every side. */
   --st-wallpaper: radial-gradient(circle at 16% 30%, #ff9f4a 0 7.2%, transparent 7.5%),
     radial-gradient(circle at 84% 22%, #f0489a 0 10%, transparent 10.3%),
     radial-gradient(circle at 70% 78%, #18b4dc 0 13%, transparent 13.3%),
     radial-gradient(circle at 30% 84%, #7d5cf0 0 9%, transparent 9.3%),
-    radial-gradient(circle at 50% 46%, rgb(160 220 255 / 0.55) 0 4%, transparent 4.3%),
     radial-gradient(60% 70% at 10% 10%, #ff9d6e 0, transparent 60%),
     radial-gradient(60% 70% at 95% 5%, #ff5fa8 0, transparent 60%),
     radial-gradient(70% 80% at 80% 105%, #37d3ff 0, transparent 62%),
@@ -64,12 +71,14 @@
 
 [data-look="liquid"][data-mode="light"] {
   --st-fg: 20 34 74;
-  /* --st-bk stays the deep blue here, because the white of light mode comes from the veil over
-     the wallpaper. The buddy home has no wallpaper, so its walls are plain white. */
+  /* A very pale blue, for what has no wallpaper behind it (Settings). Not pure white, or the
+     cards on it would vanish. */
+  --st-bk: 240 244 255;
   --st-room: 255 255 255;
-  --st-shade: 20 34 110;
+  --st-shade: 255 255 255;
   --st-acc: #14224a;
   --st-ink: #fff;
+  --st-block-fill: #3c55a6;
   --st-surf: rgb(255 255 255 / 0.7);
   --st-line: rgb(255 255 255 / 0.95);
   --st-chip: rgb(20 34 74 / 0.16);
@@ -82,11 +91,13 @@
   --st-bad: #d63a3a;
   --st-ok: #12a150;
   --st-off: rgb(22 22 26 / 0.5);
+  --st-run-dot: #12a150;
+  --st-run-dot-shadow: 0 0 8px rgb(18 161 80 / 0.5);
   --st-caption: rgb(22 22 26 / 0.82);
-  /* In light the prototype draws every arc in the accent, and the track in a faint black. */
+  /* In light the prototype draws the arcs in the accent, and the track in a faint black. */
   --st-gauge-track: rgb(0 0 0 / 0.1);
   --st-gauge-sweep: #14224a;
-  --st-gauge-sweep-hot: #14224a;
+  --st-gauge-sweep-hot: #b35a00;
   --st-text-shadow: none;
   --st-tab-shadow: none;
   --st-tab-text: #14224a;

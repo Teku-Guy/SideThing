@@ -1,7 +1,15 @@
 import type { SampleData, Stats } from "../data/types";
 import { drift } from "./drift";
 import { dueSteps, isScene, SCENES, STORY } from "./scenes";
-import { clamp, finite, reduce, type Event } from "./standin";
+import { clamp, finite, reduce, withEnd, type Event } from "./standin";
+
+/** The PC "answers" this long after a tile was run. */
+export const ANSWER_SEC = 0.6;
+/** An answer stays on its tile this long, so an old one never looks fresh. */
+export const ANSWER_SHOWN_SEC = 5;
+/** The ids of tiles that always fail, for looking at a failure. The address adds one: `?fail=record`. */
+export const FAILS: readonly string[] = [];
+const FAIL_MESSAGE = "The PC did not answer";
 
 /**
  * The stand-in's data together with what plays on it: the story, and stats that move. Without
@@ -17,6 +25,34 @@ export interface Playback {
   level: Stats | null;
   /** Steps the stats have taken. It seeds the next one, so a run is the same every time. */
   drifted: number;
+  /** The tiles that were run and still show it, by id: how many seconds since the run, or since its answer. */
+  runs: Readonly<Record<string, number>>;
+  /** The ids of the tiles that fail. */
+  fails: readonly string[];
+}
+
+/** True while a tile waits for its answer. */
+export const isWaiting = ({ data, runs }: Playback): boolean =>
+  Object.keys(runs).some((id) => data.deck.pages.some((page) => page.tiles.some((tile) => tile.id === id && tile.status === "running")));
+
+/** Moves every run on: an answer when it is due, and quiet again some time after it. */
+function answered(state: Playback, seconds: number): Playback {
+  let { data } = state;
+  const runs: Record<string, number> = {};
+  const tiles = data.deck.pages.flatMap((page) => page.tiles).concat(data.deck.tiles);
+  for (const [id, before] of Object.entries(state.runs)) {
+    const since = before + seconds;
+    if (tiles.find((tile) => tile.id === id)?.status !== "running") {
+      if (since >= ANSWER_SHOWN_SEC) data = reduce(data, { type: "tileQuiet", id });
+      else runs[id] = since;
+    } else if (since < ANSWER_SEC) runs[id] = since;
+    else {
+      const ok = !state.fails.includes(id);
+      data = reduce(data, { type: "tileAnswer", id, ok, message: ok ? undefined : FAIL_MESSAGE });
+      runs[id] = 0;
+    }
+  }
+  return { ...state, data, runs };
 }
 
 /**
@@ -27,9 +63,13 @@ export interface Playback {
  * - `?left=5` starts with that many seconds left on the running block, so the end of a block can
  *   be watched without waiting 37 minutes.
  * - `?pc=off` (or `?moment=off`, for compare.mjs) starts with the PC off.
+ * - `?fail=record` makes the tile with that id fail when it is run.
  * - `?empty=now` starts with nothing playing, `?empty=deck` with no tiles, `?empty=all` with both.
+ *
+ * `now` is the time in milliseconds, to say when the running block ends. A frozen page gives none,
+ * and keeps the time in the sample.
  */
-export function startPlayback(sample: SampleData, query: URLSearchParams): Playback {
+export function startPlayback(sample: SampleData, query: URLSearchParams, now?: number): Playback {
   const scene = query.get("scene");
   const story = scene === "story";
   let data = story ? STORY[0]!.apply(sample) : isScene(scene) ? SCENES[scene](sample) : sample;
@@ -41,8 +81,12 @@ export function startPlayback(sample: SampleData, query: URLSearchParams): Playb
   if (empty === "now" || empty === "all") {
     data = { ...data, media: { ...data.media, title: "", artist: "", playing: false, positionSec: 0, durationSec: 0 } };
   }
-  if (empty === "deck" || empty === "all") data = { ...data, deck: { ...data.deck, tiles: [] } };
+  if (empty === "deck" || empty === "all") {
+    data = { ...data, deck: { ...data.deck, tiles: [], pages: data.deck.pages.map((page) => ({ ...page, tiles: [] })) } };
+  }
+  if (now !== undefined) data = withEnd(data, now);
 
+  const fail = query.get("fail");
   const speed = Number(query.get("speed") ?? "");
   return {
     data,
@@ -50,6 +94,9 @@ export function startPlayback(sample: SampleData, query: URLSearchParams): Playb
     speed: story && Number.isFinite(speed) && speed > 0 ? clamp(speed, 0.25, 20) : 1,
     level: story || query.get("live") === "1" ? data.stats : null,
     drifted: 0,
+    // A result that is there from the start goes away like any other.
+    runs: Object.fromEntries(data.deck.tiles.filter((tile) => tile.status).map((tile) => [tile.id, 0])),
+    fails: fail ? [...FAILS, fail] : FAILS,
   };
 }
 
@@ -57,10 +104,14 @@ export function startPlayback(sample: SampleData, query: URLSearchParams): Playb
 export function play(state: Playback, event: Event): Playback {
   if (event.type !== "tick") {
     const data = reduce(state.data, event);
-    return data === state.data ? state : { ...state, data };
+    if (data === state.data) return state;
+    const ran = event.type === "runTile" || event.type === "runHeldTile";
+    return { ...state, data, runs: ran ? { ...state.runs, [event.id]: 0 } : state.runs };
   }
   const seconds = Math.max(0, finite(event.seconds)) * state.speed;
-  let { data, storySec, level, drifted } = state;
+  // The PC answers in real time, however fast the story runs.
+  const after = answered(state, Math.max(0, finite(event.seconds)));
+  let { data, storySec, level, drifted } = after;
   data = reduce(data, { type: "tick", seconds });
   if (level) {
     data = { ...data, stats: drift(data.stats, level, drifted) };
@@ -68,12 +119,14 @@ export function play(state: Playback, event: Event): Playback {
   }
   if (storySec !== null) {
     const until = storySec + seconds;
-    for (const step of dueSteps(storySec, until)) {
+    const due = dueSteps(storySec, until);
+    for (const step of due) {
       data = step.apply(data);
       // The level takes the same step from where it was, not from where the stats wandered to.
       if (level) level = step.apply({ ...data, stats: level }).stats;
     }
+    if (due.length > 0) data = withEnd(data, event.now);
     storySec = until;
   }
-  return { ...state, data, storySec, level, drifted };
+  return { ...after, data, storySec, level, drifted };
 }

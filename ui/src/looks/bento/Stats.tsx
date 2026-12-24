@@ -1,200 +1,159 @@
-import { CoverArt } from "../../components/CoverArt";
-import { PlayingBars } from "../../components/PlayingBars";
-import { ProgressBar } from "../../components/ProgressBar";
 import { Sparkline } from "../../components/Sparkline";
-import { elapsedShare, timeLeft } from "../../data/pomodoro";
-import type { Engine, Pomodoro } from "../../data/types";
+import {
+  amount,
+  busiest,
+  cpuDetail,
+  engineLine,
+  enginesToShow,
+  gpuDetail,
+  gpusToShow,
+  isHot,
+  percent,
+  ramDetail,
+  shortGpuName,
+} from "../../data/stats";
+import type { Engine, Gpu } from "../../data/types";
+import { UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
+import { CARD, LABEL, MusicCard, TimerCard } from "./MiniCard";
 
-/** A reading that is missing or not a number reads as 0, so the screen never prints NaN. */
-function reading(value: number | undefined): number {
-  return value !== undefined && Number.isFinite(value) ? value : 0;
+/** "+2": how many more there are than the screen has cards for. */
+function More({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span aria-label={`${count} more`} className="flex-none tracking-normal">
+      {`+${count}`}
+    </span>
+  );
 }
 
-/** A reading written with one decimal and no trailing zero: "21.2", "32", "42.6". */
-function amount(value: number | undefined): string {
-  return String(Math.round(reading(value) * 10) / 10);
+/** What a GPU's card says under its figure: its heat and power, then its memory. A line with nothing known is left out. */
+function gpuLines(gpu: Gpu): string[] {
+  const heat = gpuDetail({ ...gpu, usedGb: NaN, totalGb: NaN }, { withWatts: true });
+  const memory = gpuDetail({ ...gpu, tempC: undefined });
+  const lines = [heat, memory].filter((line) => line !== UNKNOWN);
+  return lines.length > 0 ? lines : [UNKNOWN];
 }
 
-/** A load written as a whole percent: "23%". */
-function percent(value: number | undefined): string {
-  return `${Math.round(reading(value))}%`;
-}
-
-/** How hard a GPU has to work before its history is drawn in the warning colour. */
-const HOT = 85;
-
-/** The bento card: a rounded panel with a hairline edge and this look's lift. */
-const CARD = "min-w-0 overflow-hidden rounded-look border border-fg/6 bg-card shadow-card";
-
-/** One card in the big row: a figure, a line about it, and its recent history edge to edge. */
+/** One card in the big row: a figure, a line or two about it, and its recent history edge to edge. */
 function StatCard({
   label,
+  name = label,
   value,
   unit,
-  detail,
+  lines,
   history,
   fill,
-  busiest,
+  buddy,
+  more = 0,
 }: {
   label: string;
+  /** The whole name, for a screen reader, when the label is a short one. */
+  name?: string;
   value: string;
   /** A small word after the figure, such as "GB". */
   unit?: string;
-  detail: string;
+  lines: string[];
   history: number[];
   /** The history's colour: the accent, the done colour, or the warning one. */
   fill: "acc" | "ok" | "warn";
   /** The buddy stands on the history of the card that is working hardest. */
-  busiest: boolean;
+  buddy: boolean;
+  more?: number;
 }) {
   return (
-    <div
-      className={`${CARD} flex flex-col px-[14px] pt-[14px]`}
-    >
-      <div className="truncate text-[14px] font-bold uppercase tracking-[1.2px] text-sub">
-        {label}
+    <div className={`${CARD} flex flex-col px-[14px] pt-[14px]`}>
+      <div className={`flex justify-between gap-2 text-sub ${LABEL}`}>
+        <span aria-label={name} className="min-w-0 truncate">
+          {label}
+        </span>
+        <More count={more} />
       </div>
-      {/* The figure is short and never cut; the label and the line about it give way. */}
-      <div className="mt-[4px] text-[32px] font-extrabold leading-[1.1] tracking-[-1px] whitespace-nowrap tabular-nums">
+      {/* The figure is short and never cut; the label and the lines about it give way. */}
+      <div className={`mt-1 text-[48px] leading-[1.1] font-extrabold tracking-[-2px] whitespace-nowrap tabular-nums ${fill === "warn" ? "text-warn" : ""}`}>
         {value}
-        {unit && <span className="text-[16px] tracking-normal text-sub">{` ${unit}`}</span>}
+        {unit && <span className="ml-1 text-[18px] tracking-normal text-sub">{unit}</span>}
       </div>
-      <div className="truncate text-[14px] text-sub">{detail}</div>
+      {lines.map((line) => (
+        <div key={line} className="truncate text-[16px] leading-[1.35] font-medium text-sub tabular-nums">
+          {line}
+        </div>
+      ))}
       {/* The history sits at the bottom and runs edge to edge over the card's padding. */}
-      <div data-buddy-spot={busiest || undefined} data-buddy-at="above" className="mx-[-14px] mt-auto">
-        <Sparkline history={history} fill={fill} className="block h-[120px] w-full" />
+      <div data-buddy-spot={buddy || undefined} data-buddy-at="above" className="mx-[-14px] mt-auto">
+        <Sparkline history={history} fill={fill} className="block h-[96px] w-full" />
       </div>
     </div>
   );
 }
 
-/** One engine: a dot that says if it runs, what it is doing now, and what it is running. */
-function EngineCard({ engine }: { engine: Engine }) {
-  const rate = engine.tokensPerSec;
-  const value = !engine.running
-    ? "Off"
-    : rate !== undefined && Number.isFinite(rate)
-      ? `${amount(rate)} tok/s`
-      : "Running";
+/** One engine: a dot that says if it runs, what it is doing now, and the model it has loaded. */
+function EngineCard({ engine, more, className = "" }: { engine: Engine; more: number; className?: string }) {
   return (
-    <div className={`${CARD} px-4 py-3${engine.running ? "" : " text-sub"}`}>
-      <div className="flex items-center gap-[7px] text-[14px] font-bold uppercase tracking-[1.2px] text-sub">
-        <span
-          aria-hidden="true"
-          className={`size-[7px] flex-none rounded-full ${engine.running ? "bg-ok" : "bg-idle"}`}
-        />
-        <span className="min-w-0 truncate">{engine.name}</span>
+    <div className={`${CARD} px-4 py-3 ${engine.running ? "" : "text-sub"} ${className}`}>
+      <div className={`flex items-center gap-[7px] text-sub ${LABEL}`}>
+        <span aria-hidden="true" className={`size-[7px] flex-none rounded-full ${engine.running ? "bg-ok" : "bg-idle"}`} />
+        <span className="min-w-0 flex-1 truncate">{engine.name}</span>
+        <More count={more} />
       </div>
-      {/* The value is short and never cut: the name above it is what gives way. */}
-      <div className="mt-[5px] text-[22px] font-extrabold leading-[1.1] tracking-[-1px] whitespace-nowrap tabular-nums">
-        {value}
-      </div>
-      <div className="mt-[2px] truncate text-[14px] text-sub">
-        {engine.running ? (engine.model ?? "") : "Not running"}
-      </div>
-    </div>
-  );
-}
-
-/** A card with a little of Now playing: tapping it plays or pauses, as the mini player does. */
-function NowPlayingCard({ media, actions }: Pick<ScreenProps, "media" | "actions">) {
-  return (
-    <button
-      type="button"
-      onClick={() => actions.togglePlay()}
-      className={`${CARD} flex items-center gap-3 py-3 pl-3 pr-4 text-left`}
-    >
-      <CoverArt className="size-12 flex-none rounded-[10px]" />
-      <span className="min-w-0 flex-1 leading-[1.3]">
-        <b className="block truncate text-[15px] font-bold">{media.title}</b>
-        <span className="block truncate text-[14px] text-sub">{media.artist}</span>
-      </span>
-      <PlayingBars fill="ok" className="flex-none" />
-    </button>
-  );
-}
-
-/** A card with a little of Pomodoro: the time left on the running block and how far in it is. */
-function FocusCard({ pomodoro }: { pomodoro: Pomodoro }) {
-  const blocks = Array.isArray(pomodoro.blocks) ? pomodoro.blocks : [];
-  const block = blocks[pomodoro.current] ?? blocks[0];
-  const totalSec = block ? reading(block.minutes) * 60 : 0;
-  return (
-    <div className={`${CARD} px-4 py-3`}>
-      <div className="truncate text-[14px] font-bold uppercase tracking-[1.2px] text-sub">
-        Focus
-      </div>
-      <div className="mt-[4px] text-[26px] font-extrabold leading-[1.1] tracking-[-1px] whitespace-nowrap tabular-nums">
-        {timeLeft(pomodoro.leftSec)}
-      </div>
-      <ProgressBar
-        value={elapsedShare(totalSec, pomodoro.leftSec)}
-        label="Focus block progress"
-        fill="acc"
-        className="mt-2"
-      />
+      <div className="mt-[3px] truncate text-[21px] leading-[1.35] font-extrabold tracking-[-0.8px] tabular-nums">{engineLine(engine)}</div>
+      <div className="truncate text-[14px] text-sub">{engine.running ? (engine.model ?? "") : ""}</div>
     </div>
   );
 }
 
 /**
- * Bento's Stats screen: a tray of cards. The big row is the machine — CPU, memory, one card
+ * Bento's Stats screen: a tray of cards. The big row is the machine: CPU, memory, one card
  * per GPU, each with its recent history. The bottom row is the engines, a little of Now
  * playing, and a little of the Pomodoro timer.
  */
 export function Stats({ stats, media, pomodoro, actions }: ScreenProps) {
-  // The screen has room for four big cards and two engines. More than that is a design that
-  // does not exist yet, so the extra ones are left off instead of running past the cards.
-  const gpus = (Array.isArray(stats.gpus) ? stats.gpus : []).slice(0, 2);
-  const engines = (Array.isArray(stats.engines) ? stats.engines : []).slice(0, 2);
-  const threads = Math.round(reading(stats.cpuThreads));
-  // One card for the CPU, one for the memory, then one per GPU: the prototype's row of four.
+  const gpus = gpusToShow(stats);
+  const engines = enginesToShow(stats);
   const cards = [
-    {
-      label: "CPU",
-      value: percent(stats.cpuLoad),
-      detail: `${threads} ${threads === 1 ? "thread" : "threads"}`,
-      history: stats.cpuHistory,
-      fill: "ok" as const,
-    },
+    { label: "CPU", value: percent(stats.cpuLoad), lines: [cpuDetail(stats)], history: stats.cpuHistory, fill: "ok" as const },
     {
       label: "RAM",
       value: amount(stats.ramUsedGb),
-      unit: "GB",
-      detail: `of ${amount(stats.ramTotalGb)} GB`,
+      unit: amount(stats.ramUsedGb) === UNKNOWN ? undefined : "GB",
+      lines: [ramDetail(stats)],
       history: stats.ramHistory,
       fill: "acc" as const,
     },
-    ...gpus.map((gpu) => ({
-      label: gpu.name,
+    ...gpus.shown.map((gpu, index) => ({
+      label: shortGpuName(gpu.name),
+      name: gpu.name,
       value: percent(gpu.load),
-      detail: `${amount(gpu.usedGb)} of ${amount(gpu.totalGb)} GB · ${Math.round(reading(gpu.watts))} W`,
+      lines: gpuLines(gpu),
       history: gpu.history,
-      fill: (reading(gpu.load) >= HOT ? "warn" : "acc") as "warn" | "acc",
+      fill: isHot(gpu) ? ("warn" as const) : ("acc" as const),
+      more: index === gpus.shown.length - 1 ? gpus.more : 0,
     })),
   ];
-  // The buddy sits by whichever of these is working hardest right now.
-  const loads = [
-    reading(stats.cpuLoad),
-    reading(stats.ramTotalGb) > 0 ? (reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100 : 0,
-    ...gpus.map((gpu) => reading(gpu.load)),
-  ];
-  const busiest = loads.indexOf(Math.max(...loads));
+  const hardest = busiest(stats);
 
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-[10px] px-6 pt-2.5 pb-3.5 leading-[normal]">
-      <div className="grid min-h-0 grid-cols-4 gap-[10px]">
+      {/* As many columns as there are cards, so a machine with fewer GPUs leaves no hole. */}
+      <div className="grid min-h-0 gap-[10px]" style={{ gridTemplateColumns: `repeat(${cards.length}, minmax(0, 1fr))` }}>
         {cards.map((card, index) => (
-          <StatCard key={`${card.label}-${index}`} {...card} busiest={index === busiest} />
+          <StatCard key={index} {...card} buddy={index === hardest} />
         ))}
       </div>
       <div className="grid min-h-0 grid-cols-[1fr_1fr_1.5fr_1fr] gap-[10px]">
-        {engines.map((engine, index) => (
-          <EngineCard key={`${engine.name}-${index}`} engine={engine} />
+        {engines.shown.map((engine, index) => (
+          <EngineCard
+            key={index}
+            engine={engine}
+            more={index === engines.shown.length - 1 ? engines.more : 0}
+            className={engines.shown.length === 1 ? "col-span-2" : ""}
+          />
         ))}
-        <NowPlayingCard media={media} actions={actions} />
-        <FocusCard pomodoro={pomodoro} />
+        {engines.shown.length === 0 && (
+          <div className={`${CARD} col-span-2 flex items-center px-4 text-[16px] font-bold text-sub`}>No AI engine found</div>
+        )}
+        <MusicCard media={media} actions={actions} />
+        <TimerCard pomodoro={pomodoro} />
       </div>
     </div>
   );

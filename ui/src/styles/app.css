@@ -3,7 +3,9 @@
 @import "../looks/green-room/motion.css";
 @import "../looks/mono/tokens.css";
 @import "../looks/vinyl/tokens.css";
+@import "../looks/vinyl/motion.css";
 @import "../looks/bento/tokens.css";
+@import "../looks/bento/motion.css";
 @import "../looks/canvas/tokens.css";
 @import "../looks/aurora/tokens.css";
 @import "../looks/aurora/motion.css";
@@ -50,6 +52,9 @@
  *   --st-track-knob, --st-track-knob-shadow  ProgressBar's chunky knob="big" handle: its
  *                      gradient face (no class: the bar applies it), and its whole shadow
  *   --st-warn, --st-bad    warning and danger
+ *   --st-done-bg, --st-done-fg   the block-done screen and its text; the accent and its ink if left out
+ *   --st-frame         the line round the screen while a block runs; the accent if left out
+ *   --st-display-weight   the weight of the huge figures in the moments; 800 if left out
  *   --st-rad           corner radius of a panel
  *   --st-font          the look's typeface
  */
@@ -123,6 +128,10 @@
   --text-shadow-num: var(--st-num-shadow);
   --color-done: var(--st-done);
   --color-done-ink: var(--st-done-ink);
+  --color-done-bg: var(--st-done-bg, var(--st-acc));
+  --color-done-fg: var(--st-done-fg, var(--st-ink));
+  --color-frame: var(--st-frame, var(--st-acc));
+  --font-weight-display: var(--st-display-weight, 800);
   --color-warn: var(--st-warn);
   --color-bad: var(--st-bad);
   --color-gauge: var(--st-gauge);

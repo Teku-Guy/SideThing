@@ -1,7 +1,8 @@
 /*
  * Aurora's own movement: the three lights in Backdrop.tsx drift slowly, each on its own path, so
  * the colour behind a screen is never the same twice. Each path runs forwards then backwards for
- * ever. Only transform moves — the prototype also turns the hue, but that animates a filter, so it
+ * ever. The teal and the pink stay near their corners, so neither settles under the text.
+ * Only transform moves — the prototype also turns the hue, but that animates a filter, so it
  * is left out. Nothing here runs on a page held still for a screenshot (data-frozen), at the lite
  * effects level, or for someone who has asked their system for less motion.
  */
@@ -11,13 +12,13 @@
 }
 
 @keyframes aurora-drift-2 {
-  50% { transform: translate(-230px, -90px) scale(1.2); }
-  100% { transform: translate(-80px, -230px) scale(1.05); }
+  50% { transform: translate(-80px, -20px) scale(1.12); }
+  100% { transform: translate(-20px, -60px) scale(1.05); }
 }
 
 @keyframes aurora-drift-3 {
-  50% { transform: translate(-260px, 120px) scale(1.3); }
-  100% { transform: translate(-420px, 30px) scale(0.9); }
+  50% { transform: translate(-110px, 30px) scale(1.15); }
+  100% { transform: translate(-200px, 10px) scale(0.95); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -31,3 +32,24 @@
     animation: aurora-drift-3 13s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate;
   }
 }
+
+/*
+ * The lite level is for the device, where a blur costs memory: the lights are plain soft gradients,
+ * drawn larger because a blur would have spread them, and the glass panels do not blur the sky.
+ */
+[data-stage][data-look="aurora"][data-fx="lite"] [data-drift] {
+  --light: var(--st-blob-1);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--light) 94%, transparent),
+    color-mix(in srgb, var(--light) 80%, transparent) 30%,
+    color-mix(in srgb, var(--light) 45%, transparent) 58%,
+    color-mix(in srgb, var(--light) 13%, transparent) 82%,
+    transparent
+  );
+  filter: none;
+  transform: scale(1.45);
+}
+[data-stage][data-look="aurora"][data-fx="lite"] [data-drift="2"] { --light: var(--st-blob-2); }
+[data-stage][data-look="aurora"][data-fx="lite"] [data-drift="3"] { --light: var(--st-blob-3); }
+[data-stage][data-look="aurora"][data-fx="lite"] main [class*="backdrop-blur"] { backdrop-filter: none; }

@@ -2,7 +2,8 @@
  * How the Settings page behaves, with nothing about how it looks. The page is a list of rows.
  * A short row (Mode, Brightness) changes in place: press it, turn the dial, and the change
  * applies at once. A long row (Look) opens its own page of choices: turn to point, press to
- * choose, and nothing changes until the press.
+ * choose, and nothing changes until the press. In both, a press keeps the choice and back
+ * leaves the row as it was before it was opened.
  */
 export interface Row {
   id: string;
@@ -27,6 +28,8 @@ export interface PageState {
   mode: "list" | "editing";
   /** On a row's own page, the choice the dial points at. It is not the value until a press. */
   pointer: number;
+  /** The value the open row had when it was opened: what back returns to. */
+  was: number;
   /** The chosen option of every row, by the row's id. */
   values: Readonly<Record<string, number>>;
 }
@@ -34,6 +37,8 @@ export interface PageState {
 export type PageEvent =
   | { type: "turn"; steps: number }
   | { type: "press" }
+  /** The dial held down. It means the same as a press here, so a slow press is never lost. */
+  | { type: "hold" }
   | { type: "back" }
   /** A touch on a row of the list, or on a choice of a row's own page. */
   | { type: "tapRow"; row: number }
@@ -48,7 +53,7 @@ export interface PageResult {
 export function startPage(rows: readonly Row[], values: Record<string, number>): PageState {
   const safe: Record<string, number> = {};
   for (const row of rows) safe[row.id] = within(values[row.id] ?? 0, row.options.length);
-  return { row: 0, mode: "list", pointer: 0, values: safe };
+  return { row: 0, mode: "list", pointer: 0, was: 0, values: safe };
 }
 
 function within(index: number, count: number): number {
@@ -61,6 +66,29 @@ function moved(index: number, steps: number, row: Row): number {
   if (count <= 0) return 0;
   if (row.clamps) return within(index + steps, count);
   return (((index + steps) % count) + count) % count;
+}
+
+/** How many choices a row's own page shows at once: two rows of four cards. */
+export const GROUP_SIZE = 8;
+
+export function groupCount(count: number): number {
+  return Math.max(1, Math.ceil(count / GROUP_SIZE));
+}
+
+/** Which group of eight a row's own page shows: the one holding the pointer. */
+export function groupOf(pointer: number, count: number): number {
+  return Math.floor(within(pointer, count) / GROUP_SIZE);
+}
+
+/**
+ * How far to turn so the pointer lands on the same place in the next or previous group, round
+ * and round. A shorter last group takes its last choice instead.
+ */
+export function groupTurn(pointer: number, count: number, way: 1 | -1): number {
+  const groups = groupCount(count);
+  const from = within(pointer, count);
+  const group = (groupOf(from, count) + way + groups) % groups;
+  return within(group * GROUP_SIZE + (from % GROUP_SIZE), count) - from;
 }
 
 export function stepPage(rows: readonly Row[], state: PageState, event: PageEvent): PageResult {
@@ -79,13 +107,15 @@ export function stepPage(rows: readonly Row[], state: PageState, event: PageEven
       return stay({ ...state, pointer: moved(state.pointer, steps, row) });
     }
     case "press":
-      if (state.mode === "list") return stay({ ...state, mode: "editing", pointer: value });
+    case "hold":
+      if (state.mode === "list") return stay({ ...state, mode: "editing", pointer: value, was: value });
       if (row.opens === "page") return stay({ ...state, mode: "list", values: setValue(state.pointer) });
       return stay({ ...state, mode: "list" });
     case "back":
-      // Leaving a row's own page keeps the old value: only a press chooses.
-      if (state.mode === "editing") return stay({ ...state, mode: "list" });
-      return { state, close: true };
+      if (state.mode === "list") return { state, close: true };
+      // Only a press keeps a choice. A row's own page changed nothing yet; a row edited in
+      // place gets its old value back.
+      return stay({ ...state, mode: "list", values: value === state.was ? state.values : setValue(state.was) });
     case "tapRow": {
       const tapped = rows[event.row];
       if (!tapped) return stay(state);
@@ -93,7 +123,9 @@ export function stepPage(rows: readonly Row[], state: PageState, event: PageEven
       if (state.mode === "editing" && row.opens === "page") return stay(state);
       // A second tap on the row being edited in place closes it: touch needs a way out too.
       if (state.mode === "editing" && event.row === state.row) return stay({ ...state, mode: "list" });
-      return stay({ ...state, row: event.row, mode: "editing", pointer: state.values[tapped.id] ?? 0 });
+      // Moving straight on to another row keeps what the first was changed to.
+      const current = state.values[tapped.id] ?? 0;
+      return stay({ ...state, row: event.row, mode: "editing", pointer: current, was: current });
     }
     case "tapOption":
       if (state.mode !== "editing" || event.option < 0 || event.option >= row.options.length) return stay(state);

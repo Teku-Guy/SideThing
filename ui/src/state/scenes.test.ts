@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
-import { moodOf } from "../mascots/mood";
+import { HOT_C, moodOf } from "../mascots/mood";
 import { sayAbout } from "../mascots/says";
+import { normalise } from "./normalise";
 import { dueSteps, isScene, SCENES, STORY, STORY_SEC } from "./scenes";
+import { reduce } from "./standin";
 
 describe("the scenes", () => {
   it("quiet: nothing is going on, and the track is still known", () => {
@@ -40,6 +42,29 @@ describe("the scenes", () => {
     expect(done.pomodoro).toMatchObject({ finished: 0, current: 1, running: false });
   });
 
+  it("live: a stream with no length keeps playing", () => {
+    const live = SCENES.live(SAMPLE);
+    expect(live.media).toMatchObject({ playing: true, durationSec: 0 });
+    expect(reduce(live, { type: "tick", seconds: 60 }).media).toEqual({ ...live.media, positionSec: live.media.positionSec + 60 });
+  });
+
+  it("long: a title and an artist of 90 characters, and 3 h 12 min", () => {
+    const { title, artist, durationSec } = SCENES.long(SAMPLE).media;
+    expect([title.length, artist.length, durationSec]).toEqual([90, 90, 11520]);
+  });
+
+  it("many: more of everything than fits, and all of it valid", () => {
+    const many = SCENES.many(SAMPLE);
+    expect(many.stats.gpus.filter((gpu) => gpu.tempC! >= HOT_C)).toHaveLength(2);
+    expect([many.stats.gpus.length, many.stats.engines.length, many.pomodoro.blocks.length, many.pomodoro.current]).toEqual([4, 5, 8, 5]);
+    expect(new Set(many.deck.tiles.map((tile) => tile.id)).size).toBe(20);
+    expect(many.deck.pages[0]!.tiles).toEqual(many.deck.tiles);
+  });
+
+  it("are all valid data", () => {
+    for (const scene of Object.values(SCENES)) expect(normalise(scene(SAMPLE))).toStrictEqual(scene(SAMPLE));
+  });
+
   it("never changes the sample, and knows only its own names", () => {
     const before = JSON.stringify(SAMPLE);
     for (const scene of Object.values(SCENES)) scene(SAMPLE);
@@ -60,15 +85,15 @@ describe("the story", () => {
     }
     expect(seen).toEqual([
       ["quiet", "nap", null],
-      ["the timer starts", "idle", null],
+      ["the timer starts", "idle", "Let's focus"],
       ["music starts", "music", "♪ Paper Lanterns"],
       ["next track", "music", "♪ Low Tide Radio"],
-      ["a model writes", "typing", null],
+      ["a model writes", "typing", "Basalt is on it"],
       ["the model finishes", "music", "Basalt is done"],
       ["a GPU gets hot", "hot", "Running hot"],
       ["it cools", "music", "Cooled down"],
       ["five minutes left", "music", "5 minutes left"],
-      ["the block ends", "cheer", null],
+      ["the block ends", "cheer", "Nice work!"],
       ["the PC sleeps", "nap", "Desktop went to sleep"],
       ["the PC wakes", "nap", "Desktop is back"],
       ["quiet", "nap", null],

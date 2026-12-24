@@ -1,7 +1,7 @@
 import { LOOKS } from "../looks/ids";
 import { buddyFor } from "../mascots/buddy";
 import { MASCOTS } from "../mascots/registry";
-import { ALWAYS_ON, BRIGHTNESS, BUDDIES, BUDDY_SHOWS, BUDDY_VERSIONS, type Settings } from "../settings";
+import { ALWAYS_ON, BRIGHTNESS, BUDDIES, BUDDY_SHOWS, BUDDY_VERSIONS, type Mode, type Settings } from "../settings";
 import type { Row } from "./model";
 
 const MODES = ["dark", "light"] as const;
@@ -14,6 +14,16 @@ export function mascotOf(values: Readonly<Record<string, number>>) {
     buddy: BUDDIES[values.buddy ?? -1] ?? "auto",
     buddyVersion: values.buddyVersion ?? 0,
   });
+}
+
+/** Whether a set of row values has the buddies switched on. */
+export function buddiesOn(values: Readonly<Record<string, number>>): boolean {
+  return BUDDY_SHOWS[values.buddyShows ?? -1] === "on";
+}
+
+/** The colour mode a set of row values stands for. */
+export function modeOf(values: Readonly<Record<string, number>>): Mode {
+  return MODES[values.mode ?? -1] ?? "dark";
 }
 
 const ALWAYS_ON_NAMES: Record<(typeof ALWAYS_ON)[number], string> = { off: "Off", "1min": "After 1 min", "5min": "After 5 min" };

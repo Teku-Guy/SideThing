@@ -7,5 +7,7 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   server: { port: 5199, strictPort: true },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  // Tests run without a page. One that needs it is named *.dom.test.tsx and asks for jsdom itself,
+  // in its first line, so the others stay fast.
+  test: { environment: "node", include: ["src/**/*.test.ts", "src/**/*.dom.test.tsx"] },
 });

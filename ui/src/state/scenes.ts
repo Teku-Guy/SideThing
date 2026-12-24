@@ -1,5 +1,5 @@
 import { SAMPLE, wander } from "../data/sample";
-import type { Gpu, SampleData } from "../data/types";
+import type { DeckTile, Gpu, Media, Pomodoro, SampleData } from "../data/types";
 import { blockEnded, reduce, unfinished } from "./standin";
 
 /**
@@ -55,6 +55,53 @@ const settled: Change = (data) => ({
 
 const nothingOn = inOrder(playing(false), enginesRest, timing(false), coolGpu);
 
+const track =
+  (changes: Partial<Media>): Change =>
+  (data) => ({ ...data, media: { ...data.media, playing: true, ...changes } });
+
+/** Ninety characters each, to see where a look cuts or wraps them. */
+const LONG_TITLE = "The Unabridged Night Drive Along the Coast Road, With Every Stop on the Way Home, Part Two";
+const LONG_ARTIST = "The Lumen Fields Chamber Orchestra and Choir, With Mira Sol, Odd Harbor and Other Visitors";
+
+const manyGpus: Change = (data) => {
+  const gpu = (name: string, load: number, tempC: number, usedGb: number, watts: number): Gpu => ({
+    name, load, tempC, usedGb, watts, totalGb: 24, history: wander(load, 1.3),
+  });
+  const gpus = [gpu("GPU 0", 99, 84, 23.6, 348), gpu("GPU 1", 97, 88, 22.9, 341), gpu("GPU 2", 41, 58, 11.2, 164), gpu("GPU 3", 3, 39, 0.8, 21)];
+  return { ...data, stats: { ...data.stats, gpus } };
+};
+
+const manyEngines: Change = (data) => ({
+  ...data,
+  stats: {
+    ...data.stats,
+    engines: [
+      ...SAMPLE.stats.engines,
+      { name: "Ollama", running: true, tokensPerSec: 118.4, model: "chat-small-q8" },
+      { name: "vLLM", running: true, tokensPerSec: 0, model: "a-model-with-a-rather-long-name-q5" },
+      { name: "ComfyUI", running: false },
+    ],
+  },
+});
+
+const MANY_BLOCKS: Pomodoro["blocks"] = [50, 10, 50, 10, 50, 30, 50, 10].map((minutes, i) => ({ kind: i % 2 === 0 ? "work" : "break", minutes }));
+
+/** The sixth of eight blocks, a break, with twelve minutes left. */
+const manyBlocks: Change = (data) => ({ ...data, pomodoro: { ...data.pomodoro, blocks: MANY_BLOCKS, current: 5, leftSec: 12 * 60, running: true } });
+
+const TILE_ICONS = SAMPLE.deck.tiles.map((tile) => tile.icon);
+
+/** Twenty tiles on the open page: its own first, then made-up ones. */
+const manyTiles: Change = (data) => {
+  const { deck } = data;
+  const extra = Array.from({ length: Math.max(0, 20 - deck.tiles.length) }, (_, i): DeckTile => {
+    const number = deck.tiles.length + i + 1;
+    return { id: `extra-${number}`, label: `Action number ${number}`, icon: TILE_ICONS[i % TILE_ICONS.length] ?? "pc" };
+  });
+  const tiles = [...deck.tiles, ...extra];
+  return { ...data, deck: { ...deck, tiles, pages: deck.pages.map((page, i) => (i === deck.page ? { ...page, tiles } : page)) } };
+};
+
 export const SCENES = {
   quiet: inOrder(nothingOn, settled),
   focus: inOrder(nothingOn, timing(true), settled),
@@ -63,6 +110,12 @@ export const SCENES = {
   writing: (data) => data,
   hot: inOrder(hotGpu, settled),
   done: blockEnded,
+  /** A radio stream, which has no length. */
+  live: track({ title: "Harbor Radio", artist: "Live from the pier", positionSec: 754, durationSec: 0 }),
+  /** Text and a length that do not fit: 3 h 12 min, a good way in. */
+  long: track({ title: LONG_TITLE, artist: LONG_ARTIST, positionSec: 4321, durationSec: (3 * 60 + 12) * 60 }),
+  /** More of everything than a screen has room for. */
+  many: inOrder(manyGpus, manyEngines, manyBlocks, manyTiles),
 } satisfies Record<string, Change>;
 
 export type SceneName = keyof typeof SCENES;

@@ -1,11 +1,13 @@
 import { useEffect, useState, type RefObject } from "react";
-import { drawMascot, type MascotState } from "./engine";
-import { cellOf, CLIPS, padOf, stripSvg, type Drawing } from "./flipbook";
-import { MASCOTS, type MascotId } from "./registry";
+import { type MascotState } from "./engine";
+import { drawAs } from "./drawAs";
+import { cellOf, clipOf, nextSteps, padOf, playlist, stripSvg, type Drawing, type Variant } from "./flipbook";
+import type { MascotId } from "./registry";
 
 /** A strip as text, from which its pixels are drawn when it is shown. */
 interface Strip {
   url: string;
+  state: MascotState;
   frames: number;
   /** How long the whole clip takes. */
   ms: number;
@@ -16,6 +18,8 @@ interface Strip {
 /** A strip drawn and ready to show. */
 export interface Flipbook {
   canvas: HTMLCanvasElement;
+  /** Ends its movement and gives its memory back. */
+  stop: () => void;
   pad: number;
   cell: number;
 }
@@ -58,12 +62,12 @@ const NS = / xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g;
  * Draws the mascot out of sight on the stage, held still, so the look's colours reach it, and
  * writes what each element ended up looking like into classes of the strip's own.
  */
-function freeDrawing(stage: HTMLElement, kind: MascotId, state: MascotState, size: number): Drawing | undefined {
+function freeDrawing(stage: HTMLElement, kind: MascotId, state: MascotState, size: number, variant?: Variant): Drawing | undefined {
   const host = document.createElement("div");
   host.dataset.still = "";
   host.setAttribute("aria-hidden", "true");
   host.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0";
-  host.innerHTML = drawMascot(MASCOTS[kind], kind, state, size, "s");
+  host.innerHTML = drawAs(kind, state, size, "s", variant);
   stage.append(host);
   try {
     const root = host.querySelector<SVGSVGElement>("svg.cn");
@@ -99,8 +103,9 @@ function freeDrawing(stage: HTMLElement, kind: MascotId, state: MascotState, siz
           // The outermost element's place is the strip's business.
           if (value && value !== ITS_OWN[name] && (element !== root || name === "opacity")) css.push(`${name}:${value}`);
         }
-        // A turn written as an attribute stays one.
-        if (element !== root && !element.hasAttribute("transform") && style.transform !== "none") css.push(`transform:${style.transform}`);
+        // A turn written as an attribute stays one, but for the brows a worried face turns over.
+        const turned = element.hasAttribute("transform");
+        if (turned ? element.matches(".cn-worried .eyes > path") : element !== root && style.transform !== "none") css.push(`transform:${style.transform}`);
         if (element instanceof SVGTextElement) {
           css.push(`font-family:${FONT}`, ...TEXT.map((name) => `${name}:${style.getPropertyValue(name)}`));
           // Another font is another width: hold the words to the width they have on the page.
@@ -165,7 +170,7 @@ const kept = new Map<string, Kept>();
 /** Waits for a quiet moment, so building never holds up a press or a turn. */
 const quiet = () => new Promise<void>((done) => ("requestIdleCallback" in window ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 60)));
 
-async function build(entry: Kept, key: string, stage: HTMLElement, kind: MascotId, state: MascotState, size: number): Promise<Strip | undefined> {
+async function build(entry: Kept, key: string, stage: HTMLElement, kind: MascotId, state: MascotState, size: number, variant?: Variant): Promise<Strip | undefined> {
   await document.fonts.ready;
   await quiet();
   // The mascot changed its mood again before this one was started.
@@ -174,18 +179,18 @@ async function build(entry: Kept, key: string, stage: HTMLElement, kind: MascotI
     return undefined;
   }
   const start = performance.now();
-  const drawing = freeDrawing(stage, kind, state, size);
+  const drawing = freeDrawing(stage, kind, state, size, variant);
   if (!drawing) return undefined;
-  const clip = CLIPS[state];
+  const clip = clipOf(state, variant);
   const svg = stripSvg(drawing, clip, size);
   entry.url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   const written = performance.now();
   if (asked()) performance.measure(`flipbook ${kind} ${state} ${size}`, { start, end: written, detail: { chars: svg.length } });
-  return { url: entry.url, frames: clip.frames, ms: (clip.frames / clip.fps) * 1000, pad: padOf(size), cell: cellOf(size) };
+  return { url: entry.url, state, frames: clip.frames, ms: (clip.frames / clip.fps) * 1000, pad: padOf(size), cell: cellOf(size) };
 }
 
 /** Takes a strip from those kept, or starts one. Undefined when `KEEP` are all on show already. */
-function take(key: string, stage: HTMLElement, kind: MascotId, state: MascotState, size: number): Kept | undefined {
+function take(key: string, stage: HTMLElement, kind: MascotId, state: MascotState, size: number, variant?: Variant): Kept | undefined {
   let entry = kept.get(key);
   if (!entry) {
     for (const [old, { users, url }] of kept) {
@@ -196,7 +201,7 @@ function take(key: string, stage: HTMLElement, kind: MascotId, state: MascotStat
     }
     if (kept.size >= KEEP) return undefined;
     const made: Kept = { users: 0, strip: Promise.resolve(undefined) };
-    made.strip = build(made, key, stage, kind, state, size).catch(() => undefined);
+    made.strip = build(made, key, stage, kind, state, size, variant).catch(() => undefined);
     entry = made;
   }
   entry.users += 1;
@@ -206,11 +211,45 @@ function take(key: string, stage: HTMLElement, kind: MascotId, state: MascotStat
   return entry;
 }
 
+/** How much of a playlist is handed to the browser at a time. */
+const STRETCH_MS = 20_000;
+
+/**
+ * Plays a strip in the order of its playlist, a stretch at a time, as steps of a transform: the
+ * browser moves it by itself and this runs again only when the stretch is over. Returns the end.
+ */
+function perform(canvas: HTMLCanvasElement, list: NonNullable<ReturnType<typeof playlist>>, cell: number): () => void {
+  let now: Animation | undefined;
+  const next = () => {
+    const steps = nextSteps(list, STRETCH_MS);
+    const total = steps.reduce((sum, { ms }) => sum + ms, 0);
+    const place = (frame: number) => `translateX(${-frame * cell}px)`;
+    let at = 0;
+    const keys: Keyframe[] = steps.map(({ frame, ms }) => {
+      const key = { offset: at / total, transform: place(frame), easing: "steps(1, end)" };
+      at += ms;
+      return key;
+    });
+    const last = steps[steps.length - 1];
+    if (!last) return;
+    keys.push({ offset: 1, transform: place(last.frame) });
+    const before = now;
+    now = canvas.animate(keys, { duration: total, fill: "forwards" });
+    before?.cancel();
+    now.onfinish = next;
+  };
+  next();
+  return () => {
+    if (now) now.onfinish = null;
+    now?.cancel();
+  };
+}
+
 /**
  * Draws a strip's pixels, once. It is shown as this canvas and not as an <img> of the SVG,
  * because a browser without a graphics chip draws an SVG image again each time it slides.
  */
-async function paint(strip: Strip): Promise<HTMLCanvasElement | undefined> {
+async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | undefined> {
   const image = new Image();
   image.src = strip.url;
   await image.decode();
@@ -221,14 +260,24 @@ async function paint(strip: Strip): Promise<HTMLCanvasElement | undefined> {
   if (!context) return undefined;
   context.drawImage(image, 0, 0);
   const held = asked()?.match(/^frame(\d+)$/)?.[1];
-  if (held === undefined) {
+  const list = held === undefined ? playlist(strip.state, Math.random) : null;
+  let end: (() => void) | undefined;
+  if (list) {
+    canvas.style.animation = "none";
+    end = perform(canvas, list, strip.cell);
+  } else if (held === undefined) {
     canvas.style.animationDuration = `${strip.ms}ms`;
     canvas.style.animationTimingFunction = `steps(${strip.frames})`;
   } else {
     canvas.style.animation = "none";
     canvas.style.transform = `translateX(${-(Number(held) % strip.frames) * strip.cell}px)`;
   }
-  return canvas;
+  const stop = () => {
+    end?.();
+    // Gives its memory back now, not when the browser next tidies up.
+    canvas.width = 0;
+  };
+  return { canvas, stop };
 }
 
 /* ---------- The hook ---------- */
@@ -249,11 +298,15 @@ function sceneOf(stage: HTMLElement): string | null {
 /**
  * The flipbook to show for a mascot, once it is ready, or undefined to show the drawing itself.
  * It is built after the first draw and in a quiet moment, and again when the look changes.
+ * `next` is a state it is about to change to, whose strip is made ready (as text, not pixels).
  */
-export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean): Flipbook | undefined {
+export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean, variant?: Variant, next?: { state: MascotState; variant?: Variant }): Flipbook | undefined {
   const [scene, setScene] = useState<string | null>(null);
   const [shown, setShown] = useState<{ key: string; book: Flipbook }>();
-  const key = scene === null || still ? null : [kind, state, size, scene].join("|");
+  const keyOf = (state: MascotState, variant?: Variant) => (scene === null || still ? null : [kind, state, variant ?? "", size, scene].join("|"));
+  const key = keyOf(state, variant);
+  const nextState = next?.state, nextVariant = next?.variant;
+  const nextKey = nextState ? keyOf(nextState, nextVariant) : null;
 
   useEffect(() => {
     const stage = host.current?.closest<HTMLElement>("[data-stage]");
@@ -273,17 +326,17 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
   useEffect(() => {
     const stage = host.current?.closest<HTMLElement>("[data-stage]");
     if (key === null || !stage) return;
-    const entry = take(key, stage, kind, state, size);
+    const entry = take(key, stage, kind, state, size, variant);
     if (!entry) return;
     let left = false;
-    let canvas: HTMLCanvasElement | undefined;
+    let painted: Awaited<ReturnType<typeof paint>>;
     void entry.strip
       .then(async (strip) => {
         if (left || !strip) return;
-        canvas = await paint(strip);
-        if (!canvas) return;
-        if (left) canvas.width = 0;
-        else setShown({ key, book: { canvas, pad: strip.pad, cell: strip.cell } });
+        painted = await paint(strip);
+        if (!painted) return;
+        if (left) painted.stop();
+        else setShown({ key, book: { ...painted, pad: strip.pad, cell: strip.cell } });
       })
       .catch(() => {
         // A strip that will not load leaves the drawing in place, moving as one piece.
@@ -291,11 +344,20 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
     return () => {
       left = true;
       entry.users -= 1;
-      // Gives its memory back now, not when the browser next tidies up.
-      if (canvas) canvas.width = 0;
+      painted?.stop();
       setShown(undefined);
     };
-  }, [host, key, kind, state, size]);
+  }, [host, key, kind, state, size, variant]);
+
+  // After the effect above, so the strip on show is counted as in use before this asks for one.
+  useEffect(() => {
+    const stage = host.current?.closest<HTMLElement>("[data-stage]");
+    if (nextKey === null || !nextState || !stage) return;
+    const entry = take(nextKey, stage, kind, nextState, size, nextVariant);
+    return () => {
+      if (entry) entry.users -= 1;
+    };
+  }, [host, nextKey, kind, nextState, size, nextVariant]);
 
   return shown && shown.key === key ? shown.book : undefined;
 }

@@ -8,16 +8,21 @@
   --st-surf: #0d0d0d;
   --st-line: #2c2c2c;
   --st-chip: rgb(255 255 255 / 0.08);
-  --st-sub: #6b6b6b;
-  --st-faint: #4d4d4d;
+  --st-sub: #858585;
+  --st-faint: #7d7d7d;
   /* Mono draws with greys instead of fills: the empty part of a bar, the transport icons,
      the hairlines between tiles, and a tile's name. */
   --st-track: #262626;
   --st-control: #d9d9d9;
-  --st-rule: #1a1a1a;
+  --st-rule: #2a2a2a;
   --st-soft: #bdbdbd;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
+  /* A whole white screen when a block ends would glare in the dark. */
+  --st-done-bg: #1c1c1c;
+  --st-done-fg: #fff;
+  /* The big figures in the shared overlays are as thin as Mono's own. */
+  --st-display-weight: 300;
   --st-rad: 8px;
   --st-font: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
   --st-wash: none;
@@ -32,12 +37,14 @@
   --st-surf: #fff;
   --st-line: #d9d9d9;
   --st-chip: rgb(0 0 0 / 0.06);
-  --st-sub: #7a7a7a;
-  --st-faint: #b0b0b0;
+  --st-sub: #6b6b6b;
+  --st-faint: #707070;
   --st-track: #dcdcdc;
   --st-control: #2e2e2e;
   --st-rule: #e6e6e6;
   --st-soft: #444444;
-  --st-warn: #c9780c;
+  --st-warn: #a86200;
   --st-bad: #d63a3a;
+  --st-done-bg: var(--st-acc);
+  --st-done-fg: var(--st-ink);
 }

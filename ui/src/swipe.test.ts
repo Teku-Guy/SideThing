@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SWIPE_MAX_MS, SWIPE_MIN_PX, swipeOf, swipeTo } from "./swipe";
+import { maySwipeFrom, NO_SWIPE, SWIPE_MAX_MS, SWIPE_MIN_PX, swipeOf, swipeTo } from "./swipe";
 
 describe("swipeOf", () => {
   it("knows a quick sideways stroke, and which way it went", () => {
@@ -19,6 +19,17 @@ describe("swipeOf", () => {
     // 100 px on a screen drawn at double size is only 50 of its own pixels.
     expect(swipeOf({ dx: -100, dy: 0, ms: 200 }, 2)).toBeNull();
     expect(swipeOf({ dx: -100, dy: 0, ms: 200 }, 0.5)).toBe("left");
+  });
+});
+
+describe("maySwipeFrom", () => {
+  it("is false inside an element that keeps sideways strokes for itself", () => {
+    expect(maySwipeFrom({ closest: (selector) => (selector === NO_SWIPE ? {} : null) })).toBe(false);
+  });
+  it("is true anywhere else, and for a target that is no element", () => {
+    expect(maySwipeFrom({ closest: () => null })).toBe(true);
+    expect(maySwipeFrom({})).toBe(true);
+    expect(maySwipeFrom(null)).toBe(true);
   });
 });
 

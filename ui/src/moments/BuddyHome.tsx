@@ -2,12 +2,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SampleData } from "../data/types";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
-import { isNight, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
+import { DRIFT_EVERY_MS, isNight, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
+import type { Variant } from "../mascots/flipbook";
 import { Mascot } from "../mascots/Mascot";
+import { useTalkingMood } from "../mascots/useTalkingMood";
 import { clockTime } from "./idle";
-import { usePasserBy } from "./usePasserBy";
+import { isFast, usePasserBy } from "./usePasserBy";
 
 const SIZE = 230;
+/** Where the buddy stands, from the left of the stage: in its room, and on the dimmed display. */
+const ROOM_X = 225;
+const DIM_X = 60;
 
 /** The window on the wall: a sun by day, a moon and two stars by night, and a shade for naps. */
 function Window({ night, shade }: { night: boolean; shade: boolean }) {
@@ -146,11 +151,15 @@ function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | 
  *
  * `dim` is the always-on display: the room falls away to black, and only the buddy, the clock and
  * one line are left, at low strength. The app sets the stage to dark mode while it is up, because a
- * light mode's dark words and dark outlines would be lost on black.
+ * light mode's dark words and dark outlines would be lost on black. Every few minutes all of it
+ * moves a little, so nothing burns into the screen.
+ *
+ * A tap makes the buddy hop there and then, every time, on top of what `hop` asks for.
  */
 export function BuddyHome({
   kind,
   mood,
+  variant,
   data,
   still,
   dim = false,
@@ -162,12 +171,13 @@ export function BuddyHome({
 }: {
   kind: MascotId;
   mood: MascotState;
+  variant?: Variant;
   data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">;
   still: boolean;
   dim?: boolean;
   at?: Date;
   says?: string | null;
-  hop?: boolean;
+  hop?: boolean | number;
   lean?: "left" | "right";
   onPet?: () => void;
 }) {
@@ -178,7 +188,25 @@ export function BuddyHome({
     return () => clearInterval(timer);
   }, [at]);
   const night = isNight(now.getHours());
-  const passer = usePasserBy(!still, night);
+  const passer = usePasserBy(!still, night, (dim ? DIM_X : ROOM_X) + SIZE / 2);
+  // The room goes by the real mood: the lamp stays low while a sleeper says something.
+  const shown = useTalkingMood(mood, says);
+  const [taps, setTaps] = useState(0);
+  // The touch that opens the room gets its hop here: the small buddy that was touched is gone by then.
+  const opened = useRef(!dim && !still);
+  useEffect(() => {
+    if (opened.current) setTaps((count) => count || 1);
+  }, []);
+  const [drift, setDrift] = useState({ x: 0, y: 0 });
+  const drifting = dim && !still;
+  useEffect(() => {
+    if (!drifting) return;
+    const timer = setInterval(() => setDrift((from) => nextDrift(from, Math.random)), isFast() ? 3000 : DRIFT_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+      setDrift({ x: 0, y: 0 });
+    };
+  }, [drifting]);
   const props = propsFor(mood, data);
   const { laptop, speaker, timer, heat, lamp, asleep } = props;
 
@@ -189,11 +217,14 @@ export function BuddyHome({
   const onClick = (detail: number) => {
     const meant = detail === 0 || pressed.current;
     pressed.current = false;
-    if (meant) onPet?.();
+    if (!meant) return;
+    setTaps((count) => count + 1);
+    onPet?.();
   };
 
+  // Below the clock's row in the room. On the dimmed display it goes by above the large clock.
   const goingBy = passer && (
-    <div aria-hidden data-passer={passer.from} className="absolute top-4 -left-[62px]">
+    <div aria-hidden data-passer={passer.from} className={`absolute -left-[62px] ${dim ? "top-4" : "top-[56px]"}`}>
       {/* Drawn facing right. */}
       <svg width="44" height="36" viewBox="0 0 44 36" className={passer.from === "right" ? "-scale-x-100" : ""}>
         {PASSERS[passer.kind]}
@@ -201,9 +232,9 @@ export function BuddyHome({
     </div>
   );
   const buddy = (
-    <div data-buddy data-hop={hop || undefined} data-lean={lean} data-watch={passer?.watch} className={`absolute ${dim ? "top-[125px] left-[60px] opacity-55" : "top-[184px] left-[225px]"}`} style={{ width: SIZE, height: SIZE }}>
+    <div data-buddy data-lean={lean} data-watch={passer?.watch} className={`absolute ${dim ? "top-[125px] opacity-55" : "top-[184px]"}`} style={{ left: dim ? DIM_X : ROOM_X, width: SIZE, height: SIZE }}>
       <button type="button" aria-label="Pet the buddy" onPointerDown={() => (pressed.current = true)} onClick={(event) => onClick(event.detail)} className="flex size-full">
-        <Mascot kind={kind} state={mood} size={SIZE} still={still} antics />
+        <Mascot kind={kind} state={shown} variant={variant} size={SIZE} still={still} antics={!says} hop={hop} taps={taps} towards={dim ? "right" : "left"} />
       </button>
     </div>
   );
@@ -213,15 +244,17 @@ export function BuddyHome({
     const line = says ?? lineFor(props);
     return (
       <section data-home aria-label="Always-on display" className="absolute inset-0 z-30 overflow-hidden bg-black text-fg">
-        {goingBy && <div className="opacity-40">{goingBy}</div>}
-        {buddy}
-        <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
-          <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
-          {line && (
-            <div role={says ? "status" : undefined} className="mt-1 truncate text-[20px] font-medium tabular-nums text-fg/50">
-              {line}
-            </div>
-          )}
+        <div data-drift className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
+          {goingBy && <div className="opacity-40">{goingBy}</div>}
+          {buddy}
+          <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
+            <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
+            {line && (
+              <div role={says ? "status" : undefined} className="mt-1 truncate text-[20px] font-medium tabular-nums text-fg/50">
+                {line}
+              </div>
+            )}
+          </div>
         </div>
       </section>
     );

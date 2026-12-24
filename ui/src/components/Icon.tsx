@@ -60,6 +60,7 @@ const PATHS = {
       <path d="M8 20h8M12 16v4" />
     </>
   ),
+  alert: <path d="M12 4L2.5 20h19zM12 10v4.5M12 17.2v.3" strokeWidth={2.2} />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth={2.6} />,
 } satisfies Record<string, ReactNode>;
 

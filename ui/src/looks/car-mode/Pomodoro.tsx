@@ -1,140 +1,192 @@
 import { Icon } from "../../components/Icon";
-import { elapsedShare, timeLeft } from "../../data/pomodoro";
-import type { PomodoroBlock } from "../../data/types";
+import {
+  bigTime,
+  blockCaption,
+  blockFill,
+  blockLength,
+  blockMinutes,
+  blockName,
+  blockWindow,
+  currentIndex,
+  hasTimer,
+  isReady,
+  MAX_BLOCK_MIN,
+  MIN_BLOCK_MIN,
+  noTimerWords,
+  primaryLabel,
+  spentShare,
+  statusLine,
+  STEP_MIN,
+} from "../../data/pomodoro";
 import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
-/** Past this many blocks a segment and its name get too thin to read, so the row stops here. */
-const MAX_BLOCKS = 8;
+/** Past this many blocks a segment and its name get too thin to read. The rest are counted at the ends. */
+const MAX_BLOCKS = 5;
+/** The bars' full width, the gap between two, and the room a "+2" takes at either end. */
+const ROW = 728;
+const GAP = 6;
+const MORE = 44;
 
-/** What a block is called in a line of text: "Work", "Break". */
-function blockName(block: PomodoroBlock): string {
-  return block.kind === "break" ? "Break" : "Work";
-}
-
-/** A block's length in minutes; one that is not a number reads as 0. */
-function minutes(block: PomodoroBlock): number {
-  return Number.isFinite(block.minutes) ? Math.max(0, Math.round(block.minutes)) : 0;
-}
-
-/** The blocks whose segment is drawn: the running one is always inside the run. */
-function shownBlocks(blocks: PomodoroBlock[], current: number): { first: number; shown: PomodoroBlock[] } {
-  const first =
-    blocks.length <= MAX_BLOCKS
-      ? 0
-      : Math.max(0, Math.min(current - MAX_BLOCKS + 1, blocks.length - MAX_BLOCKS));
-  return { first, shown: blocks.slice(first, first + MAX_BLOCKS) };
-}
+/** The dial's highlight is in the text colour, so it shows on the green button as well. */
+const PILL =
+  "inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border-[1.5px] px-7 text-[20px] font-bold outline-offset-3 outline-fg active:bg-fg active:text-bk disabled:opacity-40 data-focus:outline-4";
+const QUIET = `${PILL} border-control`;
+const STEP =
+  "grid size-[76px] flex-none place-items-center rounded-full border-2 border-control pb-1.5 text-[46px] leading-none font-bold active:bg-fg active:text-bk disabled:opacity-30";
 
 /**
  * Car Mode's Pomodoro screen: the block and what follows it, one very large time, one segment
- * per block with its name under it, and the three controls. The segment row shares its width out
- * by each block's minutes, so the names line up with the bars above them.
+ * per block with its name under it, and the three controls. Before a block has begun the time is
+ * its length, with a minus and a plus beside it, and a ring while the dial sets it. Every row
+ * keeps its height in every state, so nothing moves when the timer starts or stops.
  */
 export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
-  const blocks = pomodoro.blocks;
-  // An index that is missing, odd or past the end falls back to the first block.
-  const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
-  const current = Math.max(0, Math.min(asked, blocks.length - 1));
-  const running = blocks[current];
-  const spent = elapsedShare((running ? minutes(running) : 0) * 60, pomodoro.leftSec);
-  // The prototype draws the colon as its own piece, so the minutes and the seconds are read
-  // apart from it. One string per line, so the screen writes it as one run of text.
-  const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
-  const title = running ? `${blockName(running)} · ${current + 1} of ${blocks.length}` : "No block running";
-  const next = blocks[current + 1];
-  const nextLine = next ? `Next: ${blockName(next)}, ${minutes(next)} min` : "";
-  // No end time known (the stand-in has none after a skip): show nothing, not a bare "Ends".
-  const endsLine = pomodoro.endsAt.trim() ? `Ends ${pomodoro.endsAt.trim()}` : "";
-  const { first, shown } = shownBlocks(blocks, current);
-  // Each segment and its name take the same share of the row, worked out from the data.
-  const grow = (block: PomodoroBlock) => ({ flex: `${Math.max(1, minutes(block))} 1 0%` });
+  const timer = hasTimer(pomodoro);
+  const ready = isReady(pomodoro);
+  const setting = ready && focus?.setting === true;
+  const current = currentIndex(pomodoro);
+  const time = bigTime(pomodoro.leftSec);
+  // The colon is its own piece, so that it alone can tick.
+  const [high, low] = time.text.split(":");
+  const { blocks, first, before, after } = blockWindow(pomodoro, MAX_BLOCKS);
+  const block = blocks[current - first];
+  const length = block ? blockMinutes(block) : 0;
+  const next = blocks[current - first + 1];
 
+  // Each segment takes a share of the row by its minutes, but never so little that its name is cut.
+  const longest = Math.max(1, ...blocks.map(blockMinutes));
+  const lengths = blocks.map((each) => Math.max(longest * 0.4, blockMinutes(each)));
+  const start = before > 0 ? MORE : 0;
+  const width = ROW - start - (after > 0 ? MORE : 0);
   // The big time stands right on the bars, so the buddy walks over the line above the time, level
-  // with the end of the fill. That line and the bars are both 728 px wide.
-  const walked = fillEnd({ lengths: shown.map((block) => Math.max(1, minutes(block))), current: current - first, spent, width: 728, gap: 6 }) / 728;
+  // with the end of the fill. That line and the row of bars are both 728 px wide.
+  const walked = (start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP })) / ROW;
 
   return (
     <div className="flex h-full flex-col px-9 pt-3.5">
       <div className="flex-1" />
-      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex items-baseline justify-between">
-        <span className="min-w-0 truncate text-[15px] font-bold tracking-[2px] text-acc uppercase">
-          {title}
-        </span>
-        <span className="ml-4 min-w-0 truncate text-[15px] font-medium text-sub">{nextLine}</span>
+      <div
+        data-buddy-spot
+        data-buddy-at="above"
+        data-buddy-shift={timer ? walked : 0}
+        className="flex h-[26px] items-center justify-between text-[18px] leading-[26px]"
+      >
+        <span className="min-w-0 truncate font-bold tracking-[2px] text-acc uppercase">{timer ? blockCaption(pomodoro) : ""}</span>
+        {setting ? (
+          <span className="ml-4 shrink-0 font-bold text-acc">Turn to set · press to start</span>
+        ) : (
+          <span className="ml-4 min-w-0 truncate font-medium text-sub">{next ? `Next: ${blockName(next)}, ${blockLength(next)}` : ""}</span>
+        )}
       </div>
-      <div className="-ml-1.5 text-[172px] leading-[0.92] font-extrabold tracking-[-7px] tabular-nums">
-        {/* One span holds the whole time, as the prototype marks it up, so the minutes and
-            the seconds read as one run and the colon as a piece of its own. */}
-        <span role="timer" aria-label={`${leftMin} minutes ${leftSec} seconds left`}>
-          {leftMin}
-          <span data-tick={pomodoro.running || undefined}>:</span>
-          {leftSec}
-        </span>
-      </div>
-      <div className="mt-[18px] mb-[7px] flex min-w-0 gap-1.5">
-        {shown.map((block, offset) => {
-          const index = first + offset;
-          const share = index < current ? 1 : index === current ? spent : 0;
-          return (
-            <div
-              key={`${block.kind}-${index}`}
-              role="progressbar"
-              aria-label={`${blockName(block)} ${index + 1} of ${blocks.length}`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(share * 100)}
-              aria-current={index === current ? "step" : undefined}
-              style={grow(block)}
-              className="h-[6px] min-w-0 overflow-hidden rounded-[3px] bg-track"
+      <div className="mt-1.5 flex h-[150px] items-center justify-between">
+        {timer ? (
+          <div
+            className={`-ml-3 flex h-[150px] items-center rounded-[20px] px-3 text-[172px] leading-none font-extrabold tracking-normal whitespace-nowrap tabular-nums outline-acc ${
+              setting ? "outline-3" : ""
+            } ${pomodoro.running || ready ? "" : "text-sub"}`}
+          >
+            <span role="timer" aria-label={time.spoken}>
+              {high}
+              <span data-tick={pomodoro.running || undefined}>:</span>
+              {low}
+              {time.unit && <span className="ml-2 text-[60px] tracking-normal text-sub">{time.unit}</span>}
+            </span>
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <div className="truncate text-[62px] leading-[1.15] font-extrabold tracking-[-1.5px]">{noTimerWords.title}</div>
+            <div className="truncate text-[22px] font-medium text-sub">{noTimerWords.line}</div>
+          </div>
+        )}
+        {ready && (
+          <div className="flex shrink-0 gap-4">
+            <button
+              type="button"
+              aria-label="5 minutes less"
+              disabled={length <= MIN_BLOCK_MIN}
+              onClick={() => actions.adjustBlockMinutes(-STEP_MIN)}
+              className={STEP}
             >
-              <div className="h-full rounded-[3px] bg-acc" style={{ width: `${share * 100}%` }} />
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex min-w-0 gap-1.5 text-[14px] font-semibold text-sub">
-        {shown.map((block, offset) => {
-          const index = first + offset;
-          return (
-            <div
-              key={`${block.kind}-${index}`}
-              aria-current={index === current ? "step" : undefined}
-              style={grow(block)}
-              className="min-w-0"
+              −
+            </button>
+            <button
+              type="button"
+              aria-label="5 minutes more"
+              disabled={length >= MAX_BLOCK_MIN}
+              onClick={() => actions.adjustBlockMinutes(STEP_MIN)}
+              className={STEP}
             >
-              <span className="block truncate">{`${blockName(block)} ${minutes(block)}`}</span>
-            </div>
-          );
-        })}
+              +
+            </button>
+          </div>
+        )}
       </div>
-      <div className="mt-6 flex items-center gap-2.5">
+      <div className="mt-3.5 flex h-[42px] min-w-0 text-[16px] leading-[24px] font-semibold text-sub">
+        {before > 0 && <span className="mt-[18px] w-11 shrink-0">{`+${before}`}</span>}
+        <div className="flex min-w-0 flex-1 gap-1.5">
+          {blocks.map((each, row) => {
+            const index = first + row;
+            const share = Math.round(blockFill(pomodoro, index) * 100);
+            const isCurrent = index === current;
+            return (
+              <div
+                key={`${each.kind}-${index}`}
+                aria-current={isCurrent ? "step" : undefined}
+                style={{ flex: `${lengths[row] ?? 1} 1 0%` }}
+                className="min-w-0"
+              >
+                <div
+                  role="progressbar"
+                  aria-label={`${blockName(each)} ${index + 1} of ${pomodoro.blocks.length}`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={share}
+                  className="h-[10px] overflow-hidden rounded-full bg-track"
+                >
+                  <div className="h-full rounded-full bg-acc" style={{ width: `${share}%` }} />
+                </div>
+                <span className={`mt-2 block truncate ${isCurrent ? "font-extrabold text-fg" : ""}`}>
+                  {`${blockName(each)} ${blockMinutes(each)}`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {after > 0 && <span className="mt-[18px] w-11 shrink-0 text-right">{`+${after}`}</span>}
+      </div>
+      <div className="mt-5 flex items-center gap-3">
         <button
           type="button"
+          disabled={!timer}
           onClick={() => actions.togglePomodoro()}
           data-focus={focus?.index === 0 || undefined}
-          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-acc bg-acc px-7 text-[18px] font-bold text-ink outline-offset-2 outline-acc data-focus:outline-3"
+          // As wide as "Resume" needs, so the others stay put when the word changes.
+          className={`${PILL} min-w-[176px] border-acc bg-acc text-ink`}
         >
-          <Icon name={pomodoro.running ? "pause" : "play"} /> {pomodoro.running ? "Pause" : "Resume"}
+          <Icon name={pomodoro.running ? "pause" : "play"} /> {primaryLabel(pomodoro)}
         </button>
         <button
           type="button"
+          disabled={!timer}
           onClick={() => actions.skipBlock()}
           data-focus={focus?.index === 1 || undefined}
-          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-control px-7 text-[18px] font-bold outline-offset-2 outline-acc data-focus:outline-3"
+          className={QUIET}
         >
           <Icon name="skip" /> Skip
         </button>
+        {/* Nothing to reset before a block has begun, but its place is kept. */}
         <button
           type="button"
           onClick={() => actions.resetBlock()}
           data-focus={focus?.index === 2 || undefined}
-          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-control px-7 text-[18px] font-bold outline-offset-2 outline-acc data-focus:outline-3"
+          className={`${QUIET} ${ready || !timer ? "invisible" : ""}`}
         >
           <Icon name="reset" /> Reset
         </button>
-        <span className="flex-1" />
-        <span className="min-w-0 truncate text-[15px] font-medium text-sub">{endsLine}</span>
+        <span className="h-[30px] min-w-0 flex-1 truncate text-right text-[22px] leading-[30px] font-bold tabular-nums">
+          {timer ? statusLine(pomodoro) : ""}
+        </span>
       </div>
       <div className="flex-1" />
     </div>

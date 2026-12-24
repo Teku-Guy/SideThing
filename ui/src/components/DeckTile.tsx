@@ -1,5 +1,6 @@
 import { Icon } from "./Icon";
 import type { holdProps } from "../moments/holdProps";
+import { tileNote, tileState, type TileState } from "../data/deck";
 import type { DeckTile as TileData } from "../data/types";
 
 /** How many gradient squares the look paints, so a long deck wraps round instead of losing them. */
@@ -15,9 +16,18 @@ export function gradientOf(index: number): string {
   return `var(--st-tile-${(Math.max(0, wanted) % SQUARES) + 1})`;
 }
 
+/** How the line under the name looks. A failure never looks like a success. */
+const NOTES: Record<TileState, string> = {
+  idle: "font-medium text-sub",
+  running: "font-medium text-sub",
+  done: "font-bold text-acc",
+  failed: "font-bold text-warn",
+};
+
 /**
  * One tile of the deck: a gradient square with its icon, the name, and a line under it for
- * what happened, or for a tile that only runs after a full hold.
+ * what happened, or for a tile that only runs after a full hold. The line always has its place,
+ * so the name does not jump when the tile runs.
  * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold never
  * runs on a plain press: it takes `hold`, and runs once the hold is confirmed.
  * `focused` puts the accent ring round the tile the dial is on. Off by default.
@@ -36,8 +46,7 @@ export function DeckTile({
   hold?: ReturnType<typeof holdProps>;
   focused?: boolean;
 }) {
-  const result = tile.result && tile.result.trim() !== "" ? tile.result : undefined;
-  const line = result ?? (tile.hold ? "Hold to run" : undefined);
+  const state = tileState(tile);
   return (
     <button
       type="button"
@@ -59,13 +68,10 @@ export function DeckTile({
             the clamp sets its own display, and `block` would win and let a long name run off. */}
         <span className="line-clamp-2">{tile.label}</span>
         {/* The line is the tile's own state, so it reads as words, not as a colour. */}
-        {line && (
-          <span
-            className={`block truncate text-[14px] ${result ? "font-bold text-acc" : "font-medium text-sub"}`}
-          >
-            {line}
-          </span>
-        )}
+        <span className={`flex h-[17px] items-center gap-1 text-[14px] ${NOTES[state]}`}>
+          {state === "failed" && <Icon name="alert" />}
+          <span className="truncate">{tileNote(tile)}</span>
+        </span>
       </span>
     </button>
   );

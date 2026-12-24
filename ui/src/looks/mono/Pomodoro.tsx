@@ -1,114 +1,161 @@
 import { ProgressBar } from "../../components/ProgressBar";
-import type { Media, Pomodoro as PomodoroData, PomodoroBlock } from "../../data/types";
-import { elapsedShare, timeLeft } from "../../data/pomodoro";
-import type { Focus } from "../../focus";
+import {
+  bigTime,
+  blockCaption,
+  blockFill,
+  blockLength,
+  blockMinutes,
+  blockName,
+  blockWindow,
+  currentIndex,
+  hasTimer,
+  isReady,
+  MAX_BLOCK_MIN,
+  MIN_BLOCK_MIN,
+  noTimerWords,
+  primaryLabel,
+  statusLine,
+  STEP_MIN,
+} from "../../data/pomodoro";
+import type { Pomodoro as PomodoroData } from "../../data/types";
 import type { Actions } from "../../state/actions";
-import { fillEnd } from "../buddyWalk";
+import type { ScreenProps } from "../registry";
 
-/** What a block is called in a line of text: "Work", "Break". */
-function blockName(block: PomodoroBlock): string {
-  return block.kind === "work" ? "Work" : "Break";
+/** The most segments the row has room for with each one's length written under it. */
+const SEGMENTS = 6;
+
+/** Minus or plus, beside the time while the length can be set. */
+function StepButton({ more, disabled, onPress }: { more: boolean; disabled: boolean; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`${STEP_MIN} minutes ${more ? "more" : "less"}`}
+      disabled={disabled}
+      onClick={onPress}
+      className={`absolute top-1/2 grid size-16 -translate-y-1/2 place-items-center rounded-full text-[44px] leading-none font-light text-control active:bg-fg/15 active:text-fg disabled:opacity-30 ${
+        more ? "-right-4" : "-left-4"
+      }`}
+    >
+      {more ? "+" : "−"}
+    </button>
+  );
 }
 
-/** How much room a segment's share of the row is worth. An odd length reads as 0. */
-function shareOfLength(minutes: number): number {
-  return Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
+/** The big time. While the dial sets the length, it stands between two brackets with a line saying so. */
+function BigTime({ pomodoro, actions, setting }: { pomodoro: PomodoroData; actions: Actions; setting: boolean }) {
+  const ready = isReady(pomodoro);
+  const { text, unit, spoken } = bigTime(pomodoro.leftSec);
+  const minutes = blockMinutes(pomodoro.blocks[currentIndex(pomodoro)] ?? { minutes: 0 });
+  return (
+    <div className="relative">
+      {setting && (
+        <div className="absolute inset-x-0 -top-3 text-[16px] font-medium text-control">Turn to set · press to start</div>
+      )}
+      <div
+        className={`relative inline-block px-6 text-[196px] leading-none font-extralight tracking-[-4px] tabular-nums ${
+          pomodoro.running || ready ? "" : "text-sub"
+        }`}
+      >
+        {setting && (
+          <>
+            <span aria-hidden="true" className="absolute top-7 bottom-3 left-0 w-3.5 border-y-2 border-l-2 border-acc" />
+            <span aria-hidden="true" className="absolute top-7 right-0 bottom-3 w-3.5 border-y-2 border-r-2 border-acc" />
+          </>
+        )}
+        <span role="timer" aria-label={spoken}>
+          {text}
+          {unit && <span className="ml-3 text-[56px] tracking-normal text-sub">{unit}</span>}
+        </span>
+      </div>
+      {ready && (
+        <>
+          <StepButton more={false} disabled={minutes <= MIN_BLOCK_MIN} onPress={() => actions.adjustBlockMinutes(-STEP_MIN)} />
+          <StepButton more disabled={minutes >= MAX_BLOCK_MIN} onPress={() => actions.adjustBlockMinutes(STEP_MIN)} />
+        </>
+      )}
+    </div>
+  );
 }
 
-/** The most segments the 320px row has room for, so none of them turns into a dot. */
-const MAX_SEGMENTS = 16;
+/** A hairline for each block, with its length under it, and how many more there are on either side. */
+function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
+  const { blocks, first, before, after } = blockWindow(pomodoro, SEGMENTS);
+  const current = currentIndex(pomodoro);
+  return (
+    <div className="relative mx-auto mt-5 w-[440px]">
+      {before > 0 && <span className="absolute top-2 right-full mr-3 text-[14px] text-sub">+{before}</span>}
+      <div role="list" aria-label="Blocks in this session" className="flex gap-1.5">
+        {blocks.map((block, row) => {
+          const index = first + row;
+          return (
+            <div
+              key={index}
+              role="listitem"
+              aria-current={index === current ? "step" : undefined}
+              // Wide enough for its length in words, however short the block is.
+              style={{ flexGrow: blockMinutes(block), flexBasis: 0, minWidth: 56 }}
+            >
+              <ProgressBar value={blockFill(pomodoro, index)} label={`Block ${index + 1}, ${blockName(block)}`} hairline />
+              <div className={`mt-2 text-[14px] leading-5 whitespace-nowrap ${index === current ? "font-bold text-fg" : "font-medium text-sub"}`}>
+                {blockLength(block)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {after > 0 && <span className="absolute top-2 left-full ml-3 text-[14px] text-sub">+{after}</span>}
+    </div>
+  );
+}
 
 /**
  * Mono's Pomodoro screen: the big time left, one quiet line under it, a hairline row
  * with one segment per block, and the three controls. No fills, no panels, no cover art.
  */
-export function Pomodoro({ pomodoro, media: _media, actions, focus }: { pomodoro: PomodoroData; media: Media; actions: Actions; focus?: Focus }) {
-  const blocks = pomodoro.blocks;
-  // An index that is missing, odd or past the end falls back to the first block.
-  const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
-  const current = Math.max(0, Math.min(asked, blocks.length - 1));
-  const running = blocks[current];
-  const spent = elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
-  // The prototype writes the colon as a piece of its own, so the minutes and the seconds
-  // are three runs of text. One span holds the whole time, as the prototype marks it up.
-  const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
-  // The line under the time, built from what is known: "Work · 1 of 3 · ends 3:10 PM".
-  const parts = running ? [blockName(running), `${current + 1} of ${blocks.length}`] : ["No session"];
-  const ends = pomodoro.endsAt.trim();
-  if (ends) parts.push(`ends ${ends}`);
-  const sessionLine = parts.join(" · ");
-  // A row with more blocks than it has room for shows the ones around the running one:
-  // about as many before it as after it, so the row never looks nearly finished when it is not.
-  const start = Math.max(0, Math.min(current - Math.floor(MAX_SEGMENTS / 2), blocks.length - MAX_SEGMENTS));
-  const shown = blocks.slice(start, start + MAX_SEGMENTS);
-  /** How far through a block that segment stands for, 0 to 1. */
-  const shareOf = (index: number) => (index < current ? 1 : index === current ? spent : 0);
-  // There are words right above the row of segments, so the buddy walks just below it, on top of the
-  // controls. That row is 704 px wide and the segments, 320 px of it, are in its middle.
-  const filled = fillEnd({ lengths: shown.map((block) => shareOfLength(block.minutes)), current: current - start, spent, width: 320, gap: 6 });
-  const walked = (192 + filled) / 704;
-  const controls: { name: string; hot: boolean; onPress: () => void }[] = [
-    { name: pomodoro.running ? "Pause" : "Resume", hot: true, onPress: () => actions.togglePomodoro() },
-    { name: "Skip", hot: false, onPress: () => actions.skipBlock() },
-    { name: "Reset", hot: false, onPress: () => actions.resetBlock() },
+export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
+  const timer = hasTimer(pomodoro);
+  const controls = [
+    { name: primaryLabel(pomodoro), wide: true, off: !timer, onPress: () => actions.togglePomodoro() },
+    { name: "Skip", wide: false, off: !timer, onPress: () => actions.skipBlock() },
+    // A block that has not begun has nothing to put back. It keeps its place, so nothing shifts.
+    { name: "Reset", wide: false, off: !timer || isReady(pomodoro), onPress: () => actions.resetBlock() },
   ];
 
   return (
-    <div className="flex h-full flex-col px-12">
-      <div className="flex-1" />
-      <div className="text-center">
-        <div className="text-[196px] leading-none font-extralight tracking-[-9px] tabular-nums">
-          <span role="timer" aria-label={`${Number(leftMin)} minutes ${Number(leftSec)} seconds left`}>
-            {leftMin}
-            <span>:</span>
-            {leftSec}
-          </span>
-        </div>
-        <div className="mt-1.5 truncate text-[14px] font-semibold tracking-[1.8px] text-sub uppercase">
-          {sessionLine}
-        </div>
-        <div
-          role="list"
-          aria-label="Blocks in this session"
-          className="mx-auto mt-5 flex w-[320px] gap-1.5"
-        >
-          {shown.map((block, offset) => {
-            const index = start + offset;
-            return (
-              <div
-                key={`${block.kind}-${index}`}
-                role="listitem"
-                aria-current={index === current ? "step" : undefined}
-                // A block with no length still gets a sliver, so the running one is never invisible.
-                style={{ flexGrow: shareOfLength(block.minutes), flexBasis: 0, minWidth: 6 }}
-              >
-                <ProgressBar
-                  value={shareOf(index)}
-                  label={`Block ${index + 1}, ${blockName(block)}`}
-                  hairline
-                />
-              </div>
-            );
-          })}
-        </div>
+    <div className="flex h-full flex-col px-12 pb-[10px]">
+      <div className="my-auto text-center">
+        {timer ? (
+          <>
+            <BigTime pomodoro={pomodoro} actions={actions} setting={focus?.setting === true} />
+            <div className="mt-1.5 h-[21px] truncate text-[14px] leading-[21px] font-semibold tracking-[1.8px] text-sub uppercase">
+              {`${blockCaption(pomodoro)} · ${statusLine(pomodoro)}`}
+            </div>
+            <Blocks pomodoro={pomodoro} />
+          </>
+        ) : (
+          <>
+            <div className="text-[64px] leading-[1.2] font-extralight tracking-[-1px]">{noTimerWords.title}</div>
+            <div className="mt-2 text-[18px] text-sub">{noTimerWords.line}</div>
+          </>
+        )}
       </div>
-      <div className="flex-1" />
-      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex justify-center">
+      {/* The buddy stands in the corner beside the controls, clear of the row of blocks. */}
+      <div data-buddy-spot data-buddy-at="bottom-right" className="flex justify-center gap-2">
         {controls.map((control, index) => (
           <button
-            key={control.name}
+            key={index}
             type="button"
+            disabled={control.off}
             onClick={control.onPress}
             data-focus={focus?.index === index || undefined}
-            className={`inline-flex h-16 items-center px-[22px] rounded-full text-[17px] font-semibold -outline-offset-8 outline-acc data-focus:text-fg data-focus:outline-2 ${
-              control.hot ? "text-fg" : "text-sub"
+            className={`h-16 rounded-full px-[22px] text-[17px] font-semibold -outline-offset-6 outline-acc active:bg-fg/15 active:text-fg disabled:opacity-30 data-focus:text-fg data-focus:outline-2 ${
+              control.wide ? "min-w-[120px] text-fg" : "min-w-[92px] text-control"
             }`}
           >
             {control.name}
           </button>
         ))}
       </div>
-      <div className="h-[10px]" />
     </div>
   );
 }

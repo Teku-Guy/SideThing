@@ -20,7 +20,7 @@ export function Tabs({ current, onPick, dim = [] }: { current: ScreenId; onPick:
           // touch target is 52 px without changing how it looks.
           className={`relative flex items-center justify-center rounded-[17px] text-[15px] font-semibold whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-[9px] before:content-[''] ${
             screen === current ? "text-ink" : "text-(--st-tab-text) [text-shadow:var(--st-tab-shadow)]"
-          }${dim.includes(screen) ? " opacity-[0.32]" : ""}`}
+          }${dim.includes(screen) ? " opacity-50" : ""}`}
         >
           {SCREEN_NAMES[screen]}
         </button>

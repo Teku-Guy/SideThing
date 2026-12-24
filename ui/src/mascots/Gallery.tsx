@@ -7,6 +7,7 @@ import { FAMILIES, isMascot, MASCOTS, type MascotId } from "./registry";
  *   ?gallery=mascots                    every character, all three versions
  *   ?gallery=mascots&mascot=wave        one mascot in all six states
  *   ?gallery=mascots&mascot=wave&state=music&still=1   one alone, large, for a screenshot
+ *   add &variant=worried to state=hot for the nervous face of a hold
  *   add &plain=1 for a plain grey behind it, as scripts/mascot-compare.mjs uses
  */
 export function Gallery() {
@@ -17,7 +18,7 @@ export function Gallery() {
   if (isMascot(one) && state) {
     return (
       <div data-plain={query.get("plain") === "1" || undefined} className="absolute inset-0 grid place-items-center">
-        <Mascot kind={one} state={state} size={300} still={still} />
+        <Mascot kind={one} state={state} variant={query.get("variant") === "worried" ? "worried" : undefined} size={300} still={still} />
       </div>
     );
   }

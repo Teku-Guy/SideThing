@@ -20,15 +20,13 @@
   --st-frost: rgb(255 255 255 / 0.12);
   --st-frost-line: rgb(255 255 255 / 0.16);
   /* Stats: the mint of the wide sparkline across the picture, and of the dot of an engine that
-     is running. The slice paints both with this one colour in light mode too, so light below
-     leaves them alone. */
+     is running. Light has a deep green of its own: mint cannot be seen on a pale picture. */
   --st-spark: #7dffbd;
-  /* Stats: the bar of the one reading that has run hot, as the slice paints the busiest card's.
-     Also unchanged in light mode. */
+  /* Stats: the bar of the one reading that has run hot, as the slice paints the busiest card's. */
   --st-hot-bar: #ffd27a;
   /* The shade laid over every picture so words stay readable: dark at the bottom, clear in
      the middle, a little dark at the top where the tabs are. */
-  --st-scrim: linear-gradient(0deg, rgb(var(--st-bk) / 0.9) 0, rgb(var(--st-bk) / 0.55) 38%, rgb(var(--st-bk) / 0.08) 68%, rgb(var(--st-bk) / 0.4) 100%);
+  --st-scrim: linear-gradient(0deg, rgb(var(--st-bk) / 0.9) 0, rgb(var(--st-bk) / 0.55) 38%, rgb(var(--st-bk) / 0.08) 68%, rgb(var(--st-bk) / 0.6) 100%);
   --st-wash: var(--st-scrim);
   /* The whole glow the slice lays under Now playing's big title, in its text-shadow. */
   --st-title-shadow: 0 2px 24px rgb(var(--st-bk) / 0.4);
@@ -39,6 +37,11 @@
      paints both with these colours whatever the mode, so light below leaves them alone. */
   --st-done: #7dffbd;
   --st-done-ink: #06331d;
+  /* A block has ended: Pomodoro's own night sky, and in light its lilac hills, not a white glare. */
+  --st-done-bg: #1a1f5c;
+  --st-done-fg: #fff;
+  /* The buddy home's walls, from the same evening. */
+  --st-room: 44 38 104;
 }
 
 [data-look="canvas"][data-mode="light"] {
@@ -51,12 +54,17 @@
   --st-line: rgb(0 0 0 / 0.1);
   --st-chip: rgb(0 0 0 / 0.06);
   --st-sub: rgb(22 22 26 / 0.75);
-  --st-faint: rgb(22 22 26 / 0.55);
-  --st-warn: #c9780c;
+  --st-faint: rgb(22 22 26 / 0.75);
+  --st-warn: #ad5c00;
   --st-bad: #d63a3a;
   --st-ok: #12a150;
   --st-frost: rgb(255 255 255 / 0.58);
-  --st-frost-line: rgb(255 255 255 / 0.85);
+  --st-frost-line: rgb(22 22 26 / 0.2);
+  --st-spark: #0b8f5a;
+  --st-hot-bar: #c9780c;
+  --st-done-bg: #c9c2f2;
+  --st-done-fg: #16161a;
+  --st-room: 214 204 246;
 }
 
 /* The pictures, one per screen, each under the shade. */

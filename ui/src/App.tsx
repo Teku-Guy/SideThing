@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Stage } from "./components/Stage";
-import { restMs, startFocus, stepFocus, type FocusEvent, type Surface } from "./focus";
+import { isSetting, restMs, startFocus, stepFocus, type FocusEvent, type Surface } from "./focus";
+import { isReady } from "./data/pomodoro";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS, type LookParts } from "./looks/registry";
 import { buddyFor } from "./mascots/buddy";
@@ -91,21 +93,11 @@ export function App() {
   const [leaning, lean] = useFlash(LEAN_MS);
   const [leanWay, setLeanWay] = useState<"left" | "right">("right");
   const { data, actions: dataActions } = useStandIn(isFrozen);
-  // A held-only tile runs when its hold is confirmed. The hold itself is the app's to time.
-  const hold = useHold((id) => dataActions.runHeldTile(id));
-  // What the dial does with an input is worked out further down, once it is known what is in front.
-  const dialNow = useRef<(event: FocusEvent) => void>(() => {});
-  const actions = useMemo<Actions>(
-    () => ({ ...dataActions, holdStart: hold.start, holdEnd: hold.end, scrubStart: () => dialNow.current({ type: "tapBar" }) }),
-    [dataActions, hold.start, hold.end],
-  );
-  const heldTile = data.deck.tiles.find((tile) => tile.id === hold.holding) ?? (forced === "hold" ? [...data.deck.tiles].reverse().find((tile) => tile.hold) : undefined);
   // `?moment=done` shows the block-done screen as if the first block had just run out.
   const pomodoro = forced === "done" ? { ...data.pomodoro, current: 1, finished: 0, running: false } : data.pomodoro;
   const blockJustEnded = pomodoro.finished !== undefined;
   // A frozen page is a screenshot of one screen: it never dims and never goes idle.
   const [idleMs] = useState(idleOverride);
-  const idle = useIdle(isFrozen ? null : (idleMs ?? alwaysOnDelayMs(settings.alwaysOn)));
   const dim = isFrozen ? 0 : dimOpacity(settings.brightness);
   const [peeking, setPeeking] = useState<number | null>(null);
   const canPeek = (index: number) => {
@@ -150,6 +142,12 @@ export function App() {
     if (!homeFits || !data.pcOn) setHome(false);
   }, [homeFits, data.pcOn]);
 
+  // The always-on display stays away while Settings or the block-done screen is up, and then there
+  // is nothing to wake: the first touch is an ordinary one.
+  const canSleep = !page && !blockJustEnded;
+  const idle = useIdle(isFrozen ? null : (idleMs ?? alwaysOnDelayMs(settings.alwaysOn)), canSleep);
+  const alwaysOnUp = forced === "glance" || forced === "aod" || (idle && canSleep);
+
   const nothingPlaying = data.media.title.trim() === "";
   // The dial belongs to the screen in front. What each input means there is decided in focus.ts;
   // this only says what is in front and does what comes back.
@@ -158,9 +156,29 @@ export function App() {
     tiles: data.deck.tiles,
     pcOn: data.pcOn,
     hasTrack: !nothingPlaying,
+    timerReady: isReady(pomodoro),
     blockEnded: blockJustEnded,
     covered: page !== null || homeOpen || peekScreen !== undefined,
   };
+  // A held-only tile runs when its hold is confirmed. It can be held only while the Deck is in
+  // front with nothing over it and the tile is where it was. The hold ends when this answer changes.
+  const frontFor = (id: string) => {
+    const place = data.deck.tiles.findIndex((tile) => tile.id === id && tile.hold);
+    const deckInFront = surface.screen === "deck" && surface.pcOn && !surface.covered && !surface.blockEnded && !alwaysOnUp;
+    return deckInFront && place >= 0 ? `page ${data.deck.page}, tile ${place}` : null;
+  };
+  const hold = useHold((id) => dataActions.runHeldTile(id), frontFor);
+  // What the dial does with an input is worked out just below.
+  const dialNow = useRef<(event: FocusEvent) => void>(() => {});
+  const actions = useMemo<Actions>(
+    () => ({ ...dataActions, holdStart: hold.startByPointer, holdEnd: hold.end, scrubStart: () => dialNow.current({ type: "tapBar" }) }),
+    [dataActions, hold.startByPointer, hold.end],
+  );
+  const heldTile = data.deck.tiles.find((tile) => tile.id === hold.holding) ?? (forced === "hold" ? [...data.deck.tiles].reverse().find((tile) => tile.hold) : undefined);
+  // This press of the dial went to holding a tile. Whatever becomes of the hold, it is then
+  // neither a press nor a hold of anything else, such as the screen that came up meanwhile.
+  const pressHeldTile = useRef(false);
+
   const [focus, setFocus] = useState(() => startFocus(surface, startsFocused()));
   // As with the Settings page: several steps can arrive before the screen redraws.
   const focusNow = useRef(focus);
@@ -182,13 +200,22 @@ export function App() {
       case "togglePomodoro":
         actions.togglePomodoro();
         break;
+      case "adjustMinutes":
+        actions.adjustBlockMinutes(result.deltaMin);
+        break;
       case "activate":
         ({ toggle: actions.togglePomodoro, skip: actions.skipBlock, reset: actions.resetBlock })[result.control]();
         break;
       case "runTile":
       case "holdStart": {
         const tile = data.deck.tiles[result.index];
-        if (tile) (result.do === "runTile" ? actions.runTile : actions.holdStart)(tile.id);
+        if (!tile) break;
+        if (result.do === "runTile") {
+          actions.runTile(tile.id);
+          break;
+        }
+        pressHeldTile.current = true;
+        hold.startByDial(tile.id);
         break;
       }
       case "holdEnd":
@@ -210,7 +237,7 @@ export function App() {
     const timer = setTimeout(() => dialNow.current({ type: "timeout" }), rest);
     return () => clearTimeout(timer);
   }, [focus, isFrozen]);
-  const front = [settings.screen, data.deck.page, surface.pcOn, surface.hasTrack, surface.blockEnded, surface.covered].join();
+  const front = [settings.screen, data.deck.page, surface.pcOn, surface.hasTrack, surface.blockEnded, surface.covered, isSetting(surface)].join();
   const inFront = useRef({ front, count: surface.tiles.length });
   useEffect(() => {
     const before = inFront.current;
@@ -258,17 +285,21 @@ export function App() {
       lean();
     },
     onPress: () => {
+      if (pressHeldTile.current) return;
       if (page) onPageEvent({ type: "press" });
       else if (homeOpen) setHome(false);
       else dial({ type: "press" });
     },
     onPressDown: () => {
+      pressHeldTile.current = false;
       if (!page && !homeOpen) dial({ type: "pressDown" });
     },
     // Always passed on: a hold that is running must end when the dial comes up, whatever is in front.
     onPressUp: () => dial({ type: "pressUp" }),
     onHold: () => {
-      if (!page) dial({ type: "hold" });
+      // A slow press on a Settings row is still a press.
+      if (page) onPageEvent({ type: "hold" });
+      else if (!pressHeldTile.current) dial({ type: "hold" });
     },
     onSettingsButton: () => {
       if (page) showPage(null);
@@ -324,7 +355,6 @@ export function App() {
   const said = forced === "says" ? "5 minutes left" : saying ? line : null;
   // The always-on display is the buddy's home, dimmed, when Buddies is on, and the plain Glance
   // when it is off. `?moment=glance` is always the plain one and `?moment=aod` always the home.
-  const alwaysOnUp = forced === "glance" || forced === "aod" || (idle && !page && !blockJustEnded);
   const alwaysOnHome = alwaysOnUp && forced !== "glance" && (forced === "aod" || settings.buddyShows === "on");
   const homeUp = homeOpen || alwaysOnHome;
   // What the small buddy has to stand out from. Not when something else is up as well: the
@@ -334,6 +364,8 @@ export function App() {
   // In the home the buddy says the volume, in place of the overlay.
   const volumeLine = volumeShown ? `Volume ${Math.round(data.media.volume * 100)}` : null;
   // On a screen with nothing to show, the buddy naps beside the words, unless it is switched off.
+  // An empty screen draws its own napping buddy, so the corner one stays away.
+  const emptyUp = (settings.screen === "now" && nothingPlaying) || (settings.screen === "deck" && data.deck.tiles.length === 0);
   const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={isFrozen} />;
 
   // `?gallery=mascots` shows the mascots on their own, for looking at and for screenshots.
@@ -355,21 +387,23 @@ export function App() {
       {Backdrop && !homeUp && <Backdrop />}
       <Tabs current={settings.screen} onPick={show} dim={data.pcOn ? undefined : NEEDS_PC.filter((screen) => screen !== settings.screen)} />
       <main className={homeUp ? "invisible relative" : "relative"}>
+        <ErrorBoundary resetKey={`${settings.screen} ${settings.look}`}>
         {/* With the PC off only the timer still works, so only its screen is left as it is. */}
         {!data.pcOn && settings.screen !== "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={isFrozen ? FROZEN_AT : undefined} />}
         {data.pcOn && settings.screen === "now" && !nothingPlaying && <NowPlaying {...data} actions={actions} focus={focus} />}
         {data.pcOn && settings.screen === "now" && nothingPlaying && (
           <Empty title="Nothing playing" line={`Start something on ${data.stats.pc} and it shows up here.`} art={napping} />
         )}
-        {(data.pcOn || forced !== "off") && settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} focus={focus} />}
+        {(data.pcOn || forced !== "off") && settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} focus={{ ...focus, setting: isSetting(surface) }} />}
         {!data.pcOn && forced === "off" && settings.screen === "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={FROZEN_AT} />}
         {data.pcOn && settings.screen === "stats" && <Stats {...data} actions={actions} />}
         {data.pcOn && settings.screen === "deck" && data.deck.tiles.length > 0 && <Deck {...data} actions={actions} focus={focus} />}
         {data.pcOn && settings.screen === "deck" && data.deck.tiles.length === 0 && (
           <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
         )}
+        </ErrorBoundary>
       </main>
-      {settings.buddyShows === "on" && data.pcOn && !page && !homeUp && (
+      {settings.buddyShows === "on" && data.pcOn && !page && !homeUp && !emptyUp && !blockJustEnded && (
         <CornerBuddy
           kind={buddyFor(settings)}
           // It looks worried while Sleep or Shut down is being held, whatever else is going on.
@@ -388,8 +422,12 @@ export function App() {
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
       {volumeUp && !page && !homeUp && <VolumeOverlay media={data.media} />}
-      {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
-      {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
+      {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} pc={data.stats.pc} progress={forced === "hold" ? 1 : hold.progress} />}
+      {blockJustEnded && !page && <BlockDoneOverlay
+          pomodoro={pomodoro}
+          actions={actions}
+          art={settings.buddyShows === "on" ? <Mascot kind={buddyFor(settings)} state="cheer" size={210} still={isFrozen} /> : undefined}
+        />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
       {homeUp && (
         <BuddyHome

@@ -33,8 +33,3 @@
   [data-stage]:not([data-frozen]) [data-buddy][data-lean="left"] [data-mascot] { rotate: -8deg; }
   [data-stage]:not([data-frozen]) [data-buddy][data-lean="right"] [data-mascot] { rotate: 8deg; }
 }
-/* No hop on a page held still, or for someone who has asked for less motion. */
-[data-frozen] [data-buddy][data-hop] [data-mascot] { animation: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  [data-buddy][data-hop] [data-mascot] { animation: none !important; }
-}

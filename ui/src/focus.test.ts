@@ -19,6 +19,7 @@ const surface = (over: Partial<Surface> = {}): Surface => ({
   tiles: [{}, {}, {}, {}, {}, {}, { hold: true }, { hold: true }],
   pcOn: true,
   hasTrack: true,
+  timerReady: false,
   blockEnded: false,
   covered: false,
   ...over,
@@ -209,6 +210,35 @@ describe("the Pomodoro screen", () => {
 
   it("works with the PC off too, because the timer does", () => {
     expect(stepFocus(surface({ screen: "pomodoro", pcOn: false }), NO_FOCUS, turn(1)).state).toEqual(at(0));
+  });
+});
+
+describe("the Pomodoro screen before a block has begun", () => {
+  const ready = surface({ screen: "pomodoro", timerReady: true });
+
+  it("a turn sets the length, five minutes a step, and highlights nothing", () => {
+    expect(stepFocus(ready, NO_FOCUS, turn(3))).toEqual({ state: NO_FOCUS, result: { do: "adjustMinutes", deltaMin: 15 } });
+    expect(stepFocus(ready, NO_FOCUS, turn(-1)).result).toEqual({ do: "adjustMinutes", deltaMin: -5 });
+    expect(startFocus(ready, { index: 1 })).toEqual(NO_FOCUS);
+  });
+
+  it("a press starts the timer and a hold opens Settings", () => {
+    expect(play(ready, NO_FOCUS, ...shortPress)).toEqual({ state: NO_FOCUS, did: [{ do: "togglePomodoro" }] });
+    expect(stepFocus(ready, NO_FOCUS, { type: "hold" }).result).toEqual({ do: "openSettings" });
+  });
+
+  it("after a reset the highlight is spent: a press starts, and a turn sets the length again", () => {
+    const { state, did } = play(pomodoro, NO_FOCUS, turn(-1), ...shortPress);
+    expect(did).toEqual([{ do: "activate", control: "reset" }]);
+    expect(play(ready, state, ...shortPress).did).toEqual([{ do: "togglePomodoro" }]);
+    expect(stepFocus(ready, state, turn(1))).toEqual({ state: NO_FOCUS, result: { do: "adjustMinutes", deltaMin: 5 } });
+  });
+
+  it("works with the PC off, and only on this screen with nothing over it", () => {
+    expect(stepFocus({ ...ready, pcOn: false }, NO_FOCUS, turn(1)).result).toEqual({ do: "adjustMinutes", deltaMin: 5 });
+    for (const over of [{ covered: true }, { blockEnded: true }, { screen: "now" as const }]) {
+      expect(stepFocus({ ...ready, ...over }, NO_FOCUS, turn(1)).result).toEqual({ do: "volumeBy", share: 0.05 });
+    }
   });
 });
 

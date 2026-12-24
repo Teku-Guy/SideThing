@@ -10,9 +10,9 @@ export function Tabs({ current, onPick, dim = [] }: { current: ScreenId; onPick:
           type="button"
           aria-current={screen === current ? "page" : undefined}
           onClick={() => onPick(screen)}
-          className={`flex h-[52px] items-center justify-center text-[15px] font-semibold whitespace-nowrap ${
+          className={`flex h-[52px] items-center justify-center text-[15px] font-semibold whitespace-nowrap active:text-acc ${
             screen === current ? "text-fg" : "text-faint"
-          }${dim.includes(screen) ? " opacity-[0.32]" : ""}`}
+          }${dim.includes(screen) ? " opacity-50" : ""}`}
         >
           <span className={screen === current ? "border-b-2 border-acc pb-[5px]" : ""}>{SCREEN_NAMES[screen]}</span>
         </button>

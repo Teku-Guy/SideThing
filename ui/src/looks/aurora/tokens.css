@@ -8,8 +8,8 @@
   --st-surf: rgb(52 40 104 / 0.72);
   --st-line: rgb(255 255 255 / 0.2);
   --st-chip: rgb(255 255 255 / 0.1);
-  --st-sub: rgb(255 255 255 / 0.72);
-  --st-faint: rgb(255 255 255 / 0.6);
+  --st-sub: rgb(255 255 255 / 0.86);
+  --st-faint: rgb(255 255 255 / 0.78);
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-ok: #6dffb0;
@@ -38,13 +38,18 @@
   --st-ring-track: rgb(255 255 255 / 0.12);
   --st-ring-sweep-a: #fff;
   --st-ring-sweep-b: #b9a4ff;
+  /* The line round the screen while a block runs: the ring's own violet, quieter than the tabs. */
+  --st-frame: rgb(185 164 255 / 0.7);
+  /* A block has ended: a deep violet from the sky, not the white accent. */
+  --st-done-bg: #40207f;
+  --st-done-fg: #fff;
   /* The edge of a round control button next to the play button. Its fill is --st-chip. */
   --st-control-line: rgb(255 255 255 / 0.12);
   /* The three lights of the sky, and how strongly the first two show. */
   --st-blob-1: #6a3cff;
   --st-blob-2: #12b3a6;
   --st-blob-3: #ff3d8a;
-  --st-blob-opacity: 0.8;
+  --st-blob-opacity: 0.55;
   /* Stats: the two ends of each of the four gauge arcs, in gauge order. The track under them
      is --st-ring-track. The prototype keeps these same gradients over the pale sky. */
   --st-gauge-1a: #7fd4ff;
@@ -64,9 +69,9 @@
      lifts on a shadow of its own, which turns pale over the light sky. */
   --st-tile-1: linear-gradient(145deg, #ff5c9a, #c2267a);
   --st-tile-2: linear-gradient(145deg, #ff7a52, #d43a1f);
-  --st-tile-3: linear-gradient(145deg, #4fe39a, #149a5c);
+  --st-tile-3: linear-gradient(145deg, #2ea56a, #0f7d49);
   --st-tile-4: linear-gradient(145deg, #8b9bff, #4b52d6);
-  --st-tile-5: linear-gradient(145deg, #ffcf6b, #e08a1a);
+  --st-tile-5: linear-gradient(145deg, #d58a1e, #b4660e);
   --st-tile-6: linear-gradient(145deg, #aab4c8, #5f6b84);
   --st-tile-7: linear-gradient(145deg, #74ccff, #2a78d6);
   --st-tile-8: linear-gradient(145deg, #ff7b7b, #cf2f3f);
@@ -89,10 +94,10 @@
   --st-acc: #3b2a8c;
   --st-ink: #fff;
   --st-surf: rgb(255 255 255 / 0.86);
-  --st-line: rgb(255 255 255 / 0.95);
+  --st-line: rgb(91 63 214 / 0.2);
   --st-chip: rgb(255 255 255 / 0.62);
-  --st-sub: rgb(22 22 26 / 0.72);
-  --st-faint: rgb(22 22 26 / 0.6);
+  --st-sub: rgb(22 22 26 / 0.8);
+  --st-faint: rgb(22 22 26 / 0.72);
   --st-warn: #c9780c;
   --st-bad: #d63a3a;
   --st-ok: #12a150;
@@ -112,6 +117,8 @@
   --st-ring-track: rgb(0 0 0 / 0.1);
   --st-ring-sweep-a: #5b3fd6;
   --st-ring-sweep-b: #5b3fd6;
+  --st-frame: rgb(91 63 214 / 0.7);
+  --st-done-bg: #3b2a8c;
   --st-control-line: rgb(255 255 255 / 0.95);
   --st-blob-opacity: 0.5;
   /* Over the pale sky the tile square's edge takes the ink and its lift turns pale. */

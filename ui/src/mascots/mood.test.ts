@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
-import { moodOf } from "./mood";
+import { AWAKE_MS, moodOf, restlessness, STIR_EVERY_MS, STIR_MS } from "./mood";
 
 describe("moodOf", () => {
   const quiet = {
@@ -37,5 +37,26 @@ describe("moodOf", () => {
     const loud = { ...quiet, media: { ...quiet.media, playing: true }, stats: { ...quiet.stats, gpus: [{ ...SAMPLE.stats.gpus[0]!, tempC: 90 }] } };
     expect(moodOf({ ...loud, pcOn: false })).toBe("nap");
     expect(moodOf({ ...loud, pcOn: false, pomodoro: { ...loud.pomodoro, running: true } })).toBe("idle");
+  });
+});
+
+describe("restlessness", () => {
+  it("stays awake for a few minutes after a touch, then sleeps", () => {
+    expect(restlessness("nap", 0, Infinity)).toBe("awake");
+    expect(restlessness("idle", AWAKE_MS - 1, Infinity)).toBe("awake");
+    expect(restlessness("idle", AWAKE_MS, Infinity)).toBe("nap");
+  });
+
+  it("stirs every few minutes, for a little while", () => {
+    const asleep = AWAKE_MS + STIR_EVERY_MS;
+    expect(restlessness("nap", asleep - 1, Infinity)).toBe("nap");
+    expect(restlessness("nap", asleep, Infinity)).toBe("stir");
+    expect(restlessness("nap", asleep + STIR_MS - 1, STIR_MS - 1)).toBe("stir");
+    expect(restlessness("nap", asleep + STIR_MS, STIR_MS)).toBe("nap");
+    expect(restlessness("nap", asleep + STIR_EVERY_MS, STIR_EVERY_MS)).toBe("stir");
+  });
+
+  it("never sleeps through something louder", () => {
+    for (const state of ["typing", "hot", "cheer", "music"] as const) expect(restlessness(state, Infinity, 1e6)).toBe("awake");
   });
 });

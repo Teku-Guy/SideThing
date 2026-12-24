@@ -10,7 +10,7 @@ export function Empty({ title, line, art }: { title: string; line: string; art?:
     <div role="status" className="absolute inset-0 flex items-center justify-center gap-7 px-10">
       {art}
       <div className="min-w-0 max-w-[440px]">
-        <div className="text-[40px] leading-[1.05] font-extrabold tracking-[-1px]">{title}</div>
+        <div className="text-[40px] leading-[1.05] font-display tracking-[-1px]">{title}</div>
         <div className="mt-2 text-[18px] font-medium text-sub">{line}</div>
       </div>
     </div>

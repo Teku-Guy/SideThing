@@ -44,4 +44,20 @@ describe("sayAbout", () => {
     expect(sayAbout(off, { ...off, media: { ...off.media, title: "Other" } })).toBeNull();
     expect(sayAbout(off, cool)).toBe("Desktop is back");
   });
+
+  it("cheers on a block that starts and one that ends, but not a break", () => {
+    const timer = (change: Partial<typeof cool.pomodoro>) => ({ ...cool, pomodoro: { ...cool.pomodoro, blocks: [{ kind: "work" as const, minutes: 25 }, { kind: "break" as const, minutes: 5 }], current: 0, finished: undefined, running: false, ...change } });
+    expect(sayAbout(timer({}), timer({ running: true }))).toBe("Let's focus");
+    expect(sayAbout(timer({ running: true }), timer({ running: true }))).toBeNull();
+    expect(sayAbout(timer({ current: 1 }), timer({ current: 1, running: true }))).toBeNull();
+    const ended = timer({ current: 1, finished: 0 });
+    expect(sayAbout(timer({ running: true }), ended)).toBe("Nice work!");
+    expect(sayAbout(ended, ended)).toBeNull();
+    expect(sayAbout(timer({ current: 1, running: true }), timer({ finished: 1 }))).toBeNull();
+  });
+
+  it("says when a model starts to write", () => {
+    const quiet = { ...cool, stats: { ...cool.stats, engines: cool.stats.engines.map((engine) => ({ ...engine, tokensPerSec: 0 })) } };
+    expect(sayAbout(quiet, cool)).toBe("Basalt is on it");
+  });
 });

@@ -1,9 +1,11 @@
+import { STEP_MIN } from "./data/pomodoro";
 import type { ScreenId } from "./settings";
 
 /**
  * What the dial does on the screen in front, with nothing about how it looks. The dial belongs
  * to the screen: it moves a highlight over the Deck's tiles and the timer's controls, scrubs the
- * track once its bar was tapped, and is the volume everywhere else. The app feeds this module what
+ * track once its bar was tapped, sets the length of a block that has not begun, and is the volume
+ * everywhere else. The app feeds this module what
  * the dial did and what is in front, and carries out the answer. Every decision is here.
  *
  * There are no timers in here. `restMs` says how long a state may be left alone, and the app sends
@@ -30,6 +32,8 @@ export interface Surface {
   pcOn: boolean;
   /** Something is playing or paused, so there is a track to play, pause and scrub. */
   hasTrack: boolean;
+  /** The current block has not begun (`isReady`), so on the Pomodoro screen the dial sets its length. */
+  timerReady: boolean;
   /** The block-done screen is up. */
   blockEnded: boolean;
   /** Something else is over the screen (Settings, the buddy home, a peek), so nothing on it can be selected. */
@@ -65,6 +69,8 @@ export type FocusResult =
   | { do: "seekBy"; seconds: number }
   | { do: "togglePlay" }
   | { do: "togglePomodoro" }
+  /** Make the current block this many minutes longer or shorter. */
+  | { do: "adjustMinutes"; deltaMin: number }
   | { do: "runTile"; index: number }
   | { do: "activate"; control: PomodoroControl }
   | { do: "holdStart"; index: number }
@@ -86,9 +92,13 @@ export const POMODORO_CONTROLS: readonly PomodoroControl[] = ["toggle", "skip", 
 
 export const NO_FOCUS: FocusState = { index: null, scrubbing: false, holding: false };
 
+/** True while a turn of the dial sets the length of the current block. Nothing is highlighted then. */
+export const isSetting = (surface: Surface) =>
+  surface.screen === "pomodoro" && surface.timerReady && !surface.covered && !surface.blockEnded;
+
 /** What a turn can move through on the screen in front: one entry each, saying whether it needs a hold. */
 function itemsOf(surface: Surface): readonly { hold?: boolean }[] {
-  if (surface.covered || surface.blockEnded) return [];
+  if (surface.covered || surface.blockEnded || isSetting(surface)) return [];
   if (surface.screen === "pomodoro") return POMODORO_CONTROLS.map(() => ({}));
   if (surface.screen === "deck" && surface.pcOn) return surface.tiles.slice(0, DECK_TILES);
   return [];
@@ -123,6 +133,7 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
       // A turn while a tile is being held must not carry the hold to another tile.
       if (steps === 0 || state.holding) return answer(state);
       if (state.scrubbing) return answer({ ...state }, { do: "seekBy", seconds: steps * SCRUB_STEP_SEC });
+      if (isSetting(surface)) return answer(clear ? state : NO_FOCUS, { do: "adjustMinutes", deltaMin: steps * STEP_MIN });
       if (items.length > 0) {
         // The first step lands on the first item, or going left on the last.
         const from = state.index ?? (steps > 0 ? -1 : 0);

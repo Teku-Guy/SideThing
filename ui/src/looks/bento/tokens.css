@@ -17,12 +17,12 @@
   --st-wash: none;
   /* A bento card: its fill, and its whole shadow (none in dark, a soft lift in light).
      Its hairline edge is the text colour at 6%: `border border-fg/6`. */
-  --st-card: #17171a;
+  --st-card: #1c1c21;
   --st-card-shadow: 0 0 0 rgb(0 0 0 / 0);
   /* Text a step brighter than secondary, such as the artist under a title. */
   --st-soft: #a7a7ad;
   /* The card under the current tab, and its whole shadow. */
-  --st-tab: #1b1b1f;
+  --st-tab: #1f1f24;
   --st-tab-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   /* Something that is on or done: the small tick on a tile, and the green of the track bar
      and the play button on Now playing. */
@@ -30,8 +30,8 @@
   /* The dot of a Pomodoro block that is not the one running. The running one takes the accent. */
   --st-idle: #3a3a40;
   /* The Deck tile squares, in tile order: each one's square is its colour at 18% over the
-     card (the prototype's tint), and the glyph takes the colour itself. A picture of the look,
-     so they keep the same colours in light mode too, like the cover. The square reads the
+     card (the prototype's tint), and the glyph takes the colour itself. Light mode keeps the
+     squares and darkens the glyphs, which would vanish on white. The square reads the
      gradient through `style={{ backgroundImage: "var(--st-tile-N)" }}`; the glyph uses
      text-tile-N-ink. */
   --st-tile-1: linear-gradient(color-mix(in srgb, #ff5c9a 18%, transparent) 0 100%);
@@ -80,10 +80,19 @@
   --st-bad: #d63a3a;
   --st-card: #fff;
   --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 22px rgb(0 0 0 / 0.05);
-  --st-ok: #12a150;
+  --st-ok: #0c7a3a;
   /* The dot of a Pomodoro block that is not the one running: a pale grey ring on white cards. */
   --st-idle: #cfcfd6;
   --st-soft: #4f4f57;
   --st-tab: #fff;
   --st-tab-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+  /* The Deck glyphs, dark enough for their pale squares (3:1 or more). */
+  --st-tile-1-ink: #c2185b;
+  --st-tile-2-ink: #b8400f;
+  --st-tile-3-ink: #0b8a4e;
+  --st-tile-4-ink: #4a5ae0;
+  --st-tile-5-ink: #9a6a00;
+  --st-tile-6-ink: #566179;
+  --st-tile-7-ink: #0b78b0;
+  --st-tile-8-ink: #c93636;
 }

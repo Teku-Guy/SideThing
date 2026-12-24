@@ -1,152 +1,200 @@
-import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
-import { PlayingBars } from "../../components/PlayingBars";
 import { ProgressBar } from "../../components/ProgressBar";
-import type { PomodoroBlock } from "../../data/types";
-import { elapsedShare, sessionLength, timeLeft } from "../../data/pomodoro";
+import {
+  MAX_BLOCK_MIN,
+  MIN_BLOCK_MIN,
+  STEP_MIN,
+  bigTime,
+  blockCaption,
+  blockFill,
+  blockLength,
+  blockMinutes,
+  blockName,
+  blockWindow,
+  currentIndex,
+  hasTimer,
+  isReady,
+  noTimerWords,
+  primaryLabel,
+  spentShare,
+  statusLine,
+} from "../../data/pomodoro";
+import type { Pomodoro as PomodoroData } from "../../data/types";
 import type { ScreenProps } from "../registry";
+import { CARD, GpuCard, LABEL, MusicCard, PcOffCard, pcIsOn } from "./MiniCard";
 
-/** What a block is called on a card line: "Work", "Break". */
-function blockName(block: PomodoroBlock): string {
-  return block.kind === "work" ? "Work" : "Break";
+/** As many 56 px rows as the blocks card has room for. A longer list gives one up to say what is hidden. */
+const ROWS = 5;
+
+/** The minus and plus beside the time. */
+const STEP = "grid size-[60px] place-items-center rounded-[18px] bg-chip text-[32px] leading-none font-bold active:bg-fg/25 disabled:opacity-35";
+/** Skip and Reset. */
+const ROUND =
+  "grid size-[54px] flex-none place-items-center rounded-full bg-chip text-[24px] outline-offset-2 outline-acc active:bg-fg/25 disabled:opacity-35 data-focus:outline-3";
+
+/** The session, block by block: a small column per block that fills as the block goes by. */
+function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
+  const all = pomodoro.blocks.length;
+  const { blocks, first, before, after } = blockWindow(pomodoro, all > ROWS ? ROWS - 1 : ROWS);
+  const current = currentIndex(pomodoro);
+  const hidden = [before > 0 ? `${before} done` : "", after > 0 ? `+${after} more` : ""].filter(Boolean).join(" · ");
+  return (
+    <div className={`${CARD} px-4 py-2.5`}>
+      <ul>
+        {blocks.map((block, row) => {
+          const index = first + row;
+          const isCurrent = index === current;
+          return (
+            <li
+              key={index}
+              aria-current={isCurrent ? "step" : undefined}
+              className={`flex h-14 items-center justify-between gap-3 text-[16px] ${row > 0 ? "border-t border-fg/6" : ""} ${
+                isCurrent ? "font-bold" : "font-medium text-sub"
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <i aria-hidden="true" className="relative h-7 w-1.5 flex-none overflow-hidden rounded-full bg-fg/20">
+                  <span className="absolute inset-0 origin-top bg-acc" style={{ transform: `scaleY(${blockFill(pomodoro, index)})` }} />
+                </i>
+                <span className="min-w-0 truncate">{blockName(block)}</span>
+              </span>
+              <span className="whitespace-nowrap tabular-nums">{blockLength(block)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {hidden && <div className="border-t border-fg/6 pt-3.5 text-center text-[15px] font-medium text-sub">{hidden}</div>}
+    </div>
+  );
 }
-
-/** A block's length as the card writes it: "50 min". One block summed by the session helper is it. */
-function blockLength(block: PomodoroBlock): string {
-  return sessionLength([block]);
-}
-
-/** Every Bento card: its fill, hairline edge, corners, lift, and the clip the slice gives it. */
-const CARD = "min-w-0 overflow-hidden rounded-look border border-fg/6 bg-card shadow-card";
-
-/** As many 56 px rows as the blocks card has room for. A longer list is cut, not squeezed. */
-const MAX_BLOCKS = 5;
 
 /**
- * Bento's Pomodoro screen: a tray of cards. The running block with its time and progress, the
- * session's blocks, the timer's controls, what is playing, and the first GPU.
+ * Bento's Pomodoro screen: a tray of cards. The block with its time and progress, the session's
+ * blocks, the timer's controls, and a little of what the PC is doing. Before a block has begun the
+ * dial, and the minus and plus beside the time, set its length.
  */
-export function Pomodoro({ pomodoro, media, stats, actions, focus }: ScreenProps) {
-  const blocks = pomodoro.blocks;
-  // An index that is missing, odd or past the end falls back to the first block.
-  const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
-  const current = Math.max(0, Math.min(asked, blocks.length - 1));
-  const running = blocks[current];
-  const spent = elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
-  const left = timeLeft(pomodoro.leftSec);
-  // The time sits right on top of the bar, so the buddy walks just below it, on the edge of the
-  // bottom row of cards. That row is 752 px wide; the bar starts 25 px in and is 456 px long.
-  const walked = (25 + spent * 456) / 752;
-  const header = running ? `${blockName(running)} · ${current + 1} of ${blocks.length}` : "No session";
-  // No end time known (the stand-in has none after a skip): show nothing, not a bare "Ends".
-  const ends = pomodoro.endsAt.trim() ? `Ends ${pomodoro.endsAt.trim()}` : "";
-  const gpu = stats.gpus[0];
-  const load = gpu && Number.isFinite(gpu.load) ? Math.round(gpu.load) : 0;
+export function Pomodoro(props: ScreenProps) {
+  const { pomodoro, media, stats, actions, focus } = props;
+  const timer = hasTimer(pomodoro);
+  const ready = isReady(pomodoro);
+  const setting = ready && focus?.setting === true;
+  const spent = spentShare(pomodoro);
+  const time = bigTime(pomodoro.leftSec);
+  const block = pomodoro.blocks[currentIndex(pomodoro)];
+  const minutes = block ? blockMinutes(block) : 0;
+  const primary = primaryLabel(pomodoro);
+  // The buddy walks just under the bar, on the edge of the bottom row of cards, and stays within
+  // the time's card. That row is 752 px wide; the bar starts 25 px in and is 456 px long.
+  const walked = Math.max(44, Math.min(462, 25 + spent * 456)) / 752;
 
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 px-6 pt-2.5 pb-3.5">
       <div className="grid min-h-0 grid-cols-[1fr_236px] gap-2.5">
-        {/* The block that is running. */}
-        <div className={`${CARD} px-6 py-[18px]`}>
-          <div className="flex justify-between gap-3">
-            <span className="min-w-0 truncate leading-[normal] text-[14px] font-bold tracking-[1.2px] text-acc uppercase">
-              {header}
-            </span>
-            <span className="whitespace-nowrap leading-[normal] text-[14px] font-bold tracking-[1.2px] text-sub uppercase">
-              {ends}
-            </span>
-          </div>
-          <div
-            role="timer"
-            aria-label={`Time left ${left}`}
-            className="-ml-[6px] text-[152px] leading-[1.12] font-extrabold tracking-[-6.5px] tabular-nums"
-          >
-            {left}
-          </div>
-          <ProgressBar value={spent} label="Block progress" fill="acc" className="mt-3.5" />
+        <div className={`${CARD} px-6 py-[18px] ${timer ? "" : "col-span-2"}`}>
+          {timer ? (
+            <>
+              <div className="flex h-5 items-center justify-between gap-3">
+                <span className={`${LABEL} min-w-0 text-acc`}>{blockCaption(pomodoro)}</span>
+                <span className={`${LABEL} flex-none text-sub`}>{statusLine(pomodoro)}</span>
+              </div>
+              <div className="mt-3 flex h-[148px] items-center justify-between">
+                {/* The ring says that the dial sets this figure. */}
+                <div
+                  role="timer"
+                  aria-label={time.spoken}
+                  data-setting={setting || undefined}
+                  className={`-ml-4 rounded-[20px] px-2 text-[134px] leading-[1.08] font-extrabold tracking-[-3px] whitespace-nowrap tabular-nums outline-acc data-setting:outline-3 ${
+                    pomodoro.running || ready ? "" : "text-sub"
+                  }`}
+                >
+                  {time.text}
+                  {time.unit && <span className="ml-2 text-[48px] tracking-normal text-sub">{time.unit}</span>}
+                </div>
+                {ready && (
+                  <div className="flex flex-none flex-col gap-3">
+                    <button
+                      type="button"
+                      aria-label={`${STEP_MIN} minutes more`}
+                      disabled={minutes >= MAX_BLOCK_MIN}
+                      onClick={() => actions.adjustBlockMinutes(STEP_MIN)}
+                      className={STEP}
+                    >
+                      +
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`${STEP_MIN} minutes less`}
+                      disabled={minutes <= MIN_BLOCK_MIN}
+                      onClick={() => actions.adjustBlockMinutes(-STEP_MIN)}
+                      className={STEP}
+                    >
+                      −
+                    </button>
+                  </div>
+                )}
+              </div>
+              <ProgressBar value={spent} label="Block progress" fill="acc" className="mt-6" />
+              {/* Always there, so nothing moves. The buddy stands to its left before a block begins. */}
+              <div className="mt-4 h-6 text-right text-[16px] font-semibold text-sub">
+                {setting ? "Turn to set · press to start" : ""}
+              </div>
+            </>
+          ) : (
+            <div className="flex h-full flex-col justify-center gap-2 pb-6">
+              <div className="text-[44px] leading-[1.1] font-extrabold tracking-[-1px]">{noTimerWords.title}</div>
+              <div className="text-[18px] text-sub">{noTimerWords.line}</div>
+            </div>
+          )}
         </div>
-        {/* The session, block by block. */}
-        <div className={`${CARD} px-4 py-2.5`}>
-          <ul>
-            {blocks.slice(0, MAX_BLOCKS).map((block, index) => (
-              <li
-                key={`${block.kind}-${index}`}
-                aria-current={index === current ? "step" : undefined}
-                className={`flex h-14 items-center justify-between gap-3 text-[16px] ${
-                  index === current ? "font-bold" : "border-t border-fg/6 font-medium text-sub"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <i
-                    aria-hidden="true"
-                    className={`size-2 flex-none rounded-full ${index === current ? "bg-acc" : "bg-idle"}`}
-                  />
-                  <span className="min-w-0 truncate">{blockName(block)}</span>
-                </span>
-                <span className="whitespace-nowrap tabular-nums">{blockLength(block)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {timer && <Blocks pomodoro={pomodoro} />}
       </div>
       <div
-        className="grid min-h-0 grid-cols-[1.2fr_1.5fr_1fr] gap-2.5"
+        className="grid min-h-0 grid-cols-[290px_minmax(0,1fr)_190px] gap-2.5"
         data-buddy-spot
         data-buddy-at="above"
         data-buddy-shift={walked}
       >
-        {/* The timer's controls. */}
-        <div className={`${CARD} px-3.5`}>
-          <div className="flex h-full items-center gap-[22px] px-2.5 text-[26px]">
-            <button
-              type="button"
-              aria-label={pomodoro.running ? "Pause the block" : "Resume the block"}
-              onClick={() => actions.togglePomodoro()}
-              data-focus={focus?.index === 0 || undefined}
-              className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink outline-offset-3 outline-acc data-focus:outline-3"
-            >
-              <Icon name={pomodoro.running ? "pause" : "play"} />
-            </button>
-            <button
-              type="button"
-              aria-label="Skip to the next block"
-              onClick={() => actions.skipBlock()}
-              data-focus={focus?.index === 1 || undefined}
-              className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4 rounded-full -outline-offset-6 outline-acc data-focus:outline-3"
-            >
-              <Icon name="skip" />
-            </button>
-            <button
-              type="button"
-              aria-label="Restart the block"
-              onClick={() => actions.resetBlock()}
-              data-focus={focus?.index === 2 || undefined}
-              className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4 rounded-full -outline-offset-6 outline-acc data-focus:outline-3"
-            >
-              <Icon name="reset" />
-            </button>
-          </div>
+        {/* The timer's controls, in the order the dial goes through them. */}
+        <div className={`${CARD} flex items-center justify-between px-3`}>
+          <button
+            type="button"
+            aria-label={`${primary} the block`}
+            disabled={!timer}
+            onClick={() => actions.togglePomodoro()}
+            data-focus={focus?.index === 0 || undefined}
+            className="flex h-[60px] w-[140px] flex-none items-center justify-center gap-2 rounded-full bg-acc text-[18px] font-bold text-ink outline-offset-2 outline-fg active:bg-acc/75 disabled:opacity-35 data-focus:outline-3"
+          >
+            <Icon name={primary === "Pause" ? "pause" : "play"} className="text-[24px]" />
+            {primary}
+          </button>
+          <button
+            type="button"
+            aria-label="Skip to the next block"
+            disabled={!timer}
+            onClick={() => actions.skipBlock()}
+            data-focus={focus?.index === 1 || undefined}
+            className={ROUND}
+          >
+            <Icon name="skip" />
+          </button>
+          <button
+            type="button"
+            aria-label="Reset the block"
+            disabled={!timer || ready}
+            onClick={() => actions.resetBlock()}
+            data-focus={focus?.index === 2 || undefined}
+            className={ROUND}
+          >
+            <Icon name="reset" />
+          </button>
         </div>
-        {/* A little of Now playing. */}
-        <div className={`${CARD} flex items-center gap-3 p-3 pr-4`}>
-          <CoverArt className="size-12 flex-none rounded-[10px]" />
-          <span className="min-w-0 flex-1 leading-[1.3]">
-            <b className="block truncate text-[15px] font-bold">{media.title}</b>
-            <span className="block truncate text-[14px] text-sub">{media.artist}</span>
-          </span>
-          <PlayingBars fill="ok" className="flex-none" />
-        </div>
-        {/* A little of Stats: the first GPU, when the machine has one. */}
-        {gpu && (
-          <div className={`${CARD} px-4 py-3`}>
-            <div className="truncate leading-[normal] text-[14px] font-bold tracking-[1.2px] text-sub uppercase">
-              {gpu.name}
-            </div>
-            <div className="mt-1 text-[26px] leading-[1.1] font-extrabold tracking-[-1px] tabular-nums">
-              {`${load}%`}
-            </div>
-            <ProgressBar value={load / 100} label={`${gpu.name} load`} fill="warn" className="mt-2" />
-          </div>
+        {pcIsOn(props) ? (
+          <>
+            <MusicCard media={media} actions={actions} />
+            <GpuCard stats={stats} />
+          </>
+        ) : (
+          <PcOffCard pc={stats.pc} className="col-span-2" />
         )}
       </div>
     </div>

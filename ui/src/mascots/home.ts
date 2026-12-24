@@ -68,3 +68,30 @@ export function nextPasser(night: boolean, random: () => number): Passer {
 
 /** The wait before the next passer-by: 20 to 40 seconds. */
 export const nextPasserGapMs = (random: () => number): number => 20_000 + random() * 20_000;
+
+/** Where a passer-by's middle starts, and how far it goes, across the stage (moments/buddy-home.css). */
+const CROSS_FROM = -40;
+const CROSS_WIDTH = 880;
+
+/** The share of its crossing, 0 to 1, at which a passer-by is level with `x` on the stage. */
+export function crossShare(from: Side, x: number): number {
+  const share = Math.min(1, Math.max(0, (x - CROSS_FROM) / CROSS_WIDTH));
+  return from === "left" ? share : 1 - share;
+}
+
+/** How often the dimmed home moves a little, so no line stays burnt into the screen. */
+export const DRIFT_EVERY_MS = 3 * 60_000;
+/** The furthest it goes from its place either way, in pixels. */
+export const DRIFT_MAX = 24;
+export interface Drift {
+  x: number;
+  y: number;
+}
+
+/** The next place in a slow walk at random: 8 to 12 pixels on, turned back at the edge. */
+export function nextDrift({ x, y }: Drift, random: () => number): Drift {
+  const step = 8 + random() * 4;
+  const way = random() * 2 * Math.PI;
+  const turn = (at: number, by: number) => Math.round(Math.abs(at + by) > DRIFT_MAX ? at - by : at + by);
+  return { x: turn(x, Math.cos(way) * step), y: turn(y, Math.sin(way) * step) };
+}

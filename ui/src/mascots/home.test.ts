@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
-import { CROSS_MS, isNight, nextPasser, nextPasserGapMs, propsFor } from "./home";
+import { crossShare, DRIFT_MAX, nextDrift, CROSS_MS, isNight, nextPasser, nextPasserGapMs, propsFor } from "./home";
 
 const NOTHING = { laptop: null, speaker: null, timer: null, heat: null, lamp: false, asleep: null };
 const quiet = { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, running: false } };
@@ -62,5 +62,33 @@ describe("the window and the passers-by", () => {
   it("crosses for as long as the keyframes do", () => {
     const css: string = readFileSync(new URL("../moments/buddy-home.css", import.meta.url), "utf8");
     expect(css).toContain(`home-cross ${CROSS_MS / 1000}s`);
+  });
+});
+
+describe("crossShare", () => {
+  it("is where a passer-by is level with the buddy, from either side", () => {
+    expect(crossShare("left", 400)).toBeCloseTo(0.5);
+    expect(crossShare("left", 175)).toBeCloseTo(0.244, 2);
+    expect(crossShare("right", 175)).toBeCloseTo(0.756, 2);
+    expect(crossShare("left", -500)).toBe(0);
+  });
+});
+
+describe("nextDrift", () => {
+  it("wanders 8 to 12 pixels at a time and never far", () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let at = { x: 0, y: 0 };
+    const places = new Set<string>();
+    for (let i = 0; i < 2000; i++) {
+      const next = nextDrift(at, random);
+      const gone = Math.hypot(next.x - at.x, next.y - at.y);
+      expect(gone).toBeGreaterThan(7);
+      expect(gone).toBeLessThan(13);
+      expect(Math.max(Math.abs(next.x), Math.abs(next.y))).toBeLessThanOrEqual(DRIFT_MAX);
+      places.add(`${next.x},${next.y}`);
+      at = next;
+    }
+    expect(places.size).toBeGreaterThan(200);
   });
 });

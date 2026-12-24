@@ -14,14 +14,14 @@ export function Tabs({ current, onPick, dim = [] }: { current: ScreenId; onPick:
           type="button"
           aria-current={screen === current ? "page" : undefined}
           onClick={() => onPick(screen)}
-          // The pill is 40 px high as drawn; the button reaches 6 px past it above and below,
-          // so the touch target is 52 px without changing how it looks.
-          className="relative flex items-center justify-center text-[15px] font-semibold whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-[9px] before:content-['']"
+          // The pill is 40 px high as drawn; the button reaches 9 px past it above and below,
+          // so the touch target is 50 px without changing how it looks.
+          className="group relative flex items-center justify-center text-[15px] font-semibold whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-[9px] before:content-['']"
         >
           <span
-            className={`flex size-full items-center justify-center rounded-[17px] ${
-              screen === current ? "bg-tab-on text-fg shadow-tab-on" : "text-fg/62"
-            }${dim.includes(screen) ? " opacity-[0.32]" : ""}`}
+            className={`flex size-full items-center justify-center rounded-[17px] group-active:bg-fg/30 ${
+              screen === current ? "bg-tab-on text-fg shadow-tab-on" : "text-sub"
+            }${dim.includes(screen) ? " opacity-50" : ""}`}
           >
             {SCREEN_NAMES[screen]}
           </span>

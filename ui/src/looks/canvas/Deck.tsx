@@ -1,13 +1,16 @@
 import { Icon } from "../../components/Icon";
+import { pageIndex, pageNames, tileNote, tilesToShow, tileState } from "../../data/deck";
 import { holdProps } from "../../moments/holdProps";
 import type { DeckTile } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
+const MARK = "absolute top-[14px] right-[14px] grid size-6 place-items-center rounded-full text-[16px]";
+
 /**
  * One frosted tile of Canvas's deck: the icon at the top of the tile, the name at the bottom, a
- * quiet line under the name for a tile that only runs after a full hold, and a mint check in the
- * corner for one that has run. `onRun` is the screen's action for this tile; a tile that needs
- * a hold never runs on a plain press: it runs once the hold lasts.
+ * quiet line under the name that says what the tile is doing or needs, and in the corner a mint
+ * check once it has run or a warning mark if it failed. `onRun` is the screen's action for this
+ * tile; a tile that needs a hold never runs on a plain press: it runs once the hold lasts.
  */
 function Tile({
   tile,
@@ -20,36 +23,40 @@ function Tile({
   actions: ScreenProps["actions"];
   focused: boolean;
 }) {
-  const done = tile.result !== undefined && tile.result.trim() !== "";
-  // The check in the corner is a picture, so the tile's own words carry what it shows.
+  const state = tileState(tile);
+  const done = state === "done";
   return (
     <button
       type="button"
       onClick={tile.hold ? undefined : onRun}
       {...holdProps(tile, actions)}
       data-focus={focused || undefined}
-      aria-label={done ? `${tile.label}: ${tile.result}` : undefined}
-      className="relative flex min-w-0 flex-col justify-between rounded-look border border-frost-line bg-frost p-4 text-left text-[17px] leading-[1.15] font-bold backdrop-blur-[20px] outline-offset-3 outline-acc data-focus:outline-3"
+      className="relative flex min-w-0 flex-col justify-between rounded-look border border-frost-line bg-frost p-4 text-left text-[17px] leading-[1.15] font-bold backdrop-blur-[20px] outline-offset-3 outline-acc active:bg-fg/35 data-focus:outline-4"
     >
       <Icon name={tile.icon} className="text-[34px]" />
+      {/* The marks are pictures: the line under the name says the same in words. */}
       {done && (
-        <span
-          aria-hidden="true"
-          className="absolute top-[14px] right-[14px] grid size-6 place-items-center rounded-full bg-done text-[16px] text-done-ink"
-        >
+        <span aria-hidden="true" className={`${MARK} bg-done text-done-ink`}>
           <Icon name="check" />
+        </span>
+      )}
+      {state === "failed" && (
+        <span aria-hidden="true" className={`${MARK} bg-warn font-extrabold text-bk`}>
+          !
         </span>
       )}
       <span
         data-buddy-spot={done || undefined}
         data-buddy-at={done ? "above" : undefined}
-        data-buddy-shift={done ? 0.9 : undefined}
+        data-buddy-shift={done ? 0.75 : undefined}
         className="min-w-0"
       >
         {/* Both lines come from data and can be longer than the tile: `truncate` keeps the tiles
-            beside it where they are. */}
+            beside it where they are. The second line keeps its height when it is empty. */}
         <span className="block truncate">{tile.label}</span>
-        {tile.hold && <span className="mt-0.5 block truncate text-[14px] font-medium text-fg/65">Hold to run</span>}
+        <span className={`mt-0.5 block h-[17px] truncate text-[14px] ${state === "failed" ? "font-bold text-warn" : "font-medium text-sub"}`}>
+          {tileNote(tile)}
+        </span>
       </span>
     </button>
   );
@@ -61,30 +68,31 @@ function Tile({
  * has none of those.
  */
 export function Deck({ deck, actions, focus }: ScreenProps) {
-  const pages = Array.isArray(deck.pages) ? deck.pages : [];
-  // Two rows of four is all the screen has room for; more tiles than that belong to a page the
-  // slice does not draw, so the extra ones are left off rather than push the dots off screen.
-  const tiles = (Array.isArray(deck.tiles) ? deck.tiles : []).slice(0, 8);
-  // A page index that is missing, odd or past the end marks no dot, rather than the wrong one.
-  const page = Number.isInteger(deck.page) && deck.page >= 0 && deck.page < pages.length ? deck.page : -1;
+  const { shown, more } = tilesToShow(deck);
+  const page = pageIndex(deck);
 
   return (
     <div className="flex h-full flex-col px-8">
       <div className="mt-2 grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
-        {tiles.map((tile, index) => (
+        {shown.map((tile, index) => (
           <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} />
         ))}
       </div>
-      {/* The slice's dots are an indicator, not a control: the wide one is the page in view, and
-          it is marked as the current one rather than only coloured. */}
-      <div role="group" aria-label="Deck pages" className="flex h-[34px] items-center justify-center gap-[7px]">
-        {pages.map((name, index) => (
-          <span
+      {/* Each dot is a button, much larger than it looks. The wide one is the page in view. */}
+      <div role="group" aria-label="Deck pages" className="relative flex h-12 flex-none items-center justify-center gap-2">
+        {pageNames(deck).map((name, index) => (
+          <button
             key={`${name}-${index}`}
+            type="button"
+            aria-label={name}
             aria-current={index === page ? "true" : undefined}
-            className={`h-1.5 rounded-full ${index === page ? "w-[18px] bg-fg" : "w-1.5 bg-fg/35"}`}
-          />
+            onClick={() => actions.showDeckPage(index)}
+            className="grid size-12 place-items-center rounded-full active:bg-frost"
+          >
+            <span className={`h-2 rounded-full ${index === page ? "w-6 bg-fg" : "w-2 bg-fg/50"}`} />
+          </button>
         ))}
+        {more > 0 && <span className="absolute right-0 text-[14px] font-bold text-sub">{`+${more} more`}</span>}
       </div>
     </div>
   );
