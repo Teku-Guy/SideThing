@@ -17,7 +17,11 @@ function startingData(sample: SampleData): SampleData {
   const left = Number(query.get("left") ?? "");
   const timed = Number.isFinite(left) && left > 0 ? { ...sample, pomodoro: { ...sample.pomodoro, leftSec: left } } : sample;
   // `?pc=off` (or `?moment=off`, for compare.mjs) starts with the PC off.
-  return query.get("pc") === "off" || query.get("moment") === "off" ? { ...timed, pcOn: false } : timed;
+  const powered = query.get("pc") === "off" || query.get("moment") === "off" ? { ...timed, pcOn: false } : timed;
+  // `?empty=now` starts with nothing playing, `?empty=deck` with no tiles, `?empty=all` with both.
+  const empty = query.get("empty");
+  const quiet = empty === "now" || empty === "all" ? { ...powered, media: { ...powered.media, title: "", artist: "", playing: false, positionSec: 0, durationSec: 0 } } : powered;
+  return empty === "deck" || empty === "all" ? { ...quiet, deck: { ...quiet.deck, tiles: [] } } : quiet;
 }
 
 /** The stand-in's actions, without the two for holds: those need a clock, which App owns. */

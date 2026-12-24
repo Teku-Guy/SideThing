@@ -90,6 +90,8 @@ The buddy is the mascot the settings ask for (`buddyFor` in `mascots/buddy.ts`):
 
 PC off: `pcOn` in the data is false while the PC is off or asleep. Now playing, Stats and Deck then give way to the PC-off screen (`moments/PcOff.tsx`): the date and time, the timer, and what comes back when the PC wakes. The Pomodoro screen stays, because the device runs the timer itself. The dial no longer turns the volume, a dial press starts and pauses the timer from anywhere, and only the timer can be peeked at. `?pc=off` starts that way.
 
+Nothing to show: with no track (an empty `media.title`) Now playing gives way to `moments/Empty.tsx` saying "Nothing playing", and a Deck with no tiles to "No tiles yet", each with the buddy napping beside the words unless Buddy shows is Off. These two screens were not in the approved mock-ups (guess: a first design). `?empty=now`, `?empty=deck` or `?empty=all` starts that way.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

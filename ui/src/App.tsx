@@ -4,8 +4,10 @@ import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
 import { buddyFor } from "./mascots/buddy";
 import { Gallery } from "./mascots/Gallery";
+import { Mascot } from "./mascots/Mascot";
 import { moodOf } from "./mascots/mood";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
+import { Empty } from "./moments/Empty";
 import { Glance } from "./moments/Glance";
 import { HoldOverlay } from "./moments/HoldOverlay";
 import { alwaysOnDelayMs, dimOpacity } from "./moments/idle";
@@ -110,6 +112,10 @@ export function App() {
     showPage(result.close ? null : result.state);
   };
 
+  // Read by the input handlers, which are set up before the screens are worked out below.
+  const nothingPlayingNow = useRef(false);
+  nothingPlayingNow.current = data.media.title.trim() === "";
+
   useCarThingInput({
     onButton: (index) => {
       const screen = SCREENS[index];
@@ -147,7 +153,7 @@ export function App() {
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
       else if (blockJustEnded || settings.screen === "pomodoro" || !data.pcOn) actions.togglePomodoro();
-      else actions.togglePlay();
+      else if (!nothingPlayingNow.current) actions.togglePlay();
     },
     onHold: () => {
       if (!page && OPEN_SETTINGS_WITH.dialHold) openSettings();
@@ -162,6 +168,9 @@ export function App() {
   });
 
   const { Backdrop, Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+  const nothingPlaying = data.media.title.trim() === "";
+  // On a screen with nothing to show, the buddy naps beside the words, unless it is switched off.
+  const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={isFrozen} />;
 
   // `?gallery=mascots` shows the mascots on their own, for looking at and for screenshots.
   if (gallery) {
@@ -182,11 +191,17 @@ export function App() {
       <main className="relative">
         {/* With the PC off only the timer still works, so only its screen is left as it is. */}
         {!data.pcOn && settings.screen !== "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={isFrozen ? FROZEN_AT : undefined} />}
-        {data.pcOn && settings.screen === "now" && <NowPlaying {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "now" && !nothingPlaying && <NowPlaying {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "now" && nothingPlaying && (
+          <Empty title="Nothing playing" line={`Start something on ${data.stats.pc} and it shows up here.`} art={napping} />
+        )}
         {(data.pcOn || forced !== "off") && settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} />}
         {!data.pcOn && forced === "off" && settings.screen === "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={FROZEN_AT} />}
         {data.pcOn && settings.screen === "stats" && <Stats {...data} actions={actions} />}
-        {data.pcOn && settings.screen === "deck" && <Deck {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "deck" && data.deck.tiles.length > 0 && <Deck {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "deck" && data.deck.tiles.length === 0 && (
+          <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
+        )}
       </main>
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
