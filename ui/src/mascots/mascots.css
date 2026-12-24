@@ -5,6 +5,8 @@
  * This file is the one place fixed colours are allowed: the characters are drawings.
  */
 .cn { --acc: var(--st-acc); --ink: var(--st-ink); --bad: var(--st-bad); --warn: var(--st-warn); --g: #1ed760; }
+/* The prototype's green, which Green Room's outlines use: darker on a light screen. */
+[data-mode="light"] .cn { --g: #12a150; }
 /* Held still: for screenshots, and wherever movement would distract. */
 [data-still] .cn *, [data-still] .lens { animation: none !important; }
 /* The gallery's plain grey, so a mascot can be compared with the prototype's drawing of it. */
