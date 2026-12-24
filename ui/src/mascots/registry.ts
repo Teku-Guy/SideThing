@@ -1,5 +1,5 @@
 import type { MascotSpec } from "./engine";
-import type { LookId } from "../looks/ids";
+import type { MascotId } from "./families";
 import { byte } from "./kinds/byte";
 import { byteB } from "./kinds/byteB";
 import { byteC } from "./kinds/byteC";
@@ -41,36 +41,8 @@ import { wispB } from "./kinds/wispB";
 import { wispC } from "./kinds/wispC";
 
 /** Every mascot, by its id. Thirteen characters, three versions of each. */
-export const MASCOTS = { byte, byteB, byteC, cairn, cairnB, cairnC, cube, cubeB, cubeC, dial, dialB, dialC, disc, discB, discC, drop, dropB, dropC, ember, emberB, emberC, glyph, glyphB, glyphC, mochi, mochiB, mochiC, pip, pipB, pipC, sol, solB, solC, wave, waveB, waveC, wisp, wispB, wispC } satisfies Record<string, MascotSpec>;
-export type MascotId = keyof typeof MASCOTS;
-
-/** The thirteen characters, each with its three versions in order. The first eight belong to a look. */
-export const FAMILIES: readonly (readonly [MascotId, MascotId, MascotId])[] = [
-  ["wave", "waveB", "waveC"],
-  ["dial", "dialB", "dialC"],
-  ["wisp", "wispB", "wispC"],
-  ["cube", "cubeB", "cubeC"],
-  ["sol", "solB", "solC"],
-  ["disc", "discB", "discC"],
-  ["drop", "dropB", "dropC"],
-  ["glyph", "glyphB", "glyphC"],
-  ["cairn", "cairnB", "cairnC"],
-  ["mochi", "mochiB", "mochiC"],
-  ["pip", "pipB", "pipC"],
-  ["byte", "byteB", "byteC"],
-  ["ember", "emberB", "emberC"],
-];
-
-/** The mascot that was designed for each look. */
-export const NATIVE: Record<LookId, MascotId> = {
-  "green-room": "wave",
-  "car-mode": "dial",
-  aurora: "wisp",
-  bento: "cube",
-  canvas: "sol",
-  vinyl: "disc",
-  liquid: "drop",
-  mono: "glyph",
-};
+export const MASCOTS = { byte, byteB, byteC, cairn, cairnB, cairnC, cube, cubeB, cubeC, dial, dialB, dialC, disc, discB, discC, drop, dropB, dropC, ember, emberB, emberC, glyph, glyphB, glyphC, mochi, mochiB, mochiC, pip, pipB, pipC, sol, solB, solC, wave, waveB, waveC, wisp, wispB, wispC } satisfies Record<MascotId, MascotSpec>;
 
 export const isMascot = (value: unknown): value is MascotId => typeof value === "string" && Object.hasOwn(MASCOTS, value);
+
+export { FAMILIES, NATIVE, type MascotId } from "./families";

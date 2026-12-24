@@ -13,6 +13,11 @@ export interface Row {
   opens: "inline" | "page";
   /** True when turning past the last choice stops there (Brightness), false when it wraps. */
   clamps?: boolean;
+  /**
+   * How a choice is written when that depends on the other rows: a buddy's versions have
+   * different names for each character. Without it, the page writes `options[option]`.
+   */
+  says?(option: number, values: Readonly<Record<string, number>>): string;
 }
 
 export interface PageState {

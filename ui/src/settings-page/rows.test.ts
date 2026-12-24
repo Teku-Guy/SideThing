@@ -1,19 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULTS } from "../settings";
-import { applyValues, ROWS, valuesOf } from "./rows";
+import { applyValues, mascotOf, ROWS, valuesOf } from "./rows";
 
 describe("the Settings rows", () => {
   it("reads the settings into one option per row, and back again unchanged", () => {
     const values = valuesOf(DEFAULTS);
     for (const row of ROWS) expect(row.options[values[row.id]!]).toBeDefined();
     const shown = Object.fromEntries(ROWS.map((row) => [row.id, row.options[values[row.id]!]]));
-    expect(shown).toEqual({ look: "Green Room", mode: "Dark", alwaysOn: "After 5 min", brightness: "100%" });
+    expect(shown).toEqual({
+      look: "Green Room",
+      mode: "Dark",
+      buddy: "Match the look",
+      buddyVersion: "First",
+      buddyShows: "Idle only",
+      alwaysOn: "After 5 min",
+      brightness: "100%",
+    });
     expect(applyValues(DEFAULTS, values)).toEqual(DEFAULTS);
   });
 
   it("applies a chosen option", () => {
     const changed = applyValues(DEFAULTS, { ...valuesOf(DEFAULTS), look: 1, mode: 1, brightness: 9, alwaysOn: 0 });
     expect(changed).toMatchObject({ look: "mono", mode: "light", brightness: 100, alwaysOn: "off" });
+  });
+
+  it("names a buddy's versions after what they are, for the character that is chosen", () => {
+    const version = ROWS.find((row) => row.id === "buddyVersion")!;
+    const own = valuesOf(DEFAULTS);
+    expect([0, 1, 2].map((option) => version.says!(option, own))).toEqual(["Wav file", "Speaker", "Note"]);
+    const cairn = { ...own, buddy: ROWS.find((row) => row.id === "buddy")!.options.indexOf("Cairn") };
+    expect([0, 1, 2].map((option) => version.says!(option, cairn))).toEqual(["Columns", "Stones", "Volcano"]);
+    expect(mascotOf({ ...cairn, buddyVersion: 2 })).toBe("cairnC");
+    expect(applyValues(DEFAULTS, { ...cairn, buddyVersion: 2, buddyShows: 2 })).toMatchObject({ buddy: "cairn", buddyVersion: 2, buddyShows: "always" });
   });
 
   it("ignores an option that does not exist", () => {

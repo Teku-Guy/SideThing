@@ -86,7 +86,8 @@ export function SettingsPage({
             {rows.map((item, index) => {
               const current = index === state.row;
               const editing = current && state.mode === "editing";
-              const value = item.options[chosen(item, state.values)] ?? "";
+              const at = chosen(item, state.values);
+              const value = item.says?.(at, state.values) ?? item.options[at] ?? "";
               return (
                 <li key={item.id}>
                   {editing ? (
