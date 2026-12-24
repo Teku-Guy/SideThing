@@ -7,7 +7,7 @@ Data reaches the screens through `normalise()` in `../state/normalise.ts`, which
 Rules:
 
 - Do not write a local copy of a helper in a look, and do not wrap one in a second one.
-- A figure that is not known is "–" (`UNKNOWN` in `words.ts`), never "0". Loads and amounts that `normalise()` could not read arrive as 0, though: only a temperature and a token rate can still be missing by then.
+- A figure that is not known is "–" (`UNKNOWN` in `words.ts`), never "0". Every reading of the machine (`Reading` in `types.ts`) is `undefined` when it is not known, also after `normalise()`, so never draw one without a helper. Only the volume, the track's times and the timer arrive as 0 then.
 - `more`, `before` and `after` count what is hidden. Say it on the screen, such as "+2 more", when it is not 0.
 - Adding a line that is always there changes the picture, so the compare score of that screen will move.
 
@@ -81,9 +81,10 @@ blocks.map((block, row) => {
 | `pageNames(deck)`, `pageCount(deck)` | `["Everyday", "Models"]`, `2` | the page buttons. A page with no name is "Page 2" |
 | `pageIndex(deck)` | `0`, or `-1` for none | the page that is open |
 | `tileState(tile)` | `"idle"`, `"running"`, `"done"`, `"failed"` | the check, the ring and the colours. Draw the check only for `"done"` |
-| `tileNote(tile)` | `"Hold to run"`, `"Working…"`, `"Done"`, `"Didn't work"`, `""` | the line under a tile's name. Always keep its place, so the name does not jump |
+| `tileNote(tile)` | `"Hold to run"`, `"Working…"`, `"Done"`, `"No answer"`, `"Didn't work"`, `""` | the line under a tile's name. It must not move the name when it comes or goes: always keep its place, or let it take none, as `DeckTile` does |
+| `NOTE_MAX` | `24` | the longest message, in characters, that `tileNote` writes. A look does not need it |
 
-A tile's `status` is `running` from the press, then `ok` or `failed`, and is taken away again after a while. Its `message` is what the PC said about the run. No helper or look shows it yet.
+A tile's `status` is `running` from the press, then `ok` or `failed`, and is taken away again after a while. Its `message` is what the PC said about the run. When a tile failed, `tileNote` gives that message if it is no longer than `NOTE_MAX`, and "Didn't work" if it is longer or there is none.
 
 ## `media.ts`
 
@@ -105,6 +106,6 @@ const title = titleSize(media.title, { oneLine: "text-[48px] truncate", twoLine:
 
 ## `words.ts`
 
-Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name), `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `NOTHING_PLAYING`, `NO_TIMER`. The helpers already use them, so a look rarely needs one. Do not type these words into a look.
+Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name), `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `LIVE` (what plays has no end), `NOTHING_PLAYING`, `NO_TIMER`. The helpers already use most of them, so a look rarely needs one. `LIVE` is one it does: no helper writes it. Do not type these words into a look.
 
 `odd.ts` is what the helpers above use to judge odd input. A look does not need it.
