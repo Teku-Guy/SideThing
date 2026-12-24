@@ -29,3 +29,10 @@ export function clockTime(date: Date): string {
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return "";
   return `${hours % 12 === 0 ? 12 : hours % 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
 }
+
+/** A date as the PC-off screen writes it: "Wednesday, December 23". */
+export function dateLine(date: Date): string {
+  const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][date.getDay()];
+  const month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][date.getMonth()];
+  return day && month ? `${day}, ${month} ${date.getDate()}` : "";
+}

@@ -10,11 +10,14 @@ import { reduce } from "./standin";
  */
 /**
  * `?left=5` starts with that many seconds left on the running block, so the end of a block can
- * be watched without waiting 37 minutes.
+ * be watched without waiting 37 minutes. `?pc=off` starts with the PC off.
  */
 function startingData(sample: SampleData): SampleData {
-  const left = Number(new URLSearchParams(location.search).get("left") ?? "");
-  return Number.isFinite(left) && left > 0 ? { ...sample, pomodoro: { ...sample.pomodoro, leftSec: left } } : sample;
+  const query = new URLSearchParams(location.search);
+  const left = Number(query.get("left") ?? "");
+  const timed = Number.isFinite(left) && left > 0 ? { ...sample, pomodoro: { ...sample.pomodoro, leftSec: left } } : sample;
+  // `?pc=off` (or `?moment=off`, for compare.mjs) starts with the PC off.
+  return query.get("pc") === "off" || query.get("moment") === "off" ? { ...timed, pcOn: false } : timed;
 }
 
 /** The stand-in's actions, without the two for holds: those need a clock, which App owns. */

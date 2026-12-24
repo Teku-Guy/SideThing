@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysOnDelayMs, clockTime, dimOpacity, isIdle } from "./idle";
+import { alwaysOnDelayMs, clockTime, dateLine, dimOpacity, isIdle } from "./idle";
 
 describe("always-on", () => {
   it("waits one or five minutes, or never", () => {
@@ -30,5 +30,12 @@ describe("clockTime", () => {
     expect(clockTime(new Date(2026, 0, 1, 0, 5))).toBe("12:05 AM");
     expect(clockTime(new Date(2026, 0, 1, 12, 0))).toBe("12:00 PM");
     expect(clockTime(new Date(Number.NaN))).toBe("");
+  });
+});
+
+describe("dateLine", () => {
+  it("writes the day and the date", () => {
+    expect(dateLine(new Date(2026, 11, 23))).toBe("Wednesday, December 23");
+    expect(dateLine(new Date(Number.NaN))).toBe("");
   });
 });

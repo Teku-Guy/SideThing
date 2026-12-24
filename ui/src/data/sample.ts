@@ -9,6 +9,7 @@ function wander(level: number, seed: number): number[] {
 
 /** Made-up data, the same values the prototype shows, so screenshots can be compared. */
 export const SAMPLE: SampleData = {
+  pcOn: true,
   media: {
     title: "Night Drive",
     artist: "Lumen Fields",

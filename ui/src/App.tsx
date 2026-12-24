@@ -10,6 +10,7 @@ import { Glance } from "./moments/Glance";
 import { HoldOverlay } from "./moments/HoldOverlay";
 import { alwaysOnDelayMs, dimOpacity } from "./moments/idle";
 import { useIdle } from "./moments/useIdle";
+import { PcOff } from "./moments/PcOff";
 import { Peek, PEEKABLE } from "./moments/Peek";
 import { TimerFrame } from "./moments/TimerFrame";
 import { useFlash } from "./moments/useFlash";
@@ -45,6 +46,8 @@ const idleOverride = () => {
 
 /** The clock the always-on display shows on a frozen page, as in the prototype. */
 const FROZEN_CLOCK = "2:32 PM";
+/** The same moment as a date, for the PC-off screen on a frozen page. */
+const FROZEN_AT = new Date(2026, 11, 23, 14, 32);
 
 /** `?settings=1` starts with Settings open, for screenshots. */
 const startsOpen = () => new URLSearchParams(location.search).get("settings") === "1";
@@ -76,7 +79,8 @@ export function App() {
   const [peeking, setPeeking] = useState<number | null>(null);
   const canPeek = (index: number) => {
     const screen = SCREENS[index];
-    return screen !== undefined && screen !== settings.screen && PEEKABLE.includes(screen);
+    // With the PC off only the timer has anything to show.
+    return screen !== undefined && screen !== settings.screen && PEEKABLE.includes(screen) && (data.pcOn || screen === "pomodoro");
   };
   const peekIndex = peeking ?? (forced === "peek" ? SCREENS.indexOf("stats") : null);
   const peekScreen = peekIndex === null ? undefined : SCREENS[peekIndex];
@@ -135,12 +139,14 @@ export function App() {
         onPageEvent({ type: "turn", steps });
         return;
       }
+      // With the PC off there is no volume to turn.
+      if (!data.pcOn) return;
       actions.volumeBy(steps * VOLUME_STEP);
       showVolume();
     },
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
-      else if (blockJustEnded || settings.screen === "pomodoro") actions.togglePomodoro();
+      else if (blockJustEnded || settings.screen === "pomodoro" || !data.pcOn) actions.togglePomodoro();
       else actions.togglePlay();
     },
     onHold: () => {
@@ -174,10 +180,13 @@ export function App() {
       {Backdrop && <Backdrop />}
       <Tabs current={settings.screen} onPick={show} />
       <main className="relative">
-        {settings.screen === "now" && <NowPlaying {...data} actions={actions} />}
-        {settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} />}
-        {settings.screen === "stats" && <Stats {...data} actions={actions} />}
-        {settings.screen === "deck" && <Deck {...data} actions={actions} />}
+        {/* With the PC off only the timer still works, so only its screen is left as it is. */}
+        {!data.pcOn && settings.screen !== "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={isFrozen ? FROZEN_AT : undefined} />}
+        {data.pcOn && settings.screen === "now" && <NowPlaying {...data} actions={actions} />}
+        {(data.pcOn || forced !== "off") && settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} />}
+        {!data.pcOn && forced === "off" && settings.screen === "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={FROZEN_AT} />}
+        {data.pcOn && settings.screen === "stats" && <Stats {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "deck" && <Deck {...data} actions={actions} />}
       </main>
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
@@ -187,7 +196,7 @@ export function App() {
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
       {(forced === "glance" || forced === "aod" || (idle && !page && !blockJustEnded)) && (
         <Glance
-          media={data.media}
+          media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }}
           pomodoro={pomodoro}
           clock={isFrozen ? FROZEN_CLOCK : undefined}
           // `?moment=glance` is the display without a buddy and `?moment=aod` with one, whatever the settings say.

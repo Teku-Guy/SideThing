@@ -95,6 +95,8 @@ export interface Deck {
 }
 
 export interface SampleData {
+  /** False while the PC is off or asleep: no music, stats or deck, only what the device does itself. */
+  pcOn: boolean;
   media: Media;
   pomodoro: Pomodoro;
   stats: Stats;

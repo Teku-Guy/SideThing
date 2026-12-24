@@ -65,9 +65,11 @@ try {
       const texts = await evaluate(page, textsOf(".st"));
       writeFileSync(join(out, `moment-${moment}-${mode}.texts.json`), JSON.stringify(texts, null, 1) + "\n");
       if (mode === "dark") {
-        const html = await evaluate(page, `document.querySelector(".st .ov").outerHTML`);
+        // The PC-off screen is a screen of its own, not an overlay.
+        const piece = moment === "off" ? ".st .main" : ".st .ov";
+        const html = await evaluate(page, `document.querySelector(${JSON.stringify(piece)}).outerHTML`);
         writeFileSync(join(out, `moment-${moment}.html`), html.replace(/></g, ">\n<") + "\n");
-        for (const rule of await evaluate(page, cssOf(".st .ov"))) css.add(rule);
+        for (const rule of await evaluate(page, cssOf(piece))) css.add(rule);
       }
     }
   }

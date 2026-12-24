@@ -32,4 +32,10 @@ describe("moodOf", () => {
   it("does not call a GPU hot when its temperature is unknown", () => {
     expect(moodOf({ ...quiet, stats: { ...quiet.stats, gpus: [{ ...SAMPLE.stats.gpus[0]!, tempC: undefined }] } })).toBe("nap");
   });
+
+  it("ignores the music and the GPUs while the PC is off", () => {
+    const loud = { ...quiet, media: { ...quiet.media, playing: true }, stats: { ...quiet.stats, gpus: [{ ...SAMPLE.stats.gpus[0]!, tempC: 90 }] } };
+    expect(moodOf({ ...loud, pcOn: false })).toBe("nap");
+    expect(moodOf({ ...loud, pcOn: false, pomodoro: { ...loud.pomodoro, running: true } })).toBe("idle");
+  });
 });
