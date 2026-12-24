@@ -64,6 +64,9 @@
 
 [data-look="liquid"][data-mode="light"] {
   --st-fg: 20 34 74;
+  /* --st-bk stays the deep blue here, because the white of light mode comes from the veil over
+     the wallpaper. The buddy home has no wallpaper, so its walls are plain white. */
+  --st-room: 255 255 255;
   --st-shade: 20 34 110;
   --st-acc: #14224a;
   --st-ink: #fff;

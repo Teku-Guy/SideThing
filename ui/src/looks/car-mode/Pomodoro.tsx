@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { PomodoroBlock } from "../../data/types";
+import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
 /** Past this many blocks a segment and its name get too thin to read, so the row stops here. */
@@ -49,14 +50,14 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   // Each segment and its name take the same share of the row, worked out from the data.
   const grow = (block: PomodoroBlock) => ({ flex: `${Math.max(1, minutes(block))} 1 0%` });
 
-  // The big time stands right on the first part of the bars, so the buddy walks the clear stretch
-  // to the right of it: it sets off beside the time and reaches the end when the block does.
-  const walked = 0.7 + 0.25 * spent;
+  // The big time stands right on the bars, so the buddy walks over the line above the time, level
+  // with the end of the fill. That line and the bars are both 728 px wide.
+  const walked = fillEnd({ lengths: shown.map((block) => Math.max(1, minutes(block))), current: current - first, spent, width: 728, gap: 6 }) / 728;
 
   return (
     <div className="flex h-full flex-col px-9 pt-3.5">
       <div className="flex-1" />
-      <div className="flex items-baseline justify-between">
+      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex items-baseline justify-between">
         <span className="min-w-0 truncate text-[15px] font-bold tracking-[2px] text-acc uppercase">
           {title}
         </span>
@@ -71,7 +72,7 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
           {leftSec}
         </span>
       </div>
-      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="mt-[18px] mb-[7px] flex min-w-0 gap-1.5">
+      <div className="mt-[18px] mb-[7px] flex min-w-0 gap-1.5">
         {shown.map((block, offset) => {
           const index = first + offset;
           const share = index < current ? 1 : index === current ? spent : 0;

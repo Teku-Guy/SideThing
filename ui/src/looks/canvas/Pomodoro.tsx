@@ -2,6 +2,7 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import type { PomodoroBlock } from "../../data/types";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
+import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
 /** What a block is called in the strip under the bars: "Work", "Break". */
@@ -39,9 +40,9 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   ]
     .filter(Boolean)
     .join(" · ");
-  // The bar runs right under the big time, so the buddy walks over the hills above this row
-  // instead: it sets off past the end of the line of words and is at the far side when the block ends.
-  const walked = 0.45 + 0.5 * spent;
+  // The bars run right under the big time, so the buddy walks over the hills above this row
+  // instead, level with the end of the fill. The row and the bars are both 736 px wide.
+  const walked = fillEnd({ lengths: shown.map((block) => blockShare(block) || 1), current, spent, width: 736, gap: 6 }) / 736;
   const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
 
   return (

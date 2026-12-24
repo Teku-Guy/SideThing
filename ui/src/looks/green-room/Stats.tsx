@@ -29,7 +29,6 @@ function StatCard({
   detail,
   history,
   hot = false,
-  busiest,
 }: {
   label: string;
   value: string;
@@ -39,15 +38,9 @@ function StatCard({
   history: number[];
   /** Draws the history in the warning colour, for a reading that is this high. */
   hot?: boolean;
-  /** The buddy sits on the card that is working hardest. */
-  busiest: boolean;
 }) {
   return (
-    <div
-      className="min-w-0 overflow-hidden rounded-[10px] border border-fg/6 bg-card shadow-card"
-      data-buddy-spot={busiest || undefined}
-      data-buddy-at="top-right"
-    >
+    <div className="min-w-0 overflow-hidden rounded-[10px] border border-fg/6 bg-card shadow-card">
       {/* The padding is on a wrapper, so the history below it can run from edge to edge. */}
       <div className="px-[14px] pt-[14px] pb-2">
         <div className="truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
@@ -124,7 +117,8 @@ export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Me
       hot: reading(gpu.load) >= HOT,
     })),
   ];
-  // The buddy sits by whichever of these is working hardest right now.
+  // The buddy stands on the engines' row, in front of the history of whichever of these is working
+  // hardest right now: at its older end, under the card's words, so it covers none of them.
   const loads = [
     reading(stats.cpuLoad),
     reading(stats.ramTotalGb) > 0 ? (reading(stats.ramUsedGb) / reading(stats.ramTotalGb)) * 100 : 0,
@@ -150,10 +144,10 @@ export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Me
         </div>
         <div className="grid grid-cols-4 gap-[10px]">
           {cards.map((card, index) => (
-            <StatCard key={`${card.label}-${index}`} {...card} busiest={index === busiest} />
+            <StatCard key={`${card.label}-${index}`} {...card} />
           ))}
         </div>
-        <div className="mt-2.5 grid grid-cols-2 gap-[10px]">
+        <div data-buddy-spot data-buddy-at="above" data-buddy-shift={(busiest + 0.22) / 4} className="mt-2.5 grid grid-cols-2 gap-[10px]">
           {engines.map((engine, index) => (
             <EngineCard key={`${engine.name}-${index}`} engine={engine} />
           ))}

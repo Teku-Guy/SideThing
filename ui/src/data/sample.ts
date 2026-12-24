@@ -1,7 +1,7 @@
 import type { SampleData } from "./types";
 
 /** Thirty made-up readings that wander around a level, for the sparklines. */
-function wander(level: number, seed: number): number[] {
+export function wander(level: number, seed: number): number[] {
   return Array.from({ length: 30 }, (_, i) =>
     Math.round(Math.max(0, Math.min(100, level + Math.sin(i * seed) * 12 + Math.cos(i * 1.7 + seed) * 8))),
   );

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SampleData } from "../data/types";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
-import { isNight, propsFor, type PasserKind } from "../mascots/home";
+import { isNight, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
 import { Mascot } from "../mascots/Mascot";
 import { clockTime } from "./idle";
 import { usePasserBy } from "./usePasserBy";
@@ -14,8 +14,8 @@ function Window({ night, shade }: { night: boolean; shade: boolean }) {
   return (
     <div aria-hidden className="absolute top-[72px] left-10 h-[150px] w-[136px]">
       {/* The night sky is the dark one of text and background, whichever mode is on. */}
-      <div className={`absolute inset-0 overflow-hidden rounded-[10px] ${night ? "bg-bk in-data-[mode=light]:bg-fg/85" : "bg-acc/20"}`}>
-        <svg viewBox="0 0 136 150" className={`absolute inset-0 ${night ? "text-fg in-data-[mode=light]:text-bk" : "text-warn"}`}>
+      <div className={`absolute inset-0 overflow-hidden rounded-[10px] ${night ? "bg-room in-data-[mode=light]:bg-fg/85" : "bg-acc/20"}`}>
+        <svg viewBox="0 0 136 150" className={`absolute inset-0 ${night ? "text-fg in-data-[mode=light]:text-room" : "text-warn"}`}>
           {night ? (
             <g fill="currentColor">
               <path d="M104 48a21 21 0 1 1-24-26a17 17 0 0 0 24 26z" />
@@ -27,7 +27,7 @@ function Window({ night, shade }: { night: boolean; shade: boolean }) {
           )}
         </svg>
         {shade && (
-          <div className="absolute inset-x-0 top-0 h-[62%] bg-bk">
+          <div className="absolute inset-x-0 top-0 h-[62%] bg-room">
             <div className="size-full border-b-4 border-fg/35 bg-fg/20" />
           </div>
         )}
@@ -65,14 +65,14 @@ function Plant() {
 function Desk() {
   return (
     <svg aria-hidden width="270" height="84" viewBox="0 10 270 84" className="absolute top-[350px] left-[205px]">
-      <rect x="83" y="11" width="104" height="39" rx="6" strokeWidth="2" className="fill-bk stroke-fg/50" />
+      <rect x="83" y="11" width="104" height="39" rx="6" strokeWidth="2" className="fill-room stroke-fg/50" />
       <rect x="83" y="11" width="104" height="39" rx="6" className="fill-fg/15" />
       <circle cx="135" cy="30" r="5" className="fill-acc" />
       <rect x="74" y="48" width="122" height="5" rx="2.5" className="fill-fg/60" />
       {/* Drawn twice so it is solid: the see-through tint alone would show the buddy's feet. */}
-      <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-bk" />
+      <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-room" />
       <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-fg/30" />
-      <rect y="52" width="270" height="12" rx="6" className="fill-bk" />
+      <rect y="52" width="270" height="12" rx="6" className="fill-room" />
       <rect y="52" width="270" height="12" rx="6" className="fill-fg/40" />
     </svg>
   );
@@ -111,7 +111,7 @@ const PASSERS: Record<PasserKind, ReactNode> = {
   leaf: (
     <g className="text-acc">
       <path d="M6 28Q6 6 38 6Q36 30 12 28z" fill="currentColor" />
-      <path d="M4 33L26 15" fill="none" strokeWidth="2" strokeLinecap="round" className="stroke-bk" />
+      <path d="M4 33L26 15" fill="none" strokeWidth="2" strokeLinecap="round" className="stroke-room" />
     </g>
   ),
   firefly: (
@@ -128,11 +128,25 @@ function Card({ children }: { children: ReactNode }) {
   return <div className="rounded-look border border-line bg-surface px-4 py-3 leading-[1.3]">{children}</div>;
 }
 
+/** The one line the always-on display has room for: the most useful thing going on, or nothing. */
+function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | null {
+  if (heat) return `GPU at ${heat.tempC} °C`;
+  if (timer) return `${timer.caption} · ${timer.left}`;
+  if (laptop) return `${laptop.engine} is writing`;
+  if (speaker?.title) return [speaker.title, speaker.artist].filter(Boolean).join(" · ");
+  if (asleep) return `${asleep} is asleep`;
+  return null;
+}
+
 /**
  * The Buddy home: the buddy, large, in a small room of its own, over the whole stage. What
  * stands in the room comes from `propsFor`. Now and then something small goes by and the buddy
- * watches it. `dim` is the same room as the always-on display. `at` fixes the moment shown, for
- * screenshots. Token classes only, so every look and both modes draw it.
+ * watches it. `at` fixes the moment shown, for screenshots. Token classes only, so every look and
+ * both modes draw it.
+ *
+ * `dim` is the always-on display: the room falls away to black, and only the buddy, the clock and
+ * one line are left, at low strength. The app sets the stage to dark mode while it is up, because a
+ * light mode's dark words and dark outlines would be lost on black.
  */
 export function BuddyHome({
   kind,
@@ -165,7 +179,8 @@ export function BuddyHome({
   }, [at]);
   const night = isNight(now.getHours());
   const passer = usePasserBy(!still, night);
-  const { laptop, speaker, timer, heat, lamp, asleep } = propsFor(mood, data);
+  const props = propsFor(mood, data);
+  const { laptop, speaker, timer, heat, lamp, asleep } = props;
 
   // The touch that wakes the always-on display must do nothing else. The app stops its
   // pointerdown, but the click that follows still arrives, so a click counts only when its
@@ -177,8 +192,43 @@ export function BuddyHome({
     if (meant) onPet?.();
   };
 
+  const goingBy = passer && (
+    <div aria-hidden data-passer={passer.from} className="absolute top-4 -left-[62px]">
+      {/* Drawn facing right. */}
+      <svg width="44" height="36" viewBox="0 0 44 36" className={passer.from === "right" ? "-scale-x-100" : ""}>
+        {PASSERS[passer.kind]}
+      </svg>
+    </div>
+  );
+  const buddy = (
+    <div data-buddy data-hop={hop || undefined} data-lean={lean} data-watch={passer?.watch} className={`absolute ${dim ? "top-[125px] left-[60px] opacity-55" : "top-[184px] left-[225px]"}`} style={{ width: SIZE, height: SIZE }}>
+      <button type="button" aria-label="Pet the buddy" onPointerDown={() => (pressed.current = true)} onClick={(event) => onClick(event.detail)} className="flex size-full">
+        <Mascot kind={kind} state={mood} size={SIZE} still={still} antics />
+      </button>
+    </div>
+  );
+
+  if (dim) {
+    // What the buddy says takes the place of the line: a bubble would be the brightest thing here.
+    const line = says ?? lineFor(props);
+    return (
+      <section data-home aria-label="Always-on display" className="absolute inset-0 z-30 overflow-hidden bg-black text-fg">
+        {goingBy && <div className="opacity-40">{goingBy}</div>}
+        {buddy}
+        <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
+          <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
+          {line && (
+            <div role={says ? "status" : undefined} className="mt-1 truncate text-[20px] font-medium tabular-nums text-fg/50">
+              {line}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section data-home aria-label={dim ? "Always-on display" : "Buddy home"} className="absolute inset-0 z-30 overflow-hidden bg-bk text-fg">
+    <section data-home aria-label="Buddy home" className="absolute inset-0 z-30 overflow-hidden bg-room text-fg">
       {/* The wall, the floor and a rug. */}
       <div aria-hidden className="absolute inset-0 bg-acc/5" />
       <div aria-hidden className="absolute inset-x-0 top-[386px] bottom-0 border-t-2 border-fg/20 bg-fg/6" />
@@ -188,30 +238,19 @@ export function BuddyHome({
       {speaker && <Speaker />}
       {lamp && <Lamp />}
 
-      {passer && (
-        <div aria-hidden data-passer={passer.from} className="absolute top-4 -left-[62px]">
-          {/* Drawn facing right. */}
-          <svg width="44" height="36" viewBox="0 0 44 36" className={passer.from === "right" ? "-scale-x-100" : ""}>
-            {PASSERS[passer.kind]}
-          </svg>
-        </div>
-      )}
+      {goingBy}
 
-      <div data-buddy data-hop={hop || undefined} data-lean={lean} data-watch={passer?.watch} className="absolute top-[184px] left-[225px]" style={{ width: SIZE, height: SIZE }}>
-        <button type="button" aria-label="Pet the buddy" onPointerDown={() => (pressed.current = true)} onClick={(event) => onClick(event.detail)} className="flex size-full">
-          <Mascot kind={kind} state={mood} size={SIZE} still={still} antics />
-        </button>
-      </div>
+      {buddy}
       {laptop && <Desk />}
 
       {says && (
         <div role="status" className="absolute bottom-[300px] left-[340px] z-10 w-max max-w-[300px] -translate-x-1/2">
           <i aria-hidden className="absolute -bottom-1.5 left-1/2 size-4 -translate-x-1/2 rotate-45 bg-fg" />
-          <div className="relative truncate rounded-look bg-fg px-[18px] py-2.5 text-[18px] font-bold text-bk">{says}</div>
+          <div className="relative truncate rounded-look bg-fg px-[18px] py-2.5 text-[18px] font-bold text-room">{says}</div>
         </div>
       )}
 
-      <div className="absolute top-6 right-8 text-[18px] font-semibold tabular-nums text-sub">{clockTime(now)}</div>
+      <div className="absolute top-6 right-8 text-[18px] font-semibold tabular-nums text-fg/70">{clockTime(now)}</div>
       <div className="absolute top-[72px] right-8 grid w-[264px] grid-cols-[minmax(0,1fr)] gap-3">
         {asleep && (
           <Card>
@@ -256,8 +295,7 @@ export function BuddyHome({
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-3 text-center text-[14px] font-medium text-sub">Press the dial or Back to return</div>
-      {dim && <div aria-hidden data-home-dim className="pointer-events-none absolute inset-0 z-20 bg-black/45" />}
+      <div className="absolute inset-x-0 bottom-3 text-center text-[14px] font-medium text-fg/70">Press the dial or Back to return</div>
     </section>
   );
 }

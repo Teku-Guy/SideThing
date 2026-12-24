@@ -1,6 +1,6 @@
 import type { Media } from "../data/types";
 
-/** The overlay arc, from the prototype: a full 800x480 SVG, radius 190, hugging the right edge. */
+/** The overlay arc, from the prototype: a full 800x480 SVG, radius 190, hugging the right edge. `aboveOverlay.ts` keeps the buddy off it. */
 const ARC_PATH = "M717.9 385.5A190 190 0 0 1 717.9 94.5";
 
 /**
@@ -32,7 +32,7 @@ export function VolumeOverlay({ media }: { media: Media }) {
           />
         )}
       </svg>
-      <div className="absolute right-[176px] top-1/2 max-w-[440px] -translate-y-1/2 text-right">
+      <div data-overlay-box className="absolute right-[176px] top-1/2 max-w-[440px] -translate-y-1/2 text-right">
         <div className="text-[14px] font-bold tracking-[1.6px] text-acc uppercase">Volume</div>
         <div className="text-[104px] leading-[1.05] font-extrabold tracking-[-4px] text-fg tabular-nums">{percent}</div>
         <div className="truncate text-[15px] font-medium text-fg/68">{media.output}</div>

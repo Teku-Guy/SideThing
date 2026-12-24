@@ -45,7 +45,14 @@ export function PomodoroScreen({
     <div className="relative h-full px-7 pt-2.5">
       <div className="grid h-[356px] grid-cols-[1fr_296px] items-center gap-7">
         <div className="min-w-0">
-          <div className="truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
+          {/* The time sits right on top of the bar, so the buddy walks along the top of this line
+              instead: it is as wide as the bar, so the buddy is always level with the fill's end. */}
+          <div
+            data-buddy-spot
+            data-buddy-at="above"
+            data-buddy-shift={spent}
+            className="truncate text-[14px] font-bold tracking-[1.4px] text-sub uppercase"
+          >
             {sessionLine}
           </div>
           <div className="-ml-[5px] text-[132px] leading-[1.04] font-extrabold tracking-[-5.5px] tabular-nums">
@@ -87,13 +94,7 @@ export function PomodoroScreen({
             <span className="truncate text-[15px] font-medium text-sub">{endsLine}</span>
           </div>
         </div>
-        {/* The time sits right on top of the bar, so the buddy walks along this card instead. */}
-        <div
-          className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card"
-          data-buddy-spot
-          data-buddy-at="above"
-          data-buddy-shift={spent}
-        >
+        <div className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card">
           <div className="px-3 pt-1.5 pb-2 text-[14px] font-bold tracking-[1.4px] text-sub uppercase">
             {cardLine}
           </div>

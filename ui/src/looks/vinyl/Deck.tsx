@@ -49,7 +49,9 @@ export function Deck({ deck, media: _media, actions }: { deck: DeckData; media: 
                 } ${note?.ran ? "border-acc text-acc shadow-knob-ok" : "border-line text-fg shadow-knob"}`}
                 style={{ backgroundImage: "var(--st-knob-face)" }}
                 data-buddy-spot={note?.ran || undefined}
-                data-buddy-at="right"
+                // On the top row it stands on the knob, so what it says runs over the clear space above;
+                // the row below has the names right over it, so there it stands beside the knob.
+                data-buddy-at={index < 4 ? "above" : "right"}
               >
                 <Icon name={tile.icon} />
               </span>

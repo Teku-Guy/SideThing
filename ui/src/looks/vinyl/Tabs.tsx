@@ -1,7 +1,7 @@
 import { SCREEN_NAMES, SCREENS, type ScreenId } from "../../settings";
 
 /** Vinyl's tabs: plain words, the current one bright with a line of the accent under it. */
-export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: ScreenId) => void }) {
+export function Tabs({ current, onPick, dim = [] }: { current: ScreenId; onPick: (screen: ScreenId) => void; dim?: readonly ScreenId[] }) {
   return (
     <nav className="grid grid-cols-4" aria-label="Screens">
       {SCREENS.map((screen) => (
@@ -12,7 +12,7 @@ export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: 
           onClick={() => onPick(screen)}
           className={`flex h-[52px] items-center justify-center text-[15px] font-semibold whitespace-nowrap ${
             screen === current ? "text-fg" : "text-faint"
-          }`}
+          }${dim.includes(screen) ? " opacity-[0.32]" : ""}`}
         >
           <span className={screen === current ? "border-b-2 border-acc pb-[5px]" : ""}>{SCREEN_NAMES[screen]}</span>
         </button>

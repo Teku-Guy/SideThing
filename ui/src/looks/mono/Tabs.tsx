@@ -1,7 +1,7 @@
 import { SCREEN_NAMES, SCREENS, type ScreenId } from "../../settings";
 
 /** Mono's tabs: plain words, the current one bright and the rest dim. */
-export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: ScreenId) => void }) {
+export function Tabs({ current, onPick, dim = [] }: { current: ScreenId; onPick: (screen: ScreenId) => void; dim?: readonly ScreenId[] }) {
   return (
     <nav className="grid grid-cols-4" aria-label="Screens">
       {SCREENS.map((screen) => (
@@ -12,7 +12,7 @@ export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: 
           onClick={() => onPick(screen)}
           className={`flex h-[52px] items-center justify-center text-[15px] font-medium whitespace-nowrap ${
             screen === current ? "text-fg" : "text-faint"
-          }`}
+          }${dim.includes(screen) ? " opacity-[0.32]" : ""}`}
         >
           {SCREEN_NAMES[screen]}
         </button>

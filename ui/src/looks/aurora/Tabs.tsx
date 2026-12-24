@@ -1,7 +1,7 @@
 import { SCREEN_NAMES, SCREENS, type ScreenId } from "../../settings";
 
 /** Aurora's tabs: one glass pill across the top, with the current tab raised on it. */
-export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: ScreenId) => void }) {
+export function Tabs({ current, onPick, dim = [] }: { current: ScreenId; onPick: (screen: ScreenId) => void; dim?: readonly ScreenId[] }) {
   return (
     <nav
       aria-label="Screens"
@@ -21,7 +21,7 @@ export function Tabs({ current, onPick }: { current: ScreenId; onPick: (screen: 
           <span
             className={`flex size-full items-center justify-center rounded-[17px] ${
               screen === current ? "bg-tab-on text-fg shadow-tab-on" : "text-fg/62"
-            }`}
+            }${dim.includes(screen) ? " opacity-[0.32]" : ""}`}
           >
             {SCREEN_NAMES[screen]}
           </span>

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
-import { LOOK_PARTS } from "./looks/registry";
+import { LOOK_PARTS, type LookParts } from "./looks/registry";
 import { buddyFor } from "./mascots/buddy";
 import { Gallery } from "./mascots/Gallery";
 import { Mascot } from "./mascots/Mascot";
@@ -44,6 +44,11 @@ const DROWSY_MS = 45_000;
 const SAY_MS = 4500;
 /** How long the buddy leans after the dial turns. */
 const LEAN_MS = 400;
+
+/** The screens that show nothing of their own while the PC is off. Their tabs fade then, but not the tab of the screen in front. */
+const NEEDS_PC: readonly ScreenId[] = ["now", "stats", "deck"];
+/** Every look's tabs, which can also fade some of their labels. */
+type LookTabs = ComponentType<ComponentProps<LookParts["Tabs"]> & { dim?: readonly ScreenId[] }>;
 
 /** How long the volume stays on screen after the dial stops turning. */
 const VOLUME_SHOWN_MS = 1200;
@@ -203,7 +208,8 @@ export function App() {
     },
   });
 
-  const { Backdrop, Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+  const { Backdrop, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+  const Tabs: LookTabs = LOOK_PARTS[settings.look].Tabs;
   // The buddy: what it is doing, whether it has dozed off, the hop when it wakes, and what it says.
   const buddyMood = moodOf({ ...data, pomodoro });
   // `?drowsy=2` makes it doze after two seconds, to watch it happen.
@@ -242,6 +248,10 @@ export function App() {
   const alwaysOnUp = forced === "glance" || forced === "aod" || (idle && !page && !blockJustEnded);
   const alwaysOnHome = alwaysOnUp && forced !== "glance" && (forced === "aod" || settings.buddyShows === "on");
   const homeUp = homeOpen || alwaysOnHome;
+  // What the small buddy has to stand out from. Not when something else is up as well: the
+  // block-done screen and a peek stay on top of it.
+  const volumeUp = volumeShown || forced === "vol";
+  const overlay = blockJustEnded || peekScreen ? undefined : volumeUp ? "volume" : heldTile ? "hold" : undefined;
   // In the home the buddy says the volume, in place of the overlay.
   const volumeLine = volumeShown ? `Volume ${Math.round(data.media.volume * 100)}` : null;
   const nothingPlaying = data.media.title.trim() === "";
@@ -261,10 +271,11 @@ export function App() {
   }
 
   return (
-    <Stage settings={settings} frozen={isFrozen}>
+    // The always-on home is black in both modes, so it takes the look's dark colours.
+    <Stage settings={alwaysOnHome ? { ...settings, mode: "dark" } : settings} frozen={isFrozen}>
       {/* Behind the home nothing shows, so what can be is not drawn: moving parts cost memory. */}
       {Backdrop && !homeUp && <Backdrop />}
-      <Tabs current={settings.screen} onPick={show} />
+      <Tabs current={settings.screen} onPick={show} dim={data.pcOn ? undefined : NEEDS_PC.filter((screen) => screen !== settings.screen)} />
       <main className={homeUp ? "invisible relative" : "relative"}>
         {/* With the PC off only the timer still works, so only its screen is left as it is. */}
         {!data.pcOn && settings.screen !== "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={isFrozen ? FROZEN_AT : undefined} />}
@@ -285,18 +296,20 @@ export function App() {
           kind={buddyFor(settings)}
           // It looks worried while Sleep or Shut down is being held, whatever else is going on.
           // Left alone for a while with nothing louder going on, it dozes off.
-          mood={hold.holding ? "hot" : drowsy && buddyMood === "idle" ? "nap" : buddyMood}
+          mood={heldTile ? "hot" : drowsy && buddyMood === "idle" ? "nap" : buddyMood}
           still={isFrozen}
-          says={said}
+          // On the Deck the buddy stands on a tile, and a bubble there would cover the next one.
+          says={settings.screen === "deck" ? null : said}
           hop={hopping}
           lean={leaning ? leanWay : undefined}
+          under={overlay}
           // A tap opens its home. On the Deck it can stand on a tile, and a tile must always get its own taps.
           onPet={settings.screen === "deck" ? undefined : () => setHome(true)}
         />
       )}
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
-      {(volumeShown || forced === "vol") && !page && !homeUp && <VolumeOverlay media={data.media} />}
+      {volumeUp && !page && !homeUp && <VolumeOverlay media={data.media} />}
       {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
       {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}

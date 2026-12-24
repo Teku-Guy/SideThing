@@ -3,11 +3,6 @@
  * than the buddy, two rings and one passer-by at a time. Nothing here runs on a page held still
  * for a screenshot or for someone who has asked for less motion.
  */
-/*
- * Liquid keeps its deep blue --st-bk in light mode, where its white comes from a veil over the
- * wallpaper. The home has no wallpaper, so there its walls are the plain white of that veil.
- */
-[data-look="liquid"][data-mode="light"] [data-home] { --st-bk: 255 255 255; }
 
 /* From off one edge of the 800 px stage to off the other. Its length is CROSS_MS in mascots/home.ts. */
 @keyframes home-cross {

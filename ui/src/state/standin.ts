@@ -27,8 +27,8 @@ export const TRACKS = [
   { title: "Low Tide Radio", artist: "Mira Sol", durationSec: 224 },
 ] as const;
 
-const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
-const finite = (value: number) => (Number.isFinite(value) ? value : 0);
+export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+export const finite = (value: number) => (Number.isFinite(value) ? value : 0);
 
 function withTrack(data: SampleData, step: number): SampleData {
   const at = TRACKS.findIndex((track) => track.title === data.media.title);
@@ -46,13 +46,13 @@ function withBlock(data: SampleData, index: number): SampleData {
 }
 
 /** A block ran out: the next one is lined up but not started, until the person says so. */
-function blockEnded(data: SampleData): SampleData {
+export function blockEnded(data: SampleData): SampleData {
   const ended = data.pomodoro.current;
   const next = withBlock(data, ended + 1);
   return { ...next, pomodoro: { ...next.pomodoro, running: false, finished: ended } };
 }
 
-function unfinished(data: SampleData): SampleData {
+export function unfinished(data: SampleData): SampleData {
   if (data.pomodoro.finished === undefined) return data;
   const { finished: _finished, ...pomodoro } = data.pomodoro;
   return { ...data, pomodoro };

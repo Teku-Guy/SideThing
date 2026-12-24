@@ -45,14 +45,12 @@ function StatCard({
   history: number[];
   /** The history's colour: the accent, the done colour, or the warning one. */
   fill: "acc" | "ok" | "warn";
-  /** The buddy sits on the card that is working hardest. */
+  /** The buddy stands on the history of the card that is working hardest. */
   busiest: boolean;
 }) {
   return (
     <div
       className={`${CARD} flex flex-col px-[14px] pt-[14px]`}
-      data-buddy-spot={busiest || undefined}
-      data-buddy-at="top-right"
     >
       <div className="truncate text-[14px] font-bold uppercase tracking-[1.2px] text-sub">
         {label}
@@ -64,7 +62,7 @@ function StatCard({
       </div>
       <div className="truncate text-[14px] text-sub">{detail}</div>
       {/* The history sits at the bottom and runs edge to edge over the card's padding. */}
-      <div className="mx-[-14px] mt-auto">
+      <div data-buddy-spot={busiest || undefined} data-buddy-at="above" className="mx-[-14px] mt-auto">
         <Sparkline history={history} fill={fill} className="block h-[120px] w-full" />
       </div>
     </div>

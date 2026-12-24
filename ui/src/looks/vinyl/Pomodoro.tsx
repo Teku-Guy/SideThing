@@ -38,8 +38,6 @@ export function Pomodoro({
   const spent = elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
   // The dial is a clock: the share gone is the share of the circle swept in the accent.
   const sweep = `${Math.round(spent * 360 * 100) / 100}deg`;
-  // The buddy follows the sweep round the dial a quarter behind, so it never hides the sweep's end.
-  const buddyAt = spent < 0.25 ? "top-left" : spent < 0.5 ? "top-right" : spent < 0.75 ? "bottom-right" : "bottom-left";
   const kicker = running ? `${blockName(running)} · ${current + 1} of ${blocks.length}` : "No session";
   // No end time known (the stand-in has none after a skip): show nothing, not a bare "Ends".
   const endsLine = pomodoro.endsAt.trim() ? `Ends ${pomodoro.endsAt.trim()}` : "";
@@ -50,8 +48,6 @@ export function Pomodoro({
         <div
           className="relative size-[316px] flex-none rounded-full"
           style={{ backgroundImage: "var(--st-dial-ticks)" }}
-          data-buddy-spot
-          data-buddy-at={buddyAt}
         >
           <div
             className="absolute inset-0 rounded-full"
@@ -78,7 +74,8 @@ export function Pomodoro({
           </div>
         </div>
         <div className="min-w-0">
-          <ul>
+          {/* The buddy walks over the list, from its near end to its far end as the block goes by. */}
+          <ul data-buddy-spot data-buddy-at="above" data-buddy-shift={spent}>
             {blocks.slice(0, VISIBLE_BLOCKS).map((block, index) => (
               <li
                 key={`${block.kind}-${index}`}

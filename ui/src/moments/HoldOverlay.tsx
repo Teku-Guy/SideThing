@@ -15,7 +15,7 @@ export function HoldOverlay({ label, icon, progress }: { label: string; icon: Ic
       aria-label={`Keep holding to ${label.toLowerCase()}, ${percent} percent`}
       className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-shade/66"
     >
-      <div className="flex h-[272px] w-[420px] flex-col items-center justify-center gap-[6px] rounded-look border border-line bg-surface text-center backdrop-blur-xl shadow-[0_24px_60px_black] shadow-shade/55">
+      <div data-overlay-box className="flex h-[272px] w-[420px] flex-col items-center justify-center gap-[6px] rounded-look border border-line bg-surface text-center backdrop-blur-xl shadow-[0_24px_60px_black] shadow-shade/55">
         <div className="relative mb-[10px] size-[124px]">
           {/* The ring: a faint full track, and the part of the hold gone in the danger colour.
               Rotated -90 degrees so it starts at the top and fills clockwise. */}

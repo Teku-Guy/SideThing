@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { PomodoroBlock } from "../../data/types";
+import { dialCorner } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
 /** The timer ring: its box, the radius the stroke runs on, the stroke's width, and the length of
@@ -13,6 +14,9 @@ const RING_C = 2 * Math.PI * RING_R;
 /** Each line of the plan is 50 px tall: this is how many fit beside the ring before they would
  *  run past the screen. The sample plan has three. */
 const MAX_LINES = 6;
+
+/** With more lines than this the plan reaches up to the tabs, and the buddy has no room on it. */
+const WALK_LINES = 4;
 
 /** What a block is called in a line of text: "Work", "Break". */
 function blockName(block: PomodoroBlock): string {
@@ -38,6 +42,8 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   const running = current < 0 ? undefined : blocks[current];
   // The ring holds the time left, so the sweep is what has not gone by yet.
   const left = 1 - elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec);
+  // The buddy walks over the plan as the block goes by, or round the ring if the plan is too tall.
+  const onPlan = blocks.length > 0 && blocks.length <= WALK_LINES;
   // The prototype draws the colon as its own piece, so the minutes and the seconds are read
   // apart from it. One string per line, so the screen writes it as one run of text.
   const [leftMin, leftSec] = timeLeft(pomodoro.leftSec).split(":");
@@ -47,7 +53,7 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
   return (
     <div className="relative flex h-full flex-col px-7 pt-3.5">
       <div className="grid grow grid-cols-[316px_1fr] items-center gap-[34px] pb-2.5">
-        <div data-buddy-spot data-buddy-at="bottom-right" className="relative m-auto size-[308px]">
+        <div data-buddy-spot={!onPlan || undefined} data-buddy-at={dialCorner(left)} className="relative m-auto size-[308px]">
           <svg width={RING} height={RING} className="block -rotate-90" aria-hidden="true">
             <defs>
               <linearGradient id="aurora-pomo-ring" x1="0" y1="0" x2="1" y2="1">
@@ -95,6 +101,9 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
 
         <div className="min-w-0">
           <div
+            data-buddy-spot={onPlan || undefined}
+            data-buddy-at="above"
+            data-buddy-shift={1 - left}
             className="rounded-[20px] border border-glass-line shadow-glass backdrop-blur-[24px]"
             style={{ backgroundImage: "var(--st-glass)" }}
           >

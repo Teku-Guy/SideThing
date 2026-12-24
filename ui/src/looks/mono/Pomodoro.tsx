@@ -2,6 +2,7 @@ import { ProgressBar } from "../../components/ProgressBar";
 import type { Media, Pomodoro as PomodoroData, PomodoroBlock } from "../../data/types";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { Actions } from "../../state/actions";
+import { fillEnd } from "../buddyWalk";
 
 /** What a block is called in a line of text: "Work", "Break". */
 function blockName(block: PomodoroBlock): string {
@@ -41,6 +42,10 @@ export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: Pomod
   const shown = blocks.slice(start, start + MAX_SEGMENTS);
   /** How far through a block that segment stands for, 0 to 1. */
   const shareOf = (index: number) => (index < current ? 1 : index === current ? spent : 0);
+  // There are words right above the row of segments, so the buddy walks just below it, on top of the
+  // controls. That row is 704 px wide and the segments, 320 px of it, are in its middle.
+  const filled = fillEnd({ lengths: shown.map((block) => shareOfLength(block.minutes)), current: current - start, spent, width: 320, gap: 6 });
+  const walked = (192 + filled) / 704;
   const controls: { name: string; hot: boolean; onPress: () => void }[] = [
     { name: pomodoro.running ? "Pause" : "Resume", hot: true, onPress: () => actions.togglePomodoro() },
     { name: "Skip", hot: false, onPress: () => actions.skipBlock() },
@@ -61,13 +66,10 @@ export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: Pomod
         <div className="mt-1.5 truncate text-[14px] font-semibold tracking-[1.8px] text-sub uppercase">
           {sessionLine}
         </div>
-        {/* There are words right above this row, so the buddy waits at its end. */}
         <div
           role="list"
           aria-label="Blocks in this session"
           className="mx-auto mt-5 flex w-[320px] gap-1.5"
-          data-buddy-spot
-          data-buddy-at="right"
         >
           {shown.map((block, offset) => {
             const index = start + offset;
@@ -90,7 +92,7 @@ export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: Pomod
         </div>
       </div>
       <div className="flex-1" />
-      <div className="flex justify-center">
+      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex justify-center">
         {controls.map((control) => (
           <button
             key={control.name}

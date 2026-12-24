@@ -13,7 +13,8 @@ export function NowPlayingScreen({ media, actions }: { media: Media; actions: Ac
   return (
     <div className="flex h-full flex-col px-7 pt-2.5">
       <div className="flex-1" />
-      <div className="grid grid-cols-[224px_1fr] items-center gap-7" data-breathe={media.playing || undefined} data-buddy-spot data-buddy-at="bottom-left">
+      {/* The buddy stands on top of the cover, so what it says runs over clear space, not the track. */}
+      <div className="grid grid-cols-[224px_1fr] items-center gap-7" data-breathe={media.playing || undefined} data-buddy-spot data-buddy-at="above" data-buddy-shift={0.21}>
         <CoverArt className="size-[224px] rounded-[8px] shadow-[0_18px_48px_black] shadow-shade/55" />
         <div className="min-w-0 leading-[normal]">
           <span className="inline-flex items-center gap-[7px] text-[15px] font-bold text-acc">
