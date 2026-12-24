@@ -1,17 +1,41 @@
 import type { Media } from "../data/types";
 
+/** The overlay arc, from the prototype: a full 800x480 SVG, radius 190, hugging the right edge. */
+const ARC_PATH = "M717.9 385.5A190 190 0 0 1 717.9 94.5";
+
 /**
  * The volume, shown over any screen while the dial turns and for a moment after.
- * This is the plain first version. Ticket 037 gives it the prototype's look.
+ * A shade wash over the right of the screen, an arc at the right edge filled by
+ * the volume, and the level in big type beside it. Token classes only, so every
+ * look and both modes draw it right.
  */
 export function VolumeOverlay({ media }: { media: Media }) {
-  const percent = Math.round(Math.max(0, Math.min(1, Number.isFinite(media.volume) ? media.volume : 0)) * 100);
+  const volume = Number.isFinite(media.volume) ? Math.max(0, Math.min(1, media.volume)) : 0;
+  const percent = Math.round(volume * 100);
   return (
     <div role="status" aria-label={`Volume ${percent} percent`} className="pointer-events-none absolute inset-0 z-20">
-      <div className="absolute right-6 top-1/2 -translate-y-1/2 rounded-look bg-surface px-6 py-4 text-right">
+      {/* Darkens the right side and fades to nothing on the left. */}
+      <div className="absolute inset-0 bg-linear-to-l from-shade/95 via-shade/88 via-48% to-shade/0 to-92%" />
+      {/* The dial arc: a faint full track, and the filled part in the accent. */}
+      <svg width="800" height="480" aria-hidden="true" className="absolute inset-0">
+        <path d={ARC_PATH} fill="none" strokeWidth="14" strokeLinecap="round" className="stroke-fg/16" />
+        {/* At 0 a zero-length round dash would draw a dot, so only the track shows. */}
+        {volume > 0 && (
+          <path
+            d={ARC_PATH}
+            pathLength={1}
+            fill="none"
+            strokeDasharray={`${volume} 1`}
+            strokeWidth="14"
+            strokeLinecap="round"
+            className="stroke-acc"
+          />
+        )}
+      </svg>
+      <div className="absolute right-[176px] top-1/2 max-w-[440px] -translate-y-1/2 text-right">
         <div className="text-[14px] font-bold tracking-[1.6px] text-acc uppercase">Volume</div>
-        <div className="text-[64px] leading-none font-extrabold tabular-nums">{percent}</div>
-        <div className="text-[15px] text-sub">{media.output}</div>
+        <div className="text-[104px] leading-[1.05] font-extrabold tracking-[-4px] text-fg tabular-nums">{percent}</div>
+        <div className="truncate text-[15px] font-medium text-fg/68">{media.output}</div>
       </div>
     </div>
   );
