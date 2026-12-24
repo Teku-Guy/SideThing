@@ -1,4 +1,6 @@
+import { Mascot } from "../mascots/Mascot";
 import type { PageEvent, PageState, Row } from "./model";
+import { mascotOf } from "./rows";
 
 /**
  * The Settings page, drawn over whatever screen is showing, as the prototype lays it out:
@@ -17,8 +19,17 @@ const HELP = {
 /** On a row's own page, back leaves the old value in place. */
 const PAGE_HELP = "Turn to point. Press to choose. Back to leave it as it was.";
 
-/** Four cards across, and only two rows of them fit above the help line. */
+/**
+ * Four cards across, and only two rows of them fit above the help line. A row with more
+ * choices than that shows only the group of eight the pointer is in.
+ */
 const MAX_CARDS = 8;
+
+/** Which group of eight a row's own page shows: the one holding the pointer. */
+function groupOf(pointer: number, count: number): number {
+  if (!Number.isFinite(pointer) || count <= 0) return 0;
+  return Math.max(0, Math.min(Math.ceil(count / MAX_CARDS) - 1, Math.floor(pointer / MAX_CARDS)));
+}
 
 /** The chosen option of a row, or the first when the settings name nothing. */
 function chosen(row: Row, values: PageState["values"]): number {
@@ -42,6 +53,12 @@ export function SettingsPage({
   const lookAt = lookRow ? chosen(lookRow, state.values) : 0;
   const lookName = lookRow?.options[lookAt] ?? "";
   const inUse = row ? chosen(row, state.values) : 0;
+  const choices = onOwnPage && row ? row.options : [];
+  const groups = Math.ceil(choices.length / MAX_CARDS);
+  const group = groupOf(state.pointer, choices.length);
+  const shown = choices.slice(group * MAX_CARDS, group * MAX_CARDS + MAX_CARDS);
+  // Only the Buddy row's own page draws a character above each name.
+  const withBuddies = onOwnPage && row?.id === "buddy";
 
   return (
     <div
@@ -56,7 +73,9 @@ export function SettingsPage({
       {onOwnPage && row ? (
         <>
           <div className="absolute left-4 right-4 top-[66px] grid grid-cols-4 gap-2.5">
-            {row.options.slice(0, MAX_CARDS).map((option, index) => {
+            {shown.map((option, place) => {
+              // The choice's real index, which is not its place among the eight on screen.
+              const index = group * MAX_CARDS + place;
               const pointed = index === state.pointer;
               return (
                 <button
@@ -64,11 +83,22 @@ export function SettingsPage({
                   type="button"
                   aria-pressed={pointed}
                   onClick={() => onEvent({ type: "tapOption", option: index })}
-                  className={`flex h-[112px] min-w-0 flex-col items-center justify-center gap-1 rounded-look border border-line bg-surface ${
+                  className={`flex h-[112px] min-w-0 flex-col items-center justify-center ${
+                    withBuddies ? "gap-0.5" : "gap-1"
+                  } rounded-look border border-line bg-surface ${
                     pointed ? "ring-[3px] ring-acc ring-inset" : ""
                   }`}
                 >
-                  <span className="w-full truncate px-3 text-center text-[18px] font-bold">{option}</span>
+                  {withBuddies ? (
+                    <Mascot kind={mascotOf({ ...state.values, buddy: index })} size={64} still />
+                  ) : null}
+                  <span
+                    className={`w-full truncate px-3 text-center text-[18px] font-bold ${
+                      withBuddies ? "pb-1 leading-none" : ""
+                    }`}
+                  >
+                    {option}
+                  </span>
                   {index === inUse ? (
                     <span className="text-[14px] font-semibold text-sub">Current</span>
                   ) : null}
@@ -77,7 +107,7 @@ export function SettingsPage({
             })}
           </div>
           <p className="absolute inset-x-0 bottom-6 text-center text-[15px] font-medium text-sub">
-            {PAGE_HELP}
+            {groups > 1 ? `${group + 1} of ${groups} · ${PAGE_HELP}` : PAGE_HELP}
           </p>
         </>
       ) : (
@@ -141,6 +171,7 @@ export function SettingsPage({
           </ul>
 
           <div className="absolute right-5 top-5 flex h-[440px] w-[332px] flex-col items-center justify-center gap-2.5 rounded-look border border-line bg-surface text-center shadow-[0_24px_60px_black] shadow-shade/55">
+            <Mascot kind={mascotOf(state.values)} size={150} />
             {lookName ? (
               <>
                 <div className="px-6 text-[14px] font-bold uppercase tracking-[1.6px] text-acc">
