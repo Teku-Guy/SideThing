@@ -1,8 +1,10 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import type { Media } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /** The −10 and +10 jumps: the number centred in a 48x60 control. */
@@ -11,7 +13,7 @@ const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bol
 const ARROW = "box-content -m-4 p-4";
 
 /** Vinyl's Now playing: the record behind the cover, the track bar with its knob, the transport. */
-export function NowPlaying({ media, actions }: { media: Media; actions: Actions }) {
+export function NowPlaying({ media, actions, focus }: { media: Media; actions: Actions; focus?: Focus }) {
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
@@ -31,10 +33,11 @@ export function NowPlaying({ media, actions }: { media: Media; actions: Actions 
             {media.title}
           </h1>
           <div className="truncate text-[20px] font-medium text-sub">{media.artist}</div>
-          <ProgressBar value={played} label="Track position" knob fill="acc" className="mt-[26px]" />
-          <div className="mt-[7px] flex justify-between text-[14px] font-semibold tabular-nums text-sub">
+          <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob fill="acc" className="mt-[26px]" />
+          <div className="relative mt-[7px] flex justify-between text-[14px] font-semibold tabular-nums text-sub">
             <span>{trackClock(media.positionSec)}</span>
             <span>{trackClock(media.durationSec)}</span>
+            <ScrubZone actions={actions} focus={focus} className="-inset-x-2 -top-7 -bottom-2" />
           </div>
         </div>
       </div>

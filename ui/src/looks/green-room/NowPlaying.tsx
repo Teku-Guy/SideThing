@@ -1,14 +1,16 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import type { Media } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub";
 
 /** Now playing: the cover, what is playing where, the track bar and the transport. */
-export function NowPlayingScreen({ media, actions }: { media: Media; actions: Actions }) {
+export function NowPlayingScreen({ media, actions, focus }: { media: Media; actions: Actions; focus?: Focus }) {
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col px-7 pt-2.5">
@@ -22,10 +24,11 @@ export function NowPlayingScreen({ media, actions }: { media: Media; actions: Ac
           </span>
           <h1 className="mb-1 mt-2.5 truncate text-[48px] font-extrabold leading-[1.04] tracking-[-1.4px]">{media.title}</h1>
           <div className="truncate text-[21px] font-medium text-fg/72">{media.artist}</div>
-          <ProgressBar value={played} label="Track position" knob className="mt-[30px]" />
-          <div className="mt-[7px] flex justify-between text-[14px] font-semibold tabular-nums text-fg/70">
+          <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[30px]" />
+          <div className="relative mt-[7px] flex justify-between text-[14px] font-semibold tabular-nums text-fg/70">
             <span>{trackClock(media.positionSec)}</span>
             <span>{trackClock(media.durationSec)}</span>
+            <ScrubZone actions={actions} focus={focus} className="-inset-x-2 -top-7 -bottom-2" />
           </div>
         </div>
       </div>

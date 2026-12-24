@@ -26,7 +26,7 @@ const MAX_BLOCKS = 5;
  * Bento's Pomodoro screen: a tray of cards. The running block with its time and progress, the
  * session's blocks, the timer's controls, what is playing, and the first GPU.
  */
-export function Pomodoro({ pomodoro, media, stats, actions }: ScreenProps) {
+export function Pomodoro({ pomodoro, media, stats, actions, focus }: ScreenProps) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
   const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
@@ -102,7 +102,8 @@ export function Pomodoro({ pomodoro, media, stats, actions }: ScreenProps) {
               type="button"
               aria-label={pomodoro.running ? "Pause the block" : "Resume the block"}
               onClick={() => actions.togglePomodoro()}
-              className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink"
+              data-focus={focus?.index === 0 || undefined}
+              className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink outline-offset-3 outline-acc data-focus:outline-3"
             >
               <Icon name={pomodoro.running ? "pause" : "play"} />
             </button>
@@ -110,7 +111,8 @@ export function Pomodoro({ pomodoro, media, stats, actions }: ScreenProps) {
               type="button"
               aria-label="Skip to the next block"
               onClick={() => actions.skipBlock()}
-              className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4"
+              data-focus={focus?.index === 1 || undefined}
+              className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4 rounded-full -outline-offset-6 outline-acc data-focus:outline-3"
             >
               <Icon name="skip" />
             </button>
@@ -118,7 +120,8 @@ export function Pomodoro({ pomodoro, media, stats, actions }: ScreenProps) {
               type="button"
               aria-label="Restart the block"
               onClick={() => actions.resetBlock()}
-              className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4"
+              data-focus={focus?.index === 2 || undefined}
+              className="-m-4 box-content grid size-[26px] flex-none place-items-center p-4 rounded-full -outline-offset-6 outline-acc data-focus:outline-3"
             >
               <Icon name="reset" />
             </button>

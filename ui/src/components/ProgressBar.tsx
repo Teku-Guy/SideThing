@@ -15,6 +15,9 @@ const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok", hot: "
  * `knob="big"` draws the chunky 20 px handle instead: its face is the look's
  * `--st-track-knob` image and its whole shadow is `shadow-track-knob`. A plain `knob` keeps
  * today's small one.
+ * `selected` is the track bar while the dial scrubs it: the bar grows, its filled part takes the
+ * accent, and the handle is a big accent one with a ring. It grows over the space around it, so
+ * nothing on the screen moves. Off by default, which keeps today's bars.
  */
 export function ProgressBar({
   value,
@@ -25,6 +28,7 @@ export function ProgressBar({
   head = false,
   stat = false,
   thick = false,
+  selected = false,
   className = "",
 }: {
   value: number;
@@ -40,6 +44,8 @@ export function ProgressBar({
   stat?: boolean;
   /** The glass-bar track: 8 px high, round ends, the empty part in `chip` with a shade line. */
   thick?: boolean;
+  /** The dial is scrubbing this bar. */
+  selected?: boolean;
   className?: string;
 }) {
   const share = Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 10000) / 100 : 0;
@@ -61,6 +67,10 @@ export function ProgressBar({
         : hairline
           ? "rounded-none"
           : "rounded-[2px]";
+  // The bar keeps its own height, so nothing moves, and draws a taller one over it.
+  const height = head || stat ? "h-[6px]" : hairline ? "h-[2px]" : thick ? "h-[8px]" : "h-1";
+  // Up only for `head`, which lies on the bottom edge of the screen.
+  const grown = head ? "-top-1.5 bottom-0 rounded-r-[4px]" : thick ? "-inset-y-0.5 rounded-full" : hairline ? "-inset-y-1 rounded-full" : "-inset-y-[3px] rounded-full";
   return (
     <div
       role="progressbar"
@@ -68,13 +78,21 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(share)}
-      className={`relative ${track} ${className}`}
+      className={`relative ${selected ? height : track} ${className}`}
     >
+      {selected && <span className={`absolute inset-x-0 bg-fg/25 ${grown}`} />}
       <div
-        className={`absolute inset-y-0 left-0 ${filled} ${FILLS[fill]}`}
+        className={`absolute left-0 ${selected ? `${grown} bg-acc` : `inset-y-0 ${filled} ${FILLS[fill]}`}`}
         style={{ width: `${share}%` }}
       >
-        {knob === "big" ? (
+        {selected ? (
+          // A bar on the edge of the screen has no room for a round handle, so it gets a tall one.
+          <span
+            className={`absolute bg-acc ring-acc/35 ${
+              head ? "-top-2 bottom-0 -right-1 w-2 rounded-t-[4px] ring-3" : "top-1/2 -right-2.5 size-5 -translate-y-1/2 rounded-full ring-4"
+            }`}
+          />
+        ) : knob === "big" ? (
           <span
             className="absolute -right-2.5 top-1/2 size-5 -translate-y-1/2 rounded-full shadow-track-knob"
             style={{ backgroundImage: "var(--st-track-knob)" }}

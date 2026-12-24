@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { holdProps } from "../../moments/holdProps";
 import type { Deck as DeckData, DeckTile } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /** How many gradient squares the look paints: the shared tile contract, so a tile past the
@@ -25,11 +26,13 @@ function GlassTile({
   index,
   onRun,
   actions,
+  focused,
 }: {
   tile: DeckTile;
   index: number;
   onRun?: () => void;
   actions: Actions;
+  focused: boolean;
 }) {
   const result = tile.result && tile.result.trim() !== "" ? tile.result.trim() : undefined;
   return (
@@ -37,7 +40,8 @@ function GlassTile({
       type="button"
       onClick={onRun}
       {...holdProps(tile, actions)}
-      className="relative flex min-w-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-[20px] border border-glass-line text-center text-[16px] font-bold leading-[normal] shadow-glass backdrop-blur-[24px]"
+      data-focus={focused || undefined}
+      className="relative flex min-w-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-[20px] border border-glass-line text-center text-[16px] font-bold leading-[normal] shadow-glass backdrop-blur-[24px] outline-offset-3 outline-acc data-focus:outline-3"
       style={{ backgroundImage: "var(--st-glass)" }}
     >
       {result && (
@@ -73,7 +77,7 @@ function GlassTile({
  * Aurora's Deck screen: eight glass tiles floating over the sky, and under them the chips that
  * mark which page of the deck is open.
  */
-export function Deck({ deck, actions }: { deck: DeckData; actions: Actions }) {
+export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Actions; focus?: Focus }) {
   const pages = Array.isArray(deck.pages) ? deck.pages : [];
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   // An index that is missing, odd or past the end marks no chip, rather than the wrong one.
@@ -95,6 +99,7 @@ export function Deck({ deck, actions }: { deck: DeckData; actions: Actions }) {
             index={index}
             onRun={tile.hold ? undefined : () => actions.runTile(tile.id)}
             actions={actions}
+            focused={focus?.index === index}
           />
         ))}
       </div>

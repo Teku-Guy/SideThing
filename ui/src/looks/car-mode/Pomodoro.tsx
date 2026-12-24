@@ -31,7 +31,7 @@ function shownBlocks(blocks: PomodoroBlock[], current: number): { first: number;
  * per block with its name under it, and the three controls. The segment row shares its width out
  * by each block's minutes, so the names line up with the bars above them.
  */
-export function Pomodoro({ pomodoro, actions }: ScreenProps) {
+export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
   const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
@@ -112,21 +112,24 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
         <button
           type="button"
           onClick={() => actions.togglePomodoro()}
-          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-acc bg-acc px-7 text-[18px] font-bold text-ink"
+          data-focus={focus?.index === 0 || undefined}
+          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-acc bg-acc px-7 text-[18px] font-bold text-ink outline-offset-2 outline-acc data-focus:outline-3"
         >
           <Icon name={pomodoro.running ? "pause" : "play"} /> {pomodoro.running ? "Pause" : "Resume"}
         </button>
         <button
           type="button"
           onClick={() => actions.skipBlock()}
-          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-control px-7 text-[18px] font-bold"
+          data-focus={focus?.index === 1 || undefined}
+          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-control px-7 text-[18px] font-bold outline-offset-2 outline-acc data-focus:outline-3"
         >
           <Icon name="skip" /> Skip
         </button>
         <button
           type="button"
           onClick={() => actions.resetBlock()}
-          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-control px-7 text-[18px] font-bold"
+          data-focus={focus?.index === 2 || undefined}
+          className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] border-[1.5px] border-control px-7 text-[18px] font-bold outline-offset-2 outline-acc data-focus:outline-3"
         >
           <Icon name="reset" /> Reset
         </button>

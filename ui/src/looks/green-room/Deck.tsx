@@ -2,13 +2,14 @@ import { DeckTile } from "../../components/DeckTile";
 import { holdProps } from "../../moments/holdProps";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import type { Deck, Media } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /**
  * The Deck screen: the greeting, the page it is on, the tiles of actions, and what ran last,
  * all above the mini player.
  */
-export function DeckScreen({ deck, media, actions }: { deck: Deck; media: Media; actions: Actions }) {
+export function DeckScreen({ deck, media, actions, focus }: { deck: Deck; media: Media; actions: Actions; focus?: Focus }) {
   const pages = Array.isArray(deck.pages) ? deck.pages : [];
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   const recent = Array.isArray(deck.recent) ? deck.recent : [];
@@ -61,6 +62,7 @@ export function DeckScreen({ deck, media, actions }: { deck: Deck; media: Media;
               index={index}
               onRun={() => actions.runTile(tile.id)}
               hold={holdProps(tile, actions)}
+              focused={focus?.index === index}
             />
           ))}
         </div>

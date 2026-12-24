@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { Deck, Media, Pomodoro, Stats } from "../data/types";
+import type { Focus } from "../focus";
 import type { ScreenId } from "../settings";
 import type { Actions } from "../state/actions";
 import type { LookId } from "./ids";
@@ -28,6 +29,11 @@ export interface ScreenProps {
   stats: Stats;
   deck: Deck;
   actions: Actions;
+  /**
+   * What the dial has selected: the highlighted tile (Deck) or control (Pomodoro), in reading
+   * order, and whether the track bar has the dial (Now playing). Left out, nothing is.
+   */
+  focus?: Focus;
 }
 
 export interface LookParts {

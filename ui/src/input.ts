@@ -9,6 +9,10 @@ import { swipeOf } from "./swipe";
  *   dial turn     ArrowLeft / ArrowRight, or the mouse wheel
  *   dial press    Enter
  *   dial hold     Enter held for HOLD_MS (a hold never also counts as a press)
+ *   dial down/up  `onPressDown` as soon as the dial goes down, `onPressUp` when it comes up,
+ *                 whether that was a press or a hold. For a hold with a clock of its own, such as
+ *                 Shut down on the Deck. `onPressUp` comes before `onPress`, and also when the
+ *                 window loses focus with the dial down, so a hold can never be left running
  *   back          Escape
  *   settings      m (the small fifth button at the top right)
  *   swipe         a quick sideways stroke of a finger (or the mouse) across the screen
@@ -20,6 +24,8 @@ import { swipeOf } from "./swipe";
 export interface CarThingInput {
   onTurn?(steps: number): void;
   onPress?(): void;
+  onPressDown?(): void;
+  onPressUp?(): void;
   onHold?(): void;
   onBack?(): void;
   onSettingsButton?(): void;
@@ -51,8 +57,12 @@ export function useCarThingInput(handlers: CarThingInput): void {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
-      // A key held down on a PC repeats. Only its first press counts, as on the device.
-      if (event.repeat) return;
+      // A key held down on a PC repeats. Only its first press counts, as on the device. The
+      // repeats of Enter are stopped too, or they would press whatever was touched last.
+      if (event.repeat) {
+        if (event.key === "Enter") event.preventDefault();
+        return;
+      }
       const h = latest.current;
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
@@ -66,6 +76,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
           held = true;
           latest.current.onHold?.();
         }, HOLD_MS);
+        h.onPressDown?.();
       } else if (event.key === "Escape") {
         h.onBack?.();
       } else if (event.key === "m" || event.key === "M") {
@@ -95,6 +106,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
       if (event.key !== "Enter" || !down) return;
       down = false;
       clearTimeout(holdTimer);
+      latest.current.onPressUp?.();
       if (!held) latest.current.onPress?.();
     };
     // A mouse wheel sends one big move per click and a trackpad many small ones, so moves are
@@ -114,6 +126,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
     // If the window loses focus while the dial is down, its release never arrives: forget the
     // press, so no hold fires later and the next press is not swallowed.
     const onBlur = () => {
+      if (down) latest.current.onPressUp?.();
       down = false;
       held = false;
       clearTimeout(holdTimer);

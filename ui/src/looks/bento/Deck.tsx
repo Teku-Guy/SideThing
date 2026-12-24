@@ -5,6 +5,7 @@ import { ProgressBar } from "../../components/ProgressBar";
 import { holdProps } from "../../moments/holdProps";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { Deck as DeckData, Media, Pomodoro, Stats } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /** How many squares the look paints, so a longer deck wraps round instead of losing them. */
@@ -45,11 +46,13 @@ function Tile({
   index,
   onRun,
   actions,
+  focused,
 }: {
   tile: DeckData["tiles"][number];
   index: number;
   onRun?: () => void;
   actions: Actions;
+  focused: boolean;
 }) {
   // The tick means this tile has run, and says so in words a screen reader hears, because the
   // prototype shows only the dot. A tile that needs a full hold never runs on a plain press: it
@@ -60,7 +63,8 @@ function Tile({
       type="button"
       onClick={tile.hold ? undefined : onRun}
       {...holdProps(tile, actions)}
-      className="relative flex min-w-0 flex-col justify-between overflow-hidden rounded-look border border-fg/6 bg-card p-4 text-left text-[16px] font-bold leading-[1.2] shadow-card"
+      data-focus={focused || undefined}
+      className="relative flex min-w-0 flex-col justify-between overflow-hidden rounded-look border border-fg/6 bg-card p-4 text-left text-[16px] font-bold leading-[1.2] shadow-card outline-offset-2 outline-acc data-focus:outline-3"
     >
       {done && (
         <span
@@ -97,12 +101,14 @@ export function Deck({
   pomodoro,
   stats,
   actions,
+  focus,
 }: {
   deck: DeckData;
   media: Media;
   pomodoro: Pomodoro;
   stats: Stats;
   actions: Actions;
+  focus?: Focus;
 }) {
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   // The grid has room for eight tiles. More than that is a page that does not exist yet, so the
@@ -128,6 +134,7 @@ export function Deck({
             index={index}
             onRun={() => actions.runTile(tile.id)}
             actions={actions}
+            focused={focus?.index === index}
           />
         ))}
       </div>

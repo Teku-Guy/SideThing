@@ -1,6 +1,7 @@
 import { ProgressBar } from "../../components/ProgressBar";
 import type { Media, Pomodoro as PomodoroData, PomodoroBlock } from "../../data/types";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 import { fillEnd } from "../buddyWalk";
 
@@ -21,7 +22,7 @@ const MAX_SEGMENTS = 16;
  * Mono's Pomodoro screen: the big time left, one quiet line under it, a hairline row
  * with one segment per block, and the three controls. No fills, no panels, no cover art.
  */
-export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: PomodoroData; media: Media; actions: Actions }) {
+export function Pomodoro({ pomodoro, media: _media, actions, focus }: { pomodoro: PomodoroData; media: Media; actions: Actions; focus?: Focus }) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
   const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
@@ -93,12 +94,13 @@ export function Pomodoro({ pomodoro, media: _media, actions }: { pomodoro: Pomod
       </div>
       <div className="flex-1" />
       <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex justify-center">
-        {controls.map((control) => (
+        {controls.map((control, index) => (
           <button
             key={control.name}
             type="button"
             onClick={control.onPress}
-            className={`inline-flex h-16 items-center px-[22px] text-[17px] font-semibold ${
+            data-focus={focus?.index === index || undefined}
+            className={`inline-flex h-16 items-center px-[22px] rounded-full text-[17px] font-semibold -outline-offset-8 outline-acc data-focus:text-fg data-focus:outline-2 ${
               control.hot ? "text-fg" : "text-sub"
             }`}
           >

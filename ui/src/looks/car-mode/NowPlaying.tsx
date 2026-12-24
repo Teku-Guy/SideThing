@@ -1,6 +1,7 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import type { ScreenProps } from "../registry";
 
@@ -8,7 +9,7 @@ import type { ScreenProps } from "../registry";
 const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub";
 
 /** Car Mode's Now playing: the cover on the right, very large type, and the transport below. */
-export function NowPlaying({ media, actions }: ScreenProps) {
+export function NowPlaying({ media, actions, focus }: ScreenProps) {
   return (
     <div className="flex h-full flex-col px-9 pt-3.5">
       <div className="flex-1" />
@@ -46,15 +47,16 @@ export function NowPlaying({ media, actions }: ScreenProps) {
         <CoverArt className="size-[236px] rounded-xl shadow-art" />
       </div>
       <div className="flex-1" />
-      <div className="-mx-2 mb-3 flex items-center justify-between">
+      <div className="relative -mx-2 mb-3 flex items-center justify-between">
         <span className="shrink-0 text-[15px] font-bold tabular-nums">{trackClock(media.positionSec)}</span>
         <span className="inline-flex shrink-0 items-center gap-2 text-[20px] text-sub">
           <Icon name="vol" />
           <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
         </span>
         <span className="shrink-0 text-[15px] font-semibold tabular-nums text-sub">{trackClock(media.durationSec)}</span>
+        <ScrubZone actions={actions} focus={focus} className="-inset-x-7 -top-5 -bottom-[18px]" hint="inset-y-0 left-14 flex items-center" />
       </div>
-      <ProgressBar value={playedShare(media)} label="Track position" fill="acc" head className="-mx-9" />
+      <ProgressBar value={playedShare(media)} label="Track position" selected={focus?.scrubbing} fill="acc" head className="-mx-9" />
     </div>
   );
 }

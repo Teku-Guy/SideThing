@@ -1,6 +1,7 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import type { ScreenProps } from "../registry";
 
@@ -13,7 +14,7 @@ const CB = "grid size-14 place-items-center rounded-full";
  * are Backdrop.tsx and the `lg` class; nothing here may clip, transform or filter an element
  * that holds one.
  */
-export function NowPlaying({ media, actions }: ScreenProps) {
+export function NowPlaying({ media, actions, focus }: ScreenProps) {
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
@@ -27,10 +28,11 @@ export function NowPlaying({ media, actions }: ScreenProps) {
           </div>
           <h1 className="mt-2 truncate pb-[3px] text-[46px] font-bold leading-[1.05] tracking-[-1.4px]">{media.title}</h1>
           <div className="truncate text-[22px] font-medium leading-[1.2] text-sub">{media.artist}</div>
-          <ProgressBar value={played} label="Track position" knob="big" thick className="mt-[26px]" />
-          <div className="mt-[7px] flex justify-between text-[14px] font-semibold leading-[1.2] tabular-nums text-clock">
+          <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob="big" thick className="mt-[26px]" />
+          <div className="relative mt-[7px] flex justify-between text-[14px] font-semibold leading-[1.2] tabular-nums text-clock">
             <span className="whitespace-nowrap">{trackClock(media.positionSec)}</span>
             <span className="whitespace-nowrap">{trackClock(media.durationSec)}</span>
+            <ScrubZone actions={actions} focus={focus} className="-inset-x-2 -top-7 -bottom-2" />
           </div>
         </div>
       </div>

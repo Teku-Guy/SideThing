@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { Stage } from "./components/Stage";
+import { restMs, startFocus, stepFocus, type FocusEvent, type Surface } from "./focus";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS, type LookParts } from "./looks/registry";
 import { buddyFor } from "./mascots/buddy";
@@ -28,9 +29,6 @@ import { applyValues, ROWS, valuesOf } from "./settings-page/rows";
 import { SettingsPage } from "./settings-page/SettingsPage";
 import type { Actions } from "./state/actions";
 import { useStandIn } from "./state/useStandIn";
-
-/** One step of the dial is this much of the volume range. */
-const VOLUME_STEP = 0.05;
 
 /**
  * What opens Settings. The owner has not settled this, so it is one place to change:
@@ -70,6 +68,16 @@ const FROZEN_AT = new Date(2026, 11, 23, 14, 32);
 /** `?settings=1` starts with Settings open, for screenshots. */
 const startsOpen = () => new URLSearchParams(location.search).get("settings") === "1";
 
+/**
+ * `?focus=2` starts with the third tile or control highlighted (they count from 0), and `?scrub=1`
+ * with the track bar selected. With `?freeze=1` they stay, for screenshots.
+ */
+const startsFocused = () => {
+  const url = new URLSearchParams(location.search);
+  const index = url.get("focus");
+  return { index: index ? Number(index) : null, scrubbing: url.get("scrub") === "1" };
+};
+
 /** `?freeze=1` stops the clock, so a screenshot shows the same moment every time. */
 const frozen = () => new URLSearchParams(location.search).get("freeze") === "1";
 
@@ -85,8 +93,10 @@ export function App() {
   const { data, actions: dataActions } = useStandIn(isFrozen);
   // A held-only tile runs when its hold is confirmed. The hold itself is the app's to time.
   const hold = useHold((id) => dataActions.runHeldTile(id));
+  // What the dial does with an input is worked out further down, once it is known what is in front.
+  const dialNow = useRef<(event: FocusEvent) => void>(() => {});
   const actions = useMemo<Actions>(
-    () => ({ ...dataActions, holdStart: hold.start, holdEnd: hold.end }),
+    () => ({ ...dataActions, holdStart: hold.start, holdEnd: hold.end, scrubStart: () => dialNow.current({ type: "tapBar" }) }),
     [dataActions, hold.start, hold.end],
   );
   const heldTile = data.deck.tiles.find((tile) => tile.id === hold.holding) ?? (forced === "hold" ? [...data.deck.tiles].reverse().find((tile) => tile.hold) : undefined);
@@ -140,9 +150,74 @@ export function App() {
     if (!homeFits || !data.pcOn) setHome(false);
   }, [homeFits, data.pcOn]);
 
-  // Read by the input handlers, which are set up before the screens are worked out below.
-  const nothingPlayingNow = useRef(false);
-  nothingPlayingNow.current = data.media.title.trim() === "";
+  const nothingPlaying = data.media.title.trim() === "";
+  // The dial belongs to the screen in front. What each input means there is decided in focus.ts;
+  // this only says what is in front and does what comes back.
+  const surface: Surface = {
+    screen: settings.screen,
+    tiles: data.deck.tiles,
+    pcOn: data.pcOn,
+    hasTrack: !nothingPlaying,
+    blockEnded: blockJustEnded,
+    covered: page !== null || homeOpen || peekScreen !== undefined,
+  };
+  const [focus, setFocus] = useState(() => startFocus(surface, startsFocused()));
+  // As with the Settings page: several steps can arrive before the screen redraws.
+  const focusNow = useRef(focus);
+  const dial = (event: FocusEvent) => {
+    const { state, result } = stepFocus(surface, focusNow.current, event);
+    focusNow.current = state;
+    setFocus(state);
+    switch (result.do) {
+      case "volumeBy":
+        actions.volumeBy(result.share);
+        showVolume();
+        break;
+      case "seekBy":
+        actions.seekBy(result.seconds);
+        break;
+      case "togglePlay":
+        actions.togglePlay();
+        break;
+      case "togglePomodoro":
+        actions.togglePomodoro();
+        break;
+      case "activate":
+        ({ toggle: actions.togglePomodoro, skip: actions.skipBlock, reset: actions.resetBlock })[result.control]();
+        break;
+      case "runTile":
+      case "holdStart": {
+        const tile = data.deck.tiles[result.index];
+        if (tile) (result.do === "runTile" ? actions.runTile : actions.holdStart)(tile.id);
+        break;
+      }
+      case "holdEnd":
+        actions.holdEnd();
+        break;
+      case "openSettings":
+        if (OPEN_SETTINGS_WITH.dialHold) openSettings();
+        break;
+      case "nothing":
+        break;
+    }
+  };
+  dialNow.current = dial;
+  // A highlight, or scrubbing, goes when the dial is left alone. Each dial input makes a new state,
+  // so each starts the wait again. A frozen page keeps what it was asked to show.
+  useEffect(() => {
+    const rest = isFrozen ? null : restMs(focus);
+    if (rest === null) return;
+    const timer = setTimeout(() => dialNow.current({ type: "timeout" }), rest);
+    return () => clearTimeout(timer);
+  }, [focus, isFrozen]);
+  const front = [settings.screen, data.deck.page, surface.pcOn, surface.hasTrack, surface.blockEnded, surface.covered].join();
+  const inFront = useRef({ front, count: surface.tiles.length });
+  useEffect(() => {
+    const before = inFront.current;
+    inFront.current = { front, count: surface.tiles.length };
+    if (before.front !== front) dialNow.current({ type: "screenChange" });
+    else if (before.count !== surface.tiles.length) dialNow.current({ type: "countChanged" });
+  }, [front, surface.tiles.length]);
 
   useCarThingInput({
     onButton: (index) => {
@@ -168,29 +243,32 @@ export function App() {
       setHome(false);
       show(screen);
     },
-    // While Settings is open the dial belongs to it. Otherwise a turn is the volume, and a
-    // press belongs to the screen in front: the timer on Pomodoro, the music elsewhere. In the
-    // Buddy home a press only leaves it.
+    // While Settings is open the dial belongs to it. In the Buddy home a press only leaves it.
+    // Everything else the dial does depends on the screen in front, see focus.ts.
     onTurn: (steps) => {
       if (page) {
         onPageEvent({ type: "turn", steps });
         return;
       }
-      // With the PC off there is no volume to turn.
-      if (!data.pcOn) return;
-      actions.volumeBy(steps * VOLUME_STEP);
-      showVolume();
+      dial({ type: "turn", steps });
+      // The dial arrives as keys, so the browser would now ring whatever was touched last, which
+      // would look like a second highlight.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       setLeanWay(steps > 0 ? "right" : "left");
       lean();
     },
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
       else if (homeOpen) setHome(false);
-      else if (blockJustEnded || settings.screen === "pomodoro" || !data.pcOn) actions.togglePomodoro();
-      else if (!nothingPlayingNow.current) actions.togglePlay();
+      else dial({ type: "press" });
     },
+    onPressDown: () => {
+      if (!page && !homeOpen) dial({ type: "pressDown" });
+    },
+    // Always passed on: a hold that is running must end when the dial comes up, whatever is in front.
+    onPressUp: () => dial({ type: "pressUp" }),
     onHold: () => {
-      if (!page && OPEN_SETTINGS_WITH.dialHold) openSettings();
+      if (!page) dial({ type: "hold" });
     },
     onSettingsButton: () => {
       if (page) showPage(null);
@@ -198,7 +276,8 @@ export function App() {
     },
     onBack: () => {
       if (page) onPageEvent({ type: "back" });
-      else setHome(false);
+      else if (homeOpen) setHome(false);
+      else dial({ type: "back" });
     },
     // A swipe across the screen goes to the next screen, or back to the one before. Not while
     // something is up over the screens: Settings, the buddy home, or a block that just ended.
@@ -250,11 +329,10 @@ export function App() {
   const homeUp = homeOpen || alwaysOnHome;
   // What the small buddy has to stand out from. Not when something else is up as well: the
   // block-done screen and a peek stay on top of it.
-  const volumeUp = volumeShown || forced === "vol";
+  const volumeUp = (volumeShown && !focus.scrubbing) || forced === "vol";
   const overlay = blockJustEnded || peekScreen ? undefined : volumeUp ? "volume" : heldTile ? "hold" : undefined;
   // In the home the buddy says the volume, in place of the overlay.
   const volumeLine = volumeShown ? `Volume ${Math.round(data.media.volume * 100)}` : null;
-  const nothingPlaying = data.media.title.trim() === "";
   // On a screen with nothing to show, the buddy naps beside the words, unless it is switched off.
   const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={isFrozen} />;
 
@@ -279,14 +357,14 @@ export function App() {
       <main className={homeUp ? "invisible relative" : "relative"}>
         {/* With the PC off only the timer still works, so only its screen is left as it is. */}
         {!data.pcOn && settings.screen !== "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={isFrozen ? FROZEN_AT : undefined} />}
-        {data.pcOn && settings.screen === "now" && !nothingPlaying && <NowPlaying {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "now" && !nothingPlaying && <NowPlaying {...data} actions={actions} focus={focus} />}
         {data.pcOn && settings.screen === "now" && nothingPlaying && (
           <Empty title="Nothing playing" line={`Start something on ${data.stats.pc} and it shows up here.`} art={napping} />
         )}
-        {(data.pcOn || forced !== "off") && settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} />}
+        {(data.pcOn || forced !== "off") && settings.screen === "pomodoro" && <Pomodoro {...data} actions={actions} focus={focus} />}
         {!data.pcOn && forced === "off" && settings.screen === "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={FROZEN_AT} />}
         {data.pcOn && settings.screen === "stats" && <Stats {...data} actions={actions} />}
-        {data.pcOn && settings.screen === "deck" && data.deck.tiles.length > 0 && <Deck {...data} actions={actions} />}
+        {data.pcOn && settings.screen === "deck" && data.deck.tiles.length > 0 && <Deck {...data} actions={actions} focus={focus} />}
         {data.pcOn && settings.screen === "deck" && data.deck.tiles.length === 0 && (
           <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
         )}

@@ -1,13 +1,15 @@
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import type { Media } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-fg/70";
 
 /** Now playing: the words straight on the picture, the transport at their foot, the bars under both. */
-export function NowPlaying({ media, actions }: { media: Media; actions: Actions }) {
+export function NowPlaying({ media, actions, focus }: { media: Media; actions: Actions; focus?: Focus }) {
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col justify-end px-8 leading-[normal]">
@@ -45,14 +47,15 @@ export function NowPlaying({ media, actions }: { media: Media; actions: Actions 
           </button>
         </div>
       </div>
-      <ProgressBar value={played} label="Track position" knob className="mt-[22px]" />
-      <div className="flex h-10 items-center justify-between text-[15px] font-semibold text-sub tabular-nums">
+      <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[22px]" />
+      <div className="relative flex h-10 items-center justify-between text-[15px] font-semibold text-sub tabular-nums">
         <span>{trackClock(media.positionSec)}</span>
         <span className="inline-flex items-center gap-2 text-[20px]">
           <Icon name="vol" />
           <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
         </span>
         <span>{trackClock(media.durationSec)}</span>
+        <ScrubZone actions={actions} focus={focus} className="-inset-x-2 -top-6 bottom-0" hint="inset-y-0 left-14 flex items-center" />
       </div>
     </div>
   );

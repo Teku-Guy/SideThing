@@ -1,0 +1,265 @@
+import { describe, expect, it } from "vitest";
+import {
+  DECK_TILES,
+  HIGHLIGHT_REST_MS,
+  NO_FOCUS,
+  restMs,
+  SCRUB_REST_MS,
+  startFocus,
+  stepFocus,
+  type FocusEvent,
+  type FocusResult,
+  type FocusState,
+  type Surface,
+} from "./focus";
+
+const surface = (over: Partial<Surface> = {}): Surface => ({
+  screen: "now",
+  // As the sample deck: eight tiles, the last two of which need a hold.
+  tiles: [{}, {}, {}, {}, {}, {}, { hold: true }, { hold: true }],
+  pcOn: true,
+  hasTrack: true,
+  blockEnded: false,
+  covered: false,
+  ...over,
+});
+const now = surface();
+const deck = surface({ screen: "deck" });
+const pomodoro = surface({ screen: "pomodoro" });
+const stats = surface({ screen: "stats" });
+const at = (index: number): FocusState => ({ ...NO_FOCUS, index });
+const scrubbing: FocusState = { ...NO_FOCUS, scrubbing: true };
+const holding: FocusState = { ...at(7), holding: true };
+const nothing = { do: "nothing" };
+
+/** Plays events one after another and returns the last state and every result that asked for something. */
+function play(on: Surface, from: FocusState, ...events: FocusEvent[]) {
+  let state = from;
+  const did: FocusResult[] = [];
+  for (const event of events) {
+    const step = stepFocus(on, state, event);
+    state = step.state;
+    if (step.result.do !== "nothing") did.push(step.result);
+  }
+  return { state, did };
+}
+const turn = (steps: number): FocusEvent => ({ type: "turn", steps });
+const shortPress: FocusEvent[] = [{ type: "pressDown" }, { type: "pressUp" }, { type: "press" }];
+
+describe("the volume screens", () => {
+  it.each([["now", now], ["stats", stats]])("a turn on %s is the volume and highlights nothing", (_name, on) => {
+    expect(stepFocus(on, NO_FOCUS, turn(2))).toEqual({ state: NO_FOCUS, result: { do: "volumeBy", share: 0.1 } });
+    expect(stepFocus(on, NO_FOCUS, turn(-1)).result).toEqual({ do: "volumeBy", share: -0.05 });
+  });
+
+  it.each([["now", now], ["stats", stats]])("a press on %s plays or pauses, once", (_name, on) => {
+    expect(play(on, NO_FOCUS, ...shortPress)).toEqual({ state: NO_FOCUS, did: [{ do: "togglePlay" }] });
+  });
+
+  it("a press with no track does nothing", () => {
+    expect(play(surface({ hasTrack: false }), NO_FOCUS, ...shortPress).did).toEqual([]);
+  });
+
+  it("a hold opens Settings", () => {
+    expect(play(now, NO_FOCUS, { type: "pressDown" }, { type: "hold" }, { type: "pressUp" }).did).toEqual([{ do: "openSettings" }]);
+  });
+
+  it("ignores a turn of nothing or of an odd number", () => {
+    for (const steps of [0, NaN, Infinity, 0.4]) expect(stepFocus(now, NO_FOCUS, turn(steps)).result).toEqual(nothing);
+  });
+});
+
+describe("scrubbing", () => {
+  it("a tap on the bar gives the dial to the track, five seconds a step", () => {
+    const { state, did } = play(now, NO_FOCUS, { type: "tapBar" }, turn(1), turn(-3));
+    expect(state).toEqual(scrubbing);
+    expect(did).toEqual([{ do: "seekBy", seconds: 5 }, { do: "seekBy", seconds: -15 }]);
+  });
+
+  it.each([
+    ["the PC is off", { pcOn: false }],
+    ["there is no track", { hasTrack: false }],
+    ["something is over the screen", { covered: true }],
+    ["a block just ended", { blockEnded: true }],
+    ["another screen is up", { screen: "stats" as const }],
+  ])("a tap does nothing when %s", (_why, over) => {
+    expect(stepFocus(surface(over), NO_FOCUS, { type: "tapBar" })).toEqual({ state: NO_FOCUS, result: nothing });
+  });
+
+  it.each(["timeout", "back", "screenChange"] as const)("%s ends it, and a turn is the volume again", (type) => {
+    const { state, did } = play(now, scrubbing, { type }, turn(1));
+    expect(state).toEqual(NO_FOCUS);
+    expect(did).toEqual([{ do: "volumeBy", share: 0.05 }]);
+  });
+
+  it("a press only ends it, and the next press plays or pauses", () => {
+    expect(play(now, scrubbing, ...shortPress)).toEqual({ state: NO_FOCUS, did: [] });
+    expect(play(now, scrubbing, ...shortPress, ...shortPress).did).toEqual([{ do: "togglePlay" }]);
+  });
+
+  it("a hold still opens Settings", () => {
+    expect(stepFocus(now, scrubbing, { type: "hold" }).result).toEqual({ do: "openSettings" });
+  });
+});
+
+describe("the deck", () => {
+  it("the first step right lands on the first tile and the first step left on the last", () => {
+    expect(stepFocus(deck, NO_FOCUS, turn(1))).toEqual({ state: at(0), result: nothing });
+    expect(stepFocus(deck, NO_FOCUS, turn(3)).state).toEqual(at(2));
+    expect(stepFocus(deck, NO_FOCUS, turn(-1)).state).toEqual(at(7));
+  });
+
+  it("moves in reading order and wraps at both ends", () => {
+    expect(play(deck, NO_FOCUS, turn(1), turn(1), turn(1)).state).toEqual(at(2));
+    expect(stepFocus(deck, at(7), turn(1)).state).toEqual(at(0));
+    expect(stepFocus(deck, at(0), turn(-1)).state).toEqual(at(7));
+    expect(stepFocus(deck, at(1), turn(-19)).state).toEqual(at(6));
+  });
+
+  it("never goes past the tiles a look draws", () => {
+    const long = surface({ screen: "deck", tiles: Array.from({ length: 12 }, () => ({})) });
+    expect(stepFocus(long, at(DECK_TILES - 1), turn(1)).state).toEqual(at(0));
+  });
+
+  it("a press runs the highlighted tile once and keeps the highlight", () => {
+    expect(play(deck, at(2), ...shortPress)).toEqual({ state: at(2), did: [{ do: "runTile", index: 2 }] });
+  });
+
+  it("with no highlight a press plays or pauses, as before", () => {
+    expect(play(deck, NO_FOCUS, ...shortPress).did).toEqual([{ do: "togglePlay" }]);
+  });
+
+  it("holding a tile that needs a hold is the tile's, not Settings'", () => {
+    const { state, did } = play(deck, at(7), { type: "pressDown" }, { type: "hold" }, { type: "pressUp" });
+    expect(did).toEqual([{ do: "holdStart", index: 7 }, { do: "holdEnd" }]);
+    expect(state).toEqual(at(7));
+  });
+
+  it("a short press on such a tile starts and cancels its hold and never runs it", () => {
+    expect(play(deck, at(7), ...shortPress).did).toEqual([{ do: "holdStart", index: 7 }, { do: "holdEnd" }]);
+  });
+
+  it("holding any other tile, or none, opens Settings", () => {
+    for (const from of [at(2), NO_FOCUS]) {
+      expect(play(deck, from, { type: "pressDown" }, { type: "hold" }, { type: "pressUp" }).did).toEqual([{ do: "openSettings" }]);
+    }
+  });
+
+  it("a turn during a hold moves nothing", () => {
+    expect(stepFocus(deck, holding, turn(1))).toEqual({ state: holding, result: nothing });
+  });
+
+  it("turning onto a held-only tile with the dial already down neither runs it nor opens Settings", () => {
+    expect(play(deck, at(5), { type: "pressDown" }, turn(1), { type: "hold" }, { type: "pressUp" }).did).toEqual([]);
+    expect(play(deck, at(5), { type: "pressDown" }, turn(1), { type: "pressUp" }, { type: "press" }).did).toEqual([]);
+  });
+
+  it("a timeout during a hold is ignored, so the hold can finish", () => {
+    expect(stepFocus(deck, holding, { type: "timeout" })).toEqual({ state: holding, result: nothing });
+  });
+
+  it("Back cancels a hold first, and letting go afterwards does nothing", () => {
+    const { state, did } = play(deck, holding, { type: "back" }, { type: "hold" }, { type: "pressUp" }, { type: "press" });
+    expect(did).toEqual([{ do: "holdEnd" }]);
+    expect(state).toEqual(at(7));
+  });
+
+  it("leaving the screen cancels a hold and drops the highlight", () => {
+    expect(stepFocus(stats, holding, { type: "screenChange" })).toEqual({ state: NO_FOCUS, result: { do: "holdEnd" } });
+    expect(stepFocus(stats, at(3), { type: "screenChange" })).toEqual({ state: NO_FOCUS, result: nothing });
+  });
+
+  it("back and a timeout drop the highlight", () => {
+    for (const type of ["back", "timeout"] as const) expect(stepFocus(deck, at(3), { type }).state).toEqual(NO_FOCUS);
+  });
+
+  it("keeps the highlight when the count changes only if its tile is still there", () => {
+    const short = surface({ screen: "deck", tiles: [{}, {}] });
+    expect(stepFocus(short, at(1), { type: "countChanged" }).state).toEqual(at(1));
+    expect(stepFocus(short, at(2), { type: "countChanged" }).state).toEqual(NO_FOCUS);
+    expect(stepFocus(short, holding, { type: "countChanged" })).toEqual({ state: NO_FOCUS, result: { do: "holdEnd" } });
+  });
+
+  it("with no tiles there is nothing to select, so the dial is the volume", () => {
+    const empty = surface({ screen: "deck", tiles: [] });
+    expect(stepFocus(empty, NO_FOCUS, turn(1))).toEqual({ state: NO_FOCUS, result: { do: "volumeBy", share: 0.05 } });
+  });
+});
+
+describe("the Pomodoro screen", () => {
+  it("a turn goes through the three controls and wraps", () => {
+    expect(play(pomodoro, NO_FOCUS, turn(1), turn(1)).state).toEqual(at(1));
+    expect(stepFocus(pomodoro, at(2), turn(1)).state).toEqual(at(0));
+    expect(stepFocus(pomodoro, NO_FOCUS, turn(-1)).state).toEqual(at(2));
+  });
+
+  it("a press uses the highlighted control", () => {
+    const controls = [0, 1, 2].map((index) => play(pomodoro, at(index), ...shortPress).did);
+    expect(controls).toEqual([
+      [{ do: "activate", control: "toggle" }],
+      [{ do: "activate", control: "skip" }],
+      [{ do: "activate", control: "reset" }],
+    ]);
+  });
+
+  it("with no highlight a press starts or pauses the timer, and a hold opens Settings", () => {
+    expect(play(pomodoro, NO_FOCUS, ...shortPress).did).toEqual([{ do: "togglePomodoro" }]);
+    expect(stepFocus(pomodoro, at(1), { type: "hold" }).result).toEqual({ do: "openSettings" });
+  });
+
+  it("works with the PC off too, because the timer does", () => {
+    expect(stepFocus(surface({ screen: "pomodoro", pcOn: false }), NO_FOCUS, turn(1)).state).toEqual(at(0));
+  });
+});
+
+describe("when something else has the front", () => {
+  it("with the PC off a turn does nothing and a press is the timer's", () => {
+    for (const screen of ["now", "stats", "deck"] as const) {
+      const off = surface({ screen, pcOn: false });
+      expect(stepFocus(off, NO_FOCUS, turn(1))).toEqual({ state: NO_FOCUS, result: nothing });
+      expect(play(off, NO_FOCUS, ...shortPress).did).toEqual([{ do: "togglePomodoro" }]);
+    }
+  });
+
+  it("a block that just ended takes the press from any screen", () => {
+    for (const screen of ["now", "pomodoro", "deck"] as const) {
+      expect(play(surface({ screen, blockEnded: true }), NO_FOCUS, ...shortPress).did).toEqual([{ do: "togglePomodoro" }]);
+    }
+  });
+
+  it("nothing on a covered screen can be selected, so a turn is the volume", () => {
+    for (const over of [{ covered: true }, { blockEnded: true }]) {
+      const under = surface({ screen: "deck", ...over });
+      expect(stepFocus(under, NO_FOCUS, turn(1))).toEqual({ state: NO_FOCUS, result: { do: "volumeBy", share: 0.05 } });
+    }
+  });
+});
+
+describe("the wait", () => {
+  it("is four seconds for scrubbing, six for a highlight, and none during a hold", () => {
+    expect(restMs(scrubbing)).toBe(SCRUB_REST_MS);
+    expect(restMs(at(0))).toBe(HIGHLIGHT_REST_MS);
+    expect(restMs(holding)).toBeNull();
+    expect(restMs(NO_FOCUS)).toBeNull();
+  });
+
+  it("starts again with every dial input, even one that leaves the state as it was", () => {
+    const one = surface({ screen: "deck", tiles: [{}] });
+    const before = at(0);
+    expect(stepFocus(one, before, turn(1)).state).not.toBe(before);
+    expect(stepFocus(one, before, { type: "pressDown" }).state).not.toBe(before);
+    expect(stepFocus(one, before, { type: "press" }).state).not.toBe(before);
+    expect(stepFocus(now, scrubbing, turn(1)).state).not.toBe(scrubbing);
+  });
+});
+
+describe("starting with a highlight or scrubbing", () => {
+  it("is kept only where it fits", () => {
+    expect(startFocus(deck, { index: 2 })).toEqual(at(2));
+    expect(startFocus(now, { scrubbing: true })).toEqual(scrubbing);
+    expect(startFocus(pomodoro, { index: 3 })).toEqual(NO_FOCUS);
+    expect(startFocus(stats, { index: 0, scrubbing: true })).toEqual(NO_FOCUS);
+    for (const index of [-1, 1.5, NaN, null]) expect(startFocus(deck, { index })).toEqual(NO_FOCUS);
+    expect(startFocus(deck)).toEqual(NO_FOCUS);
+  });
+});

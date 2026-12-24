@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { holdProps } from "../../moments/holdProps";
 import type { Deck as DeckData, DeckTile, Media } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /**
@@ -13,11 +14,13 @@ function Tile({
   index,
   onRun,
   actions,
+  focused,
 }: {
   tile: DeckTile;
   index: number;
   onRun: () => void;
   actions: Actions;
+  focused: boolean;
 }) {
   const label = typeof tile.label === "string" ? tile.label.trim() : "";
   const result = typeof tile.result === "string" && tile.result.trim() !== "" ? tile.result.trim() : undefined;
@@ -33,8 +36,9 @@ function Tile({
       // A hold tile never runs on a plain press: it runs once the hold lasts.
       onClick={tile.hold ? undefined : onRun}
       {...holdProps(tile, actions)}
+      data-focus={focused || undefined}
       aria-label={label === "" ? fallback : undefined}
-      className={`flex min-w-0 flex-col items-center justify-center gap-3.5 px-2 ${edges} text-center transition-transform active:scale-95 text-[16px] font-medium text-soft`}
+      className={`flex min-w-0 flex-col items-center justify-center gap-3.5 px-2 ${edges} text-center transition-transform active:scale-95 text-[16px] font-medium text-soft -outline-offset-8 outline-acc data-focus:outline-2`}
       data-buddy-spot={result !== undefined || undefined}
       data-buddy-at="top-right"
     >
@@ -56,7 +60,7 @@ function Tile({
 /**
  * Mono's Deck screen: two rows of four actions, held apart by hairlines, and nothing else.
  */
-export function Deck({ deck, actions }: { deck: DeckData; media: Media; actions: Actions }) {
+export function Deck({ deck, actions, focus }: { deck: DeckData; media: Media; actions: Actions; focus?: Focus }) {
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   // The screen has room for eight tiles in two rows and four columns. More than that is a
   // design that does not exist yet, so the extra ones are left off rather than squeezing
@@ -73,6 +77,7 @@ export function Deck({ deck, actions }: { deck: DeckData; media: Media; actions:
             index={index}
             onRun={() => actions.runTile(tile.id)}
             actions={actions}
+            focused={focus?.index === index}
           />
         ))}
       </div>

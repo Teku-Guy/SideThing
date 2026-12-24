@@ -8,7 +8,7 @@ import type { ScreenProps } from "../registry";
  * for which page of the deck is showing. The slice has no greeting, no recent row and no
  * mini player, so this screen adds none.
  */
-export function Deck({ deck, actions }: ScreenProps) {
+export function Deck({ deck, actions, focus }: ScreenProps) {
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   const pages = Array.isArray(deck.pages) ? deck.pages : [];
   // An index that is missing, odd or past the end marks no dot, rather than the wrong one.
@@ -30,7 +30,8 @@ export function Deck({ deck, actions }: ScreenProps) {
             // lasts. The tile says HOLD in words instead.
             onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
             {...holdProps(tile, actions)}
-            className="relative flex min-w-0 flex-col overflow-hidden rounded-[10px] p-3.5 text-left text-[20px] leading-[1.1] font-extrabold tracking-[-0.3px] text-tile-ink"
+            data-focus={focus?.index === index || undefined}
+            className="relative flex min-w-0 flex-col overflow-hidden rounded-[10px] p-3.5 text-left text-[20px] leading-[1.1] font-extrabold tracking-[-0.3px] text-tile-ink outline-offset-3 outline-acc data-focus:outline-3"
             style={{ backgroundImage: gradientOf(index) }}
           >
             {tile.label}

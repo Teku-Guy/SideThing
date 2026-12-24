@@ -1,9 +1,11 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { Media, Pomodoro, Stats } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /** A bento card: a flat fill, a hairline edge made of the text colour at 6%, and its whole shadow. */
@@ -39,11 +41,13 @@ export function NowPlaying({
   actions,
   pomodoro,
   stats,
+  focus,
 }: {
   media: Media;
   actions: Actions;
   pomodoro?: Pomodoro;
   stats?: Stats;
+  focus?: Focus;
 }) {
   const played = playedShare(media);
   const block = pomodoro ? pomodoro.blocks[pomodoro.current] : undefined;
@@ -60,10 +64,11 @@ export function NowPlaying({
             {media.title}
           </h1>
           <div className={`truncate text-[18px] font-medium text-soft ${TIGHT}`}>{media.artist}</div>
-          <ProgressBar value={played} label="Track position" fill="ok" knob className="mt-7" />
-          <div className={`mt-[7px] flex justify-between text-[14px] font-semibold tabular-nums text-sub ${TIGHT}`}>
+          <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} fill="ok" knob className="mt-7" />
+          <div className={`relative mt-[7px] flex justify-between text-[14px] font-semibold tabular-nums text-sub ${TIGHT}`}>
             <span>{trackClock(media.positionSec)}</span>
             <span>{trackClock(media.durationSec)}</span>
+            <ScrubZone actions={actions} focus={focus} className="-inset-x-2 -top-7 -bottom-2" />
           </div>
         </div>
       </div>

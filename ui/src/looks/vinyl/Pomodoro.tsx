@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { elapsedShare, timeLeft } from "../../data/pomodoro";
 import type { Media, Pomodoro as PomodoroData, PomodoroBlock } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /** Rows of blocks the dial's height has room for; the rest would push past the record. */
@@ -25,10 +26,12 @@ export function Pomodoro({
   pomodoro,
   media: _media,
   actions,
+  focus,
 }: {
   pomodoro: PomodoroData;
   media: Media;
   actions: Actions;
+  focus?: Focus;
 }) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
@@ -97,7 +100,8 @@ export function Pomodoro({
               type="button"
               aria-label={pomodoro.running ? "Pause the block" : "Resume the block"}
               onClick={() => actions.togglePomodoro()}
-              className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink text-[26px]"
+              data-focus={focus?.index === 0 || undefined}
+              className="grid size-16 flex-none place-items-center rounded-full bg-acc text-ink text-[26px] outline-offset-3 outline-acc data-focus:outline-3"
             >
               <Icon name={pomodoro.running ? "pause" : "play"} />
             </button>
@@ -105,7 +109,8 @@ export function Pomodoro({
               type="button"
               aria-label="Skip to the next block"
               onClick={() => actions.skipBlock()}
-              className="grid size-[62px] flex-none place-items-center rounded-full border-[1.5px] border-line text-[22px]"
+              data-focus={focus?.index === 1 || undefined}
+              className="grid size-[62px] flex-none place-items-center rounded-full border-[1.5px] border-line text-[22px] outline-offset-3 outline-acc data-focus:outline-3"
             >
               <Icon name="skip" />
             </button>
@@ -113,7 +118,8 @@ export function Pomodoro({
               type="button"
               aria-label="Restart the block"
               onClick={() => actions.resetBlock()}
-              className="grid size-[62px] flex-none place-items-center rounded-full border-[1.5px] border-line text-[22px]"
+              data-focus={focus?.index === 2 || undefined}
+              className="grid size-[62px] flex-none place-items-center rounded-full border-[1.5px] border-line text-[22px] outline-offset-3 outline-acc data-focus:outline-3"
             >
               <Icon name="reset" />
             </button>

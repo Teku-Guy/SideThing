@@ -13,10 +13,12 @@ function Tile({
   tile,
   onRun,
   actions,
+  focused,
 }: {
   tile: DeckTile;
   onRun?: () => void;
   actions: ScreenProps["actions"];
+  focused: boolean;
 }) {
   const done = tile.result !== undefined && tile.result.trim() !== "";
   // The check in the corner is a picture, so the tile's own words carry what it shows.
@@ -25,8 +27,9 @@ function Tile({
       type="button"
       onClick={tile.hold ? undefined : onRun}
       {...holdProps(tile, actions)}
+      data-focus={focused || undefined}
       aria-label={done ? `${tile.label}: ${tile.result}` : undefined}
-      className="relative flex min-w-0 flex-col justify-between rounded-look border border-frost-line bg-frost p-4 text-left text-[17px] leading-[1.15] font-bold backdrop-blur-[20px]"
+      className="relative flex min-w-0 flex-col justify-between rounded-look border border-frost-line bg-frost p-4 text-left text-[17px] leading-[1.15] font-bold backdrop-blur-[20px] outline-offset-3 outline-acc data-focus:outline-3"
     >
       <Icon name={tile.icon} className="text-[34px]" />
       {done && (
@@ -57,7 +60,7 @@ function Tile({
  * four, with the page dots under them. No greeting, no recent runs and no mini player: the slice
  * has none of those.
  */
-export function Deck({ deck, actions }: ScreenProps) {
+export function Deck({ deck, actions, focus }: ScreenProps) {
   const pages = Array.isArray(deck.pages) ? deck.pages : [];
   // Two rows of four is all the screen has room for; more tiles than that belong to a page the
   // slice does not draw, so the extra ones are left off rather than push the dots off screen.
@@ -69,7 +72,7 @@ export function Deck({ deck, actions }: ScreenProps) {
     <div className="flex h-full flex-col px-8">
       <div className="mt-2 grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
         {tiles.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} />
+          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} />
         ))}
       </div>
       {/* The slice's dots are an indicator, not a control: the wide one is the page in view, and

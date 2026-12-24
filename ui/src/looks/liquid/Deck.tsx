@@ -14,10 +14,12 @@ function Tile({
   tile,
   onRun,
   actions,
+  focused,
 }: {
   tile: DeckTile;
   onRun?: () => void;
   actions: ScreenProps["actions"];
+  focused: boolean;
 }) {
   const result = typeof tile.result === "string" && tile.result.trim() !== "" ? tile.result.trim() : undefined;
   const line = result ? "On" : tile.hold ? "Hold" : undefined;
@@ -26,10 +28,11 @@ function Tile({
       type="button"
       onClick={tile.hold ? undefined : onRun}
       {...holdProps(tile, actions)}
+      data-focus={focused || undefined}
       aria-label={result ? `${tile.label}: ${result}` : undefined}
       data-buddy-spot={result ? true : undefined}
       data-buddy-at={result ? "top-right" : undefined}
-      className={`lg flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-[32px] px-2 ${
+      className={`lg flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-[32px] px-2 outline-offset-3 outline-acc data-focus:outline-3 ${
         result ? "on" : ""
       }`}
     >
@@ -51,7 +54,7 @@ function Tile({
  * glass.css already does. No wrapper is positioned, clipped or animated, so the glass keeps
  * its grip on the wallpaper.
  */
-export function Deck({ deck, actions }: ScreenProps) {
+export function Deck({ deck, actions, focus }: ScreenProps) {
   const pages = Array.isArray(deck.pages) ? deck.pages : [];
   // Two rows of four is all the screen has room for; more tiles than that belong to a page
   // the slice does not draw, so the extra ones are left off instead of squashing the rows.
@@ -63,7 +66,7 @@ export function Deck({ deck, actions }: ScreenProps) {
     <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
       <div className="grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
         {tiles.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} />
+          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} />
         ))}
       </div>
       {/* The slice's dots are an indicator, not a control: the wide one is the page in view,

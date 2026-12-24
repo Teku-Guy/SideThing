@@ -35,6 +35,7 @@ ui/
     state/standin.ts      the stand-in for the backend: made-up data that reacts to those actions, with tests
     state/useStandIn.ts   the hook that runs the stand-in and hands out the actions
     input.ts              the dial and buttons as the page hears them
+    focus.ts              what the dial does on the screen in front, as a pure function with tests
     moments/              what shows over a screen for a moment: the volume overlay, and more to come
     mascots/              the 39 mascots: engine, one file per version in kinds/, registry, gallery
     settings-page/        the Settings page: model.ts (behaviour), rows.ts (which rows), SettingsPage.tsx (the view)
@@ -62,13 +63,26 @@ On the device the buttons are expected to arrive as these same keys and the dial
 | --- | --- | --- |
 | Swipe | a quick sideways stroke of a finger, or of the mouse with its button down | Left goes to the next screen and right to the one before, round and round. Not while Settings, the buddy home or the block-done screen is up. The tap a swipe would end in is swallowed |
 | Buttons 1 to 4 | keys 1 to 4 | A tap shows Now playing, Pomodoro, Stats or Deck. Held, it peeks at that screen until let go |
-| Dial turn | Left and Right arrows, or the mouse wheel | Volume. The volume overlay shows on any screen while the dial turns and for 1.2 s after |
-| Dial press | Enter | Pause or resume the timer on Pomodoro; play or pause the music elsewhere |
+| Dial turn | Left and Right arrows, or the mouse wheel | Now playing and Stats: the volume. The volume overlay shows while the dial turns and for 1.2 s after |
+| | | Now playing, after a tap on the track bar or its times: 5 seconds back or forward a step, with no volume overlay |
+| | | Deck: moves a highlight over the tiles in reading order, round and round. With no tiles it is the volume |
+| | | Pomodoro: moves a highlight over start or pause, skip and reset, round and round |
+| Dial press | Enter | Uses what is highlighted: runs the tile, or presses the control. While scrubbing it only ends that |
+| | | With nothing highlighted: starts or pauses the timer on Pomodoro, plays or pauses the music elsewhere |
 | Dial hold | Enter held for 0.6 s | Opens Settings. A hold never also counts as a press |
+| | | Deck, on a highlighted tile that needs a hold (Sleep, Shut down): holds that tile instead, from the moment the dial goes down. A short press does not run it |
 | Settings button (the small fifth one) | m | Opens Settings, and closes it |
-| Back | Escape | In Settings: leaves a row, then closes the page |
+| Back | Escape | In Settings: leaves a row, then closes the page. On a screen: ends scrubbing, or takes the highlight away |
 
 What opens Settings is not settled, so it is one constant, `OPEN_SETTINGS_WITH` in `App.tsx`.
+
+The dial belongs to the screen in front. `focus.ts` decides what each input means there: a state (which tile or control is highlighted, whether the dial is scrubbing, whether a tile is being held), the events, and what the app should do. `App.tsx` only says what is in front, passes the input on and does what comes back. Settings, the block-done screen, the buddy home and the PC-off screen still take the dial first.
+
+- The highlight appears with the first turn: a step right lands on the first item, a step left on the last. It goes after 6 seconds without dial input. Scrubbing ends after 4 seconds without a turn. Both go when the screen changes or something comes over it. Until the dial is used, no screen looks any different.
+- A screen is handed `focus` (`index` and `scrubbing`). It puts `data-focus` on the button of the highlighted tile or control and draws the ring in its own way with `outline-acc`. The outline is on the button itself, because Liquid's glass may not be wrapped. The ring comes and goes at once, since only `transform` and `opacity` may be animated.
+- A deck shows 8 tiles at most, and every Pomodoro screen shows its three controls in the order of `POMODORO_CONTROLS`. A look that shows others must change `focus.ts` with it.
+- Now playing makes its bar tappable with `components/ScrubZone.tsx`, a see-through button at least 48 px high over the bar and its times, and passes `selected` to `ProgressBar`, which then draws a thicker accent bar with a big handle over the space around it. Nothing else on the screen moves.
+- `?focus=2` starts with the third tile or control highlighted (they count from 0), and `?scrub=1` with the track bar selected. With `?freeze=1` they stay, for screenshots.
 
 ### Moments
 

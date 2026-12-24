@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { holdProps } from "../../moments/holdProps";
 import type { Deck as DeckData, DeckTile, Media } from "../../data/types";
+import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
 /**
@@ -19,7 +20,7 @@ function noteOf(tile: DeckTile): { text: string; ran: boolean } | undefined {
  * Vinyl's Deck screen: two rows of round knobs, each a gradient face with its icon on it, the
  * name underneath, and a quiet line for what ran or for a control that needs a full hold.
  */
-export function Deck({ deck, media: _media, actions }: { deck: DeckData; media: Media; actions: Actions }) {
+export function Deck({ deck, media: _media, actions, focus }: { deck: DeckData; media: Media; actions: Actions; focus?: Focus }) {
   const tiles = Array.isArray(deck.tiles) ? deck.tiles : [];
   // The screen has room for two rows of four knobs. More than that is a layout that does not
   // exist yet, so the extra ones are left off instead of pushing a third row off the bottom.
@@ -39,12 +40,13 @@ export function Deck({ deck, media: _media, actions }: { deck: DeckData; media: 
               // hold lasts.
               onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
               {...holdProps(tile, actions)}
+              data-focus={focus?.index === index || undefined}
               aria-label={tile.hold ? `${tile.label}, hold to run` : undefined}
-              className="flex min-w-0 flex-col items-center gap-[10px] text-center text-[15px] font-semibold"
+              className="group flex min-w-0 flex-col items-center gap-[10px] text-center text-[15px] font-semibold"
             >
               <span
                 aria-hidden="true"
-                className={`grid size-[104px] flex-none place-items-center rounded-full border text-[34px] ${
+                className={`grid size-[104px] flex-none place-items-center rounded-full border text-[34px] outline-offset-3 outline-acc group-data-focus:outline-3 ${
                   tile.hold ? "border-dashed" : ""
                 } ${note?.ran ? "border-acc text-acc shadow-knob-ok" : "border-line text-fg shadow-knob"}`}
                 style={{ backgroundImage: "var(--st-knob-face)" }}

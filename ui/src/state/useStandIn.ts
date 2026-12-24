@@ -4,8 +4,8 @@ import type { SampleData } from "../data/types";
 import type { Actions } from "./actions";
 import { play, startPlayback } from "./playback";
 
-/** The stand-in's actions, without the two for holds: those need a clock, which App owns. */
-export type DataActions = Omit<Actions, "holdStart" | "holdEnd"> & { runHeldTile(id: string): void };
+/** The stand-in's actions, without the ones App answers itself: holds need a clock, and scrubbing is about the dial. */
+export type DataActions = Omit<Actions, "holdStart" | "holdEnd" | "scrubStart"> & { runHeldTile(id: string): void };
 
 /**
  * The data the screens show and the actions that change it, from the stand-in state.

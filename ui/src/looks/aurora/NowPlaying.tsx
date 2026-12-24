@@ -1,6 +1,7 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
+import { ScrubZone } from "../../components/ScrubZone";
 import { playedShare, trackClock } from "../../data/media";
 import type { ScreenProps } from "../registry";
 
@@ -11,7 +12,7 @@ const ROUND = "grid size-[62px] shrink-0 place-items-center rounded-full border 
  * Aurora's Now playing: the cover floating in the sky, and beside it what is playing,
  * the track bar and the transport. Nothing sits on a panel: it is all straight on the sky.
  */
-export function NowPlaying({ media, actions }: ScreenProps) {
+export function NowPlaying({ media, actions, focus }: ScreenProps) {
   const played = playedShare(media);
   return (
     <div className="flex h-full flex-col px-7 pt-3.5">
@@ -30,10 +31,11 @@ export function NowPlaying({ media, actions }: ScreenProps) {
             {media.title}
           </h1>
           <div className="truncate text-[20px] font-medium text-sub">{media.artist}</div>
-          <ProgressBar value={played} label="Track position" knob className="mt-[26px]" />
-          <div className="mt-[7px] flex justify-between text-[14px] font-semibold text-fg/65 tabular-nums">
+          <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[26px]" />
+          <div className="relative mt-[7px] flex justify-between text-[14px] font-semibold text-fg/65 tabular-nums">
             <span className="min-w-0 truncate">{trackClock(media.positionSec)}</span>
             <span className="min-w-0 truncate">{trackClock(media.durationSec)}</span>
+            <ScrubZone actions={actions} focus={focus} className="-inset-x-2 -top-7 -bottom-1" />
           </div>
           <div className="mt-[14px] flex items-center justify-between">
             <button

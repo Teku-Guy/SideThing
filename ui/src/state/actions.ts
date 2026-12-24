@@ -26,6 +26,8 @@ export interface Actions {
   holdStart(id: string): void;
   /** The finger came up, or left the tile. */
   holdEnd(): void;
+  /** The track bar was tapped: the dial moves through the track until it is left alone. */
+  scrubStart(): void;
   /** Show a deck page by its index. */
   showDeckPage(index: number): void;
 }
@@ -43,5 +45,6 @@ export const NO_ACTIONS: Actions = {
   runTile() {},
   holdStart() {},
   holdEnd() {},
+  scrubStart() {},
   showDeckPage() {},
 };

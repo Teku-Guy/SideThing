@@ -22,7 +22,7 @@ const MAX_BLOCKS = 12;
  * Canvas's Pomodoro screen: the time left painted straight onto the picture, three frosted
  * pills beside it, and one bar per block along the bottom with its name under it.
  */
-export function Pomodoro({ pomodoro, actions }: ScreenProps) {
+export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const blocks = pomodoro.blocks;
   // An index that is missing, odd or past the end falls back to the first block.
   const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
@@ -62,7 +62,8 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
           <button
             type="button"
             onClick={() => actions.togglePomodoro()}
-            className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] bg-acc px-[26px] text-[17px] font-bold text-ink"
+            data-focus={focus?.index === 0 || undefined}
+            className="inline-flex h-[62px] flex-none items-center gap-2.5 rounded-[31px] bg-acc px-[26px] text-[17px] font-bold text-ink outline-offset-2 outline-acc data-focus:outline-3"
           >
             <Icon name={pomodoro.running ? "pause" : "play"} />
             {pomodoro.running ? "Pause" : "Resume"}
@@ -71,7 +72,8 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
             type="button"
             aria-label="Skip to the next block"
             onClick={() => actions.skipBlock()}
-            className="inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border border-frost-line bg-frost px-[18px] text-[17px] font-bold backdrop-blur-[20px]"
+            data-focus={focus?.index === 1 || undefined}
+            className="inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border border-frost-line bg-frost px-[18px] text-[17px] font-bold backdrop-blur-[20px] outline-offset-2 outline-acc data-focus:outline-3"
           >
             <Icon name="skip" />
           </button>
@@ -79,7 +81,8 @@ export function Pomodoro({ pomodoro, actions }: ScreenProps) {
             type="button"
             aria-label="Restart the block"
             onClick={() => actions.resetBlock()}
-            className="inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border border-frost-line bg-frost px-[18px] text-[17px] font-bold backdrop-blur-[20px]"
+            data-focus={focus?.index === 2 || undefined}
+            className="inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border border-frost-line bg-frost px-[18px] text-[17px] font-bold backdrop-blur-[20px] outline-offset-2 outline-acc data-focus:outline-3"
           >
             <Icon name="reset" />
           </button>

@@ -20,18 +20,21 @@ export function gradientOf(index: number): string {
  * what happened, or for a tile that only runs after a full hold.
  * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold never
  * runs on a plain press: it takes `hold`, and runs once the hold is confirmed.
+ * `focused` puts the accent ring round the tile the dial is on. Off by default.
  */
 export function DeckTile({
   tile,
   index,
   onRun,
   hold,
+  focused = false,
 }: {
   tile: TileData;
   index: number;
   onRun?: () => void;
   /** From `holdProps(tile, actions)`: lets a tile that asks for a hold be held. */
   hold?: ReturnType<typeof holdProps>;
+  focused?: boolean;
 }) {
   const result = tile.result && tile.result.trim() !== "" ? tile.result : undefined;
   const line = result ?? (tile.hold ? "Hold to run" : undefined);
@@ -40,7 +43,8 @@ export function DeckTile({
       type="button"
       onClick={tile.hold ? undefined : onRun}
       {...hold}
-      className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile"
+      data-focus={focused || undefined}
+      className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile outline-offset-2 outline-acc data-focus:outline-3"
     >
       <span
         aria-hidden="true"
