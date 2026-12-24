@@ -9,6 +9,15 @@
 [data-mode="light"] .cn { --g: #12a150; }
 /* Held still: for screenshots, and wherever movement would distract. */
 [data-still] .cn *, [data-still] .lens { animation: none !important; }
+/*
+ * The lite effects level, which the Car Thing uses: no blurs, glows or lens behind a mascot, and
+ * no colour swirling inside the glass ones. Its browser draws without a graphics chip, and a
+ * page of moving, blurred mascots ran it out of memory (guess: the blurs were not tried one by
+ * one, so which of these matters most is not known).
+ */
+[data-fx="lite"] .cn .art2, [data-fx="lite"] .cn [filter] { filter: none; }
+[data-fx="lite"] .cn .inner { animation: none; }
+[data-fx="lite"] .lens { backdrop-filter: none; -webkit-backdrop-filter: none; }
 /* The gallery's plain grey, so a mascot can be compared with the prototype's drawing of it. */
 [data-plain] { background: #808080; }
 .cn { width: 300px; height: 300px; flex: none; overflow: visible; }
