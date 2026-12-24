@@ -1,7 +1,78 @@
-import { Placeholder } from "../../components/Placeholder";
+import { CoverArt } from "../../components/CoverArt";
+import { Icon } from "../../components/Icon";
+import { ProgressBar } from "../../components/ProgressBar";
+import { playedShare, trackClock } from "../../data/media";
 import type { ScreenProps } from "../registry";
 
-/** Liquid's Now playing screen. Not built yet: see tickets/. */
-export function NowPlaying(_props: ScreenProps) {
-  return <Placeholder name="Now playing" />;
+/** A control on the glass bar: the slice's 56 px round target. */
+const CB = "grid size-14 place-items-center rounded-full";
+
+/**
+ * Liquid's Now playing: the cover and the track's words straight on the wallpaper, and the
+ * transport and the volume each on a pane of clear glass. The wallpaper and the glass itself
+ * are Backdrop.tsx and the `lg` class; nothing here may clip, transform or filter an element
+ * that holds one.
+ */
+export function NowPlaying({ media, actions }: ScreenProps) {
+  const played = playedShare(media);
+  return (
+    <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
+      <div className="flex-1" />
+      <div className="grid grid-cols-[216px_1fr] items-center gap-7">
+        <CoverArt className="size-[216px] rounded-[34px] shadow-art" />
+        <div className="min-w-0">
+          <div className="truncate text-[14px] font-bold leading-[1.2] tracking-[1.2px] text-meta uppercase">
+            {`${media.app} · ${media.device}`}
+          </div>
+          <h1 className="mt-2 truncate pb-[3px] text-[46px] font-bold leading-[1.05] tracking-[-1.4px]">{media.title}</h1>
+          <div className="truncate text-[22px] font-medium leading-[1.2] text-sub">{media.artist}</div>
+          <ProgressBar value={played} label="Track position" knob="big" thick className="mt-[26px]" />
+          <div className="mt-[7px] flex justify-between text-[14px] font-semibold leading-[1.2] tabular-nums text-clock">
+            <span className="whitespace-nowrap">{trackClock(media.positionSec)}</span>
+            <span className="whitespace-nowrap">{trackClock(media.durationSec)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex-1" />
+      <div className="flex items-center justify-center gap-3">
+        <div className="lg inline-flex h-[72px] items-center gap-1 rounded-full px-2">
+          <button
+            type="button"
+            aria-label="Back 10 seconds"
+            onClick={() => actions.seekBy(-10)}
+            className={`${CB} text-[15px] font-bold`}
+          >
+            −10
+          </button>
+          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className={`${CB} text-[26px]`}>
+            <Icon name="prev" />
+          </button>
+          <button
+            type="button"
+            aria-label={media.playing ? "Pause" : "Play"}
+            onClick={() => actions.togglePlay()}
+            className="grid size-14 place-items-center rounded-full bg-acc text-[26px] text-ink shadow-[0_4px_14px_black] shadow-shade/25"
+          >
+            <Icon name={media.playing ? "pause" : "play"} />
+          </button>
+          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className={`${CB} text-[26px]`}>
+            <Icon name="next" />
+          </button>
+          <button
+            type="button"
+            aria-label="Forward 10 seconds"
+            onClick={() => actions.seekBy(10)}
+            className={`${CB} text-[15px] font-bold`}
+          >
+            +10
+          </button>
+        </div>
+        <div className="lg inline-flex h-[72px] items-center gap-2.5 rounded-full px-[22px] text-[22px]">
+          <Icon name="vol" />
+          <ProgressBar value={media.volume} label="Volume" thick className="w-[84px]" />
+        </div>
+      </div>
+      <div className="h-[18px]" />
+    </div>
+  );
 }

@@ -29,6 +29,7 @@
  *                      holding the screen's accent sweep to the rim
  *   --st-sub           secondary text
  *   --st-faint         text dimmer than secondary, such as a tab that is not the current one
+ *   --st-meta, --st-clock  Liquid's Now playing: the app-and-device label, and the track clock
  *   --st-mini, --st-mini-shadow   the mini player bar and its whole shadow
  *   --st-tile, --st-tile-shadow   a deck tile or a page chip and its whole shadow
  *   --st-tile-ink         the glyph drawn on a tile's gradient square
@@ -36,6 +37,8 @@
  *   --st-knob-face, --st-knob-shadow, --st-knob-ok-shadow  Vinyl's round knob: its gradient face
  *                      (no class: the Deck applies it), its whole shadow, and the whole shadow a
  *                      knob takes once it has run
+ *   --st-track-knob, --st-track-knob-shadow  ProgressBar's chunky knob="big" handle: its
+ *                      gradient face (no class: the bar applies it), and its whole shadow
  *   --st-warn, --st-bad    warning and danger
  *   --st-rad           corner radius of a panel
  *   --st-font          the look's typeface
@@ -67,6 +70,8 @@
   --color-tile-8-ink: var(--st-tile-8-ink);
   --color-sub: var(--st-sub);
   --color-faint: var(--st-faint);
+  --color-meta: var(--st-meta);
+  --color-clock: var(--st-clock);
   --color-track: var(--st-track);
   --color-control: var(--st-control);
   --color-rule: var(--st-rule);
@@ -99,6 +104,7 @@
   --color-knob-b: var(--st-knob-b);
   --shadow-knob: var(--st-knob-shadow);
   --shadow-knob-ok: var(--st-knob-ok-shadow);
+  --shadow-track-knob: var(--st-track-knob-shadow);
   --text-shadow-title: var(--st-title-shadow);
   --text-shadow-num: var(--st-num-shadow);
   --color-done: var(--st-done);

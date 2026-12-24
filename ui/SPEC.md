@@ -92,14 +92,16 @@ Set by every look in `looks/<id>/tokens.css` on `[data-look="<id>"]`, with a sec
 | `--st-wash` | none: `Stage` applies it | A background image for the whole screen, or `none`. A look may set it per screen with `[data-screen="now"]` |
 | `--st-cover` | none: `CoverArt` applies it | The cover art of what is playing, drawn as gradients, or `none` |
 | `--st-disc` | none: a look's Now playing applies it | The record behind the cover, drawn as gradients, or `none` |
-| `--st-art-shadow` | `shadow-art` | Aurora Now playing: the cover's whole shadow — its lift, and the light along its top edge |
+| `--st-art-shadow` | `shadow-art` | Aurora's and Liquid's Now playing: the cover's whole shadow — its lift, and the light along its top edge |
 | `--st-play-shadow` | `shadow-play` | Aurora Now playing: the glow under the play button, in the button's own colour |
 | `--st-dial-ticks`, `--st-dial-sweep-mask` | none: Vinyl's Pomodoro applies them | The timer dial: its ticks, and the mask that keeps the accent sweep on the rim. The sweep itself is built by the screen from the share of the block gone |
 | `--st-sub` | `text-sub` | Secondary text |
 | `--st-faint` | `text-faint` | Text dimmer than secondary, such as a tab that is not the current one |
+| `--st-meta`, `--st-clock` | `text-meta`, `text-clock` | Liquid's Now playing: the app-and-device label above the title, and the track clock (a near-black in light, where the prototype dims these differently to its own text colour) |
 | `--st-knob-a`, `--st-knob-b` | `from-knob-a`, `to-knob-b` | Vinyl: the two ends of the gradient on a round knob |
 | `--st-knob-face` | none: Vinyl's Deck applies it | A round knob's face, as one gradient |
 | `--st-knob-shadow`, `--st-knob-ok-shadow` | `shadow-knob`, `shadow-knob-ok` | A round knob's whole shadow, and the whole shadow it takes once it has run |
+| `--st-track-knob`, `--st-track-knob-shadow` | `shadow-track-knob`; the face: none, `ProgressBar` applies it | Liquid's track bar: the chunky `knob="big"` handle's gradient face, and its whole shadow (a lift and a pale ring) |
 | Liquid's glass | the class `lg` (and `lg on` for a filled one), from `looks/liquid/glass.css` | Liquid: glass that bends what is behind it, with a bright rim and a highlight. It needs pseudo-elements and an SVG filter, so it is a class the look owns, not tokens. Never put `lg` inside an element that is animated or has `overflow-hidden`, a `transform` or a `filter`: that cuts the glass off from the picture behind it |
 | `--st-text-shadow` | `[text-shadow:var(--st-text-shadow)]` | Liquid: the soft shadow under words set straight on the wallpaper; `none` in light |
 | `--st-glass`, `--st-glass-line`, `--st-glass-shadow` | `style={{ backgroundImage: "var(--st-glass)" }}`, `border-glass-line`, `shadow-glass` | Aurora: a glass panel (its fill is a gradient, so it is applied as an image), its edge and its whole shadow. Pair with `backdrop-blur-[24px]` |
