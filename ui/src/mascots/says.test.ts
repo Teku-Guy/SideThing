@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { SAMPLE } from "../data/sample";
+import { sayAbout, SOON_SEC } from "./says";
+
+describe("sayAbout", () => {
+  const cool = { ...SAMPLE, stats: { ...SAMPLE.stats, gpus: SAMPLE.stats.gpus.map((gpu) => ({ ...gpu, tempC: 50 })) } };
+
+  it("says nothing when nothing worth a glance changed", () => {
+    expect(sayAbout(cool, cool)).toBeNull();
+    expect(sayAbout(cool, { ...cool, media: { ...cool.media, positionSec: cool.media.positionSec + 1 } })).toBeNull();
+  });
+
+  it("names a new track", () => {
+    expect(sayAbout(cool, { ...cool, media: { ...cool.media, title: "Glass Garden" } })).toBe("\u266a Glass Garden");
+    expect(sayAbout(cool, { ...cool, media: { ...cool.media, title: "" } })).toBeNull();
+  });
+
+  it("mentions five minutes left once, as the block crosses it", () => {
+    const at = (leftSec: number) => ({ ...cool, pomodoro: { ...cool.pomodoro, leftSec } });
+    expect(sayAbout(at(SOON_SEC + 1), at(SOON_SEC))).toBe("5 minutes left");
+    expect(sayAbout(at(SOON_SEC), at(SOON_SEC - 1))).toBeNull();
+    // A new block that starts under five minutes long is not a block running out.
+    expect(sayAbout(at(SOON_SEC + 1), { ...at(120), pomodoro: { ...at(120).pomodoro, current: 1 } })).toBeNull();
+  });
+
+  it("says when a GPU gets hot and when it cools, and when a model stops writing", () => {
+    const hot = { ...cool, stats: { ...cool.stats, gpus: [{ ...cool.stats.gpus[0]!, tempC: 84 }] } };
+    expect(sayAbout(cool, hot)).toBe("Running hot");
+    expect(sayAbout(hot, cool)).toBe("Cooled down");
+    const idle = { ...cool, stats: { ...cool.stats, engines: cool.stats.engines.map((engine) => ({ ...engine, tokensPerSec: 0 })) } };
+    expect(sayAbout(cool, idle)).toBe("Basalt is done");
+  });
+
+  it("says when the PC goes and comes back, and nothing else while it is off", () => {
+    const off = { ...cool, pcOn: false };
+    expect(sayAbout(cool, off)).toBe("Desktop went to sleep");
+    expect(sayAbout(off, { ...off, media: { ...off.media, title: "Other" } })).toBeNull();
+    expect(sayAbout(off, cool)).toBe("Desktop is back");
+  });
+});

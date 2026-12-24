@@ -96,6 +96,8 @@ Movement shared by every look is in `styles/motion.css`: a screen's parts rise i
 
 With Buddies switched on, a small buddy (`moments/CornerBuddy.tsx`) sits in the bottom right corner of the four screens and never takes a touch. `styles/buddy.css` moves it where a look has something in that corner and takes it off the screens with no free corner (guess: first placements, to be looked at). `?buddyShows=on` asks for it in the address.
 
+The corner buddy also notices you and speaks up. Left alone for 45 seconds with nothing louder going on it dozes off, and it hops once when the next press or turn wakes it. For a moment worth a glance it says one short line in a bubble for a few seconds (`sayAbout` in `mascots/says.ts`): a new track, five minutes left on a block, a GPU getting hot or cooling, a model finishing, the PC going to sleep or coming back. `?drowsy=2` shortens the wait and `?moment=says` holds a bubble up.
+
 On the Car Thing (the lite effects level) nothing inside a mascot moves: drawn that way, one moving mascot cost 30 to 70 MB there. The mascot moves as one piece instead, bobbing, swaying, jumping or shaking with its state.
 
 ### The Settings page

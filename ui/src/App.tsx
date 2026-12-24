@@ -6,6 +6,7 @@ import { buddyFor } from "./mascots/buddy";
 import { Gallery } from "./mascots/Gallery";
 import { Mascot } from "./mascots/Mascot";
 import { moodOf } from "./mascots/mood";
+import { sayAbout } from "./mascots/says";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { CornerBuddy } from "./moments/CornerBuddy";
 import { Empty } from "./moments/Empty";
@@ -34,6 +35,11 @@ const VOLUME_STEP = 0.05;
  * a press of the small settings button, a hold of the dial, or both.
  */
 const OPEN_SETTINGS_WITH = { settingsButton: true, dialHold: true };
+
+/** Left alone this long, the buddy on the screens dozes off. Well short of the always-on display. */
+const DROWSY_MS = 45_000;
+/** How long a line the buddy says stays up. */
+const SAY_MS = 4500;
 
 /** How long the volume stays on screen after the dial stops turning. */
 const VOLUME_SHOWN_MS = 1200;
@@ -169,6 +175,32 @@ export function App() {
   });
 
   const { Backdrop, Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+  // The buddy: what it is doing, whether it has dozed off, the hop when it wakes, and what it says.
+  const buddyMood = moodOf({ ...data, pomodoro });
+  // `?drowsy=2` makes it doze after two seconds, to watch it happen.
+  const [drowsyMs] = useState(() => {
+    const seconds = Number(new URLSearchParams(location.search).get("drowsy") ?? "");
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : DROWSY_MS;
+  });
+  const drowsy = useIdle(isFrozen ? null : drowsyMs, false);
+  const [hopping, hop] = useFlash(700);
+  const wasDrowsy = useRef(false);
+  useEffect(() => {
+    if (wasDrowsy.current && !drowsy) hop();
+    wasDrowsy.current = drowsy;
+  }, [drowsy, hop]);
+  const [saying, say] = useFlash(SAY_MS);
+  const [line, setLine] = useState<string | null>(null);
+  const heard = useRef(data);
+  useEffect(() => {
+    const next = sayAbout(heard.current, data);
+    heard.current = data;
+    if (next) {
+      setLine(next);
+      say();
+    }
+  }, [data, say]);
+  const said = forced === "says" ? "5 minutes left" : saying ? line : null;
   const nothingPlaying = data.media.title.trim() === "";
   // On a screen with nothing to show, the buddy naps beside the words, unless it is switched off.
   const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={isFrozen} />;
@@ -205,7 +237,14 @@ export function App() {
         )}
       </main>
       {settings.buddyShows === "on" && data.pcOn && !page && (
-        <CornerBuddy kind={buddyFor(settings)} mood={moodOf({ ...data, pomodoro })} still={isFrozen} />
+        <CornerBuddy
+          kind={buddyFor(settings)}
+          // Left alone for a while with nothing louder going on, it dozes off.
+          mood={drowsy && buddyMood === "idle" ? "nap" : buddyMood}
+          still={isFrozen}
+          says={said}
+          hop={hopping}
+        />
       )}
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
