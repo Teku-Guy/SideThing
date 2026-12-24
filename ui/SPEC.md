@@ -75,6 +75,8 @@ When a Pomodoro block runs out the timer stops with `pomodoro.finished` set to t
 
 A top button held for 350 ms peeks at its screen (Now playing, Pomodoro or Stats) for as long as it stays down, and is not a tap. A tap switches screens when the button comes up. While a block runs and another screen is up, the timer frame shows its progress around the edge; a page frozen with `?freeze=1` leaves the frame out, so a screenshot shows the screen alone.
 
+Always-on: after the screen has been left alone for the time set in Settings (off, 1 min, 5 min), the always-on display takes over, dim on black. The first press, turn or touch only wakes the screen and does nothing else. Brightness below 100% puts a dark layer over everything (`moments/idle.ts`); on the device the backlight should do this instead (guess: not tried). The default is 100%, so the looks show as designed. A page frozen with `?freeze=1` never dims or goes idle. `?idle=3` makes the always-on display take over after three seconds.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

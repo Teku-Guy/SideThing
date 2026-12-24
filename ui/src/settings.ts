@@ -24,9 +24,9 @@ export interface Settings {
   mode: Mode;
   effects: Effects;
   screen: ScreenId;
-  /** When the dimmed always-on display takes over. Stored now; the display itself is a later ticket. */
+  /** How long the screen is left alone before the always-on display takes over. */
   alwaysOn: AlwaysOn;
-  /** Stored now; dimming the screen with it is a later ticket. */
+  /** How bright the screen is. Below 100 a dark layer dims it, see `moments/idle.ts`. */
   brightness: Brightness;
 }
 
@@ -36,7 +36,7 @@ export const DEFAULTS: Settings = {
   effects: "rich",
   screen: "now",
   alwaysOn: "5min",
-  brightness: 70,
+  brightness: 100,
 };
 
 const STORE_KEY = "sidething.settings";

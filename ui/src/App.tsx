@@ -3,7 +3,10 @@ import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
+import { Glance } from "./moments/Glance";
 import { HoldOverlay } from "./moments/HoldOverlay";
+import { alwaysOnDelayMs, dimOpacity } from "./moments/idle";
+import { useIdle } from "./moments/useIdle";
 import { Peek, PEEKABLE } from "./moments/Peek";
 import { TimerFrame } from "./moments/TimerFrame";
 import { useFlash } from "./moments/useFlash";
@@ -31,6 +34,15 @@ const VOLUME_SHOWN_MS = 1200;
 /** `?moment=vol` keeps one moment on screen, for screenshots and for compare.mjs. */
 const forcedMoment = () => new URLSearchParams(location.search).get("moment");
 
+/** `?idle=3` makes the always-on display take over after three seconds, to watch it happen. */
+const idleOverride = () => {
+  const seconds = Number(new URLSearchParams(location.search).get("idle") ?? "");
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
+};
+
+/** The clock the always-on display shows on a frozen page, as in the prototype. */
+const FROZEN_CLOCK = "2:32 PM";
+
 /** `?settings=1` starts with Settings open, for screenshots. */
 const startsOpen = () => new URLSearchParams(location.search).get("settings") === "1";
 
@@ -53,6 +65,10 @@ export function App() {
   // `?moment=done` shows the block-done screen as if the first block had just run out.
   const pomodoro = forced === "done" ? { ...data.pomodoro, current: 1, finished: 0, running: false } : data.pomodoro;
   const blockJustEnded = pomodoro.finished !== undefined;
+  // A frozen page is a screenshot of one screen: it never dims and never goes idle.
+  const [idleMs] = useState(idleOverride);
+  const idle = useIdle(isFrozen ? null : (idleMs ?? alwaysOnDelayMs(settings.alwaysOn)));
+  const dim = isFrozen ? 0 : dimOpacity(settings.brightness);
   const [peeking, setPeeking] = useState<number | null>(null);
   const canPeek = (index: number) => {
     const screen = SCREENS[index];
@@ -153,6 +169,8 @@ export function App() {
       {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
       {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
+      {(forced === "glance" || (idle && !page && !blockJustEnded)) && <Glance media={data.media} pomodoro={pomodoro} clock={isFrozen ? FROZEN_CLOCK : undefined} />}
+      {dim > 0 && <div aria-hidden data-dim className="pointer-events-none absolute inset-0 z-50 bg-black" style={{ opacity: dim }} />}
     </Stage>
   );
 }
