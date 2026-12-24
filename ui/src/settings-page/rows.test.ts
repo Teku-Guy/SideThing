@@ -10,9 +10,9 @@ describe("the Settings rows", () => {
     expect(shown).toEqual({
       look: "Green Room",
       mode: "Dark",
+      buddyShows: "Off",
       buddy: "Match the look",
       buddyVersion: "First",
-      buddyShows: "Idle only",
       alwaysOn: "After 5 min",
       brightness: "100%",
     });
@@ -31,7 +31,7 @@ describe("the Settings rows", () => {
     const cairn = { ...own, buddy: ROWS.find((row) => row.id === "buddy")!.options.indexOf("Cairn") };
     expect([0, 1, 2].map((option) => version.says!(option, cairn))).toEqual(["Columns", "Stones", "Volcano"]);
     expect(mascotOf({ ...cairn, buddyVersion: 2 })).toBe("cairnC");
-    expect(applyValues(DEFAULTS, { ...cairn, buddyVersion: 2, buddyShows: 2 })).toMatchObject({ buddy: "cairn", buddyVersion: 2, buddyShows: "always" });
+    expect(applyValues(DEFAULTS, { ...cairn, buddyVersion: 2, buddyShows: 1 })).toMatchObject({ buddy: "cairn", buddyVersion: 2, buddyShows: "on" });
   });
 
   it("ignores an option that does not exist", () => {

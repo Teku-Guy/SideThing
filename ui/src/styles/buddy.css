@@ -1,5 +1,5 @@
 /*
- * Where the small buddy sits on each screen when Buddy shows is Always. It starts in the bottom
+ * Where the small buddy sits on each screen when Buddies is On. It starts in the bottom
  * right corner (see moments/CornerBuddy.tsx). This file moves it where a look has something
  * there, and takes it off the screens that have no free corner at all: it must never cover
  * words or anything that can be pressed. (guess: first placements, to be looked at.)

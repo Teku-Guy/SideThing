@@ -3,7 +3,7 @@ import type { MascotId } from "../mascots/families";
 import { Mascot } from "../mascots/Mascot";
 
 /**
- * The buddy on the four screens, when Buddy shows is Always: small, in the bottom right corner,
+ * The buddy on the four screens, when Buddies is On: small, in the bottom right corner,
  * never in the way of a touch. A look or a screen moves it by setting --st-buddy-right and
  * --st-buddy-bottom (the gap from each edge) where that corner is taken, or takes it off a
  * screen with --st-buddy-display: none. Those choices are in styles/buddy.css.

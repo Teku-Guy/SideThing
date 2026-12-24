@@ -204,7 +204,7 @@ export function App() {
           <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
         )}
       </main>
-      {settings.buddyShows === "always" && data.pcOn && !page && (
+      {settings.buddyShows === "on" && data.pcOn && !page && (
         <CornerBuddy kind={buddyFor(settings)} mood={moodOf({ ...data, pomodoro })} still={isFrozen} />
       )}
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}

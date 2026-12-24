@@ -5,7 +5,7 @@ import { ALWAYS_ON, BRIGHTNESS, BUDDIES, BUDDY_SHOWS, BUDDY_VERSIONS, type Setti
 import type { Row } from "./model";
 
 const MODES = ["dark", "light"] as const;
-const BUDDY_SHOWS_NAMES: Record<(typeof BUDDY_SHOWS)[number], string> = { off: "Off", idle: "Idle only", always: "Always" };
+const BUDDY_SHOWS_NAMES: Record<(typeof BUDDY_SHOWS)[number], string> = { off: "Off", on: "On" };
 
 /** The mascot a set of row values stands for: what the Settings page draws as its preview. */
 export function mascotOf(values: Readonly<Record<string, number>>) {
@@ -25,6 +25,7 @@ const ALWAYS_ON_NAMES: Record<(typeof ALWAYS_ON)[number], string> = { off: "Off"
 export const ROWS: readonly Row[] = [
   { id: "look", label: "Look", options: LOOKS.map((look) => look.name), opens: "page" },
   { id: "mode", label: "Mode", options: ["Dark", "Light"], opens: "inline" },
+  { id: "buddyShows", label: "Buddies", options: BUDDY_SHOWS.map((value) => BUDDY_SHOWS_NAMES[value]), opens: "inline" },
   {
     id: "buddy",
     label: "Buddy",
@@ -39,7 +40,6 @@ export const ROWS: readonly Row[] = [
     // The versions are named after what they are: "Columns", "Stones", "Volcano".
     says: (option, values) => MASCOTS[mascotOf({ ...values, buddyVersion: option })].vname,
   },
-  { id: "buddyShows", label: "Buddy shows", options: BUDDY_SHOWS.map((value) => BUDDY_SHOWS_NAMES[value]), opens: "inline" },
   { id: "alwaysOn", label: "Always-on", options: ALWAYS_ON.map((value) => ALWAYS_ON_NAMES[value]), opens: "inline" },
   { id: "brightness", label: "Brightness", options: BRIGHTNESS.map((step) => `${step}%`), opens: "inline", clamps: true },
 ];
