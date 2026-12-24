@@ -21,8 +21,8 @@ function gradientOf(index: number): string {
 /**
  * One glass tile of the deck: a gradient square with its icon, the name under it, and a line
  * that says how it went or that it needs a hold. The line keeps its place when there is nothing
- * to say. Only a tile that worked wears the check; one that failed says so in the warning colour
- * and takes an edge of it. A hold tile never runs on a plain press: it runs once the hold lasts.
+ * to say. Only a tile that worked wears the check; one that failed says so and wears the warning sign
+ * and an edge in the danger colour. A hold tile never runs on a plain press: it runs once the hold lasts.
  */
 function GlassTile({
   tile,
@@ -46,13 +46,13 @@ function GlassTile({
       onClick={onRun}
       {...holdProps(tile, actions)}
       data-focus={focused || undefined}
-      data-buddy-spot={done || undefined}
-      data-buddy-at={done ? "top-left" : undefined}
       className={`relative flex min-w-0 flex-col items-center justify-center gap-2.5 overflow-hidden rounded-[20px] border text-center text-[16px] font-bold leading-[normal] shadow-glass backdrop-blur-[24px] outline-offset-3 outline-acc active:bg-fg/25 data-focus:outline-3 ${
         failed ? "border-bad" : "border-glass-line"
       }`}
       style={{ backgroundImage: "var(--st-glass)" }}
     >
+      {/* The buddy stands a little past the corner of the tile, so it covers neither icon nor name. */}
+      {done && <i aria-hidden="true" data-buddy-spot data-buddy-at="top-left" className="absolute top-0 -left-[14px] size-20" />}
       {done && (
         <span
           aria-hidden="true"
@@ -78,7 +78,7 @@ function GlassTile({
           holds the single line the picture shows, and the row is the control to press. */}
       <span className="flex w-full min-w-0 flex-col items-center">
         <span className="w-full min-w-0 truncate px-2">{tile.label}</span>
-        <span className={`block h-5 text-[14px] leading-5 ${failed ? "font-bold text-bad" : "font-medium text-sub"}`}>{tileNote(tile)}</span>
+        <span className={`block h-5 w-full truncate px-2 text-[14px] leading-5 ${failed ? "font-bold" : "font-medium text-sub"}`}>{tileNote(tile)}</span>
       </span>
     </button>
   );
@@ -122,6 +122,7 @@ export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Action
               aria-label={name}
               aria-current={index === page ? "page" : undefined}
               onClick={() => actions.showDeckPage(index)}
+              data-press="tint"
               className="group grid size-12 place-items-center"
             >
               <span
@@ -129,7 +130,7 @@ export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Action
               />
             </button>
           ))}
-        {more > 0 && <span className="absolute right-1 text-[15px] font-semibold text-sub">+{more} more</span>}
+        {more > 0 && <span className="absolute right-0 rounded-full bg-(image:--st-control-scrim) px-3 py-1 text-[15px] font-semibold text-sub">{`+${more} more`}</span>}
       </div>
     </div>
   );

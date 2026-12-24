@@ -34,7 +34,7 @@ const PLAN_ROWS = 4;
 const FOCUS = "outline-offset-4 outline-acc data-focus:outline-4";
 
 /** A round glass control: it fills with light while a finger is on it. */
-const ROUND = `grid flex-none place-items-center rounded-full border border-control-line bg-chip active:bg-fg/35 disabled:opacity-40 ${FOCUS}`;
+const ROUND = `grid flex-none place-items-center rounded-full border border-control-line bg-chip bg-(image:--st-control-scrim) active:bg-fg/35 disabled:opacity-40 ${FOCUS}`;
 
 /**
  * Aurora's Pomodoro screen: the time left inside a ring of light that fills as the block goes by,
@@ -72,9 +72,8 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               cx={RING / 2}
               cy={RING / 2}
               r={RING_R}
-              fill="none"
               strokeWidth={RING_STROKE}
-              style={{ stroke: "var(--st-ring-track)" }}
+              style={{ stroke: "var(--st-ring-track)", fill: "var(--st-ring-well)" }}
             />
             {/* Left out at 0: the round ends would draw a dot. */}
             {spent > 0 && (
@@ -94,25 +93,25 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
 
           {set ? (
             /* Every line has its own fixed place, so nothing moves from one state to the next. */
-            <div className="absolute inset-x-0 top-[70px] flex flex-col items-center text-center">
+            <div className="absolute inset-x-0 top-[89px] flex flex-col items-center text-center">
               <div className="h-5 max-w-[200px] truncate text-[15px] leading-5 font-bold tracking-[1px] text-faint uppercase">
                 {blockCaption(pomodoro)}
               </div>
               <div
-                className={`mt-1.5 flex h-[88px] items-center rounded-[24px] px-3 text-[78px] leading-none font-extrabold tracking-[-1px] tabular-nums outline-acc ${
+                className={`flex h-[88px] items-center rounded-[24px] px-3 text-[82px] leading-none font-extrabold tracking-[-3px] tabular-nums outline-acc -outline-offset-6 ${
                   setting ? "outline-3" : ""
                 } ${paused ? "text-fg/60" : ""}`}
               >
                 <span role="timer" aria-label={time.spoken} className="whitespace-nowrap">
                   {time.text}
-                  {time.unit && <span className="ml-1 text-[34px] tracking-normal">{time.unit}</span>}
+                  {time.unit && <span className="ml-2 text-[34px] tracking-normal">{time.unit}</span>}
                 </span>
               </div>
-              <div className="mt-1.5 h-6 max-w-[220px] truncate text-[17px] leading-6 font-semibold text-sub">
+              <div className="h-6 max-w-[220px] truncate text-[17px] leading-6 font-semibold text-sub">
                 {statusLine(pomodoro)}
               </div>
               {ready && (
-                <div className="mt-2 flex gap-4">
+                <div className="mt-1.5 flex gap-4">
                   <button
                     type="button"
                     aria-label={`${STEP_MIN} minutes less`}
@@ -168,11 +167,15 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                         isCurrent ? "font-bold text-fg" : "font-medium text-sub"
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-3">
-                        {/* How much of the block has gone: full, filling, or empty. */}
-                        <i aria-hidden="true" className="h-2 w-8 flex-none overflow-hidden rounded-full bg-fg/22">
-                          <i className="block h-full rounded-full bg-fg" style={{ width: `${blockFill(pomodoro, index) * 100}%` }} />
-                        </i>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        {/* A check for a block that is over, a bright dot for this one, a dim one for the rest. */}
+                        <span aria-hidden="true" className="grid w-2 flex-none place-items-center text-[16px]">
+                          {!isCurrent && blockFill(pomodoro, index) >= 1 ? (
+                            <Icon name="check" />
+                          ) : (
+                            <i className={`size-2 rounded-full ${isCurrent ? "bg-fg" : "bg-fg/40"}`} />
+                          )}
+                        </span>
                         <span className="min-w-0 truncate">{blockName(block)}</span>
                       </span>
                       <span className="flex-none whitespace-nowrap tabular-nums">{blockLength(block)}</span>
@@ -187,19 +190,15 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           )}
 
           <div className="flex items-center gap-[14px]">
-            {/* One width for all three words, so the buttons beside it stay where they are. */}
             <button
               type="button"
               aria-label={`${primary} the block`}
               disabled={!set}
               onClick={() => actions.togglePomodoro()}
               data-focus={focus?.index === 0 || undefined}
-              className={`flex h-[68px] w-[172px] flex-none items-center justify-center gap-3 rounded-full bg-acc text-[20px] font-extrabold text-ink shadow-play active:opacity-75 disabled:opacity-40 ${FOCUS}`}
+              className={`grid size-[68px] flex-none place-items-center rounded-full bg-acc text-[26px] text-ink shadow-play active:opacity-75 disabled:opacity-40 ${FOCUS}`}
             >
-              <span className="text-[24px]">
-                <Icon name={pomodoro.running ? "pause" : "play"} />
-              </span>
-              {primary}
+              <Icon name={pomodoro.running ? "pause" : "play"} />
             </button>
             {set && (
               <button
@@ -212,11 +211,12 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                 <Icon name="skip" />
               </button>
             )}
-            {/* Nothing to put back before the block has begun. */}
-            {set && !ready && (
+            {/* Nothing to put back before the block has begun, so it dims, but it keeps its place. */}
+            {set && (
               <button
                 type="button"
                 aria-label="Reset the block"
+                disabled={ready}
                 onClick={() => actions.resetBlock()}
                 data-focus={focus?.index === 2 || undefined}
                 className={`${ROUND} size-[62px] text-[22px]`}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maySwipeFrom, NO_SWIPE, SWIPE_MAX_MS, SWIPE_MIN_PX, swipeOf, swipeTo } from "./swipe";
+import { maySwipeFrom, NO_SWIPE, SWIPE_MAX_MS, SWIPE_MIN_PX, SWIPE_SIDEWAYS, swipeOf, swipeTo } from "./swipe";
 
 describe("swipeOf", () => {
   it("knows a quick sideways stroke, and which way it went", () => {
@@ -13,6 +13,19 @@ describe("swipeOf", () => {
     expect(swipeOf({ dx: -100, dy: 80, ms: 200 })).toBeNull();
     expect(swipeOf({ dx: 4, dy: 3, ms: 90 })).toBeNull();
     expect(swipeOf({ dx: Number.NaN, dy: 0, ms: 100 })).toBeNull();
+  });
+
+  it("takes a slanting stroke only while it goes sideways enough", () => {
+    const dx = 100;
+    const steepest = dx / SWIPE_SIDEWAYS;
+    expect(swipeOf({ dx: -dx, dy: steepest, ms: 200 })).toBe("left");
+    expect(swipeOf({ dx: -dx, dy: -steepest - 1, ms: 200 })).toBeNull();
+    // A true diagonal, however long.
+    expect(swipeOf({ dx: 300, dy: 300, ms: 200 })).toBeNull();
+  });
+
+  it("takes a stroke that is exactly at the limits", () => {
+    expect(swipeOf({ dx: SWIPE_MIN_PX, dy: 0, ms: SWIPE_MAX_MS })).toBe("right");
   });
 
   it("measures in the screen's own units when the screen is drawn scaled", () => {

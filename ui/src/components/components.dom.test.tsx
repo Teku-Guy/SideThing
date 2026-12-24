@@ -3,10 +3,16 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DeckTile as Tile } from "../data/types";
 import { SAMPLE } from "../data/sample";
+import { DEFAULTS } from "../settings";
+import { holdProps } from "../moments/holdProps";
+import { CoverArt } from "./CoverArt";
 import { DeckTile } from "./DeckTile";
+import { KeyProbe } from "./KeyProbe";
 import { MiniPlayer } from "./MiniPlayer";
 import { ProgressBar } from "./ProgressBar";
 import { ScrubZone } from "./ScrubZone";
+import { Sparkline } from "./Sparkline";
+import { Stage } from "./Stage";
 
 let under: Element[] = [];
 beforeEach(() => {
@@ -98,4 +104,102 @@ it("a bar holds an odd value to its ends", () => {
   expect(now()).toBe("0");
   rerender(<ProgressBar label="x" value={7} />);
   expect(now()).toBe("100");
+});
+
+it("the filled part of a bar is never wider than the bar, whatever it is given", () => {
+  for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -3, 0, 0.5, 1, 9, undefined as unknown as number]) {
+    const { container, unmount } = render(<ProgressBar label="x" value={value} knob />);
+    const width = Number.parseFloat(container.querySelector<HTMLElement>("[style]")!.style.width);
+    expect(width).toBeGreaterThanOrEqual(0);
+    expect(width).toBeLessThanOrEqual(100);
+    unmount();
+  }
+});
+
+it("a sparkline of too few readings draws an empty box, and odd ones stay inside it", () => {
+  for (const history of [[], [40], [Number.NaN, 40], null as unknown as number[]]) {
+    const { container, unmount } = render(<Sparkline history={history} />);
+    expect(container.querySelector("svg")).not.toBeNull();
+    expect(container.querySelector("polyline")).toBeNull();
+    unmount();
+  }
+  const { container } = render(<Sparkline history={[-50, Number.NaN, 500, Number.POSITIVE_INFINITY, 30]} />);
+  const points = container.querySelector("polyline")!.getAttribute("points")!.split(" ").map((point) => point.split(",").map(Number));
+  expect(points).toHaveLength(3);
+  for (const [x, y] of points) {
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x).toBeLessThanOrEqual(100);
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(y).toBeLessThanOrEqual(60);
+  }
+});
+
+it("the cover is decoration, in the size it is given", () => {
+  const { container } = render(<CoverArt className="size-10" />);
+  expect(container.firstElementChild!.getAttribute("aria-hidden")).toBe("true");
+  expect(container.firstElementChild!.className).toBe("size-10");
+});
+
+it("a tile draws the line under its name only when there is something to say", () => {
+  const tile = { id: "a", label: "Record", icon: "rec" } as Tile;
+  const { rerender } = render(<DeckTile tile={tile} index={0} />);
+  const beside = () => screen.getByText("Record").parentElement!.children.length;
+  expect(beside()).toBe(1);
+  rerender(<DeckTile tile={{ ...tile, status: "ok" }} index={0} />);
+  expect(beside()).toBe(2);
+});
+
+it("a tile that is held keeps sideways strokes to itself, and others do not", () => {
+  const actions = { holdStart: vi.fn(), holdEnd: vi.fn() };
+  const tile = { id: "a", label: "Sleep", icon: "moon", hold: true } as Tile;
+  const { rerender } = render(<DeckTile tile={tile} index={0} hold={holdProps(tile, actions)} />);
+  expect(screen.getByRole("button").closest("[data-no-swipe]")).not.toBeNull();
+  const plain = { ...tile, hold: false };
+  rerender(<DeckTile tile={plain} index={0} hold={holdProps(plain, actions)} />);
+  expect(screen.getByRole("button").closest("[data-no-swipe]")).toBeNull();
+});
+
+it("the mini player has a volume to touch only when it is given the actions", () => {
+  const { rerender } = render(<MiniPlayer media={SAMPLE.media} />);
+  expect(screen.queryByRole("group", { name: "Volume" })).toBeNull();
+  const volumeBy = vi.fn();
+  const at = (volume: number) => rerender(<MiniPlayer media={{ ...SAMPLE.media, volume }} actions={{ volumeBy }} />);
+  at(0.6);
+  fireEvent.click(screen.getByRole("button", { name: "Volume up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Volume down" }));
+  expect(volumeBy.mock.calls).toEqual([[0.05], [-0.05]]);
+  expect(screen.getByRole("status").textContent).toBe("60");
+  at(1);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Volume up" }).disabled).toBe(true);
+  at(Number.NaN);
+  expect(screen.getByRole("status").textContent).toBe("0");
+});
+
+it("the stage carries what every component styles from", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const settings = { ...DEFAULTS, look: "vinyl", mode: "light", effects: "lite", screen: "stats" } as const;
+  const { container, rerender } = render(<Stage settings={settings} frozen>x</Stage>);
+  const stage = container.querySelector<HTMLElement>("[data-stage]")!;
+  expect(stage.dataset).toMatchObject({ look: "vinyl", mode: "light", fx: "lite", screen: "stats", frozen: "true" });
+  rerender(<Stage settings={settings}>x</Stage>);
+  expect(stage.hasAttribute("data-frozen")).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+it("the key readout lists the last five events, and is not there unless asked for", () => {
+  const { container, unmount } = render(<KeyProbe />);
+  expect(container.firstChild).toBeNull();
+  unmount();
+  history.replaceState(null, "", "?keys=1");
+  render(<KeyProbe />);
+  const lines = () => [...document.querySelectorAll("[data-key-probe] > div")].map((line) => line.textContent);
+  fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+  fireEvent.keyDown(window, { key: "Enter", code: "Enter", repeat: true });
+  fireEvent.keyUp(window, { key: "Enter", code: "Enter" });
+  expect(lines()).toHaveLength(2);
+  expect(lines()[0]).toMatch(/^up key "Enter" code Enter .* held \d+ ms$/);
+  for (let i = 0; i < 6; i++) fireEvent.wheel(window, { deltaX: -100, deltaY: i });
+  expect(lines()).toHaveLength(5);
+  expect(lines()[0]).toBe("wheel deltaX -100 deltaY 5 mode 0");
+  history.replaceState(null, "", "/");
 });

@@ -9,6 +9,10 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "rules": "node scripts/rules.mjs",
+    "check": "npm run typecheck && npm test && npm run rules && npm run build",
+    "check:pictures": "node scripts/baseline.mjs check",
+    "contrast": "node scripts/contrast.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

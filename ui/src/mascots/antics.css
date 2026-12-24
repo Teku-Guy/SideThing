@@ -1,3 +1,4 @@
+@import "./reactions.css";
 /*
  * Antics: small things the buddy does now and then when it is calm (see antics.ts, whose
  * durations must match these). Each moves the whole picture as one piece, by its transform
@@ -12,8 +13,9 @@
 @keyframes cn-antic-squash { 0%, 100% { transform: scale(1, 1); } 35% { transform: scale(1.1, 0.84); } 60% { transform: scale(0.96, 1.05); } 80% { transform: scale(1.02, 0.98); } }
 @keyframes cn-antic-hop-twice { 0%, 48%, 100% { transform: translateY(0) scale(1, 1); } 8%, 56% { transform: translateY(0) scale(1.05, 0.93); } 26% { transform: translateY(-14%) scale(0.98, 1.03); } 74% { transform: translateY(-9%) scale(0.98, 1.03); } 92% { transform: translateY(0) scale(1.03, 0.97); } }
 @keyframes cn-antic-look-around { 0%, 100% { transform: translateX(0) rotate(0deg); } 15%, 38% { transform: translateX(-3%) rotate(-7deg); } 58%, 82% { transform: translateX(3%) rotate(7deg); } }
-/* Out to one side and back, with a waddle. --cn-way is the side: -1 for left, 1 for right. */
-@keyframes cn-antic-walk { 0%, 100% { transform: translateX(0) rotate(0deg); } 8% { transform: translateX(calc(var(--cn-way, -1) * 9%)) rotate(-5deg); } 16% { transform: translateX(calc(var(--cn-way, -1) * 18%)) rotate(5deg); } 24% { transform: translateX(calc(var(--cn-way, -1) * 27%)) rotate(-5deg); } 32% { transform: translateX(calc(var(--cn-way, -1) * 36%)) rotate(5deg); } 40%, 58% { transform: translateX(calc(var(--cn-way, -1) * 45%)) rotate(0deg); } 66% { transform: translateX(calc(var(--cn-way, -1) * 36%)) rotate(-5deg); } 74% { transform: translateX(calc(var(--cn-way, -1) * 27%)) rotate(5deg); } 82% { transform: translateX(calc(var(--cn-way, -1) * 18%)) rotate(-5deg); } 90% { transform: translateX(calc(var(--cn-way, -1) * 9%)) rotate(5deg); } }
+/* Out to one side and back, with a waddle. --cn-way is the side: -1 for left, 1 for right.
+   --cn-walk is how far, where there is less room than usual (useAntics.ts). */
+@keyframes cn-antic-walk { 0%, 100% { transform: translateX(0) rotate(0deg); } 8% { transform: translateX(calc(var(--cn-way, -1) * 0.2 * var(--cn-walk, 45%))) rotate(-5deg); } 16% { transform: translateX(calc(var(--cn-way, -1) * 0.4 * var(--cn-walk, 45%))) rotate(5deg); } 24% { transform: translateX(calc(var(--cn-way, -1) * 0.6 * var(--cn-walk, 45%))) rotate(-5deg); } 32% { transform: translateX(calc(var(--cn-way, -1) * 0.8 * var(--cn-walk, 45%))) rotate(5deg); } 40%, 58% { transform: translateX(calc(var(--cn-way, -1) * var(--cn-walk, 45%))) rotate(0deg); } 66% { transform: translateX(calc(var(--cn-way, -1) * 0.8 * var(--cn-walk, 45%))) rotate(-5deg); } 74% { transform: translateX(calc(var(--cn-way, -1) * 0.6 * var(--cn-walk, 45%))) rotate(5deg); } 82% { transform: translateX(calc(var(--cn-way, -1) * 0.4 * var(--cn-walk, 45%))) rotate(-5deg); } 90% { transform: translateX(calc(var(--cn-way, -1) * 0.2 * var(--cn-walk, 45%))) rotate(5deg); } }
 /* In its sleep: the head drops and comes back, a deep breath, a turn onto the other side, a snore, a twitch. */
 @keyframes cn-antic-nod { 0%, 50%, 100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(4%) rotate(8deg); } 75% { transform: translateY(3%) rotate(6deg); } }
 @keyframes cn-antic-dip { 0%, 100% { transform: scale(1, 1); } 45%, 55% { transform: scale(1.06, 0.89); } }

@@ -26,11 +26,12 @@ const NOTES: Record<TileState, string> = {
 
 /**
  * One tile of the deck: a gradient square with its icon, the name, and a line under it for
- * what happened, or for a tile that only runs after a full hold. The line always has its place,
- * so the name does not jump when the tile runs.
+ * what happened, or for a tile that only runs after a full hold. The line hangs under the name
+ * and takes no room, so the name stays in the middle of the tile whether there is one or not.
  * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold never
  * runs on a plain press: it takes `hold`, and runs once the hold is confirmed.
- * `focused` puts the accent ring round the tile the dial is on. Off by default.
+ * `focused` puts a ring in the text colour round the tile the dial is on: the accent would be lost
+ * beside a square of the same colour. Off by default.
  */
 export function DeckTile({
   tile,
@@ -47,13 +48,14 @@ export function DeckTile({
   focused?: boolean;
 }) {
   const state = tileState(tile);
+  const note = tileNote(tile);
   return (
     <button
       type="button"
       onClick={tile.hold ? undefined : onRun}
       {...hold}
       data-focus={focused || undefined}
-      className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile outline-offset-2 outline-acc data-focus:outline-3"
+      className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile outline-offset-3 outline-fg data-focus:outline-4"
     >
       <span
         aria-hidden="true"
@@ -62,16 +64,18 @@ export function DeckTile({
       >
         <Icon name={tile.icon} />
       </span>
-      <span className="min-w-0">
+      <span className="relative min-w-0 flex-1">
         {/* The name wraps to two lines, as the prototype has it: a tile's name is the one text
             on this screen that is meant to break rather than trail off. No `block` class here:
             the clamp sets its own display, and `block` would win and let a long name run off. */}
         <span className="line-clamp-2">{tile.label}</span>
         {/* The line is the tile's own state, so it reads as words, not as a colour. */}
-        <span className={`flex h-[17px] items-center gap-1 text-[14px] ${NOTES[state]}`}>
-          {state === "failed" && <Icon name="alert" />}
-          <span className="truncate">{tileNote(tile)}</span>
-        </span>
+        {note !== "" && (
+          <span className={`absolute left-0 -right-2 top-full flex h-[17px] items-center gap-0.5 text-[14px] ${NOTES[state]}`}>
+            {state === "failed" && <Icon name="alert" />}
+            <span className="truncate">{note}</span>
+          </span>
+        )}
       </span>
     </button>
   );

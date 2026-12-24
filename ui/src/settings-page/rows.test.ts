@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULTS } from "../settings";
-import { applyValues, buddiesOn, mascotOf, modeOf, ROWS, valuesOf } from "./rows";
+import { stepPage, startPage } from "./model";
+import { applyValues, atDefaults, buddiesOn, mascotOf, modeOf, ROWS, valuesOf } from "./rows";
 
 describe("the Settings rows", () => {
   it("reads the settings into one option per row, and back again unchanged", () => {
     const values = valuesOf(DEFAULTS);
-    for (const row of ROWS) expect(row.options[values[row.id]!]).toBeDefined();
-    const shown = Object.fromEntries(ROWS.map((row) => [row.id, row.options[values[row.id]!]]));
+    const choices = ROWS.filter((row) => row.opens !== "confirm");
+    for (const row of choices) expect(row.options[values[row.id]!]).toBeDefined();
+    const shown = Object.fromEntries(choices.map((row) => [row.id, row.options[values[row.id]!]]));
     expect(shown).toEqual({
       look: "Green Room",
       mode: "Dark",
@@ -42,5 +44,20 @@ describe("the Settings rows", () => {
 
   it("ignores an option that does not exist", () => {
     expect(applyValues(DEFAULTS, { look: 99, mode: -1 })).toEqual(DEFAULTS);
+  });
+
+  it("resets every row to its default on the second press of the last row, and leaves the rest alone", () => {
+    const mine = { ...DEFAULTS, look: "aurora", mode: "light", buddy: "cairn", buddyVersion: 2, buddyShows: "on", alwaysOn: "off", brightness: 30, effects: "lite", screen: "stats" } as const;
+    const last = ROWS.length - 1;
+    expect(ROWS[last]).toMatchObject({ id: "reset", opens: "confirm" });
+    const list = { ...startPage(ROWS, valuesOf(mine)), row: last };
+    const asked = stepPage(ROWS, list, { type: "press" }).state;
+    expect(applyValues(mine, asked.values)).toEqual(mine);
+    expect(applyValues(mine, stepPage(ROWS, asked, { type: "back" }).state.values)).toEqual(mine);
+    const done = stepPage(ROWS, asked, { type: "press" }).state;
+    expect(done).toMatchObject({ row: last, mode: "list" });
+    expect(applyValues(mine, done.values)).toEqual({ ...DEFAULTS, effects: "lite", screen: "stats" });
+    expect([atDefaults(asked.values), atDefaults(done.values)]).toEqual([false, true]);
+    expect([ROWS[last]!.says!(0, asked.values), ROWS[last]!.says!(0, done.values)]).toEqual(["", "All default"]);
   });
 });

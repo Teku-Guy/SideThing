@@ -3,8 +3,10 @@ import type { SampleData } from "../data/types";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
 import { DRIFT_EVERY_MS, isNight, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
+import { Keepsake, Sky } from "../mascots/HomeArt";
 import type { Variant } from "../mascots/flipbook";
 import { Mascot } from "../mascots/Mascot";
+import type { Cue } from "../mascots/reactions";
 import { useTalkingMood } from "../mascots/useTalkingMood";
 import { clockTime } from "./idle";
 import { isFast, usePasserBy } from "./usePasserBy";
@@ -13,24 +15,27 @@ const SIZE = 230;
 /** Where the buddy stands, from the left of the stage: in its room, and on the dimmed display. */
 const ROOM_X = 225;
 const DIM_X = 60;
+/** Left alone this long with nothing to do, it sits down. */
+const SIT_AFTER_MS = 25_000;
+
+/** Whether it sits: after a while in which it could, counted again each time `stir` changes. */
+function useSitting(can: boolean, stir: string): boolean {
+  const [sitting, setSitting] = useState(false);
+  useEffect(() => {
+    setSitting(false);
+    if (!can) return;
+    const timer = setTimeout(() => setSitting(true), isFast() ? 4000 : SIT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [can, stir]);
+  return can && sitting;
+}
 
 /** The window on the wall: a sun by day, a moon and two stars by night, and a shade for naps. */
 function Window({ night, shade }: { night: boolean; shade: boolean }) {
   return (
     <div aria-hidden className="absolute top-[72px] left-10 h-[150px] w-[136px]">
-      {/* The night sky is the dark one of text and background, whichever mode is on. */}
-      <div className={`absolute inset-0 overflow-hidden rounded-[10px] ${night ? "bg-room in-data-[mode=light]:bg-fg/85" : "bg-acc/20"}`}>
-        <svg viewBox="0 0 136 150" className={`absolute inset-0 ${night ? "text-fg in-data-[mode=light]:text-room" : "text-warn"}`}>
-          {night ? (
-            <g fill="currentColor">
-              <path d="M104 48a21 21 0 1 1-24-26a17 17 0 0 0 24 26z" />
-              <circle cx="32" cy="38" r="2.5" />
-              <circle cx="46" cy="104" r="2" />
-            </g>
-          ) : (
-            <circle cx="98" cy="42" r="18" fill="currentColor" />
-          )}
-        </svg>
+      <div className="absolute inset-0 overflow-hidden rounded-[10px]">
+        <Sky night={night} />
         {shade && (
           <div className="absolute inset-x-0 top-0 h-[62%] bg-room">
             <div className="size-full border-b-4 border-fg/35 bg-fg/20" />
@@ -77,6 +82,10 @@ function Desk() {
       {/* Drawn twice so it is solid: the see-through tint alone would show the buddy's feet. */}
       <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-room" />
       <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-fg/30" />
+      {/* A drawer, which also hides what of the buddy reaches below the top: the lowest ray of the sun. */}
+      <rect x="83" y="58" width="104" height="20" rx="4" className="fill-room" />
+      <rect x="83" y="58" width="104" height="20" rx="4" className="fill-fg/25" />
+      <path d="M125 71h20" fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-fg/50" />
       <rect y="52" width="270" height="12" rx="6" className="fill-room" />
       <rect y="52" width="270" height="12" rx="6" className="fill-fg/40" />
     </svg>
@@ -151,10 +160,13 @@ function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | 
  *
  * `dim` is the always-on display: the room falls away to black, and only the buddy, the clock and
  * one line are left, at low strength. The app sets the stage to dark mode while it is up, because a
- * light mode's dark words and dark outlines would be lost on black. Every few minutes all of it
- * moves a little, so nothing burns into the screen.
+ * light mode's dark words and dark outlines would be lost on black. Nothing moves in it but the
+ * clock's time: every few minutes all of it goes a little to one side, so nothing burns into the
+ * screen.
  *
- * A tap makes the buddy hop there and then, every time, on top of what `hop` asks for.
+ * In its room a tap gets one of three answers by turns, there and then. With nothing to do for a
+ * while the buddy sits down, until it is touched or something happens. `react` is what it does about
+ * something that just happened (`useReaction`).
  */
 export function BuddyHome({
   kind,
@@ -167,6 +179,7 @@ export function BuddyHome({
   says,
   hop = false,
   lean,
+  react,
   onPet,
 }: {
   kind: MascotId;
@@ -179,6 +192,7 @@ export function BuddyHome({
   says?: string | null;
   hop?: boolean | number;
   lean?: "left" | "right";
+  react?: Cue;
   onPet?: () => void;
 }) {
   const [now, setNow] = useState(() => at ?? new Date());
@@ -188,7 +202,7 @@ export function BuddyHome({
     return () => clearInterval(timer);
   }, [at]);
   const night = isNight(now.getHours());
-  const passer = usePasserBy(!still, night, (dim ? DIM_X : ROOM_X) + SIZE / 2);
+  const passer = usePasserBy(!still && !dim, night, ROOM_X + SIZE / 2);
   // The room goes by the real mood: the lamp stays low while a sleeper says something.
   const shown = useTalkingMood(mood, says);
   const [taps, setTaps] = useState(0);
@@ -197,6 +211,8 @@ export function BuddyHome({
   useEffect(() => {
     if (opened.current) setTaps((count) => count || 1);
   }, []);
+  const watch = shown === "nap" ? undefined : passer?.watch;
+  const sitting = useSitting(shown === "idle" && !dim && !still && !says, [taps, hop, react?.count, lean].join());
   const [drift, setDrift] = useState({ x: 0, y: 0 });
   const drifting = dim && !still;
   useEffect(() => {
@@ -222,9 +238,9 @@ export function BuddyHome({
     onPet?.();
   };
 
-  // Below the clock's row in the room. On the dimmed display it goes by above the large clock.
+  // Below the clock's row.
   const goingBy = passer && (
-    <div aria-hidden data-passer={passer.from} className={`absolute -left-[62px] ${dim ? "top-4" : "top-[56px]"}`}>
+    <div aria-hidden data-passer={passer.from} className="absolute top-[56px] -left-[62px]">
       {/* Drawn facing right. */}
       <svg width="44" height="36" viewBox="0 0 44 36" className={passer.from === "right" ? "-scale-x-100" : ""}>
         {PASSERS[passer.kind]}
@@ -232,9 +248,9 @@ export function BuddyHome({
     </div>
   );
   const buddy = (
-    <div data-buddy data-lean={lean} data-watch={passer?.watch} className={`absolute ${dim ? "top-[125px] opacity-55" : "top-[184px]"}`} style={{ left: dim ? DIM_X : ROOM_X, width: SIZE, height: SIZE }}>
+    <div data-buddy data-lean={dim ? undefined : lean} data-watch={watch} data-sit={sitting || undefined} className={`absolute ${dim ? "top-[125px] opacity-55" : "top-[184px]"}`} style={{ left: dim ? DIM_X : ROOM_X, width: SIZE, height: SIZE }}>
       <button type="button" aria-label="Pet the buddy" onPointerDown={() => (pressed.current = true)} onClick={(event) => onClick(event.detail)} className="flex size-full">
-        <Mascot kind={kind} state={shown} variant={variant} size={SIZE} still={still} antics={!says} hop={hop} taps={taps} towards={dim ? "right" : "left"} />
+        <Mascot kind={kind} state={shown} variant={variant} size={SIZE} still={still || dim} antics={!says} hop={hop} taps={taps} react={react} gaze={lean ?? watch} />
       </button>
     </div>
   );
@@ -245,7 +261,6 @@ export function BuddyHome({
     return (
       <section data-home aria-label="Always-on display" className="absolute inset-0 z-30 overflow-hidden bg-black text-fg">
         <div data-drift className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
-          {goingBy && <div className="opacity-40">{goingBy}</div>}
           {buddy}
           <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
             <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
@@ -268,6 +283,7 @@ export function BuddyHome({
       <div aria-hidden className="absolute top-[384px] left-[190px] h-[42px] w-[300px] rounded-[50%] bg-acc/20" />
       <Window night={night} shade={lamp} />
       <Plant />
+      <Keepsake />
       {speaker && <Speaker />}
       {lamp && <Lamp />}
 

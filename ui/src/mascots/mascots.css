@@ -46,11 +46,31 @@
 [data-mascot][data-hop] { transform-origin: 50% 90%; animation: cn-one-hop 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) !important; }
 [data-mascot][data-hop="again"] { animation-name: cn-one-hop-again !important; }
 [data-frozen] [data-mascot][data-hop] { animation: none !important; }
+/* The two other answers to being stroked (useHop.ts): it wriggles, and it swells with pride. */
+@keyframes cn-one-giggle { 0%, 100% { transform: rotate(0deg) scale(1, 1); } 10%, 34%, 58% { transform: rotate(-8deg) scale(1.03, 0.96); } 22%, 46%, 70% { transform: rotate(8deg) scale(1.03, 0.96); } 84% { transform: rotate(-3deg) scale(1, 1.02); } }
+@keyframes cn-one-proud { 0%, 100% { transform: scale(1, 1); } 16% { transform: scale(1.09, 0.86); } 38%, 68% { transform: translateY(-4%) scale(1.1, 1.14); } 86% { transform: scale(1.03, 0.96); } }
+[data-mascot][data-hop="giggle"] { animation: cn-one-giggle 0.8s ease-in-out !important; }
+[data-mascot][data-hop="proud"] { animation: cn-one-proud 0.9s ease-in-out !important; }
 /* A change of state is one quick squash, and the picture is changed at the bottom of it (SWAP_MS in Mascot.tsx). */
 @keyframes cn-one-swap { 50% { transform: scale(1.03, 0.88); } }
 @media (prefers-reduced-motion: reduce) { [data-stage] [data-mascot][data-hop] { animation: none !important; } }
 @media (prefers-reduced-motion: no-preference) {
   [data-fx]:not([data-frozen]) [data-mascot][data-swap]:not([data-hop]):not([data-still]) { transform-origin: 50% 90%; animation: cn-one-swap 0.22s ease-in-out 1 !important; }
+}
+/*
+ * Asleep on the flipbook, one "z" rises beside it and fades: a single small piece over the whole
+ * picture, moved by its transform and opacity. In steps, about eight a second, so the display is
+ * not drawn again 60 times a second for it. It starts beside the head and rises to the top right
+ * corner of the mascot's own square, never past it. The right edge is the text's, so a look with
+ * wide letters (Vinyl) keeps it inside as well. Not on a page held still, nor in the drawing.
+ */
+@keyframes cn-snooze { 0% { transform: translate(-0.7em, 1.5em) scale(0.65); opacity: 0; } 20% { opacity: 1; } 65% { opacity: 0.9; } 100% { transform: translate(0, 0) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx]:not([data-frozen]) [data-mascot][data-flipbook][data-state="nap"]:not([data-still])::after {
+    content: "z"; position: absolute; top: 0; right: 0; pointer-events: none;
+    font: 800 clamp(20px, calc(var(--cn-size) * 0.29), 40px) / 1 system-ui, sans-serif; color: rgb(var(--st-fg));
+    transform-origin: 100% 0; will-change: transform; animation: cn-snooze 4.5s steps(9, end) infinite;
+  }
 }
 /*
  * The worried face for a hold (drawAs.ts): the hot drawing with no red over it, and the brows

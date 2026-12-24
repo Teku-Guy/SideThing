@@ -1,7 +1,7 @@
 import { LOOKS } from "../looks/ids";
 import { buddyFor } from "../mascots/buddy";
 import { MASCOTS } from "../mascots/registry";
-import { ALWAYS_ON, BRIGHTNESS, BUDDIES, BUDDY_SHOWS, BUDDY_VERSIONS, type Mode, type Settings } from "../settings";
+import { ALWAYS_ON, BRIGHTNESS, BUDDIES, BUDDY_SHOWS, BUDDY_VERSIONS, DEFAULTS, type Mode, type Settings } from "../settings";
 import type { Row } from "./model";
 
 const MODES = ["dark", "light"] as const;
@@ -30,7 +30,8 @@ const ALWAYS_ON_NAMES: Record<(typeof ALWAYS_ON)[number], string> = { off: "Off"
 
 /**
  * The rows of the Settings page. Look opens its own page, because seeing every look together
- * helps; the short rows change in place. Buddy rows join when the mascots are built.
+ * helps; the short rows change in place. Reset settings puts every row above it back to the
+ * defaults in `settings.ts`. The screen and the effects level have no row, so they stay.
  */
 export const ROWS: readonly Row[] = [
   { id: "look", label: "Look", options: LOOKS.map((look) => look.name), opens: "page" },
@@ -52,7 +53,20 @@ export const ROWS: readonly Row[] = [
   },
   { id: "alwaysOn", label: "Always-on", options: ALWAYS_ON.map((value) => ALWAYS_ON_NAMES[value]), opens: "inline" },
   { id: "brightness", label: "Brightness", options: BRIGHTNESS.map((step) => `${step}%`), opens: "inline", clamps: true },
+  {
+    id: "reset",
+    label: "Reset settings",
+    options: [],
+    opens: "confirm",
+    restores: valuesOf(DEFAULTS),
+    says: (_, values) => (atDefaults(values) ? "All default" : ""),
+  },
 ];
+
+/** Whether every row stands at its default. */
+export function atDefaults(values: Readonly<Record<string, number>>): boolean {
+  return Object.entries(valuesOf(DEFAULTS)).every(([id, index]) => values[id] === index);
+}
 
 /** Which option of each row the settings stand at. */
 export function valuesOf(settings: Settings): Record<string, number> {

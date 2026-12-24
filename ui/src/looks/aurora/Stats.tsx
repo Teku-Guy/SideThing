@@ -107,7 +107,7 @@ function EngineCard({ engine }: { engine: Engine }) {
         {/* The state is said in words, so the chip's colour is never the only signal. */}
         <span
           className={`shrink-0 rounded-[11px] px-[11px] py-[4px] text-[14px] font-bold whitespace-nowrap ${
-            engine.running ? "bg-run text-run-ink" : "bg-fg/16"
+            engine.running ? "bg-run text-run-ink" : "bg-fg/10"
           }`}
         >
           {engine.running ? RUNNING : NOT_RUNNING}
@@ -158,9 +158,10 @@ export function Stats({ stats }: ScreenProps) {
     .join(" · ");
 
   return (
-    <div className="relative flex h-full flex-col px-7 pt-[14px]">
-      {/* leading-[normal], as the prototype has it, so each line sits where the picture does. */}
-      <div className="flex flex-1 flex-col justify-center gap-3 pb-3 leading-[normal]">
+    <div className="relative h-full px-7 pt-[74px]">
+      {/* From the top, not centred: the row stays put when the last line comes, and the buddy on
+          it stays clear of the tabs. leading-[normal], as the prototype has it. */}
+      <div className="flex flex-col gap-3 leading-[normal]">
         <div className="grid grid-cols-4 gap-3">
           {gauges.map((gauge, index) => (
             <Gauge key={`${gauge.label}-${index}`} gauge={gauge} index={index} isBusiest={index === most} />

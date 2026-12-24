@@ -242,3 +242,10 @@ describe("engineLine", () => {
     expect(engineLine(engine({ tokensPerSec: 1e12 }))).toBe("9999 tok/s");
   });
 });
+
+it("writes a reading that nobody reported as not known, never as 0", () => {
+  const gpu = { name: "RTX 4090", history: [], load: undefined, usedGb: undefined, totalGb: undefined, watts: undefined };
+  const stats = { ...SAMPLE.stats, cpuLoad: undefined, cpuThreads: undefined, ramUsedGb: undefined, ramTotalGb: undefined, gpus: [gpu] };
+  expect([percent(stats.cpuLoad), cpuDetail(stats), amount(stats.ramUsedGb), ramDetail(stats), percent(ramPercent(stats)), gpuDetail(gpu)]).toEqual(Array(6).fill("–"));
+  expect([isHot(gpu), busiest(stats)]).toEqual([false, 0]);
+});

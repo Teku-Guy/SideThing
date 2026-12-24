@@ -6,7 +6,7 @@ import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../dat
 import type { ScreenProps } from "../registry";
 
 /** A round transport button: 62 px, the sky showing through a quiet fill. */
-const ROUND = "grid size-[62px] shrink-0 place-items-center rounded-full border border-glass-line bg-chip active:bg-fg/35";
+const ROUND = "grid size-[62px] shrink-0 place-items-center rounded-full border border-control-line bg-chip bg-(image:--st-control-scrim) active:bg-fg/35";
 
 /**
  * Aurora's Now playing: the cover floating in the sky, and beside it what is playing,
@@ -29,7 +29,9 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       {/* The buddy stands on top of the cover, so what it says runs over clear space, not the track. */}
       <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.22} className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
         <CoverArt className="size-[236px] rounded-[26px] shadow-art" />
-        <div className="min-w-0 leading-[normal]">
+        <div className="relative isolate min-w-0 leading-[normal]">
+          {/* A soft shade of the sky's own dark (or pale) under the words, so the lights can be bright. */}
+          <i aria-hidden="true" className="absolute -inset-x-16 -inset-y-14 -z-10" style={{ backgroundImage: "var(--st-words-scrim)" }} />
           <div className="truncate text-[14px] font-bold tracking-[1.2px] text-faint uppercase">
             {sourceLine(media)}
           </div>

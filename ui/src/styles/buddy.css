@@ -29,7 +29,10 @@
  * two add up instead.
  */
 @media (prefers-reduced-motion: no-preference) {
-  [data-stage]:not([data-frozen]) [data-buddy] [data-mascot] { transform-origin: 50% 90%; transition: rotate 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
-  [data-stage]:not([data-frozen]) [data-buddy][data-lean="left"] [data-mascot] { rotate: -8deg; }
-  [data-stage]:not([data-frozen]) [data-buddy][data-lean="right"] [data-mascot] { rotate: 8deg; }
+  [data-stage]:not([data-frozen]) [data-buddy] [data-mascot] { transform-origin: 50% 90%; transition: rotate 0.16s cubic-bezier(0.16, 1, 0.3, 1), scale 0.12s ease-out; }
+  /* Far enough to be seen on 76 px: its head goes 15 px to the side. */
+  [data-stage]:not([data-frozen]) [data-buddy][data-lean="left"] [data-mascot] { rotate: -13deg; }
+  [data-stage]:not([data-frozen]) [data-buddy][data-lean="right"] [data-mascot] { rotate: 13deg; }
+  /* Pressed flat under the finger, before its home opens. */
+  [data-stage]:not([data-frozen]) [data-buddy][data-pressed] [data-mascot] { scale: 1.12 0.8; }
 }

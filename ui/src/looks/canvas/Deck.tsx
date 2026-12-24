@@ -63,6 +63,16 @@ function Tile({
 }
 
 /**
+ * How far a page's dot is drawn from the middle of its 48 px button, in px. The dots stand closer
+ * together than the buttons do, and never more than 12 px off, so a finger on a dot is well
+ * inside its own button.
+ */
+function dotShift(index: number, count: number): number {
+  const nearer = count > 1 ? Math.min(12, 24 / (count - 1)) : 0;
+  return ((count - 1) / 2 - index) * nearer;
+}
+
+/**
  * Canvas's Deck screen: the tiles of actions laid straight on the picture in two frosted rows of
  * four, with the page dots under them. No greeting, no recent runs and no mini player: the slice
  * has none of those.
@@ -70,6 +80,7 @@ function Tile({
 export function Deck({ deck, actions, focus }: ScreenProps) {
   const { shown, more } = tilesToShow(deck);
   const page = pageIndex(deck);
+  const pages = pageNames(deck);
 
   return (
     <div className="flex h-full flex-col px-8">
@@ -79,17 +90,20 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
         ))}
       </div>
       {/* Each dot is a button, much larger than it looks. The wide one is the page in view. */}
-      <div role="group" aria-label="Deck pages" className="relative flex h-12 flex-none items-center justify-center gap-2">
-        {pageNames(deck).map((name, index) => (
+      <div role="group" aria-label="Deck pages" className="relative flex h-12 flex-none items-center justify-center">
+        {pages.map((name, index) => (
           <button
             key={`${name}-${index}`}
             type="button"
             aria-label={name}
             aria-current={index === page ? "true" : undefined}
             onClick={() => actions.showDeckPage(index)}
-            className="grid size-12 place-items-center rounded-full active:bg-frost"
+            className="group grid size-12 place-items-center"
           >
-            <span className={`h-2 rounded-full ${index === page ? "w-6 bg-fg" : "w-2 bg-fg/50"}`} />
+            <span
+              className={`h-2 rounded-full group-active:bg-fg ${index === page ? "w-6 bg-fg" : "w-2 bg-fg/60"}`}
+              style={{ transform: `translateX(${dotShift(index, pages.length)}px)` }}
+            />
           </button>
         ))}
         {more > 0 && <span className="absolute right-0 text-[14px] font-bold text-sub">{`+${more} more`}</span>}

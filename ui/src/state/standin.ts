@@ -38,12 +38,15 @@ export const TRACKS = [
 ] as const;
 
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
-export const finite = (value: number) => (Number.isFinite(value) ? value : 0);
+export const finite = (value: number | undefined): number => (value !== undefined && Number.isFinite(value) ? value : 0);
 
 /** True for something with no end, such as a radio stream. */
 const endless = (data: SampleData) => !(data.media.durationSec > 0);
 
-/** Says when the block that is running ends, or nothing while the timer stands still or the time is not known. */
+/**
+ * Says when the block that is running ends, or nothing while the timer stands still or the time is not known.
+ * `clockTime` writes it, as it writes every other clock in the UI, so they all read alike: "3:10 PM".
+ */
 export function withEnd(data: SampleData, now: number | undefined): SampleData {
   const { pomodoro } = data;
   const endsAt = pomodoro.running && now !== undefined ? clockTime(new Date(now + finite(pomodoro.leftSec) * 1000)) : "";

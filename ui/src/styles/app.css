@@ -7,6 +7,7 @@
 @import "../looks/bento/tokens.css";
 @import "../looks/bento/motion.css";
 @import "../looks/canvas/tokens.css";
+@import "../looks/canvas/motion.css";
 @import "../looks/aurora/tokens.css";
 @import "../looks/aurora/motion.css";
 @import "../looks/car-mode/tokens.css";
@@ -148,7 +149,7 @@ body,
 }
 
 body {
-  background: #000;
+  background: rgb(0 0 0);
   overflow: hidden;
 }
 

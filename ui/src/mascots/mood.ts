@@ -3,6 +3,10 @@ import type { MascotState } from "./engine";
 
 /** A GPU at or above this is running hot. */
 export const HOT_C = 80;
+export const isHot = (stats: Pick<SampleData["stats"], "gpus">): boolean => stats.gpus.some((gpu) => (gpu.tempC ?? 0) >= HOT_C);
+
+/** The names of the models writing right now. */
+export const writing = (stats: Pick<SampleData["stats"], "engines">): string[] => stats.engines.filter((engine) => engine.running && (engine.tokensPerSec ?? 0) > 0).map((engine) => engine.name);
 
 /**
  * What the buddy is doing, from what the PC is doing. The loudest thing wins: a block that
@@ -13,8 +17,8 @@ export function moodOf(data: Pick<SampleData, "media" | "pomodoro" | "stats"> & 
   if (data.pomodoro.finished !== undefined) return "cheer";
   // With the PC off there is nothing to hear or watch but the timer.
   if (data.pcOn === false) return data.pomodoro.running ? "idle" : "nap";
-  if (data.stats.gpus.some((gpu) => (gpu.tempC ?? 0) >= HOT_C)) return "hot";
-  if (data.stats.engines.some((engine) => engine.running && (engine.tokensPerSec ?? 0) > 0)) return "typing";
+  if (isHot(data.stats)) return "hot";
+  if (writing(data.stats).length > 0) return "typing";
   if (data.media.playing) return "music";
   return data.pomodoro.running ? "idle" : "nap";
 }

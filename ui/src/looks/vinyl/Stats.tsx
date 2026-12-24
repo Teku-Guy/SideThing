@@ -129,8 +129,8 @@ export function Stats({
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
       {/* line-height: normal, as the prototype has it, so each line sits where the picture does. */}
-      <div className="leading-[normal]">
-        <div className="grid grid-cols-4 gap-2">
+      <div data-parts className="leading-[normal]">
+        <div data-parts className="grid grid-cols-4 gap-2">
           {gauges.map((gauge, index) => (
             <Gauge key={`${gauge.label}-${index}`} {...gauge} busy={index === busy} />
           ))}

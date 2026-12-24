@@ -5,6 +5,7 @@ import { maySwipeFrom, swipeOf } from "./swipe";
  * The Car Thing's controls, as the page hears them. On the device the buttons arrive as keys
  * and the dial as a wheel, as recorded for `device/ui` in docs/input-map.md (guess: not yet
  * rechecked with this app). On a PC the same keys and the mouse wheel stand in for them.
+ * `?keys=1` shows what really arrives (`KeyProbe`), to check this list on the device.
  *
  *   dial turn     ArrowLeft / ArrowRight, or the mouse wheel
  *   dial press    Enter
@@ -16,7 +17,7 @@ import { maySwipeFrom, swipeOf } from "./swipe";
  *   back          Escape
  *   settings      m (the small fifth button at the top right)
  *   swipe         a quick sideways stroke of a finger (or the mouse) across the screen. One that
- *                 begins inside `[data-no-swipe]`, such as the track bar, is never a swipe
+ *                 begins on the track bar or anywhere else in `NO_SWIPE` (swipe.ts) is never one
  *   buttons 1-4   the digits 1 to 4: a tap is `onButton`, when the key comes up
  *   button hold   a digit held for PEEK_MS is `onPeek`, and letting go is `onPeekEnd`. A held
  *                 button never also counts as a tap (guess: assumes the device sends the key

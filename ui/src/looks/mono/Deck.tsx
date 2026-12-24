@@ -20,16 +20,20 @@ function Tile({ tile, index, actions, focused }: { tile: DeckTile; index: number
   const edges = `${index % 4 === 3 ? "" : "border-r "}${index >= 4 ? "" : "border-b "}border-rule`;
 
   return (
-    <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)] ${edges}`} data-buddy-spot={state === "done" || undefined} data-buddy-at="top-right">
+    <div className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] ${edges}`}>
+      {/* The buddy stands on the hairline under a tile that has run: below the words and in from
+          the line beside it. */}
+      {state === "done" && <div data-buddy-spot data-buddy-at="above" className="pointer-events-none absolute right-1 bottom-0 h-px w-[76px]" />}
       <button
         type="button"
         // A hold tile never runs on a plain press: it runs once the hold lasts.
         onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
         {...holdProps(tile, actions)}
+        data-press="tint"
         data-focus={focused || undefined}
         // With no name to read, the tile shows only its icon.
         aria-label={tile.label?.trim() ? undefined : tile.id || "Deck action"}
-        className="flex min-w-0 flex-col items-center justify-center gap-3 px-2 text-center text-[16px] font-medium text-soft -outline-offset-8 outline-acc active:transform-none! active:bg-fg/15 active:text-fg data-focus:text-fg data-focus:outline-2"
+        className="flex min-w-0 flex-col items-center justify-center gap-3 px-2 pb-4 text-center text-[16px] font-medium text-soft -outline-offset-8 outline-acc [--st-rad:0px] active:transform-none! active:text-fg data-focus:text-fg data-focus:outline-2"
       >
         <Icon name={tile.icon} className="text-[32px] text-fg [stroke-width:1.4]" />
         <span className="block max-w-full">

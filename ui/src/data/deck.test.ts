@@ -57,6 +57,14 @@ describe("tileState and tileNote", () => {
     expect(says({ status: "ok" })).toEqual(["done", "Done"]);
     expect(says({ status: "failed", result: "No answer", hold: true })).toEqual(["failed", "Didn't work"]);
   });
+  it("say why a tile failed when that fits, and otherwise only that it did", () => {
+    const failed = (message: unknown) => tileNote(tile({ status: "failed", message } as Parameters<typeof tile>[0]));
+    expect(failed("  No such\n window ")).toBe("No such window");
+    expect(failed("x".repeat(24))).toBe("x".repeat(24));
+    for (const odd of ["x".repeat(25), "", "   ", undefined, 7]) expect(failed(odd)).toBe("Didn't work");
+    // Only a failure is explained.
+    expect(says({ status: "ok", message: "Muted" })).toEqual(["done", "Done"]);
+  });
   it("ignore an empty result and a status they do not know", () => {
     expect(says({ result: "  " })).toEqual(["idle", ""]);
     expect(says({ status: "queued" })).toEqual(["idle", ""]);

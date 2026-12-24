@@ -9,7 +9,7 @@
   --st-surf: rgb(24 22 30 / 0.72);
   --st-line: rgb(255 255 255 / 0.18);
   --st-chip: rgb(255 255 255 / 0.12);
-  --st-sub: rgb(255 255 255 / 0.75);
+  --st-sub: rgb(255 255 255 / 0.84);
   --st-faint: rgb(255 255 255 / 0.55);
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
@@ -53,7 +53,7 @@
   --st-surf: rgb(255 255 255 / 0.82);
   --st-line: rgb(0 0 0 / 0.1);
   --st-chip: rgb(0 0 0 / 0.06);
-  --st-sub: rgb(22 22 26 / 0.75);
+  --st-sub: rgb(22 22 26 / 0.89);
   --st-faint: rgb(22 22 26 / 0.75);
   --st-warn: #ad5c00;
   --st-bad: #d63a3a;
@@ -67,6 +67,35 @@
   --st-room: 214 204 246;
 }
 
+/* The buddy home in light: the lamp and a firefly are lights, so they keep
+   a warm yellow. The warning colour has to be a dark one here, to be read as words. */
+[data-look="canvas"][data-mode="light"] [data-home] :is(svg.text-warn, [data-passer]) {
+  --st-warn: #f2a93b;
+}
+
+/* The glow that drifts round the sun or the moon (Backdrop.tsx, motion.css): its colour, and where
+   its middle is. Stats has no light in its picture, so it has none. */
+[data-look="canvas"][data-screen="now"] {
+  --st-glow: #ffe2aa;
+  --st-glow-at: 560px 144px;
+}
+[data-look="canvas"][data-screen="pomodoro"],
+[data-look="canvas"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
+  --st-glow: #b4beff;
+  --st-glow-at: 608px 134px;
+}
+[data-look="canvas"][data-screen="deck"] {
+  --st-glow: #d8488c;
+  --st-glow-at: 680px 48px;
+}
+[data-look="canvas"][data-mode="light"][data-screen="pomodoro"],
+[data-look="canvas"][data-mode="light"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
+  --st-glow: #fff0b8;
+}
+[data-look="canvas"][data-mode="light"][data-screen="deck"] {
+  --st-glow: #ff9cc8;
+}
+
 /* The pictures, one per screen, each under the shade. */
 [data-look="canvas"][data-screen="now"] {
   --st-wash: var(--st-scrim),
@@ -74,7 +103,9 @@
     linear-gradient(170deg, transparent 0 56%, #2a0f2e 56.3%), linear-gradient(187deg, transparent 0 63%, #55183c 63.3%),
     linear-gradient(180deg, #ff6f3c, #ffa85c 50%, #ffd9a0);
 }
-[data-look="canvas"][data-screen="pomodoro"] {
+/* With the PC off every screen that needs it shows this night too, and in light the same lilac hills. */
+[data-look="canvas"][data-screen="pomodoro"],
+[data-look="canvas"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
   --st-wash: var(--st-scrim),
     radial-gradient(circle at 76% 28%, #dfe6ff 0 5%, rgb(180 190 255 / 0.3) 5.6% 10%, transparent 22%),
     linear-gradient(172deg, transparent 0 60%, #0b0f2a 60.3%), linear-gradient(186deg, transparent 0 66%, #161c4a 66.3%),
@@ -87,7 +118,8 @@
   --st-wash: linear-gradient(0deg, rgb(var(--st-bk) / 0.6), rgb(var(--st-bk) / 0.25)),
     radial-gradient(600px 400px at 85% 10%, #b0306a, transparent 70%), linear-gradient(180deg, #3a1040, #1a0a26);
 }
-[data-look="canvas"][data-mode="light"][data-screen="pomodoro"] {
+[data-look="canvas"][data-mode="light"][data-screen="pomodoro"],
+[data-look="canvas"][data-mode="light"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
   --st-wash: var(--st-scrim),
     radial-gradient(circle at 76% 28%, #fff7dc 0 5%, rgb(255 236 170 / 0.5) 5.6% 11%, transparent 24%),
     linear-gradient(172deg, transparent 0 60%, #c9c2f2 60.3%), linear-gradient(186deg, transparent 0 66%, #b3a8ea 66.3%),

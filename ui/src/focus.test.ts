@@ -87,7 +87,7 @@ describe("scrubbing", () => {
     expect(stepFocus(surface(over), NO_FOCUS, { type: "tapBar" })).toEqual({ state: NO_FOCUS, result: nothing });
   });
 
-  it.each(["timeout", "back", "screenChange"] as const)("%s ends it, and a turn is the volume again", (type) => {
+  it.each(["timeout", "back", "screenChange", "touch"] as const)("%s ends it, and a turn is the volume again", (type) => {
     const { state, did } = play(now, scrubbing, { type }, turn(1));
     expect(state).toEqual(NO_FOCUS);
     expect(did).toEqual([{ do: "volumeBy", share: 0.05 }]);
@@ -126,8 +126,17 @@ describe("the deck", () => {
     expect(play(deck, at(2), ...shortPress)).toEqual({ state: at(2), did: [{ do: "runTile", index: 2 }] });
   });
 
-  it("with no highlight a press plays or pauses, as before", () => {
-    expect(play(deck, NO_FOCUS, ...shortPress).did).toEqual([{ do: "togglePlay" }]);
+  it("with no highlight a press highlights the first tile, runs nothing and leaves the music alone", () => {
+    expect(play(deck, NO_FOCUS, ...shortPress)).toEqual({ state: at(0), did: [] });
+    expect(play(deck, NO_FOCUS, ...shortPress, ...shortPress).did).toEqual([{ do: "runTile", index: 0 }]);
+    for (const over of [{ tiles: [] }, { covered: true }]) {
+      expect(play(surface({ screen: "deck", ...over }), NO_FOCUS, ...shortPress)).toEqual({ state: NO_FOCUS, did: [] });
+    }
+  });
+
+  it("a touch takes the highlight away, but not from a tile the dial is holding", () => {
+    expect(stepFocus(deck, at(3), { type: "touch" })).toEqual({ state: NO_FOCUS, result: nothing });
+    expect(stepFocus(deck, holding, { type: "touch" })).toEqual({ state: holding, result: nothing });
   });
 
   it("holding a tile that needs a hold is the tile's, not Settings'", () => {
@@ -254,6 +263,13 @@ describe("when something else has the front", () => {
   it("a block that just ended takes the press from any screen", () => {
     for (const screen of ["now", "pomodoro", "deck"] as const) {
       expect(play(surface({ screen, blockEnded: true }), NO_FOCUS, ...shortPress).did).toEqual([{ do: "togglePomodoro" }]);
+    }
+  });
+
+  it("Back stops a block that just ended, from any screen, and nothing else", () => {
+    for (const screen of ["now", "pomodoro", "deck"] as const) {
+      expect(stepFocus(surface({ screen, blockEnded: true }), NO_FOCUS, { type: "back" }).result).toEqual({ do: "stopTimer" });
+      expect(stepFocus(surface({ screen }), NO_FOCUS, { type: "back" }).result).toEqual(nothing);
     }
   });
 

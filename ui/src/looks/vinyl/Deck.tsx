@@ -24,7 +24,7 @@ export function Deck({ deck, media: _media, actions, focus }: { deck: DeckData; 
   return (
     // line-height: normal, as the slice has it, so each line sits where the picture does.
     <div className="relative flex h-full flex-col justify-center overflow-hidden px-9 pt-2 leading-[normal]">
-      <div className="grid grid-cols-4 gap-y-[18px]">
+      <div data-parts className="grid grid-cols-4 gap-y-[18px]">
         {shown.map((tile, index) => {
           const state = tileState(tile);
           const edge = state !== "idle" ? "" : tile.hold ? "border-2 border-dashed border-fg/45" : "border border-line";

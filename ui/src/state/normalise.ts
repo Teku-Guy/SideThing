@@ -1,7 +1,7 @@
 import type { IconName } from "../components/Icon";
 import { known, listOf } from "../data/odd";
 import { clampMinutes, MAX_BLOCK_MIN, MIN_BLOCK_MIN } from "../data/pomodoro";
-import type { Deck, DeckPage, DeckTile, Engine, Gpu, Media, Pomodoro, PomodoroBlock, SampleData, Stats } from "../data/types";
+import type { Deck, DeckPage, DeckTile, Engine, Gpu, Media, Pomodoro, PomodoroBlock, Reading, SampleData, Stats } from "../data/types";
 
 /** The most entries kept of any list of things. The screens decide how many of them to show. */
 export const MAX_ITEMS = 64;
@@ -15,7 +15,7 @@ export const MAX_AMOUNT = 1e7;
 /** Every icon there is. The type makes a forgotten or removed one an error here. */
 const ICONS: Record<IconName, true> = {
   mic: true, rec: true, term: true, chip: true, cam: true, lock: true, moon: true, power: true, prev: true,
-  next: true, pause: true, play: true, skip: true, reset: true, vol: true, pc: true, check: true, alert: true,
+  next: true, pause: true, play: true, skip: true, reset: true, vol: true, pc: true, check: true, alert: true, settings: true,
 };
 /** For a tile whose icon is missing or not one of ours. */
 const PLAIN_ICON: IconName = "pc";
@@ -32,7 +32,8 @@ const text = (value: unknown): string => (typeof value === "string" ? value.slic
 const reading = (value: unknown, low: number, high: number): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : undefined;
 const amount = (value: unknown): number => reading(value, 0, MAX_AMOUNT) ?? 0;
-const load = (value: unknown): number => reading(value, 0, 100) ?? 0;
+/** What the machine measures: undefined, not 0, when it is missing or makes no sense. */
+const measured = (value: unknown, high = MAX_AMOUNT): Reading => known(value as Reading, high);
 
 /** A place in a list of `count`: the nearest one there is, 0 when it is not known or the list is empty. */
 const place = (value: unknown, count: number): number => Math.floor(reading(value, 0, Math.max(0, count - 1)) ?? 0);
@@ -41,7 +42,7 @@ const place = (value: unknown, count: number): number => Math.floor(reading(valu
 const history = (value: unknown): number[] =>
   listOf(value as readonly unknown[] | undefined)
     .slice(-MAX_HISTORY)
-    .flatMap((one) => reading(one, 0, 100) ?? []);
+    .flatMap((one) => measured(one, 100) ?? []);
 
 function media(value: unknown): Media {
   const from = fields(value);
@@ -84,34 +85,35 @@ function pomodoro(value: unknown): Pomodoro {
 
 function gpu(value: unknown): Gpu {
   const from = fields(value);
-  const tempC = known(from.tempC as number | undefined, 150);
+  const tempC = measured(from.tempC, 150);
   return {
     name: text(from.name),
     history: history(from.history),
-    load: load(from.load),
-    usedGb: amount(from.usedGb),
-    totalGb: amount(from.totalGb),
-    watts: amount(from.watts),
+    load: measured(from.load, 100),
+    usedGb: measured(from.usedGb),
+    totalGb: measured(from.totalGb),
+    watts: measured(from.watts),
     ...(tempC !== undefined && { tempC }),
   };
 }
 
 function engine(value: unknown): Engine {
   const from = fields(value);
-  const tokensPerSec = known(from.tokensPerSec as number | undefined, MAX_AMOUNT);
+  const tokensPerSec = measured(from.tokensPerSec);
   const model = text(from.model);
   return { name: text(from.name), running: from.running === true, ...(tokensPerSec !== undefined && { tokensPerSec }), ...(model && { model }) };
 }
 
 function stats(value: unknown): Stats {
   const from = fields(value);
+  const threads = measured(from.cpuThreads);
   return {
     pc: text(from.pc),
-    cpuLoad: load(from.cpuLoad),
-    cpuThreads: Math.round(amount(from.cpuThreads)),
+    cpuLoad: measured(from.cpuLoad, 100),
+    cpuThreads: threads === undefined ? undefined : Math.round(threads),
     cpuHistory: history(from.cpuHistory),
-    ramUsedGb: amount(from.ramUsedGb),
-    ramTotalGb: amount(from.ramTotalGb),
+    ramUsedGb: measured(from.ramUsedGb),
+    ramTotalGb: measured(from.ramTotalGb),
     ramHistory: history(from.ramHistory),
     gpus: list(from.gpus).map(gpu),
     engines: list(from.engines).map(engine),
@@ -153,9 +155,10 @@ function deck(value: unknown): Deck {
 /**
  * Makes complete, valid data out of anything at all: the one door the data comes in by, so that no
  * screen has to expect a missing or an odd value. Every list is a list, every text a text ("" when
- * not known) and every number a finite one inside its range. A temperature or a token rate that is
- * not known is left out. The other readings have no way to say so, and are 0. Data that is
- * already valid comes out equal to what went in.
+ * not known) and every number a finite one inside its range. What the machine measures (the stats) is
+ * undefined when it is missing, negative or not a number, never a false 0; a temperature or a token
+ * rate is then left out. Volume, track times and the timer have no way to say so, and are 0. Data
+ * that is already valid comes out equal to what went in.
  */
 export function normalise(input: unknown): SampleData {
   const from = fields(input);

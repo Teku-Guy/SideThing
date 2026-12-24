@@ -56,14 +56,14 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
           {!live && (
             <button
               type="button"
-              aria-label="Back 10 seconds"
+              aria-label="Back 10 seconds" data-press="tint"
               onClick={() => actions.seekBy(-10)}
               className={`${CB} text-[15px] font-bold`}
             >
               −10
             </button>
           )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className={`${CB} text-[26px]`}>
+          <button type="button" aria-label="Previous" data-press="tint" onClick={() => actions.previousTrack()} className={`${CB} text-[26px]`}>
             <Icon name="prev" />
           </button>
           <button
@@ -74,13 +74,13 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
           >
             <Icon name={media.playing ? "pause" : "play"} />
           </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className={`${CB} text-[26px]`}>
+          <button type="button" aria-label="Next" data-press="tint" onClick={() => actions.nextTrack()} className={`${CB} text-[26px]`}>
             <Icon name="next" />
           </button>
           {!live && (
             <button
               type="button"
-              aria-label="Forward 10 seconds"
+              aria-label="Forward 10 seconds" data-press="tint"
               onClick={() => actions.seekBy(10)}
               className={`${CB} text-[15px] font-bold`}
             >

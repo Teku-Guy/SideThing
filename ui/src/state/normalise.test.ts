@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAX_BLOCK_MIN, MIN_BLOCK_MIN } from "../data/pomodoro";
 import { SAMPLE } from "../data/sample";
-import type { DeckTile, SampleData } from "../data/types";
+import { percent } from "../data/stats";
 import { moodOf } from "../mascots/mood";
-import { MAX_AMOUNT, MAX_HISTORY, MAX_ITEMS, MAX_TEXT, normalise } from "./normalise";
+import { randoms } from "./drift";
+import { MAX_HISTORY, MAX_ITEMS, MAX_TEXT, normalise } from "./normalise";
+import { SCENES } from "./scenes";
+import { faults, isValidSampleData } from "./valid";
 
 type Path = (string | number)[];
 
@@ -33,42 +35,6 @@ const ODD: [string, unknown][] = [
   ["negative", -5], ["a fraction", 1.5], ["huge", 1e300],
 ];
 
-const isText = (value: unknown) => typeof value === "string" && value.length <= MAX_TEXT;
-const within = (value: unknown, low: number, high: number) => typeof value === "number" && value >= low && value <= high;
-
-/** What is wrong with the data, by name. An empty list is valid data. */
-function faults(data: SampleData): string[] {
-  const { media, pomodoro, stats, deck } = data;
-  const tileOk = (tile: DeckTile) =>
-    isText(tile.id) && tile.id !== "" && isText(tile.label) && typeof tile.icon === "string" &&
-    [undefined, "running", "ok", "failed"].includes(tile.status) &&
-    [tile.message, tile.result].every((one) => one === undefined || isText(one)) && [undefined, true].includes(tile.hold);
-  const loads = (list: number[]) => Array.isArray(list) && list.every((one) => within(one, 0, 100));
-  const optional = (value: unknown, high: number) => value === undefined || within(value, 0, high);
-  const checks: Record<string, boolean> = {
-    pcOn: typeof data.pcOn === "boolean",
-    media: [media.title, media.artist, media.device, media.app, media.output].every(isText) && typeof media.playing === "boolean",
-    mediaNumbers: within(media.positionSec, 0, MAX_AMOUNT) && within(media.durationSec, 0, MAX_AMOUNT) && within(media.volume, 0, 1),
-    timer: within(pomodoro.leftSec, 0, MAX_BLOCK_MIN * 60) && typeof pomodoro.running === "boolean" && isText(pomodoro.endsAt),
-    current: Number.isInteger(pomodoro.current) && within(pomodoro.current, 0, Math.max(0, pomodoro.blocks.length - 1)),
-    finished: pomodoro.finished === undefined || pomodoro.blocks[pomodoro.finished] !== undefined,
-    blocks: pomodoro.blocks.every((one) => ["work", "break"].includes(one.kind) && within(one.minutes, MIN_BLOCK_MIN, MAX_BLOCK_MIN)),
-    stats: isText(stats.pc) && within(stats.cpuLoad, 0, 100) && Number.isInteger(stats.cpuThreads) && loads(stats.cpuHistory) && loads(stats.ramHistory),
-    ram: within(stats.ramUsedGb, 0, MAX_AMOUNT) && within(stats.ramTotalGb, 0, MAX_AMOUNT),
-    gpus: stats.gpus.every(
-      (gpu) => isText(gpu.name) && within(gpu.load, 0, 100) && loads(gpu.history) && optional(gpu.tempC, 150) &&
-        [gpu.usedGb, gpu.totalGb, gpu.watts].every((one) => within(one, 0, MAX_AMOUNT)),
-    ),
-    engines: stats.engines.every(
-      (one) => isText(one.name) && typeof one.running === "boolean" && optional(one.tokensPerSec, MAX_AMOUNT) && (one.model === undefined || isText(one.model)),
-    ),
-    deck: isText(deck.greeting) && deck.recent.every(isText) && deck.tiles.every(tileOk),
-    pages: deck.pages.every((page) => isText(page.name) && page.tiles.every(tileOk)),
-    page: Number.isInteger(deck.page) && within(deck.page, 0, Math.max(0, deck.pages.length - 1)),
-  };
-  return Object.keys(checks).filter((name) => !checks[name]);
-}
-
 describe("normalise", () => {
   it("leaves valid data exactly as it is", () => {
     expect(normalise(SAMPLE)).toStrictEqual(SAMPLE);
@@ -97,14 +63,23 @@ describe("normalise", () => {
 
   it("clamps numbers to their ranges, and leaves out a reading that is not known", () => {
     expect(field("media.volume", 40).media.volume).toBe(1);
-    expect(field("stats.cpuLoad", -3).stats.cpuLoad).toBe(0);
     expect(field("stats.gpus.0.load", 400).stats.gpus[0]!.load).toBe(100);
     for (const odd of [NaN, null, "71", -4]) expect(field("stats.gpus.0.tempC", odd).stats.gpus[0]).not.toHaveProperty("tempC");
     for (const odd of [NaN, null, -1]) expect(field("stats.engines.0.tokensPerSec", odd).stats.engines[0]).not.toHaveProperty("tokensPerSec");
-    expect(field("stats.cpuHistory", [5, NaN, null, 300, -1]).stats.cpuHistory).toEqual([5, 100, 0]);
+    expect(field("stats.cpuHistory", [5, NaN, null, 300, -1]).stats.cpuHistory).toEqual([5, 100]);
     expect(field("pomodoro.current", 99).pomodoro.current).toBe(2);
     expect(field("pomodoro.finished", 99).pomodoro).not.toHaveProperty("finished");
     expect(field("deck.page", 99).deck.page).toBe(2);
+  });
+
+  it("says that a reading is not known, and never makes it a 0", () => {
+    for (const odd of [MISSING, NaN, null, "23", -3, Infinity]) {
+      const names = ["cpuLoad", "cpuThreads", "ramUsedGb", "ramTotalGb"] as const;
+      for (const name of names) expect(field(`stats.${name}`, odd).stats[name]).toBeUndefined();
+      for (const name of ["load", "usedGb", "totalGb", "watts"] as const) expect(field(`stats.gpus.0.${name}`, odd).stats.gpus[0]![name]).toBeUndefined();
+    }
+    expect(field("stats.cpuLoad", 0).stats.cpuLoad).toBe(0);
+    expect(percent(normalise({}).stats.cpuLoad)).toBe("–");
   });
 
   it("keeps a block's own length, inside the limits", () => {
@@ -137,4 +112,71 @@ describe("normalise", () => {
     expect(field("pcOn", undefined).pcOn).toBe(true);
     expect(field("pcOn", false).pcOn).toBe(false);
   });
+});
+
+/** The same mess for the same seed: a valid start with fields replaced, taken out, swapped or nested in odd ways. */
+function mangled(seed: number): unknown {
+  const random = randoms(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
+  const junk = (depth = 0): unknown => {
+    const kind = Math.floor(random() * (depth > 3 ? 6 : 9));
+    if (kind === 0) return pick(ODD)[1];
+    if (kind === 1) return (random() - 0.5) * 10 ** Math.floor(random() * 300);
+    if (kind === 2) return pick(["work", "break", "running", "ok", "failed", "mic", "__proto__", "\u0000", "\ud800", "é".repeat(700)]);
+    if (kind === 3) return random() < 0.5;
+    if (kind === 4) return pick([null, undefined, -0, NaN, -Infinity, 10n, Symbol("odd"), new Date(NaN), new Map([[1, 2]])]);
+    if (kind === 5) return new Array(Math.floor(random() * 100));
+    if (kind === 6) return Array.from({ length: Math.floor(random() * (depth === 0 ? 90 : 5)) }, () => junk(depth + 1));
+    return Object.fromEntries(Array.from({ length: Math.floor(random() * 6) }, () => [String(pick(NAMES)), junk(depth + 1)]));
+  };
+  if (random() < 0.1) return junk();
+  let data: unknown = pick(Object.values(SCENES))(SAMPLE);
+  for (let i = Math.ceil(random() * 12); i > 0; i--) {
+    const paths = pathsOf(data);
+    if (paths.length === 0) return data;
+    data = withOdd(data, pick(paths), random() < 0.2 ? MISSING : junk());
+  }
+  return data;
+}
+const NAMES = [...new Set(pathsOf(SAMPLE).map((path) => path.at(-1)!))];
+
+/** As `withField`, but without a structured clone, which refuses functions and symbols. */
+function withOdd(data: unknown, path: Path, value: unknown): unknown {
+  const [key, ...rest] = path;
+  if (key === undefined) return value;
+  const copy: Record<string | number, unknown> = Array.isArray(data) ? ([...data] as never) : { ...(data as object) };
+  if (rest.length === 0 && value === MISSING) delete copy[key];
+  else copy[key] = withOdd(copy[key], rest, value);
+  return copy;
+}
+
+describe("isValidSampleData", () => {
+  it("takes the sample and every scene, and refuses what no screen could draw", () => {
+    for (const scene of Object.values(SCENES)) expect(faults(scene(SAMPLE))).toEqual([]);
+    for (const odd of [null, undefined, 4, [], {}, { ...SAMPLE, stats: null }, { ...SAMPLE, deck: { ...SAMPLE.deck, tiles: undefined } }]) {
+      expect(isValidSampleData(odd)).toBe(false);
+    }
+  });
+  it("names what is wrong", () => {
+    const wrong = (path: string, value: unknown) => faults(withField(SAMPLE, path.split("."), value) as typeof SAMPLE);
+    expect(wrong("media.volume", 2)).toEqual(["mediaNumbers"]);
+    expect(wrong("stats.gpus.1.load", NaN)).toEqual(["gpus"]);
+    expect(wrong("stats.gpus.1", null)).toEqual(["gpus"]);
+    expect(wrong("deck.page", 3)).toEqual(["page"]);
+    expect(wrong("pomodoro.finished", 3)).toEqual(["finished"]);
+    expect(wrong("stats.cpuHistory", new Array(3))).toEqual(["cpu"]);
+  });
+});
+
+it("makes valid data out of 500 random messes, and changes it no further", () => {
+  let broken = 0;
+  for (let seed = 1; seed <= 500; seed++) {
+    const input = mangled(seed);
+    if (!isValidSampleData(input)) broken++;
+    const data = normalise(input);
+    expect([seed, faults(data)]).toEqual([seed, []]);
+    expect(normalise(data)).toStrictEqual(data);
+  }
+  // Most of them really were a mess, or this would prove nothing.
+  expect(broken).toBeGreaterThan(400);
 });

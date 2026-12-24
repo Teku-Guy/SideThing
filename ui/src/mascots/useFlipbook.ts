@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { type MascotState } from "./engine";
 import { drawAs } from "./drawAs";
-import { cellOf, clipOf, nextSteps, padOf, playlist, stripSvg, type Drawing, type Variant } from "./flipbook";
+import { cellOf, clipOf, nextSteps, padOf, playlist, stripSvg, type Drawing, type Gaze, type Variant } from "./flipbook";
 import type { MascotId } from "./registry";
 
 /** A strip as text, from which its pixels are drawn when it is shown. */
@@ -20,6 +20,8 @@ export interface Flipbook {
   canvas: HTMLCanvasElement;
   /** Ends its movement and gives its memory back. */
   stop: () => void;
+  /** Keeps its eyes to one side from now on, or lets go again. Only for a state that can (`playlist`). */
+  look: (gaze: Gaze | undefined) => void;
   pad: number;
   cell: number;
 }
@@ -116,18 +118,22 @@ function freeDrawing(stage: HTMLElement, kind: MascotId, state: MascotState, siz
           });
         }
         // The glow round lava, which stays on at the lite level. Blurring it again in every frame
-        // would be slow, so a few wide faint lines under the part stand in for it.
+        // would be slow, so a few wide faint lines under the part stand in for it, in a group of
+        // their own (`.glow`), which brightens and dims with the clip.
         const glow = /^drop-shadow\((rgba?\([^)]*\)) 0px 0px ([\d.]+)px\)$/.exec(element.classList.contains("art2") ? "" : style.filter);
         if (glow) {
           const width = style.stroke === "none" ? 0 : parseFloat(style.strokeWidth), strength = parseFloat(style.opacity);
+          const light = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          light.setAttribute("class", "glow");
           for (const [reach, share] of [[1, 0.16], [2, 0.13], [3.2, 0.1]] as const) {
             const under = `fill:none;stroke:${glow[1]};stroke-linejoin:round;stroke-linecap:round;stroke-width:${width + reach * Number(glow[2])}px;opacity:${strength * share}`;
             todo.push(() => {
               const line = element.cloneNode(true) as Element;
               line.setAttribute("class", nameFor(under));
-              element.before(line);
+              light.append(line);
             });
           }
+          todo.push(() => element.before(light));
         }
         const r = element instanceof SVGCircleElement ? parseFloat(style.getPropertyValue("r")) : NaN;
         if (Number.isFinite(r)) todo.push(() => element.setAttribute("r", String(r)));
@@ -216,9 +222,10 @@ const STRETCH_MS = 20_000;
 
 /**
  * Plays a strip in the order of its playlist, a stretch at a time, as steps of a transform: the
- * browser moves it by itself and this runs again only when the stretch is over. Returns the end.
+ * browser moves it by itself and this runs again only when the stretch is over. `play` drops what
+ * is left of the stretch for another playlist.
  */
-function perform(canvas: HTMLCanvasElement, list: NonNullable<ReturnType<typeof playlist>>, cell: number): () => void {
+function perform(canvas: HTMLCanvasElement, list: NonNullable<ReturnType<typeof playlist>>, cell: number): { end: () => void; play: (list: NonNullable<ReturnType<typeof playlist>>) => void } {
   let now: Animation | undefined;
   const next = () => {
     const steps = nextSteps(list, STRETCH_MS);
@@ -239,9 +246,16 @@ function perform(canvas: HTMLCanvasElement, list: NonNullable<ReturnType<typeof 
     now.onfinish = next;
   };
   next();
-  return () => {
-    if (now) now.onfinish = null;
-    now?.cancel();
+  return {
+    end: () => {
+      if (now) now.onfinish = null;
+      now?.cancel();
+    },
+    play: (other) => {
+      if (now) now.onfinish = null;
+      list = other;
+      next();
+    },
   };
 }
 
@@ -261,10 +275,10 @@ async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | und
   context.drawImage(image, 0, 0);
   const held = asked()?.match(/^frame(\d+)$/)?.[1];
   const list = held === undefined ? playlist(strip.state, Math.random) : null;
-  let end: (() => void) | undefined;
+  let show: ReturnType<typeof perform> | undefined;
   if (list) {
     canvas.style.animation = "none";
-    end = perform(canvas, list, strip.cell);
+    show = perform(canvas, list, strip.cell);
   } else if (held === undefined) {
     canvas.style.animationDuration = `${strip.ms}ms`;
     canvas.style.animationTimingFunction = `steps(${strip.frames})`;
@@ -273,11 +287,18 @@ async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | und
     canvas.style.transform = `translateX(${-(Number(held) % strip.frames) * strip.cell}px)`;
   }
   const stop = () => {
-    end?.();
+    show?.end();
     // Gives its memory back now, not when the browser next tidies up.
     canvas.width = 0;
   };
-  return { canvas, stop };
+  let looking: Gaze | undefined;
+  const look = (gaze: Gaze | undefined) => {
+    if (gaze === looking || !show || strip.state !== "idle") return;
+    looking = gaze;
+    const other = playlist(strip.state, Math.random, gaze);
+    if (other) show.play(other);
+  };
+  return { canvas, stop, look };
 }
 
 /* ---------- The hook ---------- */
@@ -299,8 +320,9 @@ function sceneOf(stage: HTMLElement): string | null {
  * The flipbook to show for a mascot, once it is ready, or undefined to show the drawing itself.
  * It is built after the first draw and in a quiet moment, and again when the look changes.
  * `next` is a state it is about to change to, whose strip is made ready (as text, not pixels).
+ * `gaze` is the side something worth watching is on.
  */
-export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean, variant?: Variant, next?: { state: MascotState; variant?: Variant }): Flipbook | undefined {
+export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean, variant?: Variant, next?: { state: MascotState; variant?: Variant }, gaze?: Gaze): Flipbook | undefined {
   const [scene, setScene] = useState<string | null>(null);
   const [shown, setShown] = useState<{ key: string; book: Flipbook }>();
   const keyOf = (state: MascotState, variant?: Variant) => (scene === null || still ? null : [kind, state, variant ?? "", size, scene].join("|"));
@@ -359,5 +381,7 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
     };
   }, [host, nextKey, kind, nextState, size, nextVariant]);
 
-  return shown && shown.key === key ? shown.book : undefined;
+  const book = shown && shown.key === key ? shown.book : undefined;
+  useEffect(() => book?.look(gaze), [book, gaze]);
+  return book;
 }

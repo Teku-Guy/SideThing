@@ -48,13 +48,15 @@ describe("the clips", () => {
   });
 
   it("starts idle at rest, so the flipbook takes over from the drawing without a jump", () => {
-    for (const track of CLIPS.idle.tracks) expect({ part: track.part, ...poseAt(CLIPS.idle, track, 0) }).toEqual({ part: track.part, ...near });
+    // Smoke that rises from nothing is the one thing with no place to rest at.
+    for (const track of CLIPS.idle.tracks.filter(({ part }) => !part.startsWith(".puff"))) expect({ part: track.part, ...poseAt(CLIPS.idle, track, 0) }).toEqual({ part: track.part, ...near });
   });
 
   it("names only parts some mascot has in that state", () => {
     for (const state of MASCOT_STATES) {
       const all = Object.entries(MASCOTS).map(([id, spec]) => drawMascot(spec, id, state, 76, "s")).join("");
-      const names = new Set([...all.matchAll(/class="([^"]*)"/g)].flatMap(([, list]) => (list ?? "").split(/\s+/)));
+      // The glow is drawn by useFlipbook.ts, round the lava.
+      const names = new Set(["glow", ...[...all.matchAll(/class="([^"]*)"/g)].flatMap(([, list]) => (list ?? "").split(/\s+/))]);
       for (const { part } of CLIPS[state].tracks) {
         for (const [, name] of part.matchAll(/\.([\w-]+)/g)) expect(names.has(name ?? ""), `${state}: ${part}`).toBe(true);
       }
@@ -122,8 +124,15 @@ describe("playlist", () => {
     expect(new Set(long.map(Math.round)).size).toBeGreaterThan(long.length / 2);
   });
 
+  it.each(["left", "right"] as const)("keeps its eyes to the %s while there is something to watch, and blinks", (side) => {
+    const steps = nextSteps(playlist("idle", seeded(5), side)!, 60_000);
+    expect(steps.every((step) => isGlance(step) && Math.sign(poseAt(CLIPS.idle, eyes, step.frame).x) === (side === "left" ? -1 : 1))).toBe(true);
+    expect(steps.filter(isShut).length).toBeGreaterThan(8);
+  });
+
   it("leaves the other clips to go round and round", () => {
     expect(playlist("music", Math.random)).toBeNull();
+    expect(playlist("music", Math.random, "left")).toBeNull();
   });
 });
 

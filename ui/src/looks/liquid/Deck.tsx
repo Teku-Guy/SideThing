@@ -70,13 +70,14 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
             aria-label={name}
             aria-current={index === page ? "true" : undefined}
             onClick={() => actions.showDeckPage(index)}
+            data-press="tint"
             className="group grid size-12 place-items-center"
           >
             <i className={`block h-2 rounded-full group-active:bg-fg ${index === page ? "w-6 bg-fg" : "w-2 bg-fg/60"}`} />
           </button>
         ))}
         {more > 0 && (
-          <div className="lg rounded-full px-3.5 py-1 text-[14px] font-semibold whitespace-nowrap">
+          <div className="lg lg-small rounded-full px-3.5 py-1 text-[14px] font-semibold whitespace-nowrap">
             <span>{`+${more} more`}</span>
           </div>
         )}

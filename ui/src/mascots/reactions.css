@@ -1,0 +1,26 @@
+/*
+ * Reactions: what the buddy does, once, about something that just happened (see reactions.ts,
+ * whose durations must match these). Each moves the whole picture as one piece, by its transform
+ * only, and starts and ends at rest. As with the antics: never animate a part inside the drawing.
+ */
+@keyframes cn-react-bounce { 0%, 46%, 100% { transform: translateY(0) scale(1, 1); } 10%, 54% { transform: translateY(0) scale(1.09, 0.87); } 28% { transform: translateY(-18%) scale(0.95, 1.07); } 72% { transform: translateY(-9%) scale(0.97, 1.04); } 90% { transform: translateY(0) scale(1.04, 0.95); } }
+@keyframes cn-react-nod { 0%, 44%, 100% { transform: translateY(0) scale(1, 1); } 20%, 26% { transform: translateY(3%) scale(1.07, 0.84); } 64%, 70% { transform: translateY(2%) scale(1.05, 0.88); } 86% { transform: translateY(0) scale(0.98, 1.03); } }
+/* Away from the middle of the stage, --cn-way being the side that is towards it: -1 for left, 1 for right. */
+@keyframes cn-react-flinch { 0%, 100% { transform: translateX(0) rotate(0deg) scale(1, 1); } 12%, 40% { transform: translateX(calc(var(--cn-way, -1) * -8%)) rotate(calc(var(--cn-way, -1) * -13deg)) scale(0.93, 0.95); } 50%, 66% { transform: translateX(calc(var(--cn-way, -1) * -5%)) rotate(calc(var(--cn-way, -1) * -9deg)) scale(0.95, 0.96); } 58%, 74% { transform: translateX(calc(var(--cn-way, -1) * -9%)) rotate(calc(var(--cn-way, -1) * -11deg)) scale(0.95, 0.96); } }
+@keyframes cn-react-stand { 0%, 100% { transform: scale(1, 1); } 12% { transform: scale(1.1, 0.85); } 28%, 76% { transform: scale(0.9, 1.16); } 38% { transform: scale(0.93, 1.12); } }
+@keyframes cn-react-fan { 0%, 100% { transform: rotate(0deg); } 7%, 21%, 35%, 49%, 63%, 77% { transform: rotate(-9deg); } 14%, 28%, 42%, 56%, 70%, 84% { transform: rotate(9deg); } }
+@keyframes cn-react-lean-in { 0%, 100% { transform: translateX(0) rotate(0deg) scale(1); } 22%, 74% { transform: translateX(calc(var(--cn-way, -1) * 9%)) rotate(calc(var(--cn-way, -1) * 14deg)) scale(1.09); } 40% { transform: translateX(calc(var(--cn-way, -1) * 9%)) rotate(calc(var(--cn-way, -1) * 11deg)) scale(1.09); } }
+
+/*
+ * A touch comes before a reaction, and a reaction before a change of pose and before an antic: the
+ * wrapper only ever has the one attribute that applies (Mascot.tsx), so they never compete.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx]:not([data-frozen]) [data-mascot][data-react]:not([data-still]) { transform-origin: 50% 90%; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-react="bounce"]:not([data-still]) { animation: cn-react-bounce 0.9s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-react="nod"]:not([data-still]) { animation: cn-react-nod 1s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-react="flinch"]:not([data-still]) { animation: cn-react-flinch 0.9s ease-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-react="stand"]:not([data-still]) { animation: cn-react-stand 1.5s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-react="fan"]:not([data-still]) { animation: cn-react-fan 1.8s ease-in-out 1 !important; }
+  [data-fx]:not([data-frozen]) [data-mascot][data-react="lean-in"]:not([data-still]) { animation: cn-react-lean-in 1.8s ease-in-out 1 !important; }
+}

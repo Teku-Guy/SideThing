@@ -31,8 +31,9 @@ function StepButton({ more, disabled, onPress }: { more: boolean; disabled: bool
       type="button"
       aria-label={`${STEP_MIN} minutes ${more ? "more" : "less"}`}
       disabled={disabled}
+      data-press="tint"
       onClick={onPress}
-      className={`absolute top-1/2 grid size-16 -translate-y-1/2 place-items-center rounded-full text-[44px] leading-none font-light text-control active:bg-fg/15 active:text-fg disabled:opacity-30 ${
+      className={`absolute top-1/2 grid size-16 -translate-y-1/2 place-items-center text-[44px] leading-none font-light text-control [--st-rad:9999px] active:text-fg disabled:text-faint ${
         more ? "-right-4" : "-left-4"
       }`}
     >
@@ -146,9 +147,10 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
             key={index}
             type="button"
             disabled={control.off}
+            data-press="tint"
             onClick={control.onPress}
             data-focus={focus?.index === index || undefined}
-            className={`h-16 rounded-full px-[22px] text-[17px] font-semibold -outline-offset-6 outline-acc active:bg-fg/15 active:text-fg disabled:opacity-30 data-focus:text-fg data-focus:outline-2 ${
+            className={`h-16 rounded-full px-[22px] text-[17px] font-semibold -outline-offset-6 outline-acc [--st-rad:9999px] active:text-fg disabled:text-faint data-focus:text-fg data-focus:outline-2 ${
               control.wide ? "min-w-[120px] text-fg" : "min-w-[92px] text-control"
             }`}
           >

@@ -35,12 +35,26 @@ export interface ScreenProps {
    * `setting` is true while the dial sets the length of the current block (Pomodoro, ready).
    */
   focus?: Focus & { setting?: boolean };
+  /** False while the PC is asleep or off. Left out, it is on. */
+  pcOn?: boolean;
+  /** Goes to another screen: for a small card of one screen drawn on another (a mini player). */
+  open?: (screen: ScreenId) => void;
+}
+
+/** What every look's tab bar is handed. */
+export interface TabsProps {
+  current: ScreenId;
+  onPick: (screen: ScreenId) => void;
+  /** Screens to draw dimmed, because they need the PC and it is off. */
+  dim?: ScreenId[];
+  /** Opens Settings. When it is given, the bar draws a gear at its far right, at least 48 px. */
+  onSettings?: () => void;
 }
 
 export interface LookParts {
   /** Optional: something the look draws behind every screen, under the tabs and the content. */
   Backdrop?: ComponentType;
-  Tabs: ComponentType<{ current: ScreenId; onPick: (screen: ScreenId) => void }>;
+  Tabs: ComponentType<TabsProps>;
   NowPlaying: ComponentType<ScreenProps>;
   Pomodoro: ComponentType<ScreenProps>;
   Stats: ComponentType<ScreenProps>;

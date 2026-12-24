@@ -88,7 +88,8 @@ const CALM_EXTRAS: readonly Track[] = [
   // Eight rays alike: an eighth of a turn looks like none, so it goes round without a jump.
   { part: ".rays", ease: "even", keys: [[0, {}], [11, { r: 41.25 }]] },
   { part: ".needle", keys: [[0, {}], [3, { r: -14 }], [9, { r: 10 }]] },
-  ...[".lava", ".lavaf"].map((part): Track => ({ part, keys: [[0, { o: 1 }], [6, { o: 0.5 }]] })),
+  // The arm rides the groove. It turns about its base, the top right end of it.
+  { part: ".tone", origin: TOP_RIGHT, keys: [[0, {}], [3, { r: 3 }], [9, { r: -3 }]] },
 ];
 
 /**
@@ -108,6 +109,24 @@ const rising = (every: number): Track[] =>
 
 /** A light that goes on and off. */
 const light = (every: number): Track => ({ part: ".bulb", every, ease: "even", keys: [[0, { o: 1 }], [every / 2 - 1, { o: 1 }], [every / 2, { o: 0.25 }], [every - 1, { o: 0.25 }]] });
+
+/**
+ * Parts only one or two mascots have, moving once in `every` frames: the volcano's smoke and flag,
+ * the glow round lava (`.glow`, which useFlipbook.ts draws), the rings of a speaker cone and the
+ * comet's tail. The smoke starts and ends at nothing, so it is the one part not at rest at frame 0.
+ */
+const signature = (every: number): Track[] => [
+  ...[0, 1, 2].map((i): Track => ({ part: `.puff:nth-of-type(${i + 1})`, every, late: Math.round((i * every) / 3), ease: "even", keys: [[0, { y: 18, sx: 0.5, sy: 0.5, o: 0 }], [Math.round(every * 0.3), { y: 7, sx: 0.8, sy: 0.8, o: 0.65 }], [every - 1, { y: -14, sx: 1.15, sy: 1.15, o: 0 }]] })),
+  { part: ".flag", every, keys: [[0, {}], [every / 4, { r: -9, sx: 0.82 }], [every / 2, {}], [(every * 3) / 4, { r: 6, sx: 0.9 }]] },
+  { part: ".glow", every, keys: [[0, { o: 1 }], [every / 2, { o: 0.3 }]] },
+  { part: ".pulse:not(.p2)", every, keys: [[0, {}], [every / 2, { sx: 1.07, sy: 1.07 }]] },
+  { part: ".pulse.p2", every, keys: [[0, {}], [every / 2, { sx: 0.92, sy: 0.92 }]] },
+  { part: ".tailc", origin: "0 100%", every, keys: [[0, {}], [every / 2, { sx: 1.06, sy: 1.06 }]] },
+];
+/** Lava brightening and dimming. */
+const molten = (every: number): Track[] => [".lava", ".lavaf"].map((part) => ({ part, every, keys: [[0, { o: 1 }], [every / 2, { o: 0.5 }]] }));
+/** Two short legs on the march. */
+const steps = (every: number): Track[] => [".legL", ".legR"].map((part, i) => ({ part, every, late: (i * every) / 2, ease: "even", keys: [[0, {}], [every / 2 - 1, {}], [every / 2, { y: -5 }], [every - 1, { y: -5 }]] }));
 
 export const CLIPS: Record<MascotState, Clip> = {
   // Breathes. The blinks and the looks to either side are poses, put in by `playlist`.
@@ -129,6 +148,8 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".earR", ease: "even", all: true, keys: [[0, {}], [13, {}], [14, { r: 12 }], [15, { r: -5 }], [16, {}]] },
       ...CALM_EXTRAS,
       ...rising(LOOP),
+      ...signature(LOOP),
+      ...molten(LOOP),
     ],
   },
   // Two sways to the clip, a bounce on every beat (six frames), and a note for each sway.
@@ -162,6 +183,15 @@ export const CLIPS: Record<MascotState, Clip> = {
       light(6),
       { part: ".inner", every: 12, keys: [[0, { r: -30 }], [6, { r: 30 }]] },
       { part: ".corona", every: 6, keys: [[0, {}], [3, { sx: 1.14, sy: 1.14 }]] },
+      // On the beat. The drawing says what this one turns about: it plays the record here.
+      { part: ".tone", every: 6, keys: [[0, {}], [3, { r: 6 }]] },
+      { part: ".needle", every: 12, keys: [[0, { r: -60 }], [6, { r: 8 }]] },
+      { part: ".sprig", every: 12, keys: [[0, { r: -10 }], [6, { r: 8 }]] },
+      { part: ".leaf", every: 12, keys: [[0, { r: -10 }], [6, { r: 8 }]] },
+      { part: ".spark", every: 12, keys: [[0, {}], [6, { sx: 0.3, sy: 0.3, o: 0.2 }], [11, { o: 1 }]] },
+      ...signature(12),
+      ...molten(6),
+      ...steps(12),
     ],
   },
   // The arms tap in turn, the three dots hop one after another, and the eyes follow the words.
@@ -190,6 +220,13 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".lfL", every: 8, keys: [[0, { r: 4 }], [4, { r: -8 }]] },
       { part: ".lfR", every: 8, keys: [[0, { r: -4 }], [4, { r: 8 }]] },
       { part: ".rays", ease: "even", keys: [[0, {}], [15, { r: 42.2 }]] },
+      { part: ".tone", origin: TOP_RIGHT, keys: [[0, {}], [8, { r: 5 }]] },
+      { part: ".needle", every: 8, keys: [[0, { r: -8 }], [4, { r: 10 }]] },
+      { part: ".sprig", keys: [[0, { r: -6 }], [8, { r: 4 }]] },
+      { part: ".leaf", keys: [[0, { r: -6 }], [8, { r: 4 }]] },
+      ...signature(16),
+      ...molten(8),
+      ...steps(8),
     ],
   },
   // Two jumps, flat on landing and long in the air, arms waving, confetti all the while.
@@ -217,6 +254,12 @@ export const CLIPS: Record<MascotState, Clip> = {
       // Held up, as they are drawn for a cheer.
       { part: ".lfL", every: 6, keys: [[0, { r: 38 }], [3, { r: 18 }]] },
       { part: ".lfR", every: 6, keys: [[0, { r: -38 }], [3, { r: -18 }]] },
+      { part: ".tone", origin: TOP_RIGHT, every: 12, keys: [[0, {}], [6, { r: 9 }]] },
+      { part: ".needle", every: 12, keys: [[0, { r: -50 }], [6, { r: 10 }]] },
+      { part: ".sprig", every: 12, keys: [[0, { r: -12 }], [6, { r: 10 }]] },
+      ...signature(12),
+      ...molten(6),
+      ...steps(6),
     ],
   },
   // Shivers, with drops running down one after another and steam going up.
@@ -235,16 +278,23 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".rays", ease: "even", keys: [[0, {}], [15, { r: 42.2 }]] },
       ...rising(8),
       light(4),
+      // Against the red end of its scale.
+      { part: ".needle", every: 2, ease: "even", keys: [[0, { r: 28 }], [1, { r: 36 }]] },
+      ...signature(8),
+      ...molten(4),
+      ...steps(4),
     ],
   },
-  // One slow breath, with three "z"s drifting up one after another.
+  // One slow breath. The drawing's own three "z"s are 8 px tall on the small buddy, so the strip
+  // leaves them out: one that can be read rises beside it as a single piece (mascots.css).
   nap: {
     frames: 24,
     fps: 6,
     tracks: [
       { part: ".body", origin: FEET, keys: [[0, {}], [12, { sx: 1.03, sy: 0.965 }]] },
       { part: ".top", keys: [[0, {}], [12, { r: -5, y: 2 }]] },
-      ...[0, 8, 16].map((late, i): Track => ({ part: `.z:nth-of-type(${i + 1})`, late, ease: "even", keys: [[0, { y: 10, sx: 0.6, sy: 0.6, o: 0 }], [5, { x: 5, y: 0, sx: 0.75, sy: 0.75, o: 0.9 }], [13, { x: 12, y: -18, sx: 0.95, sy: 0.95, o: 0.7 }], [20, { x: 20, y: -34, sx: 1.15, sy: 1.15, o: 0 }], [23, { y: 10, sx: 0.6, sy: 0.6, o: 0 }]] })),
+      { part: ".z", keys: [[0, { o: 0 }]] },
+      ...signature(24),
       { part: ".cn-k-cube .tl.t2", keys: [[0, {}], [12, { y: -6 }]] },
       { part: ".cn-k-cube .tl.t3", late: 12, keys: [[0, {}], [12, { y: -6 }]] },
       { part: ".spark", keys: [[0, {}], [12, { sx: 0.3, sy: 0.3, o: 0.2 }], [23, { o: 1 }]] },
@@ -330,6 +380,21 @@ function* idleSteps(random: () => number): Generator<Step> {
   }
 }
 
+/** Eyes and head turned to one side for as long as something is there to look at, with a blink now and then. */
+function* lookSteps(side: Gaze, random: () => number): Generator<Step> {
+  const { turn, hold, shut } = IDLE[side];
+  yield { frame: turn, ms: 70 };
+  for (;;) {
+    const until = between(random, 2000, 4500);
+    for (let held = 0, i = 0; held < until; i++) {
+      const ms = between(random, 260, 420);
+      yield { frame: hold[i % 2]!, ms };
+      held += ms;
+    }
+    yield { frame: shut, ms: 110 };
+  }
+}
+
 /** Sleep: the same slow breath, but each one takes its own time. */
 function* napSteps(random: () => number): Generator<Step> {
   for (;;) {
@@ -338,9 +403,16 @@ function* napSteps(random: () => number): Generator<Step> {
   }
 }
 
-/** What a state's frames are played in, or null for a clip that just goes round and round. */
-export const playlist = (state: MascotState, random: () => number): Generator<Step> | null =>
-  state === "idle" ? idleSteps(random) : state === "nap" ? napSteps(random) : null;
+/** The side something worth watching is on. */
+export type Gaze = "left" | "right";
+
+/**
+ * What a state's frames are played in, or null for a clip that just goes round and round. With a
+ * `gaze` an idle buddy keeps looking to that side, in the poses it glances with. The other states
+ * have no such poses: they carry on.
+ */
+export const playlist = (state: MascotState, random: () => number, gaze?: Gaze): Generator<Step> | null =>
+  state === "idle" ? (gaze ? lookSteps(gaze, random) : idleSteps(random)) : state === "nap" ? napSteps(random) : null;
 
 /** The next steps of a playlist, at least `ms` long together. */
 export function nextSteps(list: Generator<Step>, ms: number): Step[] {

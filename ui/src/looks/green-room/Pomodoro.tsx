@@ -2,7 +2,6 @@ import { Icon } from "../../components/Icon";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { PlayingBars } from "../../components/PlayingBars";
 import { ProgressBar } from "../../components/ProgressBar";
-import { hasTrack } from "../../data/media";
 import {
   bigTime,
   blockCaption,
@@ -22,9 +21,7 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
-import type { Media, Pomodoro } from "../../data/types";
-import type { Focus } from "../../focus";
-import type { Actions } from "../../state/actions";
+import type { ScreenProps } from "../registry";
 
 /** The card has room for this many blocks above the mini player. */
 const ROWS = 5;
@@ -34,20 +31,7 @@ const RING = "outline-offset-3 outline-fg data-focus:outline-4";
 const ROUND = `grid size-14 flex-none place-items-center rounded-full bg-chip active:bg-fg/25 disabled:opacity-35 ${RING}`;
 
 /** The Pomodoro screen: the time left or the length to run, the controls, and the list of blocks. */
-export function PomodoroScreen({
-  pomodoro,
-  media,
-  actions,
-  focus,
-  pcOn = true,
-}: {
-  pomodoro: Pomodoro;
-  media: Media;
-  actions: Actions;
-  focus?: Focus & { setting?: boolean };
-  /** With the PC off its music is not playing either, so the mini player goes. */
-  pcOn?: boolean;
-}) {
+export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, open }: ScreenProps) {
   const set = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
@@ -113,8 +97,7 @@ export function PomodoroScreen({
             <span className="font-bold tabular-nums">{set ? statusLine(pomodoro) : noTimerWords.line}</span>
             {setting && <span className="font-medium text-sub">Turn to set · press to start</span>}
           </div>
-          {/* The buddy stands in the free space at the end of this row, clear of the time and the tabs. */}
-          <div data-buddy-spot data-buddy-at="bottom-right" className="flex items-center gap-4 text-[26px]">
+          <div className="flex items-center gap-4 text-[26px]">
             <button
               type="button"
               aria-label={`${label} the block`}
@@ -149,8 +132,10 @@ export function PomodoroScreen({
             </button>
           </div>
         </div>
+        {/* The buddy stands on top of the list, between two tabs. What it says then runs over clear
+            space, not over the buttons. */}
         {set && (
-          <div className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card">
+          <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.37} className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card">
             <div className="flex justify-between gap-2 px-3 pt-1.5 pb-2 text-[14px] font-bold whitespace-nowrap text-sub">
               <span className="truncate tracking-[1.4px] uppercase">{sessionLength(pomodoro.blocks)}</span>
               {hidden > 0 && <span>{`+${hidden} more`}</span>}
@@ -181,7 +166,14 @@ export function PomodoroScreen({
           </div>
         )}
       </div>
-      {pcOn && hasTrack(media) && <MiniPlayer media={media} onToggle={() => actions.togglePlay()} />}
+      <MiniPlayer
+        media={media}
+        onToggle={() => actions.togglePlay()}
+        actions={actions}
+        onOpen={open ? () => open("now") : undefined}
+        pcOn={pcOn}
+        pc={stats.pc}
+      />
     </div>
   );
 }

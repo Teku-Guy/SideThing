@@ -1,3 +1,5 @@
+import { STAGE_H, STAGE_W } from "../components/Stage";
+
 /** A box on the stage, in stage pixels. */
 export interface Box {
   x: number;
@@ -32,3 +34,29 @@ export const onVolumeArc = (box: Box): boolean =>
  */
 export const clearOf = (mine: readonly Box[], theirs: readonly Box[], volume: boolean): boolean =>
   !mine.some((box) => (volume && onVolumeArc(box)) || theirs.some((other) => overlaps(box, other)));
+
+/** The card HoldOverlay draws. */
+export const HOLD_CARD = { width: 380, height: 272 };
+/** The space the card keeps from the edges of the screen. */
+const HOLD_EDGE = 16;
+/** The space between the card and the buddy. */
+const HOLD_GAP = 8;
+
+/**
+ * Where the hold card goes: the middle of the screen, unless that would cut the buddy. Then it
+ * moves down until it is under the buddy, or else to the right or the left of it. If it fits
+ * nowhere clear it stays in the middle.
+ */
+export function holdCardPlace(buddy: Box | null): { x: number; y: number } {
+  const { width, height } = HOLD_CARD;
+  const middle = { x: (STAGE_W - width) / 2, y: (STAGE_H - height) / 2 };
+  if (!buddy) return middle;
+  const clear = (place: { x: number; y: number }) => !overlaps(buddy, { ...place, width, height });
+  const places = [
+    middle,
+    { x: middle.x, y: buddy.y + buddy.height + HOLD_GAP },
+    { x: STAGE_W - width - HOLD_EDGE, y: middle.y },
+    { x: HOLD_EDGE, y: middle.y },
+  ];
+  return places.find((place) => place.y + height <= STAGE_H - HOLD_EDGE && clear(place)) ?? middle;
+}

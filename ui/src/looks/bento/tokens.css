@@ -9,7 +9,7 @@
   --st-line: rgb(255 255 255 / 0.1);
   --st-chip: rgb(255 255 255 / 0.08);
   --st-sub: #8b8b93;
-  --st-faint: #6f6f6f;
+  --st-faint: #7a7a82;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-rad: 18px;
@@ -75,8 +75,8 @@
   --st-line: rgb(0 0 0 / 0.08);
   --st-chip: rgb(0 0 0 / 0.06);
   --st-sub: #63636b;
-  --st-faint: #8c8c8c;
-  --st-warn: #c9780c;
+  --st-faint: #6c6c74;
+  --st-warn: #ad5700;
   --st-bad: #d63a3a;
   --st-card: #fff;
   --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 22px rgb(0 0 0 / 0.05);

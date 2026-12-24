@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { STAGE_H, STAGE_W } from "../components/Stage";
-import { placeOf, shiftOf, spotFor } from "../mascots/spot";
+import { placeOf, roomToWalk, shiftOf, spotFor, type Rect } from "../mascots/spot";
 
 export interface BuddyPlace {
   x: number;
@@ -11,16 +11,51 @@ export interface BuddyPlace {
 const markedSpot = (stage: HTMLElement) =>
   [...stage.querySelectorAll<HTMLElement>("main [data-buddy-spot]")].find((element) => element.getClientRects().length > 0);
 
+/** How stage pixels come from the browser's, which a scaled stage is measured in. Null while it has no size. */
+function stagePixels(stage: HTMLElement): ((rect: DOMRect) => Rect) | null {
+  const from = stage.getBoundingClientRect();
+  const scale = from.width / STAGE_W;
+  if (!(scale > 0)) return null;
+  return (rect) => ({ x: (rect.left - from.left) / scale, y: (rect.top - from.top) / scale, width: rect.width / scale, height: rect.height / scale });
+}
+
+/** The boxes of these elements, in stage pixels. */
+export function boxesOf(stage: HTMLElement, selector: string): Rect[] {
+  const toStage = stagePixels(stage);
+  return toStage ? [...stage.querySelectorAll(selector)].map((element) => toStage(element.getBoundingClientRect())) : [];
+}
+
+/**
+ * How many pixels the buddy, at `from`, can walk `way` before it would cover a word, a picture or
+ * something that can be pressed. It looks at every word on the screen, so it is only for asking now
+ * and then: just before a walk.
+ */
+export function measureWalk(from: BuddyPlace, size: number, way: "left" | "right", want: number): number {
+  const stage = document.querySelector<HTMLElement>("[data-stage]");
+  const toStage = stage && stagePixels(stage);
+  if (!toStage) return 0;
+  const things = boxesOf(stage, "button:not([data-buddy] *), a, img, input");
+  const words = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (words.nextNode()) {
+    const word = words.currentNode;
+    if (!word.textContent?.trim() || word.parentElement?.closest("[data-buddy], style")) continue;
+    range.selectNodeContents(word);
+    for (const rect of range.getClientRects()) things.push(toStage(rect));
+  }
+  const spot = markedSpot(stage);
+  const ledge = spot && placeOf(spot.dataset.buddyAt) === "above" ? toStage(spot.getBoundingClientRect()) : undefined;
+  return roomToWalk({ from, size, way, want, things: things.filter(({ width, height }) => width > 0 && height > 0), ledge });
+}
+
 /** Measures where the buddy belongs now, in stage pixels. Null where a look takes it off the screen. */
 function measure(stage: HTMLElement, spot: HTMLElement | undefined, size: number): BuddyPlace | null {
   if (spot) {
-    const from = stage.getBoundingClientRect();
-    const rect = spot.getBoundingClientRect();
-    const scale = from.width / STAGE_W;
-    if (!(scale > 0)) return null;
+    const toStage = stagePixels(stage);
+    if (!toStage) return null;
     return spotFor({
       stage: { width: STAGE_W, height: STAGE_H },
-      element: { x: (rect.left - from.left) / scale, y: (rect.top - from.top) / scale, width: rect.width / scale, height: rect.height / scale },
+      element: toStage(spot.getBoundingClientRect()),
       at: placeOf(spot.dataset.buddyAt),
       shift: shiftOf(spot.dataset.buddyShift),
       size,

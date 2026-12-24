@@ -12,6 +12,7 @@ describe("words", () => {
       PC_AWAY: "is asleep or off",
       WORK: "Work",
       BREAK: "Break",
+      LIVE: "Live",
       NOTHING_PLAYING: "Nothing playing",
       NO_TIMER: "No timer set",
     });

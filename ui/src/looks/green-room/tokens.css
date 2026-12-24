@@ -1,5 +1,7 @@
 /* Green Room: near-black, one green accent, pill tabs. The first look and the fallback. */
 [data-look="green-room"] {
+  /* What the Look card in Settings paints behind its tiny screen. */
+  --st-preview-bg: radial-gradient(520px 300px at 22% 30%, rgb(255 140 70 / 0.28), transparent 70%), linear-gradient(180deg, #7a3d22 0, #3a2015 46%, #121212 96%);
   --st-fg: 255 255 255;
   --st-bk: 18 18 18;
   --st-shade: 0 0 0;
@@ -58,6 +60,7 @@
 }
 
 [data-look="green-room"][data-mode="light"] {
+  --st-preview-bg: radial-gradient(520px 300px at 22% 30%, rgb(255 150 80 / 0.35), transparent 70%), linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
   --st-fg: 22 22 26;
   --st-bk: 243 243 243;
   --st-shade: 255 255 255;
@@ -80,13 +83,14 @@
   --st-tile-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-/* Now playing sits on a warm wash that runs behind the tabs too. */
-[data-look="green-room"][data-screen="now"] {
+/* Now playing sits on a warm wash that runs behind the tabs too. It is the light of the cover, so
+   it is there only while there is one: not with nothing playing, and not with the PC off. */
+[data-look="green-room"][data-screen="now"]:has([data-playing]) {
   --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 140 70 / 0.28), transparent 70%),
     linear-gradient(180deg, #7a3d22 0, #3a2015 46%, #121212 96%);
 }
 
-[data-look="green-room"][data-mode="light"][data-screen="now"] {
+[data-look="green-room"][data-mode="light"][data-screen="now"]:has([data-playing]) {
   --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 150 80 / 0.35), transparent 70%),
     linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
 }

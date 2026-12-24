@@ -25,7 +25,7 @@ function untilAntic() {
 }
 
 describe("Mascot", () => {
-  it("drops an antic for a tap, and starts the hop over for each one", () => {
+  it("drops an antic for a tap, and answers each tap in another way, three by turns", () => {
     const { rerender } = render(<Mascot kind="mochi" antics taps={0} />);
     expect(data().hop).toBeUndefined();
     untilAntic();
@@ -36,10 +36,9 @@ describe("Mascot", () => {
     wait(200);
     rerender(<Mascot kind="mochi" antics taps={2} />);
     const second = data().hop;
-    expect(second).toBeTruthy();
-    expect(second).not.toBe(first);
+    expect(second).toBe("giggle");
     // Its own full length, counted from the second tap.
-    wait(500);
+    wait(700);
     expect(data().hop).toBe(second);
     wait(100);
     expect(data().hop).toBeUndefined();
@@ -54,9 +53,72 @@ describe("Mascot", () => {
     expect(first).toBeTruthy();
     rerender(<Mascot kind="mochi" hop taps={2} />);
     expect(data().hop).not.toBe(first);
-    wait(600);
+    wait(800);
+    expect(data().hop).toBeUndefined();
     rerender(<Mascot kind="mochi" taps={2} />);
     expect(data().hop).toBeUndefined();
+  });
+
+  it("answers taps with a jump, a giggle and a proud stretch, and then a jump again", () => {
+    const { rerender } = render(<Mascot kind="mochi" taps={0} />);
+    const answers = [1, 2, 3, 4].map((taps) => {
+      rerender(<Mascot kind="mochi" taps={taps} />);
+      return data().hop;
+    });
+    expect(answers.map((name) => (name === "again" ? "once" : name))).toEqual(["once", "giggle", "proud", "once"]);
+  });
+
+  it("reacts once for each count, over an antic, and not to old news", () => {
+    const { rerender } = render(<Mascot kind="mochi" antics react={{ reaction: "nod", count: 1 }} />);
+    expect(data().react).toBeUndefined();
+    untilAntic();
+    rerender(<Mascot kind="mochi" antics react={{ reaction: "nod", count: 2 }} />);
+    expect([data().react, data().antic]).toEqual(["nod", undefined]);
+    wait(1000);
+    expect(data().react).toBeUndefined();
+    rerender(<Mascot kind="mochi" antics react={{ reaction: "nod", count: 2 }} />);
+    expect(data().react).toBeUndefined();
+  });
+
+  it("ends a reaction for a touch, but keeps one that comes in during a touch until after it", () => {
+    const { rerender } = render(<Mascot kind="mochi" hop={0} />);
+    rerender(<Mascot kind="mochi" hop={0} react={{ reaction: "stand", count: 1 }} />);
+    expect(data().react).toBe("stand");
+    rerender(<Mascot kind="mochi" hop={1} react={{ reaction: "stand", count: 1 }} />);
+    expect([data().hop !== undefined, data().react]).toEqual([true, undefined]);
+    rerender(<Mascot kind="mochi" hop={1} react={{ reaction: "bounce", count: 2 }} />);
+    expect(data().react).toBeUndefined();
+    wait(600);
+    expect([data().hop, data().react]).toEqual([undefined, "bounce"]);
+    wait(900);
+    expect(data().react).toBeUndefined();
+  });
+
+  it("reacts over the squash of a new mood, and worries before it feels the heat", () => {
+    const { rerender } = render(<Mascot kind="mochi" state="idle" />);
+    rerender(<Mascot kind="mochi" state="hot" react={{ reaction: "fan", count: 1 }} />);
+    expect([data().react, data().swap]).toEqual(["fan", undefined]);
+    wait(110);
+    expect(data().state).toBe("hot");
+    expect(document.querySelector(".cn-worried")).not.toBeNull();
+    wait(1800);
+    wait(220);
+    expect(document.querySelector(".cn-worried")).toBeNull();
+    expect(data().state).toBe("hot");
+  });
+
+  it("walks no further than there is room, and not at all where there is none", () => {
+    // Always the last of the choices, which for an idle buddy is the walk.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
+    const { unmount } = render(<Mascot kind="mochi" antics walkRoom={() => 20} />);
+    wait(GAP_MAX_MS);
+    expect(data().antic).toBe("walk");
+    expect(document.querySelector<HTMLElement>("[data-mascot]")!.style.getPropertyValue("--cn-walk")).toBe("20px");
+    unmount();
+    render(<Mascot kind="mochi" antics walkRoom={() => 5} />);
+    wait(GAP_MAX_MS);
+    expect(data().antic).toBe("look-around");
+    random.mockRestore();
   });
 
   it("changes its pose at the bottom of a squash", () => {

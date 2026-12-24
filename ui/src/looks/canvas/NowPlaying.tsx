@@ -6,8 +6,8 @@ import type { Media } from "../../data/types";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
-const JUMP = "-mx-[9px] grid h-[60px] w-[54px] place-items-center rounded-full text-[18px] font-bold active:bg-frost";
-const STEP = "-mx-[9px] -my-4 box-content rounded-full px-[9px] py-4 active:bg-frost";
+const JUMP = "-mx-[9px] grid h-[60px] w-[54px] place-items-center text-[18px] font-bold";
+const STEP = "-mx-[9px] -my-4 box-content px-[9px] py-4";
 
 /**
  * The big title, on one line or two. Its box reaches past the letters on both sides, and is
@@ -38,11 +38,11 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
         </div>
         <div className="flex items-center gap-[26px] text-[30px]">
           {!live && (
-            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={JUMP}>
+            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
               −10
             </button>
           )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className={STEP}>
+          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={STEP}>
             <Icon name="prev" />
           </button>
           <button
@@ -53,11 +53,11 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
           >
             <Icon name={media.playing ? "pause" : "play"} />
           </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className={STEP}>
+          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={STEP}>
             <Icon name="next" />
           </button>
           {!live && (
-            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} className={JUMP}>
+            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
               +10
             </button>
           )}
@@ -67,7 +67,8 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
       {live ? <div className="mt-[22px] h-1" /> : <ProgressBar value={playedShare(media)} label="Track position" selected={focus?.scrubbing} knob className="mt-[22px]" />}
       <div className="relative flex h-10 items-center justify-between text-[16px] font-semibold text-sub tabular-nums">
         <span>{live ? "Live" : longClock(media.positionSec)}</span>
-        <span className="inline-flex items-center gap-2 text-[20px]">
+        {/* Under the scrub zone, which leaves it alone: a tap on the volume never moves the track. */}
+        <span data-not-scrub className="inline-flex h-full items-center gap-2 px-4 text-[20px]">
           <Icon name="vol" />
           <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
         </span>

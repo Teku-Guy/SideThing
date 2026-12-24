@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupCount, groupOf, groupTurn, startPage, stepPage, type PageEvent, type PageState, type Row } from "./model";
+import { groupCount, groupOf, groupTurn, scrollFor, startPage, stepPage, type PageEvent, type PageState, type Row } from "./model";
 
 const ROWS: Row[] = [
   { id: "look", label: "Look", options: ["Green Room", "Mono", "Aurora"], opens: "page" },
@@ -124,5 +124,44 @@ describe("the Settings page", () => {
   it("starts safely from values that are missing or out of range", () => {
     expect(startPage(ROWS, { look: 99, mode: -3 }).values).toEqual({ look: 2, mode: 0, brightness: 0 });
     expect(run(start(), turn(Number.NaN)).state).toEqual(start());
+  });
+
+  it("asks before a row that resets, and does it only on the next press", () => {
+    const rows: Row[] = [...ROWS, { id: "reset", label: "Reset", options: [], opens: "confirm", restores: { look: 0, mode: 0 } }];
+    const step = (state: PageState, ...events: PageEvent[]) => events.reduce((now, event) => stepPage(rows, now, event).state, state);
+    const list = { ...startPage(rows, { look: 2, mode: 1, brightness: 1 }), row: 3 };
+    const asked = step(list, press);
+    expect(asked).toMatchObject({ mode: "editing", row: 3 });
+    expect(asked.values).toBe(list.values);
+    // Back, a second tap on the row, a turn and another row all mean no.
+    for (const no of [back, { type: "tapRow", row: 3 } as const]) {
+      expect(step(asked, no)).toMatchObject({ mode: "list", row: 3 });
+      expect(step(asked, no).values).toBe(list.values);
+    }
+    expect(step(asked, turn(-1))).toMatchObject({ mode: "list", row: 2 });
+    expect(step(asked, turn(1))).toMatchObject({ mode: "list", row: 3 });
+    expect(step(asked, { type: "tapRow", row: 1 }).values).toBe(list.values);
+    const done = step(asked, press);
+    expect(done).toMatchObject({ mode: "list", row: 3, values: { look: 0, mode: 0, brightness: 1 } });
+    // With nothing left to reset the values are the same object, so nobody saves them again.
+    expect(step(done, press, press).values).toBe(done.values);
+  });
+
+  it("scrolls only when it must, and keeps one row of context round the selected one", () => {
+    const [view, pitch, pad, count] = [414, 64, 12, 8];
+    const seen = (row: number, from: number) => scrollFor(row, count, from, view, pitch, pad);
+    expect([0, 1, 2, 3, 4].map((row) => seen(row, 0))).toEqual([0, 0, 0, 0, 0]);
+    expect(seen(5, 0)).toBe(7 * pitch - view);
+    expect([seen(6, 34), seen(7, 34)]).toEqual([110, 110]);
+    // Coming back up it stays put until the row above would be cut off.
+    expect([seen(3, 110), seen(2, 110), seen(0, 64)]).toEqual([110, 64, 0]);
+    // A page with many more rows works the same way, in both directions.
+    for (let row = 0, at = 0; row < 40; row++) {
+      at = scrollFor(row, 40, at, view, pitch, pad);
+      expect(at).toBeLessThanOrEqual(Math.max(0, row - 1) * pitch);
+      expect(at + view).toBeGreaterThanOrEqual(Math.min(40, row + 2) * pitch);
+    }
+    // Everything fits: it never scrolls.
+    expect(scrollFor(2, 3, 0, view, pitch, pad)).toBe(0);
   });
 });

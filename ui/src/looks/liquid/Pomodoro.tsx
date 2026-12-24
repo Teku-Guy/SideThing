@@ -17,7 +17,6 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
-import { dialCorner } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
 /**
@@ -50,7 +49,8 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const current = currentIndex(pomodoro);
   const { blocks, first, before, after } = blockWindow(pomodoro, MAX_ROWS);
   const hidden = before + after;
-  // The buddy walks over the rows as the block goes by, or round the lens if there are too many.
+  // The buddy walks over the rows as the block goes by, or stands on top of the lens if the rows
+  // leave it no room. Inside the rim it would stand beside the time.
   const spent = spentShare(pomodoro);
   const onRows = timer && hidden === 0 && blocks.length <= WALK_ROWS;
   const time = bigTime(pomodoro.leftSec);
@@ -63,9 +63,9 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         {/* The time, in a round lens of glass that bends the wallpaper hardest. */}
         <div
           data-buddy-spot={!onRows || undefined}
-          data-buddy-at={dialCorner(spent)}
+          data-buddy-at="above"
           data-focus={focus?.setting || undefined}
-          className="lg lg-lens size-[296px] rounded-full text-center outline-offset-4 outline-acc data-focus:outline-3"
+          className="lg lg-lens lg-blur size-[296px] rounded-full text-center outline-offset-4 outline-acc data-focus:outline-3"
         >
           {/* `lg` places its own children, so what is laid out by hand sits one level further in. */}
           <div className="size-full">
@@ -134,7 +134,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                   {fill > 0 && (
                     <i aria-hidden="true" className="lg-fill">
                       <i
-                        className={`block h-full w-full origin-left ${isCurrent ? "bg-(--st-block-fill)" : "bg-fg/16"}`}
+                        className={`block h-full w-full origin-left ${isCurrent ? "bg-(--st-block-fill)" : "bg-fg/10"}`}
                         style={{ transform: `scaleX(${fill})` }}
                       />
                     </i>
@@ -161,6 +161,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               <button
                 type="button"
                 aria-label="Skip to the next block"
+                data-press="tint"
                 disabled={!timer}
                 onClick={() => actions.skipBlock()}
                 data-focus={focus?.index === 1 || undefined}
@@ -171,6 +172,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               <button
                 type="button"
                 aria-label="Reset the block"
+                data-press="tint"
                 disabled={!timer || ready}
                 onClick={() => actions.resetBlock()}
                 data-focus={focus?.index === 2 || undefined}
@@ -180,7 +182,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               </button>
             </div>
             {hidden > 0 && (
-              <div className="lg rounded-full px-4 py-2 text-[15px] font-semibold whitespace-nowrap">
+              <div className="lg lg-small rounded-full px-4 py-2 text-[15px] font-semibold whitespace-nowrap">
                 <span>{`+${hidden} more`}</span>
               </div>
             )}

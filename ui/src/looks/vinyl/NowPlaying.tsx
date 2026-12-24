@@ -23,7 +23,7 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
   });
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
-      <div className="grid grid-cols-[340px_1fr] items-center gap-[26px]">
+      <div data-parts className="grid grid-cols-[340px_1fr] items-center gap-[26px]">
         <div className="relative h-[232px]">
           <div
             aria-hidden="true"
@@ -63,10 +63,10 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
       </div>
       <div className="mt-[30px] flex items-center justify-between">
         <div className="flex items-center gap-7 text-[28px]">
-          <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={`${JUMP} ${live ? "invisible" : ""}`}>
+          <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={`${JUMP} ${live ? "invisible" : ""}`}>
             −10
           </button>
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className={ARROW}>
+          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={ARROW}>
             <Icon name="prev" />
           </button>
           <button
@@ -77,10 +77,10 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
           >
             <Icon name={media.playing ? "pause" : "play"} />
           </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className={ARROW}>
+          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={ARROW}>
             <Icon name="next" />
           </button>
-          <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} className={`${JUMP} ${live ? "invisible" : ""}`}>
+          <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={`${JUMP} ${live ? "invisible" : ""}`}>
             +10
           </button>
         </div>

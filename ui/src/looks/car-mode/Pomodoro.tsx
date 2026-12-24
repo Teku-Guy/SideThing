@@ -27,10 +27,28 @@ const MAX_BLOCKS = 5;
 const ROW = 728;
 const GAP = 6;
 const MORE = 44;
+/** No bar is narrower than this, so that "Break 10" under it is never cut. */
+const MIN_BAR = 72;
+
+/**
+ * How wide each bar is, in px: its share of `room` by its minutes, but at least `MIN_BAR`. What the
+ * short ones are given comes off the others, so the row stays as true to the minutes as it can.
+ */
+function barWidths(minutes: number[], room: number): number[] {
+  const narrow = new Set<number>();
+  for (;;) {
+    const left = room - narrow.size * MIN_BAR;
+    const total = minutes.reduce((sum, each, i) => (narrow.has(i) ? sum : sum + each), 0);
+    const widths = minutes.map((each, i) => (narrow.has(i) ? MIN_BAR : total > 0 ? (left * each) / total : left / minutes.length));
+    const next = widths.findIndex((width, i) => width < MIN_BAR && !narrow.has(i));
+    if (next < 0) return widths;
+    narrow.add(next);
+  }
+}
 
 /** The dial's highlight is in the text colour, so it shows on the green button as well. */
 const PILL =
-  "inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border-[1.5px] px-7 text-[20px] font-bold outline-offset-3 outline-fg active:bg-fg active:text-bk disabled:opacity-40 data-focus:outline-4";
+  "inline-flex h-[62px] flex-none items-center justify-center gap-2.5 rounded-[31px] border-[1.5px] px-7 text-[18px] font-bold outline-offset-3 outline-fg active:bg-fg active:text-bk disabled:opacity-40 data-focus:outline-4";
 const QUIET = `${PILL} border-control`;
 const STEP =
   "grid size-[76px] flex-none place-items-center rounded-full border-2 border-control pb-1.5 text-[46px] leading-none font-bold active:bg-fg active:text-bk disabled:opacity-30";
@@ -54,18 +72,15 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const length = block ? blockMinutes(block) : 0;
   const next = blocks[current - first + 1];
 
-  // Each segment takes a share of the row by its minutes, but never so little that its name is cut.
-  const longest = Math.max(1, ...blocks.map(blockMinutes));
-  const lengths = blocks.map((each) => Math.max(longest * 0.4, blockMinutes(each)));
   const start = before > 0 ? MORE : 0;
   const width = ROW - start - (after > 0 ? MORE : 0);
+  const lengths = barWidths(blocks.map(blockMinutes), width - GAP * (blocks.length - 1));
   // The big time stands right on the bars, so the buddy walks over the line above the time, level
   // with the end of the fill. That line and the row of bars are both 728 px wide.
   const walked = (start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP })) / ROW;
 
   return (
-    <div className="flex h-full flex-col px-9 pt-3.5">
-      <div className="flex-1" />
+    <div className="flex h-full flex-col px-9 pt-[62px]">
       <div
         data-buddy-spot
         data-buddy-at="above"
@@ -79,10 +94,10 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           <span className="ml-4 min-w-0 truncate font-medium text-sub">{next ? `Next: ${blockName(next)}, ${blockLength(next)}` : ""}</span>
         )}
       </div>
-      <div className="mt-1.5 flex h-[150px] items-center justify-between">
+      <div className="mt-0 flex h-[150px] items-center justify-between">
         {timer ? (
           <div
-            className={`-ml-3 flex h-[150px] items-center rounded-[20px] px-3 text-[172px] leading-none font-extrabold tracking-normal whitespace-nowrap tabular-nums outline-acc ${
+            className={`-ml-[18px] flex h-[140px] items-center rounded-[20px] px-3 text-[172px] leading-none font-extrabold tracking-normal whitespace-nowrap tabular-nums outline-acc ${
               setting ? "outline-3" : ""
             } ${pomodoro.running || ready ? "" : "text-sub"}`}
           >
@@ -122,8 +137,8 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           </div>
         )}
       </div>
-      <div className="mt-3.5 flex h-[42px] min-w-0 text-[16px] leading-[24px] font-semibold text-sub">
-        {before > 0 && <span className="mt-[18px] w-11 shrink-0">{`+${before}`}</span>}
+      <div className="mt-[22px] flex h-[34px] min-w-0 text-[16px] leading-[24px] font-semibold text-sub">
+        {before > 0 && <span className="mt-[10px] w-11 shrink-0">{`+${before}`}</span>}
         <div className="flex min-w-0 flex-1 gap-1.5">
           {blocks.map((each, row) => {
             const index = first + row;
@@ -142,27 +157,27 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={share}
-                  className="h-[10px] overflow-hidden rounded-full bg-track"
+                  className="h-1.5 overflow-hidden rounded-full bg-track"
                 >
                   <div className="h-full rounded-full bg-acc" style={{ width: `${share}%` }} />
                 </div>
-                <span className={`mt-2 block truncate ${isCurrent ? "font-extrabold text-fg" : ""}`}>
+                <span className={`mt-1 block truncate ${isCurrent ? "font-extrabold text-fg" : ""}`}>
                   {`${blockName(each)} ${blockMinutes(each)}`}
                 </span>
               </div>
             );
           })}
         </div>
-        {after > 0 && <span className="mt-[18px] w-11 shrink-0 text-right">{`+${after}`}</span>}
+        {after > 0 && <span className="mt-[10px] w-11 shrink-0 text-right">{`+${after}`}</span>}
       </div>
-      <div className="mt-5 flex items-center gap-3">
+      <div className="mt-5 flex items-center gap-2.5">
         <button
           type="button"
           disabled={!timer}
           onClick={() => actions.togglePomodoro()}
           data-focus={focus?.index === 0 || undefined}
           // As wide as "Resume" needs, so the others stay put when the word changes.
-          className={`${PILL} min-w-[176px] border-acc bg-acc text-ink`}
+          className={`${PILL} min-w-[152px] border-acc bg-acc text-ink`}
         >
           <Icon name={pomodoro.running ? "pause" : "play"} /> {primaryLabel(pomodoro)}
         </button>
@@ -175,20 +190,20 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         >
           <Icon name="skip" /> Skip
         </button>
-        {/* Nothing to reset before a block has begun, but its place is kept. */}
+        {/* Nothing to reset before a block has begun: it dims in its place. */}
         <button
           type="button"
+          disabled={!timer || ready}
           onClick={() => actions.resetBlock()}
           data-focus={focus?.index === 2 || undefined}
-          className={`${QUIET} ${ready || !timer ? "invisible" : ""}`}
+          className={QUIET}
         >
           <Icon name="reset" /> Reset
         </button>
-        <span className="h-[30px] min-w-0 flex-1 truncate text-right text-[22px] leading-[30px] font-bold tabular-nums">
+        <span className="h-[30px] min-w-0 flex-1 truncate text-right text-[18px] leading-[30px] font-medium text-sub tabular-nums">
           {timer ? statusLine(pomodoro) : ""}
         </span>
       </div>
-      <div className="flex-1" />
     </div>
   );
 }

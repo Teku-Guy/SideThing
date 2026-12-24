@@ -35,7 +35,7 @@
 
 /*
  * The lite level is for the device, where a blur costs memory: the lights are plain soft gradients,
- * drawn larger because a blur would have spread them, and the glass panels do not blur the sky.
+ * drawn larger because a blur would have spread them, and nothing blurs what is behind it.
  */
 [data-stage][data-look="aurora"][data-fx="lite"] [data-drift] {
   --light: var(--st-blob-1);
@@ -52,4 +52,7 @@
 }
 [data-stage][data-look="aurora"][data-fx="lite"] [data-drift="2"] { --light: var(--st-blob-2); }
 [data-stage][data-look="aurora"][data-fx="lite"] [data-drift="3"] { --light: var(--st-blob-3); }
-[data-stage][data-look="aurora"][data-fx="lite"] main [class*="backdrop-blur"] { backdrop-filter: none; }
+[data-stage][data-look="aurora"][data-fx="lite"] [class*="backdrop-blur"] { backdrop-filter: none; }
+/* With no blur, a thin card would let the words behind it show through, so cards are denser. */
+[data-stage][data-look="aurora"][data-mode="dark"][data-fx="lite"] { --st-surf: rgb(44 35 88 / 0.96); }
+[data-stage][data-look="aurora"][data-mode="light"][data-fx="lite"] { --st-surf: rgb(255 255 255 / 0.96); }

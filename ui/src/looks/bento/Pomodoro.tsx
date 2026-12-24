@@ -21,7 +21,7 @@ import {
 } from "../../data/pomodoro";
 import type { Pomodoro as PomodoroData } from "../../data/types";
 import type { ScreenProps } from "../registry";
-import { CARD, GpuCard, LABEL, MusicCard, PcOffCard, pcIsOn } from "./MiniCard";
+import { CARD, GpuCard, LABEL, MusicCard, PcOffCard } from "./MiniCard";
 
 /** As many 56 px rows as the blocks card has room for. A longer list gives one up to say what is hidden. */
 const ROWS = 5;
@@ -73,8 +73,7 @@ function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
  * blocks, the timer's controls, and a little of what the PC is doing. Before a block has begun the
  * dial, and the minus and plus beside the time, set its length.
  */
-export function Pomodoro(props: ScreenProps) {
-  const { pomodoro, media, stats, actions, focus } = props;
+export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn = true, open }: ScreenProps) {
   const timer = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
@@ -188,10 +187,10 @@ export function Pomodoro(props: ScreenProps) {
             <Icon name="reset" />
           </button>
         </div>
-        {pcIsOn(props) ? (
+        {pcOn ? (
           <>
-            <MusicCard media={media} actions={actions} />
-            <GpuCard stats={stats} />
+            <MusicCard media={media} actions={actions} open={open} />
+            <GpuCard stats={stats} open={open} />
           </>
         ) : (
           <PcOffCard pc={stats.pc} className="col-span-2" />

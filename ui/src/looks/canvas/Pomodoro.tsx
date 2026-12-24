@@ -74,7 +74,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               {setting && <span className="text-sub"> · Turn to set · press to start</span>}
             </div>
             <div className="relative -ml-[5px] w-fit text-[144px] leading-[1.02] font-extrabold tracking-normal whitespace-nowrap text-shadow-num tabular-nums">
-              {setting && <span aria-hidden="true" className="absolute -inset-x-1.5 top-[7px] bottom-[7px] rounded-look border-3 border-acc bg-frost" />}
+              {setting && <span aria-hidden="true" className="absolute -right-3 -left-1.5 top-[7px] bottom-[7px] rounded-look border-3 border-acc bg-frost" />}
               <span role="timer" aria-label={time.spoken} className={`relative ${paused ? "text-fg/55" : ""}`}>
                 {time.text}
                 {time.unit && <span className="ml-2 text-[56px] tracking-normal">{time.unit}</span>}

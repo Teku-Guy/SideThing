@@ -1,0 +1,23 @@
+/*
+ * Canvas's own movement: the glow round the sun or the moon (Backdrop.tsx) swells and drifts, very
+ * slowly, forwards then backwards for ever. Only transform and opacity move. Nothing here runs on
+ * a page held still for a screenshot (data-frozen), at the lite effects level, or for someone who
+ * has asked their system for less motion: there the glow is not drawn at all.
+ */
+@keyframes canvas-drift {
+  from { opacity: 0.12; transform: translate(-16px, 8px); }
+  50% { opacity: 0.45; transform: translate(10px, -8px); }
+  to { opacity: 0.2; transform: translate(30px, 10px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-stage][data-look="canvas"][data-fx="rich"]:not([data-frozen]):not([data-screen="stats"]) [data-canvas-glow] {
+    display: block;
+    background: radial-gradient(circle 132px at var(--st-glow-at), var(--st-glow), transparent);
+    animation: canvas-drift 18s ease-in-out infinite alternate;
+  }
+}
+
+/* The lite level is for the device, where a blur costs memory. The picture behind the frosted
+   panels is smooth already, so they look the same without one. */
+[data-stage][data-look="canvas"][data-fx="lite"] main [class*="backdrop-blur"] { backdrop-filter: none; }

@@ -1,58 +1,64 @@
 # Shared facts: what to call from a look
 
-Every fact a screen shows comes from here, so the eight looks say the same thing. A look only lays it out. All of these are pure functions with tests, and all of them take odd input (missing, `NaN`, negative, endless, an empty list), so a look needs no guards of its own. `types.ts` has the shapes and `sample.ts` the made-up data.
+Every fact a screen shows comes from here, so the eight looks say the same thing. A look only lays it out. All of the helpers are pure functions with tests, and all of them take odd input (missing, `NaN`, negative, endless, an empty list), so a look needs no guards of its own. `types.ts` has the shapes and `sample.ts` the made-up data. The looks use these helpers already.
 
-Rules when adopting them:
+Data reaches the screens through `normalise()` in `../state/normalise.ts`, which makes it complete and valid first. The helpers still take odd input, for a test or a preview that hands a screen its data directly.
 
-- Delete the local copy named under "replaces". Do not wrap a helper in a second one.
-- A figure that is not known is "–" (`UNKNOWN` in `words.ts`), never "0".
+Rules:
+
+- Do not write a local copy of a helper in a look, and do not wrap one in a second one.
+- A figure that is not known is "–" (`UNKNOWN` in `words.ts`), never "0". Loads and amounts that `normalise()` could not read arrive as 0, though: only a temperature and a token rate can still be missing by then.
 - `more`, `before` and `after` count what is hidden. Say it on the screen, such as "+2 more", when it is not 0.
-- Adding the temperature, or a status line that is always there, changes the picture, so the compare score of that screen will move.
+- Adding a line that is always there changes the picture, so the compare score of that screen will move.
 
 ## `stats.ts`
 
-| Helper | Gives, for example | Replaces in the looks |
+| Helper | Gives, for example | Use it for |
 | --- | --- | --- |
-| `HOT_LOAD`, `HOT_C` | `85`, `80` | `const HOT = 85` in seven `Stats.tsx` |
-| `isHot(gpu)` | `true` at 85% or 80° | `reading(gpu.load) >= HOT`; Liquid's `arc * 100 >= HOT`; `fill="warn"` always on in Bento's small GPU cards; Aurora has no hot state |
-| `percent(load)` | `"23%"`, `"–"` | the local `percent()`; Liquid's and Bento's `` `${Math.round(load)}%` ``; Bento Deck's `loadPercent()` |
-| `whole(load)` | `"23"`, `"–"` | Mono's `whole()`. Leave the small "%" out when it gives `UNKNOWN` |
-| `loadShare(load)` | `0.23`, 0 when not known | `reading(x) / 100`, Aurora's `arcShare()`, Liquid's `share()`, Car Mode's `share(x, 100)`: every bar, ring and arc |
-| `reading(load)` | `23` or `undefined` | rarely needed. **Not** the local `reading()`, which gave 0 for unknown: use `loadShare` for drawing and `percent` for writing |
-| `amount(value, max?)` | `"21.2"`, `"–"` | the local `amount()` |
-| `ramPercent(stats)` | `66.25` or `undefined` | `ramShare` and the `ramUsedGb / ramTotalGb` sums. For a bar: `loadShare(ramPercent(stats))` |
-| `cpuDetail(stats)` | `"16 threads"` | `const threads = …` and its `"thread" : "threads"` |
-| `ramDetail(stats)` | `"of 32 GB"` | `` `of ${amount(stats.ramTotalGb)} GB` `` |
-| `temperature(gpu)` | `"71°"`, `""` | the `tempC` code in Canvas and Car Mode |
-| `gpuDetail(gpu, { withWatts })` | `"71° · 21.4 of 24 GB"`, and with `withWatts: true` `"… · 312 W"` | the GPU's `detail:` line. Watts are off unless asked for: ask where the line has room |
-| `gpusToShow(stats, max = 2)` | `{ shown, more }` | `(Array.isArray(stats.gpus) ? stats.gpus : []).slice(0, 2)`, and `stats.gpus[0]` in Bento's small cards: `gpusToShow(stats, 1).shown[0]` |
-| `enginesToShow(stats, max = 2)` | `{ shown, more }` | the same line for `stats.engines` |
-| `busiest(stats, maxGpus = 2)` | `2`: 0 CPU, 1 memory, 2 and up the GPUs as `gpusToShow` gives them | `const loads = […]` and `loads.indexOf(Math.max(…))`. Give it the same `max` as `gpusToShow` |
-| `shortGpuName(name)` | `"RTX 4090"` | `label: gpu.name`. Keep the whole name in the bar's `label` for a screen reader |
-| `engineLine(engine)` | `"42.6 tok/s"`, `"Ready"`, `"Not running"` | `const rate = …; const value = …`, and "off", "Off", "not running", "No model loaded", "Running" |
+| `HOT_LOAD`, `HOT_C` | `85`, `80` | the limits behind `isHot`. The buddy's own limit is a second `HOT_C`, in `../mascots/mood.ts`: change both |
+| `GPUS_SHOWN`, `ENGINES_SHOWN` | `2`, `2` | the defaults of `gpusToShow` and `enginesToShow` |
+| `isHot(gpu)` | `true` at 85% or 80° | the warning colour |
+| `percent(load)` | `"23%"`, `"–"` | a load in words |
+| `whole(load)` | `"23"`, `"–"` | a load whose "%" is set smaller. Leave the "%" out when it gives `UNKNOWN` |
+| `loadShare(load)` | `0.23`, 0 when not known | every bar, ring and arc |
+| `reading(load)` | `23` or `undefined` | sums only, rarely needed: use `loadShare` for drawing and `percent` for writing |
+| `amount(value, max?)` | `"21.2"`, `"–"` | gigabytes and rates |
+| `ramPercent(stats)` | `66.25` or `undefined` | how full the memory is. For a bar: `loadShare(ramPercent(stats))` |
+| `cpuDetail(stats)` | `"16 threads"` | the line under the CPU's figure |
+| `ramDetail(stats)` | `"of 32 GB"` | the line under the memory's figure |
+| `temperature(gpu)` | `"71°"`, `""` | a temperature on its own |
+| `gpuDetail(gpu, { withWatts })` | `"71° · 21.4 of 24 GB"`, and with `withWatts: true` `"… · 312 W"` | the line under a GPU's figure. Watts are off unless asked for: ask where the line has room |
+| `gpusToShow(stats, max = 2)` | `{ shown, more }` | the GPUs to draw. When they do not all fit, the hot and busy ones come first |
+| `enginesToShow(stats, max = 2)` | `{ shown, more }` | the engines to draw. When they do not all fit, the ones writing come first |
+| `busiest(stats, maxGpus = 2)` | `2`: 0 CPU, 1 memory, 2 and up the GPUs as `gpusToShow` gives them | where the buddy stands. Give it the same `max` as `gpusToShow` |
+| `shortGpuName(name)` | `"RTX 4090"` | a GPU's name. Keep the whole name in the bar's `label` for a screen reader |
+| `engineLine(engine)` | `"42.6 tok/s"`, `"Ready"`, `"Not running"` | what an engine is doing |
 
 `engineLine` already says "Not running", so the model's line under it is just `engine.running ? engine.model ?? "" : ""`.
 
 ## `pomodoro.ts`
 
-| Helper | Gives, for example | Replaces in the looks |
+| Helper | Gives, for example | Use it for |
 | --- | --- | --- |
-| `hasTimer(pomodoro)`, `noTimerWords` | `false`; `{ title: "No timer set", line: "Your blocks will show here" }` | "No session", "No block", "No block running". Without a timer draw these words in place of the time, the list and the bar |
-| `currentIndex(pomodoro)` | `0`, or `-1` with no blocks | `const asked = …; const current = …` in every `Pomodoro.tsx`, and `blocks[pomodoro.current]` in Bento |
-| `spentShare(pomodoro)` | `0.246` | `elapsedShare((running?.minutes ?? 0) * 60, pomodoro.leftSec)`: the bar, the dial, the buddy's walk |
-| `blockName(block)` | `"Work"`, `"Break"` | the local `blockName()` |
-| `blockMinutes(block)` | `50` | Car Mode's `minutes()`, Mono's `shareOfLength()`, Canvas's `blockShare()` |
-| `blockLength(block)` | `"50 min"` | `blockLength()` in Vinyl, Bento and Aurora, Liquid's `blockMinutes()` |
-| `blockCaption(pomodoro)` | `"Work · 1 of 3"` | `kicker`, `header`, `title`, `blockLine`, `sessionLine` |
-| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | `endsLine`, `ends`, and "ends …" inside Mono's and Canvas's caption. Never `""`: always draw it, at a fixed height, so nothing jumps |
-| `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | `pomodoro.running ? "Pause" : "Resume"`, also in `aria-label` (`` `${primaryLabel(pomodoro)} the block` ``) |
-| `blockWindow(pomodoro, rows)` | `{ blocks, first, before, after }` | `blocks.slice(0, MAX…)`, Mono's `start` and `shown`, Car Mode's `shownBlocks()` |
-| `blockFill(pomodoro, index)` | `1`, `0.246`, `0` | Mono's `shareOf()`, Car Mode's `share`, Canvas's `index === current ? spent : 0` |
-| `bigTime(leftSec)` | `{ text: "37:42", unit: "", spoken: "37 minutes 42 seconds left" }` | `timeLeft(pomodoro.leftSec)` where it is drawn big, and the timer's `aria-label` |
-| `sessionOver(pomodoro)` | `true` after the last block | nothing yet |
-| `blockDone(pomodoro)` | `{ caption, headline, length, start, dismiss, over }` | used by `BlockDoneOverlay`, not by the looks |
-| `sessionLength(blocks)` | `"1 h 50 min"` | already shared |
-| `elapsedShare(total, left)`, `timeLeft(sec)` | `0.246`, `"37:42"` | already shared. Prefer `spentShare` and `bigTime` |
+| `hasTimer(pomodoro)`, `noTimerWords` | `false`; `{ title: "No timer set", line: "Your blocks will show here" }` | without a timer, draw these words in place of the time, the list and the bar |
+| `currentIndex(pomodoro)` | `0`, or `-1` with no blocks | the current block's place |
+| `isReady(pomodoro)` | `true` | whether the current block has not begun: standing still, nothing just ended, and all its time left (within a second). Then the dial sets its length and the minus and plus buttons show |
+| `STEP_MIN`, `MIN_BLOCK_MIN`, `MAX_BLOCK_MIN` | `5`, `5`, `180` | minutes: one step of the dial or of a button, and the shortest and longest a block can be set to. Switch minus and plus off at the ends |
+| `clampMinutes(minutes)` | `25`, `180` for 500 | the nearest length a block can be set to, a multiple of 5 in that range. `NaN` is 25. A look does not need it: `actions.adjustBlockMinutes(STEP_MIN)` applies it |
+| `spentShare(pomodoro)` | `0.246` | the bar, the dial, the buddy's walk |
+| `blockName(block)` | `"Work"`, `"Break"` | a block's name |
+| `blockMinutes(block)` | `50` | a block's length as a number, for sharing out a row |
+| `blockLength(block)` | `"50 min"` | a block's length in words |
+| `blockCaption(pomodoro)` | `"Work · 1 of 3"` | the line above the time |
+| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing. Never `""`: always draw it, at a fixed height, so nothing jumps |
+| `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | the main button, also in its `aria-label` (`` `${primaryLabel(pomodoro)} the block` ``) |
+| `blockWindow(pomodoro, rows)` | `{ blocks, first, before, after }` | the blocks to list when there is room for `rows` |
+| `blockFill(pomodoro, index)` | `1`, `0.246`, `0` | how full to draw a block in the list |
+| `bigTime(leftSec)` | `{ text: "37:42", unit: "", spoken: "37 minutes 42 seconds left" }` | the big time, and the timer's `aria-label` |
+| `sessionLength(blocks)` | `"1 h 50 min"` | all the blocks added up |
+| `sessionOver(pomodoro)` | `true` after the last block | used by `blockFill` and `blockDone`, not by the looks |
+| `blockDone(pomodoro)` | `{ caption, headline, length, start, dismiss, over }`, or `null` when no block has just ended | used by `BlockDoneOverlay`, not by the looks |
+| `elapsedShare(total, left)`, `timeLeft(sec)` | `0.246`, `"37:42"` | used by the moments. In a look use `spentShare` and `bigTime` |
 
 In a windowed list, the place of a row among all the blocks is `first + row`:
 
@@ -68,25 +74,28 @@ blocks.map((block, row) => {
 
 ## `deck.ts`
 
-| Helper | Gives, for example | Replaces in the looks |
+| Helper | Gives, for example | Use it for |
 | --- | --- | --- |
-| `DECK_TILES` | `8` | `slice(0, 8)`, and `SQUARES` in Bento's `slice` |
-| `tilesToShow(deck)` | `{ shown, more }` | `const tiles = …; const shown = tiles.slice(0, 8)`. Never reorder `shown`: the dial counts by it |
-| `pageNames(deck)`, `pageCount(deck)` | `["Everyday", "Models"]`, `2` | `Array.isArray(deck.pages) ? deck.pages : []` |
-| `pageIndex(deck)` | `0`, or `-1` for none | `const page = Number.isInteger(deck.page) && …` |
-| `tileState(tile)` | `"idle"`, `"running"`, `"done"`, `"failed"` | `done`, `result`, `ran`: use it for the check, the ring and the colours. Draw the check only for `"done"` |
-| `tileNote(tile)` | `"Hold to run"`, `"Working…"`, `"Done"`, `"Didn't work"`, `""` | Vinyl's `noteOf()`, Mono's `Hold`, Car Mode's `HOLD`, Liquid's `On` and `Hold`, and `tile.result` written out |
+| `DECK_TILES` | `8` | the most tiles a look draws. `../focus.ts` has the same number, and a test holds them together |
+| `tilesToShow(deck)` | `{ shown, more }` | the open page's tiles. Never reorder `shown`: the dial counts by it |
+| `pageNames(deck)`, `pageCount(deck)` | `["Everyday", "Models"]`, `2` | the page buttons. A page with no name is "Page 2" |
+| `pageIndex(deck)` | `0`, or `-1` for none | the page that is open |
+| `tileState(tile)` | `"idle"`, `"running"`, `"done"`, `"failed"` | the check, the ring and the colours. Draw the check only for `"done"` |
+| `tileNote(tile)` | `"Hold to run"`, `"Working…"`, `"Done"`, `"Didn't work"`, `""` | the line under a tile's name. Always keep its place, so the name does not jump |
+
+A tile's `status` is `running` from the press, then `ok` or `failed`, and is taken away again after a while. Its `message` is what the PC said about the run. No helper or look shows it yet.
 
 ## `media.ts`
 
-| Helper | Gives, for example | Replaces in the looks |
+| Helper | Gives, for example | Use it for |
 | --- | --- | --- |
-| `sourceLine(media, "app" \| "device")` | `"Spotify · Desktop"`, `"Desktop · Spotify"` | `` `${media.app} · ${media.device}` ``. The second value says which comes first; only Green Room puts the device first |
-| `longClock(sec)` | `"4:12"`, `"1:23:45"` | `trackClock()` for the two times at the track bar |
-| `hasTrack(media)` | `false` for an empty title | Bento's small music cards, which draw an empty title |
-| `isLive(media)` | `true` with no length | nothing yet. Leave the length and the bar's fill out. Ask `hasTrack` first |
-| `titleSize(title, { oneLine, twoLine, max })` | `{ size: 48, lines: 1 }` | the one fixed size and `truncate` on every `<h1>`. With 2 lines use `line-clamp-2 break-words` |
-| `trackClock(sec)`, `playedShare(media)` | `"4:12"`, `0.43` | already shared |
+| `sourceLine(media, "app" \| "device")` | `"Spotify · Desktop"`, `"Desktop · Spotify"` | where the music plays. The second value says which comes first |
+| `longClock(sec)` | `"4:12"`, `"1:23:45"` | the two times at the track bar |
+| `hasTrack(media)` | `false` for an empty title | whether there is a track to show |
+| `isLive(media)` | `true` with no length | a stream: leave the length, the bar and the seek buttons out. Ask `hasTrack` first |
+| `titleSize(title, { oneLine, twoLine, max })` | `{ size: 48, lines: 1 }` | the title on Now playing. With 2 lines use `line-clamp-2 break-words` |
+| `playedShare(media)` | `0.43` | the track bar |
+| `trackClock(sec)` | `"4:12"` | used by `longClock`, `timeLeft` and `bigTime`. In a look use `longClock` |
 
 `titleSize` takes px or class names, whichever the look uses. Whole class names, so the build can see them:
 

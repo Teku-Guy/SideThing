@@ -1,5 +1,5 @@
 import type { SampleData } from "../data/types";
-import { HOT_C } from "./mood";
+import { isHot, writing } from "./mood";
 
 type Heard = Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">;
 
@@ -20,13 +20,12 @@ export function sayAbout(before: Heard, after: Heard): string | null {
   const kindOf = (index: number) => after.pomodoro.blocks[index]?.kind;
   const { finished } = after.pomodoro;
   if (finished !== undefined && before.pomodoro.finished === undefined && kindOf(finished) !== "break") return "Nice work!";
-  const hot = (data: Heard) => data.stats.gpus.some((gpu) => (gpu.tempC ?? 0) >= HOT_C);
-  if (hot(after) && !hot(before)) return "Running hot";
-  if (hot(before) && !hot(after)) return "Cooled down";
-  const writing = (data: Heard) => data.stats.engines.filter((engine) => engine.running && (engine.tokensPerSec ?? 0) > 0).map((engine) => engine.name);
-  const stopped = writing(before).find((name) => !writing(after).includes(name));
+  if (isHot(after.stats) && !isHot(before.stats)) return "Running hot";
+  if (isHot(before.stats) && !isHot(after.stats)) return "Cooled down";
+  const were = writing(before.stats), are = writing(after.stats);
+  const stopped = were.find((name) => !are.includes(name));
   if (stopped) return `${stopped} is done`;
-  const started = writing(after).find((name) => !writing(before).includes(name));
+  const started = are.find((name) => !were.includes(name));
   if (started) return `${started} is on it`;
   if (after.pomodoro.running && !before.pomodoro.running && kindOf(after.pomodoro.current) !== "break") return "Let's focus";
   const left = after.pomodoro.leftSec;

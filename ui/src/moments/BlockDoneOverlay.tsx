@@ -13,16 +13,19 @@ const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
  * `art` is a large buddy, about 210 px, drawn in the middle of the rings. With it the headline
  * takes two lines, so that neither the buddy nor a ring crosses the words. Without it the rings
  * sit further off the right edge and the headline has one line.
+ * `says` is what the buddy says about it, in a bubble over its head. Without `art` it is not drawn.
  * How it arrives, and the rings' ripple (`data-ripple`), are in `styles/motion.css`.
  */
 export function BlockDoneOverlay({
   pomodoro,
   actions,
   art,
+  says,
 }: {
   pomodoro: Pomodoro;
   actions: Pick<Actions, "togglePomodoro" | "stopTimer">;
   art?: ReactNode;
+  says?: string | null;
 }) {
   const words = blockDone(pomodoro);
   if (!words) return null;
@@ -47,6 +50,13 @@ export function BlockDoneOverlay({
           />
         ))}
         {art && <div className="absolute top-0 left-0 grid size-[210px] -translate-1/2 place-items-center">{art}</div>}
+        {/* No wider than the buddy, so it stays on the screen and off the headline. */}
+        {art && says && (
+          <div data-done-says className="absolute bottom-[108px] left-0 -translate-x-1/2">
+            <i aria-hidden="true" className="absolute -bottom-1.5 left-1/2 size-4 -translate-x-1/2 rotate-45 bg-done-fg" />
+            <div className="relative w-max max-w-[210px] truncate rounded-[18px] bg-done-fg px-4 py-2 text-[20px] leading-[1.2] font-bold text-done-bg">{says}</div>
+          </div>
+        )}
       </div>
       {/* `leading-[normal]` is the slice's inherited line-height; without it the small lines take
           the page's 1.5, the column grows 12 px and its top and bottom drift 6 px each way. */}
@@ -57,11 +67,11 @@ export function BlockDoneOverlay({
         </div>
         <div className="text-[26px] font-semibold">{words.length}</div>
         <div className="mt-7 flex gap-3">
-          <button type="button" onClick={actions.togglePomodoro} className="h-16 rounded-full bg-done-fg px-[30px] text-[19px] font-bold whitespace-nowrap text-done-bg">
+          <button type="button" onClick={actions.togglePomodoro} className="h-16 rounded-full bg-done-fg px-[30px] text-[22px] font-bold whitespace-nowrap text-done-bg">
             {words.start}
           </button>
-          <button type="button" onClick={actions.stopTimer} className="h-16 rounded-full border-2 border-done-fg px-[26px] text-[19px] font-bold whitespace-nowrap">
-            {words.over ? words.dismiss : "Stop"}
+          <button type="button" onClick={actions.stopTimer} className="h-16 rounded-full border-2 border-done-fg px-[26px] text-[22px] font-bold whitespace-nowrap">
+            {words.dismiss}
           </button>
         </div>
         <div className="mt-3.5 text-[15px] font-semibold">or press the dial</div>

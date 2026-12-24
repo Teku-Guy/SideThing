@@ -62,6 +62,12 @@ const PATHS = {
   ),
   alert: <path d="M12 4L2.5 20h19zM12 10v4.5M12 17.2v.3" strokeWidth={2.2} />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth={2.6} />,
+  settings: (
+    <>
+      <path d="M10.3 5.0L10.5 2.5L13.5 2.5L13.7 5.0L15.7 5.8L17.6 4.2L19.8 6.4L18.2 8.3L19.0 10.3L21.5 10.5L21.5 13.5L19.0 13.7L18.2 15.7L19.8 17.6L17.6 19.8L15.7 18.2L13.7 19.0L13.5 21.5L10.5 21.5L10.3 19.0L8.3 18.2L6.4 19.8L4.2 17.6L5.8 15.7L5.0 13.7L2.5 13.5L2.5 10.5L5.0 10.3L5.8 8.3L4.2 6.4L6.4 4.2L8.3 5.8z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

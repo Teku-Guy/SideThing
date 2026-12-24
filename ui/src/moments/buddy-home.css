@@ -22,10 +22,13 @@
   [data-stage]:not([data-frozen]) [data-ring="2"] { animation-delay: 0.9s; }
 
   /*
-   * The buddy watches what goes by. `rotate`, not `transform`, for the reason in
-   * styles/buddy.css. Slower than the lean with the dial, which wins while the dial turns.
+   * The buddy turns to what goes by: it tips and steps that way, narrower as a turned body is, and
+   * its eyes go with it (`gaze` in Mascot.tsx). `rotate`, `translate` and `scale`, not `transform`,
+   * for the reason in styles/buddy.css. Slower than the lean with the dial, which wins while the
+   * dial turns. With nothing to do it sits down: lower and wider, its feet where they were.
    */
-  [data-stage]:not([data-frozen]) [data-home] [data-buddy]:not([data-lean]) [data-mascot] { transition: rotate 0.7s cubic-bezier(0.65, 0, 0.35, 1); }
-  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-watch="left"]:not([data-lean]) [data-mascot] { rotate: -6deg; }
-  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-watch="right"]:not([data-lean]) [data-mascot] { rotate: 6deg; }
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy]:not([data-lean]) [data-mascot] { transition: rotate 0.7s cubic-bezier(0.65, 0, 0.35, 1), translate 0.7s cubic-bezier(0.65, 0, 0.35, 1), scale 0.5s cubic-bezier(0.65, 0, 0.35, 1); }
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-sit] [data-mascot] { scale: 1.06 0.86; }
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-watch="left"]:not([data-lean]) [data-mascot] { rotate: -8deg; translate: -10px 0; scale: 0.94 1; }
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-watch="right"]:not([data-lean]) [data-mascot] { rotate: 8deg; translate: 10px 0; scale: 0.94 1; }
 }

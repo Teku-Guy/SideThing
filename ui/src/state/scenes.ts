@@ -50,7 +50,7 @@ const engineWrites: Change = (data) => ({ ...data, stats: { ...data.stats, engin
 /** Draws GPU 0's sparkline again around its new load, as if the scene had been so for a while. */
 const settled: Change = (data) => ({
   ...data,
-  stats: { ...data.stats, gpus: data.stats.gpus.map((gpu, i) => (i === 0 ? { ...gpu, history: wander(gpu.load, 1.3) } : gpu)) },
+  stats: { ...data.stats, gpus: data.stats.gpus.map((gpu, i) => (i === 0 && gpu.load !== undefined ? { ...gpu, history: wander(gpu.load, 1.3) } : gpu)) },
 });
 
 const nothingOn = inOrder(playing(false), enginesRest, timing(false), coolGpu);

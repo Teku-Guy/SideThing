@@ -2,28 +2,56 @@ import { CoverArt } from "./CoverArt";
 import { Icon } from "./Icon";
 import { PlayingBars } from "./PlayingBars";
 import { ProgressBar } from "./ProgressBar";
+import { VOLUME_STEP } from "../focus";
+import type { Actions } from "../state/actions";
 import { hasTrack, isLive, longClock, playedShare } from "../data/media";
 import type { Media } from "../data/types";
 import { NOTHING_PLAYING, PC_AWAY } from "../data/words";
 
-const BAR = "absolute inset-x-2 bottom-2 flex h-14 items-center gap-3 overflow-hidden rounded-[8px] bg-mini pr-[18px] pl-2 shadow-mini";
+// 12 px in from the edges, clear of the line the running timer draws round the screen.
+const BAR = "absolute inset-x-3 bottom-3 flex h-14 items-center gap-3 overflow-hidden rounded-[8px] bg-mini pr-[18px] pl-2 shadow-mini";
+
+const STEP = "grid size-12 flex-none place-items-center text-[24px] font-semibold disabled:opacity-35";
+
+/** The volume by touch, for the screens where the dial does something else. One tap is one step of the dial. */
+function VolumeControl({ volume, actions }: { volume: number; actions: Pick<Actions, "volumeBy"> }) {
+  const percent = Number.isFinite(volume) ? Math.round(Math.max(0, Math.min(1, volume)) * 100) : 0;
+  return (
+    <div role="group" aria-label="Volume" data-no-swipe className="flex flex-none items-center">
+      <button type="button" aria-label="Volume down" disabled={percent === 0} onClick={() => actions.volumeBy(-VOLUME_STEP)} data-press="tint" className={STEP}>
+        −
+      </button>
+      {/* As wide as "100" needs, so the buttons stay under the finger while the number changes. */}
+      <span role="status" className="flex w-[50px] items-center justify-center gap-1 text-[16px] font-bold tabular-nums">
+        <Icon name="vol" />
+        {percent}
+      </span>
+      <button type="button" aria-label="Volume up" disabled={percent === 100} onClick={() => actions.volumeBy(VOLUME_STEP)} data-press="tint" className={STEP}>
+        +
+      </button>
+    </div>
+  );
+}
 
 /**
  * The thin bar Pomodoro, Stats and Deck end with: what is playing, and the play button.
  * `onToggle` is the screen's play or pause. With no track, or with `pcOn` false, the bar keeps its
  * place and says so in words, with nothing to press. `pc` is the PC's name for those words.
  * `onOpen` makes the cover and the title a button, to go to Now playing.
+ * `actions` adds the volume, with a − and a + to touch. Without it there is none.
  */
 export function MiniPlayer({
   media,
   onToggle,
   onOpen,
+  actions,
   pcOn = true,
   pc,
 }: {
   media: Media;
   onToggle?: () => void;
   onOpen?: () => void;
+  actions?: Pick<Actions, "volumeBy">;
   pcOn?: boolean;
   pc?: string;
 }) {
@@ -58,6 +86,7 @@ export function MiniPlayer({
       )}
       {media.playing && <PlayingBars className="flex-none" />}
       {!live && <span className="mx-[6px] flex-none text-[14px] tabular-nums text-fg/70">{longClock(media.positionSec)}</span>}
+      {actions && <VolumeControl volume={media.volume} actions={actions} />}
       <button
         type="button"
         aria-label={media.playing ? "Pause" : "Play"}

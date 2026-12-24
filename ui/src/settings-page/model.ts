@@ -3,15 +3,21 @@
  * A short row (Mode, Brightness) changes in place: press it, turn the dial, and the change
  * applies at once. A long row (Look) opens its own page of choices: turn to point, press to
  * choose, and nothing changes until the press. In both, a press keeps the choice and back
- * leaves the row as it was before it was opened.
+ * leaves the row as it was before it was opened. A row that asks first (Reset settings) does
+ * nothing on the first press: the second press does it, and back or a turn takes the question away.
  */
 export interface Row {
   id: string;
   label: string;
   /** The choices, in order, as the page writes them. */
   options: readonly string[];
-  /** "inline" changes in place and applies at once. "page" opens its own page of choices. */
-  opens: "inline" | "page";
+  /**
+   * "inline" changes in place and applies at once. "page" opens its own page of choices.
+   * "confirm" asks once, and a second press sets the values in `restores`.
+   */
+  opens: "inline" | "page" | "confirm";
+  /** What a "confirm" row sets, by row id. Rows it does not name keep their value. */
+  restores?: Readonly<Record<string, number>>;
   /** True when turning past the last choice stops there (Brightness), false when it wraps. */
   clamps?: boolean;
   /**
@@ -68,6 +74,24 @@ function moved(index: number, steps: number, row: Row): number {
   return (((index + steps) % count) + count) % count;
 }
 
+/**
+ * How far down the list is scrolled so that a row is fully in view with one more row on either
+ * side of it, where there is one. It moves only when it has to. `pitch` is a row and the gap
+ * under it, `view` the height of the window onto the list, `pad` the room under the last row.
+ */
+export function scrollFor(row: number, count: number, scrolled: number, view: number, pitch: number, pad = 0): number {
+  const top = Math.max(0, row - 1) * pitch;
+  const bottom = row + 2 >= count ? count * pitch + pad : (row + 2) * pitch;
+  if (top < scrolled) return top;
+  return bottom > scrolled + view ? bottom - view : scrolled;
+}
+
+/** The values with a "confirm" row's own put in, or the same object when they are there already. */
+function restored(values: PageState["values"], row: Row): PageState["values"] {
+  const entries = Object.entries(row.restores ?? {});
+  return entries.every(([id, index]) => values[id] === index) ? values : { ...values, ...row.restores };
+}
+
 /** How many choices a row's own page shows at once: two rows of four cards. */
 export const GROUP_SIZE = 8;
 
@@ -103,6 +127,8 @@ export function stepPage(rows: readonly Row[], state: PageState, event: PageEven
       const steps = Number.isFinite(event.steps) ? Math.trunc(event.steps) : 0;
       if (steps === 0) return stay(state);
       if (state.mode === "list") return stay({ ...state, row: within(state.row + steps, rows.length) });
+      // Turning away from a question is a no.
+      if (row.opens === "confirm") return stay({ ...state, mode: "list", row: within(state.row + steps, rows.length) });
       if (row.opens === "inline") return stay({ ...state, values: setValue(moved(value, steps, row)) });
       return stay({ ...state, pointer: moved(state.pointer, steps, row) });
     }
@@ -110,6 +136,7 @@ export function stepPage(rows: readonly Row[], state: PageState, event: PageEven
     case "hold":
       if (state.mode === "list") return stay({ ...state, mode: "editing", pointer: value, was: value });
       if (row.opens === "page") return stay({ ...state, mode: "list", values: setValue(state.pointer) });
+      if (row.opens === "confirm") return stay({ ...state, mode: "list", values: restored(state.values, row) });
       return stay({ ...state, mode: "list" });
     case "back":
       if (state.mode === "list") return { state, close: true };
@@ -121,7 +148,8 @@ export function stepPage(rows: readonly Row[], state: PageState, event: PageEven
       if (!tapped) return stay(state);
       // On a row's own page the list is not on screen, so there is no row to tap.
       if (state.mode === "editing" && row.opens === "page") return stay(state);
-      // A second tap on the row being edited in place closes it: touch needs a way out too.
+      // A second tap on the row being edited in place closes it: touch needs a way out too. On a
+      // row that asks first it is a no, so a double tap never resets anything.
       if (state.mode === "editing" && event.row === state.row) return stay({ ...state, mode: "list" });
       // Moving straight on to another row keeps what the first was changed to.
       const current = state.values[tapped.id] ?? 0;

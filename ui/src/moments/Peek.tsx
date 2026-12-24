@@ -34,7 +34,7 @@ export function Peek({ screen, button, data }: { screen: ScreenId; button: numbe
   return (
     <div role="status" aria-label={`Peek at ${screen}`} className="pointer-events-none absolute inset-0 z-20">
       <div
-        className="absolute top-[54px] w-[340px] rounded-look border border-line bg-surface px-5 pt-[14px] pb-3 shadow-[0_24px_60px_black] shadow-shade/55 backdrop-blur-xl"
+        className="absolute top-[54px] w-[340px] rounded-look border border-line bg-surface px-5 pt-[14px] pb-3 shadow-[0_24px_60px_black] shadow-shade/55 in-[[data-mode=light]]:shadow-black/25 backdrop-blur-xl"
         style={{ left }}
       >
         {screen === "now" && (

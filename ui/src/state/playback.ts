@@ -1,6 +1,7 @@
 import type { SampleData, Stats } from "../data/types";
 import { drift } from "./drift";
 import { dueSteps, isScene, SCENES, STORY } from "./scenes";
+import { stressed } from "./stress";
 import { clamp, finite, reduce, withEnd, type Event } from "./standin";
 
 /** The PC "answers" this long after a tile was run. */
@@ -19,12 +20,14 @@ export interface Playback {
   data: SampleData;
   /** Seconds into the story, counting on past the end of a loop. Null when no story plays. */
   storySec: number | null;
-  /** How many times faster than real time the story runs. 1 without a story. */
+  /** How many times faster than real time the story or the stress scene runs. 1 without them. */
   speed: number;
   /** The stats the moving ones wander around, or null when the stats stand still. */
   level: Stats | null;
   /** Steps the stats have taken. It seeds the next one, so a run is the same every time. */
   drifted: number;
+  /** True in the stress scene, where every reading changes on every tick. */
+  stress: boolean;
   /** The tiles that were run and still show it, by id: how many seconds since the run, or since its answer. */
   runs: Readonly<Record<string, number>>;
   /** The ids of the tiles that fail. */
@@ -59,6 +62,8 @@ function answered(state: Playback, seconds: number): Playback {
  * The starting data with one of the address's switches applied after another:
  * - `?scene=music` starts in a named situation (`SCENES`), and `?scene=story` plays the story,
  *   `&speed=4` four times faster.
+ * - `?scene=stress` changes every reading on every tick, for watching the memory on the device over
+ *   hours. It takes `&speed=` too. Pausing the music or the timer still works, and stops that part.
  * - `?live=1` makes the stats move. In the story they always do.
  * - `?left=5` starts with that many seconds left on the running block, so the end of a block can
  *   be watched without waiting 37 minutes.
@@ -72,6 +77,7 @@ function answered(state: Playback, seconds: number): Playback {
 export function startPlayback(sample: SampleData, query: URLSearchParams, now?: number): Playback {
   const scene = query.get("scene");
   const story = scene === "story";
+  const stress = scene === "stress";
   let data = story ? STORY[0]!.apply(sample) : isScene(scene) ? SCENES[scene](sample) : sample;
 
   const left = Number(query.get("left") ?? "");
@@ -91,9 +97,10 @@ export function startPlayback(sample: SampleData, query: URLSearchParams, now?: 
   return {
     data,
     storySec: story ? 0 : null,
-    speed: story && Number.isFinite(speed) && speed > 0 ? clamp(speed, 0.25, 20) : 1,
-    level: story || query.get("live") === "1" ? data.stats : null,
+    speed: (story || stress) && Number.isFinite(speed) && speed > 0 ? clamp(speed, 0.25, 20) : 1,
+    level: story || stress || query.get("live") === "1" ? data.stats : null,
     drifted: 0,
+    stress,
     // A result that is there from the start goes away like any other.
     runs: Object.fromEntries(data.deck.tiles.filter((tile) => tile.status).map((tile) => [tile.id, 0])),
     fails: fail ? [...FAILS, fail] : FAILS,
@@ -128,5 +135,6 @@ export function play(state: Playback, event: Event): Playback {
     if (due.length > 0) data = withEnd(data, event.now);
     storySec = until;
   }
+  if (state.stress) data = stressed(state.data, data, drifted, Object.keys(after.runs), event.now);
   return { ...after, data, storySec, level, drifted };
 }

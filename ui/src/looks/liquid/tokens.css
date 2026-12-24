@@ -1,7 +1,15 @@
 /* Liquid: a bright, colourful wallpaper seen through clear glass that bends it. */
 [data-look="liquid"] {
+  /* What the Look card in Settings paints behind its tiny screen. */
+  --st-preview-bg: linear-gradient(var(--st-veil), var(--st-veil)), var(--st-wallpaper);
   --st-fg: 255 255 255;
   --st-bk: 29 88 216;
+  /* The walls of the Buddy home, deep enough for its pale words, and the lights on them. */
+  --st-room: 24 48 146;
+  --st-home-lights: radial-gradient(45% 60% at 0% 0%, rgb(255 157 110 / 0.5), transparent),
+    radial-gradient(40% 55% at 62% 0%, rgb(255 95 168 / 0.4), transparent),
+    radial-gradient(50% 60% at 100% 100%, rgb(55 211 255 / 0.22), transparent),
+    radial-gradient(50% 60% at 0% 100%, rgb(122 92 255 / 0.45), transparent);
   --st-shade: 12 20 70;
   --st-acc: #fff;
   --st-ink: #14224a;
@@ -13,7 +21,7 @@
   --st-faint: rgb(255 255 255 / 0.75);
   /* Now playing: the app-and-device label above the title, and the track clock. */
   --st-meta: rgb(255 255 255 / 0.96);
-  --st-clock: rgb(255 255 255 / 0.96);
+  --st-clock: #fff;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-ok: #6dffb0;
@@ -33,6 +41,9 @@
   --st-lift: 0 4px 14px rgb(12 20 70 / 0.25);
   /* Pomodoro: how far the current block has gone, inside its white row (navy in light). */
   --st-block-fill: #b7c7ff;
+  /* The line round the screen while a block runs: mint, so it does not read as a second white
+     rim beside the tab bar's. */
+  --st-frame: #7dffbd;
   /* Block done: a deep navy, because the accent is a pure white and would glare. */
   --st-done-bg: #17266f;
   --st-done-fg: #fff;
@@ -43,7 +54,7 @@
   /* The soft shadow under words set straight on the wallpaper, and under a tab's name. */
   --st-text-shadow: 0 1px 3px rgb(10 20 80 / 0.35), 0 2px 14px rgb(10 20 80 / 0.3);
   --st-tab-shadow: 0 1px 6px rgb(20 10 60 / 0.25);
-  --st-tab-text: rgb(255 255 255 / 0.92);
+  --st-tab-text: #fff;
   /* The white veil over the wallpaper: none in dark. */
   --st-veil: transparent;
   /* The cover of what is playing, as CoverArt draws it. */
@@ -66,7 +77,7 @@
     radial-gradient(60% 70% at 10% 10%, #ff9d6e 0, transparent 60%),
     radial-gradient(60% 70% at 95% 5%, #ff5fa8 0, transparent 60%),
     radial-gradient(70% 80% at 80% 105%, #37d3ff 0, transparent 62%),
-    radial-gradient(60% 70% at 0% 105%, #7a5cff 0, transparent 60%), linear-gradient(160deg, #3f55dc, #1c7fe6);
+    radial-gradient(60% 70% at 0% 105%, #7a5cff 0, transparent 60%), linear-gradient(160deg, #3f55dc, #1a68d0);
 }
 
 [data-look="liquid"][data-mode="light"] {
@@ -74,11 +85,16 @@
   /* A very pale blue, for what has no wallpaper behind it (Settings). Not pure white, or the
      cards on it would vanish. */
   --st-bk: 240 244 255;
-  --st-room: 255 255 255;
+  --st-room: 240 244 255;
+  --st-home-lights: radial-gradient(45% 60% at 0% 0%, rgb(255 157 110 / 0.3), transparent),
+    radial-gradient(40% 55% at 62% 0%, rgb(255 95 168 / 0.2), transparent),
+    radial-gradient(50% 60% at 100% 100%, rgb(55 211 255 / 0.3), transparent),
+    radial-gradient(50% 60% at 0% 100%, rgb(122 92 255 / 0.25), transparent);
   --st-shade: 255 255 255;
   --st-acc: #14224a;
   --st-ink: #fff;
   --st-block-fill: #3c55a6;
+  --st-frame: #0f8a4a;
   --st-surf: rgb(255 255 255 / 0.7);
   --st-line: rgb(255 255 255 / 0.95);
   --st-chip: rgb(20 34 74 / 0.16);

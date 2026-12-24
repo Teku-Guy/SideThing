@@ -123,16 +123,19 @@ export function Stats({ stats }: ScreenProps) {
           <Gauge key={`${gauge.label}-${index}`} arc={loadShare(load)} buddy={index === top} {...gauge} />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="relative grid grid-cols-2 gap-3">
         {engines.shown.map((engine, index) => (
           <EngineBar key={`${engine.name}-${index}`} engine={engine} />
         ))}
+        {/* It hangs in the space under the bars and takes no height, so the gauges stay where they are. */}
+        {more && (
+          <div className="absolute inset-x-0 top-full mt-3 flex justify-center">
+            <div className="lg lg-small rounded-full px-4 py-1.5 text-[14px] font-semibold whitespace-nowrap">
+              <span>{more}</span>
+            </div>
+          </div>
+        )}
       </div>
-      {more && (
-        <div className="lg self-center rounded-full px-4 py-1.5 text-[14px] font-semibold">
-          <span>{more}</span>
-        </div>
-      )}
     </div>
   );
 }

@@ -13,9 +13,9 @@ import {
   shortGpuName,
   temperature,
 } from "../../data/stats";
-import type { Engine, Media, Stats } from "../../data/types";
+import type { Engine } from "../../data/types";
 import { UNKNOWN } from "../../data/words";
-import type { Actions } from "../../state/actions";
+import type { ScreenProps } from "../registry";
 
 /** One card in the row under the heading: a figure, a line about it, and its recent history. */
 interface Card {
@@ -70,7 +70,7 @@ function EngineCard({ engine }: { engine: Engine }) {
 }
 
 /** The Stats screen: the PC, what it is made of, and the engines on it, above the mini player. */
-export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Media; actions: Actions }) {
+export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const hidden = [
@@ -96,8 +96,8 @@ export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Me
       {/* line-height: normal, as the prototype has it, so each line sits where the picture does. */}
       <div className="leading-[normal]">
         <div className="mt-1 mb-2.5 flex items-center justify-between gap-3 overflow-hidden">
-          {/* A long PC name truncates instead of widening the row. */}
-          <div className="min-w-0 flex-1 truncate text-[22px] font-extrabold tracking-[-0.5px]">{stats.pc}</div>
+          {/* A long PC name is cut before the place where the buddy stands. */}
+          <div className="max-w-[340px] min-w-0 truncate text-[22px] font-extrabold tracking-[-0.5px]">{stats.pc}</div>
           {hidden.length > 0 && <span className="shrink-0 text-[15px] font-bold text-sub">{hidden.join(" · ")}</span>}
         </div>
         {/* The buddy stands on top of the cards, in the gap between two tabs, so it covers no reading. */}
@@ -112,7 +112,14 @@ export function StatsScreen({ stats, media, actions }: { stats: Stats; media: Me
           ))}
         </div>
       </div>
-      <MiniPlayer media={media} onToggle={() => actions.togglePlay()} />
+      <MiniPlayer
+        media={media}
+        onToggle={() => actions.togglePlay()}
+        actions={actions}
+        onOpen={open ? () => open("now") : undefined}
+        pcOn={pcOn}
+        pc={stats.pc}
+      />
     </div>
   );
 }

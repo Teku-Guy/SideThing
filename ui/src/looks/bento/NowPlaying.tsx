@@ -6,8 +6,8 @@ import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../dat
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, TimerCard } from "./MiniCard";
 
-/** A quiet control of the transport: 48 px, with a round patch under the finger. */
-const CONTROL = "grid size-[50px] flex-none place-items-center rounded-full active:bg-fg/20";
+/** A quiet control of the transport. It has no fill, so it asks for the shared press tint (`data-press`). */
+const CONTROL = "grid size-[50px] flex-none place-items-center";
 /** The −10 and +10 jumps. */
 const JUMP = `${CONTROL} text-[16px] font-bold text-sub`;
 
@@ -15,7 +15,7 @@ const JUMP = `${CONTROL} text-[16px] font-bold text-sub`;
  * Bento's Now playing: a wide card with the cover beside what is playing, then a row of three
  * cards: the transport, the timer, and the GPU.
  */
-export function NowPlaying({ media, actions, pomodoro, stats, focus }: ScreenProps) {
+export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: ScreenProps) {
   const live = isLive(media);
   const title = titleSize(media.title, {
     oneLine: "text-[46px] leading-[1.15] truncate",
@@ -27,8 +27,9 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus }: ScreenPro
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 px-6 pt-2.5 pb-3.5">
       <div className="grid min-h-0 grid-cols-[302px_minmax(0,1fr)] gap-2.5">
         <CoverArt className="min-h-0 rounded-look shadow-card" />
-        {/* The buddy sits on the floor of the track's card, in the room under the track's length. */}
-        <div data-buddy-spot data-buddy-at="bottom-right" className={`${CARD} flex flex-col justify-center px-[22px] py-[18px]`}>
+        {/* The buddy sits on the floor of the track's card, in the room under the track's length. The words
+            stand a little above the middle, so that its steam or its thoughts stay clear of the time. */}
+        <div data-buddy-spot data-buddy-at="bottom-right" className={`${CARD} flex flex-col justify-center px-[22px] pt-2.5 ${title.lines === 2 ? "pb-[42px]" : "pb-[26px]"}`}>
           <div className={`${LABEL} text-ok`}>{sourceLine(media)}</div>
           <h1 className={`mt-1 pb-1 font-extrabold tracking-[-1.2px] ${title.size}`}>{media.title}</h1>
           <div className="truncate text-[18px] leading-[normal] font-medium text-soft">{media.artist}</div>
@@ -54,11 +55,11 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus }: ScreenPro
       <div className="grid min-h-0 grid-cols-[2.7fr_1fr_1fr] gap-2.5">
         <div className={`${CARD} flex items-center justify-between px-4 text-[26px]`}>
           {!live && (
-            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={JUMP}>
+            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
               −10
             </button>
           )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className={CONTROL}>
+          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={CONTROL}>
             <Icon name="prev" />
           </button>
           <button
@@ -69,11 +70,11 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus }: ScreenPro
           >
             <Icon name={media.playing ? "pause" : "play"} />
           </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className={CONTROL}>
+          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={CONTROL}>
             <Icon name="next" />
           </button>
           {!live && (
-            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} className={JUMP}>
+            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
               +10
             </button>
           )}
@@ -83,8 +84,8 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus }: ScreenPro
             <span className="text-[16px] font-bold tabular-nums">{volume}</span>
           </div>
         </div>
-        <TimerCard pomodoro={pomodoro} />
-        <GpuCard stats={stats} />
+        <TimerCard pomodoro={pomodoro} open={open} />
+        <GpuCard stats={stats} open={open} />
       </div>
     </div>
   );

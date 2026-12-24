@@ -107,7 +107,7 @@ function EngineCard({ engine, more, className = "" }: { engine: Engine; more: nu
  * per GPU, each with its recent history. The bottom row is the engines, a little of Now
  * playing, and a little of the Pomodoro timer.
  */
-export function Stats({ stats, media, pomodoro, actions }: ScreenProps) {
+export function Stats({ stats, media, pomodoro, actions, open }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const cards = [
@@ -152,8 +152,8 @@ export function Stats({ stats, media, pomodoro, actions }: ScreenProps) {
         {engines.shown.length === 0 && (
           <div className={`${CARD} col-span-2 flex items-center px-4 text-[16px] font-bold text-sub`}>No AI engine found</div>
         )}
-        <MusicCard media={media} actions={actions} />
-        <TimerCard pomodoro={pomodoro} />
+        <MusicCard media={media} actions={actions} open={open} />
+        <TimerCard pomodoro={pomodoro} open={open} />
       </div>
     </div>
   );

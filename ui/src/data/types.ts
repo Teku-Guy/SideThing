@@ -41,15 +41,21 @@ export interface Pomodoro {
   finished?: number;
 }
 
+/**
+ * A figure the machine may not report. Undefined is "not known", which is never the same as 0. The
+ * helpers in `stats.ts` take it as it is and write "–" for it, so a look needs no check of its own.
+ */
+export type Reading = number | undefined;
+
 export interface Gpu {
   name: string;
   /** Recent load, oldest first, each 0 to 100. Drawn as a sparkline. */
   history: number[];
   /** 0 to 100. */
-  load: number;
-  usedGb: number;
-  totalGb: number;
-  watts: number;
+  load: Reading;
+  usedGb: Reading;
+  totalGb: Reading;
+  watts: Reading;
   /** Temperature in degrees Celsius, when the machine reports one. Some looks show it. */
   tempC?: number;
 }
@@ -63,12 +69,12 @@ export interface Engine {
 
 export interface Stats {
   pc: string;
-  cpuLoad: number;
-  cpuThreads: number;
+  cpuLoad: Reading;
+  cpuThreads: Reading;
   /** Recent CPU load, oldest first, each 0 to 100. */
   cpuHistory: number[];
-  ramUsedGb: number;
-  ramTotalGb: number;
+  ramUsedGb: Reading;
+  ramTotalGb: Reading;
   /** Recent RAM use as a share of the total, oldest first, each 0 to 100. */
   ramHistory: number[];
   gpus: Gpu[];

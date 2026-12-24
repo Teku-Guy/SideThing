@@ -29,10 +29,10 @@ describe("the moving stats", () => {
     for (const { stats: level } of [SAMPLE, SCENES.quiet(SAMPLE), SCENES.hot(SAMPLE)]) {
       for (const stats of run(3000, level)) {
         const shares = [stats.cpuLoad, ...stats.cpuHistory, ...stats.ramHistory, ...stats.gpus.flatMap((gpu) => [gpu.load, ...gpu.history])];
-        expect(shares.every((share) => share >= 0 && share <= 100)).toBe(true);
+        expect(shares.every((share) => share! >= 0 && share! <= 100)).toBe(true);
         expect(stats.ramUsedGb).toBeGreaterThan(0);
-        expect(stats.ramUsedGb).toBeLessThanOrEqual(stats.ramTotalGb);
-        expect(stats.gpus.every((gpu) => gpu.watts >= 0 && Number.isFinite(gpu.tempC))).toBe(true);
+        expect(stats.ramUsedGb).toBeLessThanOrEqual(stats.ramTotalGb!);
+        expect(stats.gpus.every((gpu) => gpu.watts! >= 0 && Number.isFinite(gpu.tempC))).toBe(true);
       }
     }
   });
@@ -41,7 +41,7 @@ describe("the moving stats", () => {
     const next = drift(LEVEL, LEVEL, 7);
     expect(next.cpuHistory).toEqual([...LEVEL.cpuHistory.slice(1), next.cpuLoad]);
     expect(next.gpus[0]!.history).toEqual([...LEVEL.gpus[0]!.history.slice(1), next.gpus[0]!.load]);
-    expect(next.ramHistory).toEqual([...LEVEL.ramHistory.slice(1), Math.round((next.ramUsedGb / next.ramTotalGb) * 100)]);
+    expect(next.ramHistory).toEqual([...LEVEL.ramHistory.slice(1), Math.round((next.ramUsedGb! / next.ramTotalGb!) * 100)]);
   });
 
   it("never make a GPU hot, or cool a hot one, by themselves", () => {
@@ -60,6 +60,15 @@ describe("the moving stats", () => {
     expect(drift(LEVEL, LEVEL, 1).engines[1]).toEqual(LEVEL.engines[1]);
     const rest = SCENES.quiet(SAMPLE).stats;
     expect(run(20, rest).at(-1)!.engines).toEqual(rest.engines);
+  });
+
+  it("leave a reading that is not known as it is", () => {
+    const gpu = { ...LEVEL.gpus[0]!, load: undefined, watts: undefined };
+    const unknown: Stats = { ...LEVEL, cpuLoad: undefined, ramUsedGb: undefined, gpus: [gpu] };
+    const next = drift(unknown, unknown, 3);
+    expect(next).toMatchObject({ cpuLoad: undefined, cpuHistory: LEVEL.cpuHistory, ramUsedGb: undefined, ramHistory: LEVEL.ramHistory });
+    expect(next.gpus[0]).toStrictEqual(gpu);
+    expect(drift({ ...LEVEL, ramTotalGb: undefined }, LEVEL, 3).ramUsedGb).toBeGreaterThan(20);
   });
 
   it("recover from broken numbers and leave missing ones out", () => {

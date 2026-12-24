@@ -1,5 +1,7 @@
 /* Mono: black and white, thin type, no fills. The look for people who want nothing extra. */
 [data-look="mono"] {
+  /* The side margin of the PC-off panel. */
+  --st-gutter: 48px;
   --st-fg: 255 255 255;
   --st-bk: 0 0 0;
   --st-shade: 0 0 0;

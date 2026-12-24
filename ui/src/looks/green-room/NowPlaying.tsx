@@ -3,25 +3,26 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
 import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
-import type { Media } from "../../data/types";
-import type { Focus } from "../../focus";
-import type { Actions } from "../../state/actions";
+import { percent } from "../../data/stats";
+import type { ScreenProps } from "../registry";
 
-const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub rounded-full active:bg-fg/20";
-const STEP = "box-content -m-4 rounded-full p-4 active:bg-fg/20";
+const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub";
+const STEP = "box-content -m-4 p-4";
 
 /** Now playing: the cover, what is playing where, the track bar and the transport. */
-export function NowPlayingScreen({ media, actions, focus }: { media: Media; actions: Actions; focus?: Focus }) {
+export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
   const played = playedShare(media);
   // A stream has no length: there is no place in it to draw, and nothing to jump through.
   const live = isLive(media);
+  const volume = percent(media.volume * 100);
   const title = titleSize(media.title, {
-    oneLine: "truncate text-[48px] leading-[1.04] tracking-[-1.4px]",
-    twoLine: "line-clamp-2 text-[36px] leading-[1.1] tracking-[-0.8px] break-words",
+    oneLine: "-mb-1 truncate pb-2 text-[48px] leading-[1.04] tracking-[-1.4px]",
+    // No padding under a clamped title: the tops of its third line would show in it.
+    twoLine: "mb-1 line-clamp-2 text-[36px] leading-[1.15] tracking-[-0.8px] break-words",
     max: 19,
   });
   return (
-    <div className="flex h-full flex-col px-7 pt-2.5">
+    <div data-playing className="flex h-full flex-col px-7 pt-2.5">
       <div className="flex-1" />
       {/* The buddy stands on top of the cover, so what it says runs over clear space, not the track. */}
       <div className="grid grid-cols-[224px_1fr] items-center gap-7" data-breathe={media.playing || undefined} data-buddy-spot data-buddy-at="above" data-buddy-shift={0.21}>
@@ -30,7 +31,7 @@ export function NowPlayingScreen({ media, actions, focus }: { media: Media; acti
           <span className="flex min-w-0 items-center gap-[7px] text-[15px] font-bold text-acc">
             <Icon name="pc" /> <span className="truncate">{sourceLine(media, "device")}</span>
           </span>
-          <h1 className={`-mb-1 mt-2.5 pb-2 font-extrabold ${title.size}`}>{media.title}</h1>
+          <h1 className={`mt-2.5 font-extrabold ${title.size}`}>{media.title}</h1>
           <div className="truncate text-[21px] font-medium text-fg/72">{media.artist}</div>
           {!live && (
             <>
@@ -49,11 +50,11 @@ export function NowPlayingScreen({ media, actions, focus }: { media: Media; acti
         <span />
         <div className="flex items-center gap-[30px] text-[28px]">
           {!live && (
-            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={JUMP}>
+            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
               −10
             </button>
           )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} className={STEP}>
+          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={STEP}>
             <Icon name="prev" />
           </button>
           <button
@@ -64,20 +65,19 @@ export function NowPlayingScreen({ media, actions, focus }: { media: Media; acti
           >
             <Icon name={media.playing ? "pause" : "play"} />
           </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} className={STEP}>
+          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={STEP}>
             <Icon name="next" />
           </button>
           {!live && (
-            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} className={JUMP}>
+            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
               +10
             </button>
           )}
         </div>
-        <div className="text-right">
-          <div className="inline-flex items-center gap-2 text-[20px] text-fg/70">
-            <Icon name="vol" />
-            <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
-          </div>
+        {/* The dial sets the volume, so here it is a figure to read, not a bar that asks to be touched. */}
+        <div role="img" aria-label={`Volume ${volume}`} className="flex items-center justify-end gap-2 text-[20px] text-fg/70">
+          <Icon name="vol" />
+          <span className="text-[16px] font-semibold tabular-nums">{volume}</span>
         </div>
       </div>
       <div className="h-6" />

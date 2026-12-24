@@ -1,6 +1,8 @@
 /* Car Mode: pure black, very large type and big targets, one green accent. Made to be read
    at a glance. */
 [data-look="car-mode"] {
+  /* What the Look card in Settings paints behind its tiny screen. */
+  --st-preview-bg: radial-gradient(circle 280px at 640px 240px, rgb(255 122 60 / 0.42), transparent);
   --st-fg: 255 255 255;
   --st-bk: 0 0 0;
   --st-shade: 0 0 0;
@@ -34,13 +36,16 @@
     linear-gradient(193deg, transparent 0, transparent 71%, #55183c 71.4%),
     linear-gradient(#ff6f3c, #ffa85c 58%, #ffd9a0);
   --st-art-shadow: 0 20px 60px rgb(255 110 50 / 0.22);
+  /* Now playing: the warm glow behind the cover. The screen draws it itself, so it is there only
+     with a cover: not with the PC off, and not when nothing plays. */
+  --st-cover-glow: radial-gradient(closest-side, rgb(255 122 60 / 0.42), transparent);
   /* Deck: the eight tile gradients, in tile order, each fading into the screen background.
      Light mode has its own set below: fading into white would lose the white words. */
   --st-tile-1: linear-gradient(160deg, #dc148c, color-mix(in srgb, #dc148c 62%, rgb(var(--st-bk))));
   --st-tile-2: linear-gradient(160deg, #e8115b, color-mix(in srgb, #e8115b 62%, rgb(var(--st-bk))));
   --st-tile-3: linear-gradient(160deg, #148a08, color-mix(in srgb, #148a08 62%, rgb(var(--st-bk))));
   --st-tile-4: linear-gradient(160deg, #5038a0, color-mix(in srgb, #5038a0 62%, rgb(var(--st-bk))));
-  --st-tile-5: linear-gradient(160deg, #c8640f, color-mix(in srgb, #c8640f 62%, rgb(var(--st-bk))));
+  --st-tile-5: linear-gradient(160deg, #b85a0c, color-mix(in srgb, #b85a0c 62%, rgb(var(--st-bk))));
   --st-tile-6: linear-gradient(160deg, #477d95, color-mix(in srgb, #477d95 62%, rgb(var(--st-bk))));
   --st-tile-7: linear-gradient(160deg, #1e3264, color-mix(in srgb, #1e3264 62%, rgb(var(--st-bk))));
   --st-tile-8: linear-gradient(160deg, #8c1932, color-mix(in srgb, #8c1932 62%, rgb(var(--st-bk))));
@@ -51,6 +56,7 @@
 }
 
 [data-look="car-mode"][data-mode="light"] {
+  --st-preview-bg: radial-gradient(circle 280px at 640px 240px, rgb(255 150 90 / 0.5), transparent);
   --st-fg: 22 22 26;
   --st-bk: 255 255 255;
   --st-shade: 255 255 255;
@@ -69,6 +75,7 @@
   --st-track: #e2e2e2;
   --st-off: #b8b8b8;
   --st-frame: rgb(0 0 0 / 0.5);
+  --st-cover-glow: radial-gradient(closest-side, rgb(255 150 90 / 0.5), transparent);
   /* Deck: the same colours, fading a little towards black, so white reads on all of a tile. */
   --st-tile-1: linear-gradient(160deg, #dc148c, color-mix(in srgb, #dc148c 80%, #000));
   --st-tile-2: linear-gradient(160deg, #e8115b, color-mix(in srgb, #e8115b 80%, #000));
@@ -78,13 +85,4 @@
   --st-tile-6: linear-gradient(160deg, #477d95, color-mix(in srgb, #477d95 80%, #000));
   --st-tile-7: linear-gradient(160deg, #1e3264, color-mix(in srgb, #1e3264 80%, #000));
   --st-tile-8: linear-gradient(160deg, #8c1932, color-mix(in srgb, #8c1932 80%, #000));
-}
-
-/* A warm glow behind the cover. Only while the screen draws one: not with the PC off, and not
-   when nothing plays. */
-[data-look="car-mode"][data-screen="now"]:has([data-car-now]) {
-  --st-wash: radial-gradient(circle 280px at 640px 240px, rgb(255 122 60 / 0.42), transparent);
-}
-[data-look="car-mode"][data-mode="light"][data-screen="now"]:has([data-car-now]) {
-  --st-wash: radial-gradient(circle 280px at 640px 240px, rgb(255 150 90 / 0.5), transparent);
 }

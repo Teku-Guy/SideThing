@@ -1,0 +1,67 @@
+import { MAX_BLOCK_MIN, MIN_BLOCK_MIN } from "../data/pomodoro";
+import type { DeckTile, SampleData } from "../data/types";
+import { MAX_AMOUNT, MAX_HISTORY, MAX_ITEMS, MAX_TEXT } from "./normalise";
+
+/**
+ * The contract every screen relies on, checked from the outside: what `normalise()` promises. For
+ * tests, and for looking into odd data by hand. The screens never call it.
+ */
+
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value: unknown) => typeof value === "string" && value.length <= MAX_TEXT;
+const within = (value: unknown, low: number, high: number) => typeof value === "number" && value >= low && value <= high;
+/** A list of at most `max`, with no holes, of which every entry passes. */
+const all = <T>(list: readonly T[], max: number, check: (one: T) => boolean) => Array.isArray(list) && list.length <= max && Array.from(list).every(check);
+/** Not known, or in range. */
+const measured = (value: unknown, high = MAX_AMOUNT) => value === undefined || within(value, 0, high);
+const history = (list: readonly number[]) => all(list, MAX_HISTORY, (one) => within(one, 0, 100));
+/** The place of an entry in a list of `count`, or 0 in an empty one. */
+const place = (value: unknown, count: number) => Number.isInteger(value) && within(value, 0, Math.max(0, count - 1));
+
+const tileOk = (tile: DeckTile) =>
+  isObject(tile) && isText(tile.id) && tile.id !== "" && isText(tile.label) && isText(tile.icon) &&
+  [undefined, "running", "ok", "failed"].includes(tile.status) &&
+  [tile.message, tile.result].every((one) => one === undefined || isText(one)) &&
+  [undefined, true].includes(tile.hold);
+
+/** The parts of the data that break the contract, by name. None is valid data; an empty list or text is valid too. */
+export function faults(data: SampleData): string[] {
+  if (!isObject(data)) return ["data"];
+  const parts = (["media", "pomodoro", "stats", "deck"] as const).filter((name) => !isObject(data[name]));
+  if (parts.length > 0) return parts;
+  const { media, pomodoro, stats, deck } = data;
+  const lists = { blocks: pomodoro.blocks, gpus: stats.gpus, engines: stats.engines, pages: deck.pages, tiles: deck.tiles, recent: deck.recent };
+  const missing = Object.entries(lists).filter(([, list]) => !Array.isArray(list)).map(([name]) => name);
+  if (missing.length > 0) return missing;
+  const checks: Record<string, boolean> = {
+    pcOn: typeof data.pcOn === "boolean",
+    media: [media.title, media.artist, media.device, media.app, media.output].every(isText) && typeof media.playing === "boolean",
+    mediaNumbers: within(media.positionSec, 0, MAX_AMOUNT) && within(media.durationSec, 0, MAX_AMOUNT) && within(media.volume, 0, 1),
+    timer: within(pomodoro.leftSec, 0, MAX_BLOCK_MIN * 60) && typeof pomodoro.running === "boolean" && isText(pomodoro.endsAt),
+    current: place(pomodoro.current, pomodoro.blocks.length),
+    finished: pomodoro.finished === undefined || pomodoro.blocks[pomodoro.finished] !== undefined,
+    blocks: all(pomodoro.blocks, MAX_ITEMS, (one) => isObject(one) && ["work", "break"].includes(one.kind) && within(one.minutes, MIN_BLOCK_MIN, MAX_BLOCK_MIN)),
+    cpu: isText(stats.pc) && measured(stats.cpuLoad, 100) && history(stats.cpuHistory),
+    threads: stats.cpuThreads === undefined || (Number.isInteger(stats.cpuThreads) && measured(stats.cpuThreads)),
+    ram: measured(stats.ramUsedGb) && measured(stats.ramTotalGb) && history(stats.ramHistory),
+    gpus: all(
+      stats.gpus,
+      MAX_ITEMS,
+      (gpu) =>
+        isObject(gpu) && isText(gpu.name) && measured(gpu.load, 100) && history(gpu.history) && measured(gpu.tempC, 150) &&
+        [gpu.usedGb, gpu.totalGb, gpu.watts].every((one) => measured(one)),
+    ),
+    engines: all(
+      stats.engines,
+      MAX_ITEMS,
+      (one) => isObject(one) && isText(one.name) && typeof one.running === "boolean" && measured(one.tokensPerSec) && (one.model === undefined || isText(one.model)),
+    ),
+    deck: isText(deck.greeting) && all(deck.recent, MAX_ITEMS, isText) && all(deck.tiles, MAX_ITEMS, tileOk),
+    pages: all(deck.pages, MAX_ITEMS, (page) => isObject(page) && isText(page.name) && all(page.tiles, MAX_ITEMS, tileOk)),
+    page: place(deck.page, deck.pages.length),
+  };
+  return Object.keys(checks).filter((name) => !checks[name]);
+}
+
+/** True when the screens can draw this data without a check of their own. */
+export const isValidSampleData = (data: unknown): data is SampleData => faults(data as SampleData).length === 0;

@@ -1,10 +1,10 @@
 import { Icon } from "../../components/Icon";
-import { DECK_TILES, tileNote, tileState, tilesToShow, type TileState } from "../../data/deck";
-import type { DeckTile } from "../../data/types";
+import { DECK_TILES, pageCount, pageIndex, pageNames, tileNote, tileState, tilesToShow, type TileState } from "../../data/deck";
+import type { Deck as DeckData, DeckTile } from "../../data/types";
 import { holdProps } from "../../moments/holdProps";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
-import { GpuCard, MusicCard, TimerCard } from "./MiniCard";
+import { CARD, GpuCard, LABEL, MusicCard, TimerCard } from "./MiniCard";
 
 /** The glyph colour per square, as whole class names so the build can see them. */
 const INKS = [
@@ -36,7 +36,7 @@ function Tile({ tile, index, actions, focused, more }: { tile: DeckTile; index: 
       onClick={tile.hold ? undefined : () => actions.runTile(tile.id)}
       {...holdProps(tile, actions)}
       data-focus={focused || undefined}
-      className="relative flex min-w-0 flex-col justify-between overflow-hidden rounded-look border border-fg/6 bg-card px-4 pt-3.5 pb-3 text-left text-[16px] leading-[1.2] font-bold shadow-card outline-offset-2 outline-acc active:bg-chip data-focus:outline-3"
+      className="relative flex min-w-0 flex-col justify-between overflow-hidden rounded-look border border-fg/6 bg-card pt-3.5 pr-2.5 pb-3 pl-4 text-left text-[16px] leading-[1.2] font-bold shadow-card outline-offset-2 outline-acc active:bg-chip data-focus:outline-3"
     >
       {more > 0 && <span className="absolute top-3.5 right-3.5 text-[15px] text-sub">{`+${more} more`}</span>}
       <span
@@ -51,20 +51,60 @@ function Tile({ tile, index, actions, focused, more }: { tile: DeckTile; index: 
       <span className="w-full min-w-0" data-buddy-spot={state === "done" || undefined} data-buddy-at="above" data-buddy-shift={0.76}>
         <span className="line-clamp-2 [overflow-wrap:anywhere]">{tile.label}</span>
         <span className={`flex h-[19px] items-center gap-1 text-[14px] whitespace-nowrap ${NOTES[state]}`}>
-          {state === "done" && <Icon name="check" className="text-[16px]" />}
-          {tileNote(tile)}
+          {state === "done" && <Icon name="check" className="flex-none text-[16px]" />}
+          <span className="min-w-0 truncate">{tileNote(tile)}</span>
         </span>
       </span>
     </button>
   );
 }
 
+/** The pages card has room for this many marks. With more pages it shows those around the open one. */
+const MARKS = 4;
+
 /**
- * Bento's Deck screen: a tray of rounded cards. Eight tiles in a four-by-two grid over three
- * small cards: what is playing, the timer, and the GPU.
+ * The deck's pages: the name of the open one over a mark for each, the open one's long and in the
+ * accent. Each mark's button is as high as the card, so it is easy to hit.
  */
-export function Deck({ deck, media, pomodoro, stats, actions, focus }: ScreenProps) {
+function Pages({ deck, actions }: { deck: DeckData; actions: Actions }) {
+  const names = pageNames(deck);
+  const page = pageIndex(deck);
+  const first = Math.max(0, Math.min(names.length - MARKS, page - 1));
+  return (
+    <div role="group" aria-label="Deck pages" className={`${CARD} relative px-1.5`}>
+      <div aria-hidden="true" className={`${LABEL} pointer-events-none absolute inset-x-2 top-3 text-center text-sub`}>
+        {names[page] ?? "Pages"}
+      </div>
+      <div className="flex h-full">
+        {names.slice(first, first + MARKS).map((name, place) => {
+          const index = first + place;
+          const isOpen = index === page;
+          return (
+            <button
+              key={index}
+              type="button"
+              aria-label={name}
+              aria-current={isOpen ? "page" : undefined}
+              onClick={() => actions.showDeckPage(index)}
+              data-press="tint"
+              className="flex h-full w-[50px] flex-none items-end justify-center pb-[26px]"
+            >
+              <span aria-hidden="true" className={`h-2.5 rounded-full ${isOpen ? "w-8 bg-acc" : "w-2.5 bg-sub"}`} />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Bento's Deck screen: a tray of rounded cards. Eight tiles in a four-by-two grid over a row of
+ * small cards: the deck's pages when there is more than one, what is playing, the timer, and the GPU.
+ */
+export function Deck({ deck, media, pomodoro, stats, actions, focus, open }: ScreenProps) {
   const { shown, more } = tilesToShow(deck);
+  const paged = pageCount(deck) > 1;
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 overflow-hidden px-6 pt-2.5 pb-3.5">
       <div className="grid min-h-0 grid-cols-4 grid-rows-2 gap-2.5">
@@ -79,10 +119,11 @@ export function Deck({ deck, media, pomodoro, stats, actions, focus }: ScreenPro
           />
         ))}
       </div>
-      <div className="grid min-h-0 grid-cols-[1.5fr_1fr_1fr] gap-2.5">
-        <MusicCard media={media} actions={actions} />
-        <TimerCard pomodoro={pomodoro} />
-        <GpuCard stats={stats} />
+      <div className={`grid min-h-0 gap-2.5 ${paged ? "grid-cols-[auto_minmax(0,1fr)_148px_148px]" : "grid-cols-[1.5fr_1fr_1fr]"}`}>
+        {paged && <Pages deck={deck} actions={actions} />}
+        <MusicCard media={media} actions={actions} open={open} />
+        <TimerCard pomodoro={pomodoro} open={open} />
+        <GpuCard stats={stats} open={open} />
       </div>
     </div>
   );

@@ -2,10 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { SAMPLE } from "./data/sample";
 
 /** The whole app, to check that it tells a hold what is in front and that waking touches nothing. */
-const open = (query: string) => {
-  history.replaceState(null, "", `/?look=green-room&screen=deck&buddyShows=off&${query}`);
+const open = (query: string, on = "deck", buddies = "off") => {
+  history.replaceState(null, "", `/?look=green-room&screen=${on}&buddyShows=${buddies}&${query}`);
   render(<App />);
 };
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -97,11 +98,177 @@ describe("the always-on display", () => {
 
   it("is not up over the block-done screen, so the first touch there counts", () => {
     open("idle=1&left=1");
-    wait(4000);
+    // Two waits: the screen redraws only between them.
+    wait(1500);
+    wait(2500);
     const start = screen.getByRole("button", { name: /^Start/ });
     fireEvent.pointerDown(start, finger);
     fireEvent.pointerUp(start, finger);
     fireEvent.click(start);
     expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+  });
+});
+
+/** What the stage says of itself, and whether something with this text is up. */
+const stage = () => document.querySelector("[data-stage]")!;
+const blockDone = () => screen.queryByRole("alertdialog");
+
+describe("the block-done screen", () => {
+  /** Opens it over the Deck and waits this long after it came up. */
+  const end = (ms: number) => {
+    open("left=1");
+    wait(1200);
+    expect(blockDone()).not.toBeNull();
+    wait(ms);
+  };
+  const tapStart = () => {
+    const start = screen.getByRole("button", { name: /^Start/ });
+    fireEvent.pointerDown(start, finger);
+    fireEvent.pointerUp(start, { ...finger, buttons: 0 });
+    fireEvent.click(start);
+  };
+
+  it.each<[string, () => void]>([
+    ["a dial press", () => key("Enter")],
+    ["a tap", tapStart],
+    ["Back", () => key("Escape")],
+  ])("%s does nothing at first, and answers it after 800 ms", (_what, act) => {
+    end(300);
+    act();
+    expect(blockDone()).not.toBeNull();
+    wait(600);
+    act();
+    expect(blockDone()).toBeNull();
+  });
+
+  it("a press that began too soon does nothing, however late the dial comes up", () => {
+    end(500);
+    fireEvent.keyDown(window, { key: "Enter" });
+    wait(400);
+    fireEvent.keyUp(window, { key: "Enter" });
+    expect(blockDone()).not.toBeNull();
+  });
+
+  it("a dial press starts the next block and Back puts the timer back to its first", () => {
+    end(900);
+    key("Enter");
+    key("2");
+    expect(screen.queryByRole("button", { name: /^Pause the block/ })).not.toBeNull();
+    cleanup();
+    end(900);
+    key("Escape");
+    key("2");
+    expect(screen.queryByRole("button", { name: /^Start the block/ })).not.toBeNull();
+  });
+
+  it("a top button leaves it up", () => {
+    end(900);
+    key("1");
+    expect(blockDone()).not.toBeNull();
+  });
+
+  it("a turn changes the volume, which shows above it", () => {
+    end(300);
+    key("ArrowRight");
+    const volume = document.querySelector("[data-volume]")!;
+    expect(volume.closest(".z-\\[31\\]")).not.toBeNull();
+    expect(blockDone()!.className).toContain("z-30");
+  });
+});
+
+describe("the dial and a finger", () => {
+  const lit = () => document.querySelectorAll("[data-focus]").length;
+
+  it("a press on the Deck with nothing highlighted shows the first tile and leaves the music alone", () => {
+    open("");
+    key("Enter");
+    expect(lit()).toBe(1);
+    expect(document.querySelector("[data-focus]")!.textContent).toContain(SAMPLE.deck.tiles[0]!.label);
+    key("1");
+    expect(screen.queryByRole("button", { name: /^Pause/ })).not.toBeNull();
+  });
+
+  it("a touch on a control takes the highlight away", () => {
+    open("");
+    key("ArrowRight");
+    expect(lit()).toBe(1);
+    fireEvent.pointerDown(document.querySelector("main")!, finger);
+    expect(lit()).toBe(1);
+    fireEvent.pointerDown(tile(/^Terminal/), finger);
+    expect(lit()).toBe(0);
+  });
+
+  it("a touch on another control ends scrubbing", () => {
+    open("scrub=1", "now");
+    expect(screen.queryByText("Turn to scrub")).not.toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Pause/ }), finger);
+    expect(screen.queryByText("Turn to scrub")).toBeNull();
+  });
+});
+
+it.each(["off", "on"])("the always-on display has the look's dark colours in light mode, with Buddies %s", (buddies) => {
+  Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
+  open("idle=1&mode=light", "now", buddies);
+  expect(stage().getAttribute("data-mode")).toBe("light");
+  wait(1600);
+  const display = screen.getByLabelText("Always-on display");
+  expect(display.closest("[data-mode]")!.getAttribute("data-mode")).toBe("dark");
+  key("1");
+  expect(screen.queryByLabelText("Always-on display")).toBeNull();
+  expect(stage().getAttribute("data-mode")).toBe("light");
+  Reflect.deleteProperty(document, "fonts");
+});
+
+describe("the settings button", () => {
+  it("closes Settings and keeps what a row edited in place was changed to", () => {
+    open("mode=dark&settings=1");
+    key("ArrowRight");
+    key("Enter");
+    key("ArrowRight");
+    expect(stage().getAttribute("data-mode")).toBe("light");
+    key("m");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    expect(stage().getAttribute("data-mode")).toBe("light");
+  });
+});
+
+describe("what the dial and a finger reach", () => {
+  const current = () => screen.getAllByRole("button").find((button) => button.getAttribute("aria-current") === "page")?.textContent;
+  const swipeLeft = () => {
+    const at = { pointerId: 9, button: 0, isPrimary: true, clientY: 200 };
+    fireEvent.pointerDown(document.body, { ...at, clientX: 500 });
+    fireEvent.pointerUp(document.body, { ...at, clientX: 200 });
+  };
+
+  it("a hold of the dial opens Settings", () => {
+    open("", "now");
+    fireEvent.keyDown(window, { key: "Enter" });
+    wait(599);
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    wait(1);
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeNull();
+  });
+
+  it("a wheel turned forward is louder, as the right arrow is", () => {
+    open("moment=vol", "now");
+    const volume = () => Number(document.body.textContent?.match(/(\d+)Desktop speakers/)?.[1]);
+    const before = volume();
+    fireEvent.wheel(window, { deltaX: 100 });
+    expect(volume()).toBe(before + 5);
+  });
+
+  it("a swipe goes to the next screen, but not under the block-done screen or the Buddy home", () => {
+    open("", "now");
+    const first = current();
+    swipeLeft();
+    expect(current()).not.toBe(first);
+    cleanup();
+    for (const over of ["moment=done", "moment=home"]) {
+      open(over, "now", "on");
+      const before = current();
+      swipeLeft();
+      expect(current()).toBe(before);
+      cleanup();
+    }
   });
 });

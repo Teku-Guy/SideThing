@@ -59,11 +59,12 @@ export function Pomodoro({
   const time = bigTime(pomodoro.leftSec);
   const label = primaryLabel(pomodoro);
   const list = blockWindow(pomodoro, VISIBLE_BLOCKS);
+  const currentRow = current - list.first;
   const hidden = list.before + list.after;
 
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
-      <div className="grid grid-cols-[316px_1fr] items-center gap-10">
+      <div data-parts className="grid grid-cols-[316px_1fr] items-center gap-10">
         <div className="relative size-[316px] flex-none rounded-full" style={{ backgroundImage: "var(--st-dial-ticks)" }}>
           <div
             className="absolute inset-0 rounded-full"
@@ -124,9 +125,10 @@ export function Pomodoro({
             )}
           </div>
         </div>
-        <div className="relative min-w-0">
-          {/* The buddy walks over the list, from its near end to its far end as the block goes by. */}
-          <ul data-buddy-spot data-buddy-at="above" data-buddy-shift={spent}>
+        <div data-parts className="relative min-w-0">
+          {/* The buddy goes with the block that is running and walks along as it goes by: over the list
+              while that is the first row, and on the row itself further down. */}
+          <ul data-buddy-spot={currentRow <= 0 || undefined} data-buddy-at="above" data-buddy-shift={spent}>
             {list.blocks.map((item, row) => {
               const index = list.first + row;
               const isCurrent = index === current;
@@ -146,6 +148,10 @@ export function Pomodoro({
                   <span className="tabular-nums">{blockLength(item)}</span>
                   {/* The rule under a row fills as its block goes by. */}
                   <i aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 bg-acc" style={{ width: `${fill * 100}%` }} />
+                  {/* The stretch where the buddy can stand clear of the name and the length of this row and the one above. */}
+                  {isCurrent && row > 0 && (
+                    <i aria-hidden="true" data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className="absolute right-[124px] -bottom-px left-[144px] h-0" />
+                  )}
                 </li>
               );
             })}

@@ -52,6 +52,8 @@ export type FocusEvent =
   | { type: "back" }
   /** A touch on the track bar or its times. */
   | { type: "tapBar" }
+  /** A touch on any control. The finger has taken over from the dial. */
+  | { type: "touch" }
   /** The state was left alone for `restMs`. */
   | { type: "timeout" }
   /** Another screen is in front, or something came over this one. */
@@ -69,6 +71,8 @@ export type FocusResult =
   | { do: "seekBy"; seconds: number }
   | { do: "togglePlay" }
   | { do: "togglePomodoro" }
+  /** The second button of the block-done screen: stop, or close after the last block. */
+  | { do: "stopTimer" }
   /** Make the current block this many minutes longer or shorter. */
   | { do: "adjustMinutes"; deltaMin: number }
   | { do: "runTile"; index: number }
@@ -157,6 +161,8 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
       }
       // The timer runs without the PC, so with the PC off a press is always the timer's.
       if (surface.blockEnded || surface.screen === "pomodoro" || !surface.pcOn) return answer(state, { do: "togglePomodoro" });
+      // On the Deck a press is about the tiles, never the music: with none highlighted it shows where it is.
+      if (surface.screen === "deck") return answer(items.length > 0 ? { ...NO_FOCUS, index: 0 } : state);
       return answer(state, surface.hasTrack ? { do: "togglePlay" } : { do: "nothing" });
     case "hold":
       // On a tile that needs a hold, the hold is the tile's.
@@ -164,7 +170,11 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
     case "back":
       // The highlight stays, so letting the dial go afterwards does not count as a press elsewhere.
       if (state.holding) return answer({ ...state, holding: false }, { do: "holdEnd" });
+      if (surface.blockEnded) return answer(clear ? state : NO_FOCUS, { do: "stopTimer" });
       return answer(clear ? state : NO_FOCUS);
+    case "touch":
+      // What ends a hold by the dial is decided in moments/hold.ts, not here.
+      return answer(clear || state.holding ? state : NO_FOCUS);
     case "tapBar":
       return answer(canScrub(surface) ? { ...NO_FOCUS, scrubbing: true } : state);
     case "timeout":
