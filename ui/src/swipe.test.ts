@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { SWIPE_MAX_MS, SWIPE_MIN_PX, swipeOf, swipeTo } from "./swipe";
+
+describe("swipeOf", () => {
+  it("knows a quick sideways stroke, and which way it went", () => {
+    expect(swipeOf({ dx: -120, dy: 10, ms: 200 })).toBe("left");
+    expect(swipeOf({ dx: 120, dy: -20, ms: 200 })).toBe("right");
+  });
+
+  it("is not a swipe when it is short, slow, or mostly up and down", () => {
+    expect(swipeOf({ dx: -(SWIPE_MIN_PX - 1), dy: 0, ms: 200 })).toBeNull();
+    expect(swipeOf({ dx: -200, dy: 0, ms: SWIPE_MAX_MS + 1 })).toBeNull();
+    expect(swipeOf({ dx: -100, dy: 80, ms: 200 })).toBeNull();
+    expect(swipeOf({ dx: 4, dy: 3, ms: 90 })).toBeNull();
+    expect(swipeOf({ dx: Number.NaN, dy: 0, ms: 100 })).toBeNull();
+  });
+
+  it("measures in the screen's own units when the screen is drawn scaled", () => {
+    // 100 px on a screen drawn at double size is only 50 of its own pixels.
+    expect(swipeOf({ dx: -100, dy: 0, ms: 200 }, 2)).toBeNull();
+    expect(swipeOf({ dx: -100, dy: 0, ms: 200 }, 0.5)).toBe("left");
+  });
+});
+
+describe("swipeTo", () => {
+  const screens = ["now", "pomodoro", "stats", "deck"] as const;
+
+  it("goes on with a swipe left and back with a swipe right, round and round", () => {
+    expect(swipeTo(screens, "now", "left")).toBe("pomodoro");
+    expect(swipeTo(screens, "stats", "right")).toBe("pomodoro");
+    expect(swipeTo(screens, "deck", "left")).toBe("now");
+    expect(swipeTo(screens, "now", "right")).toBe("deck");
+  });
+});

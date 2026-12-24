@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { drawMascot, MASCOT_STATES } from "./engine";
+import { cellOf, CLIPS, MAX_FRAMES, moveAt, padOf, poseCss, stripSvg, type Clip, type Track } from "./flipbook";
+import { MASCOTS } from "./registry";
+
+const near = { x: 0, y: 0, r: 0, sx: 1, sy: 1, o: 1 };
+
+describe("moveAt", () => {
+  const track: Track = { part: ".a", ease: "even", keys: [[0, {}], [4, { x: 8, sy: 0.5 }]] };
+
+  it("blends between keys and comes back round to the first", () => {
+    expect(moveAt(track, 0, 8)).toEqual(near);
+    expect(moveAt(track, 2, 8)).toEqual({ ...near, x: 4, sy: 0.75 });
+    expect(moveAt(track, 4, 8)).toEqual({ ...near, x: 8, sy: 0.5 });
+    expect(moveAt(track, 6, 8)).toEqual({ ...near, x: 4, sy: 0.75 });
+    expect(moveAt(track, 8, 8)).toEqual(moveAt(track, 0, 8));
+  });
+
+  it("repeats a shorter track and starts a late one late", () => {
+    const quick: Track = { ...track, every: 8, late: 3 };
+    expect(moveAt(quick, 3, 24)).toEqual(near);
+    expect(moveAt(quick, 7, 24).x).toBe(8);
+    expect(moveAt(quick, 15, 24).x).toBe(8);
+    // Before it has started it is still at the end of the round before.
+    expect(moveAt(quick, 1, 24).x).toBe(4);
+  });
+
+  it("works when the first key is not at frame 0", () => {
+    expect(moveAt({ ...track, keys: [[2, { x: 2 }], [6, { x: 6 }]] }, 0, 8).x).toBe(4);
+  });
+});
+
+describe("the clips", () => {
+  it.each(MASCOT_STATES)("%s stays within its frames and loops cleanly", (state) => {
+    const { frames, fps, tracks } = CLIPS[state];
+    expect(frames).toBeLessThanOrEqual(MAX_FRAMES);
+    expect(fps).toBeGreaterThan(0);
+    for (const { part, every = frames, late = 0, keys } of tracks) {
+      expect(frames % every, `${part} repeats a whole number of times`).toBe(0);
+      expect(late, part).toBeLessThan(every);
+      const at = keys.map(([frame]) => frame);
+      expect(at, part).toEqual([...new Set(at)].sort((a, b) => a - b));
+      expect(Math.max(...at), part).toBeLessThan(every);
+    }
+  });
+
+  it("starts idle at rest, so the flipbook takes over from the drawing without a jump", () => {
+    for (const track of CLIPS.idle.tracks) expect({ part: track.part, ...moveAt(track, 0, CLIPS.idle.frames) }).toEqual({ part: track.part, ...near });
+  });
+
+  it("names only parts some mascot has in that state", () => {
+    for (const state of MASCOT_STATES) {
+      const all = Object.entries(MASCOTS).map(([id, spec]) => drawMascot(spec, id, state, 76, "s")).join("");
+      const names = new Set([...all.matchAll(/class="([^"]*)"/g)].flatMap(([, list]) => (list ?? "").split(/\s+/)));
+      for (const { part } of CLIPS[state].tracks) {
+        for (const [, name] of part.matchAll(/\.([\w-]+)/g)) expect(names.has(name ?? ""), `${state}: ${part}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("poseCss", () => {
+  const clip: Clip = { frames: 4, fps: 4, tracks: [{ part: ".eyes", origin: "50% 50%", ease: "even", keys: [[0, {}], [1, { sy: 0.1 }], [2, {}], [3, { sy: 0.1 }]] }] };
+
+  it("writes nothing for a part at rest, and one rule for frames posed alike", () => {
+    expect(poseCss(clip)).toBe(".f1 .eyes,.f3 .eyes{transform:scale(1,0.1);transform-origin:50% 50%}");
+  });
+
+  it("always writes the opacity of a part that fades", () => {
+    const css = poseCss({ ...clip, tracks: [{ part: ".z", ease: "even", keys: [[0, { o: 0 }], [2, { o: 1 }]] }] });
+    expect(css).toContain(".f0 .z{opacity:0}");
+    expect(css).toContain(".f2 .z{opacity:1}");
+  });
+});
+
+describe("stripSvg", () => {
+  it("lays the frames side by side with the shared parts once", () => {
+    const svg = stripSvg({ className: "cn cn-idle", body: '<g class="body"/>', defs: '<linearGradient id="s"/>', css: ".s0{fill:red}" }, CLIPS.idle, 76);
+    const cell = cellOf(76);
+    expect(cell).toBe(76 + 2 * padOf(76));
+    expect(svg).toContain(`width="${cell * 24}" height="${cell}"`);
+    expect(svg.match(/<g class="body"\/>/g)).toHaveLength(24);
+    expect(svg.match(/id="s"/g)).toHaveLength(1);
+    expect(svg).toContain(`<svg class="f23" x="${cell * 23}"`);
+    expect(svg).not.toContain("var(");
+  });
+});

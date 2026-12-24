@@ -8,6 +8,7 @@ import { Mascot } from "./mascots/Mascot";
 import { moodOf } from "./mascots/mood";
 import { PET_LINES, sayAbout } from "./mascots/says";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
+import { BuddyHome } from "./moments/BuddyHome";
 import { CornerBuddy } from "./moments/CornerBuddy";
 import { Empty } from "./moments/Empty";
 import { Glance } from "./moments/Glance";
@@ -21,6 +22,7 @@ import { useFlash } from "./moments/useFlash";
 import { useHold } from "./moments/useHold";
 import { VolumeOverlay } from "./moments/VolumeOverlay";
 import { loadSettings, saveSettings, SCREENS, type ScreenId } from "./settings";
+import { swipeTo } from "./swipe";
 import { startPage, stepPage, type PageEvent, type PageState } from "./settings-page/model";
 import { applyValues, ROWS, valuesOf } from "./settings-page/rows";
 import { SettingsPage } from "./settings-page/SettingsPage";
@@ -57,7 +59,7 @@ const idleOverride = () => {
 
 /** The clock the always-on display shows on a frozen page, as in the prototype. */
 const FROZEN_CLOCK = "2:32 PM";
-/** The same moment as a date, for the PC-off screen on a frozen page. */
+/** The same moment as a date, for the PC-off screen and the Buddy home on a frozen page. */
 const FROZEN_AT = new Date(2026, 11, 23, 14, 32);
 
 /** `?settings=1` starts with Settings open, for screenshots. */
@@ -124,6 +126,15 @@ export function App() {
     showPage(result.close ? null : result.state);
   };
 
+  // The Buddy home: the buddy's own room, over everything. Settings, a block that just ended and
+  // the PC being off come first and close it. `?moment=home` holds it open for a screenshot.
+  const [home, setHome] = useState(false);
+  const homeFits = settings.buddyShows === "on" && !page && !blockJustEnded;
+  const homeOpen = homeFits && ((home && data.pcOn) || forced === "home");
+  useEffect(() => {
+    if (!homeFits || !data.pcOn) setHome(false);
+  }, [homeFits, data.pcOn]);
+
   // Read by the input handlers, which are set up before the screens are worked out below.
   const nothingPlayingNow = useRef(false);
   nothingPlayingNow.current = data.media.title.trim() === "";
@@ -133,12 +144,13 @@ export function App() {
       const screen = SCREENS[index];
       if (!screen) return;
       showPage(null);
+      setHome(false);
       show(screen);
     },
     // Holding the button of another screen peeks at it. A screen with nothing to peek at, or
-    // the one already up, is treated as a tap when the button comes up.
+    // the one already up, is treated as a tap when the button comes up. So is any held in the home.
     onPeek: (index) => {
-      if (!page && canPeek(index)) setPeeking(index);
+      if (!page && !homeOpen && canPeek(index)) setPeeking(index);
     },
     onPeekEnd: (index) => {
       if (peeking === index) {
@@ -148,10 +160,12 @@ export function App() {
       const screen = SCREENS[index];
       if (!screen) return;
       showPage(null);
+      setHome(false);
       show(screen);
     },
     // While Settings is open the dial belongs to it. Otherwise a turn is the volume, and a
-    // press belongs to the screen in front: the timer on Pomodoro, the music elsewhere.
+    // press belongs to the screen in front: the timer on Pomodoro, the music elsewhere. In the
+    // Buddy home a press only leaves it.
     onTurn: (steps) => {
       if (page) {
         onPageEvent({ type: "turn", steps });
@@ -166,6 +180,7 @@ export function App() {
     },
     onPress: () => {
       if (page) onPageEvent({ type: "press" });
+      else if (homeOpen) setHome(false);
       else if (blockJustEnded || settings.screen === "pomodoro" || !data.pcOn) actions.togglePomodoro();
       else if (!nothingPlayingNow.current) actions.togglePlay();
     },
@@ -178,6 +193,13 @@ export function App() {
     },
     onBack: () => {
       if (page) onPageEvent({ type: "back" });
+      else setHome(false);
+    },
+    // A swipe across the screen goes to the next screen, or back to the one before. Not while
+    // something is up over the screens: Settings, the buddy home, or a block that just ended.
+    onSwipe: (way) => {
+      if (page || home || blockJustEnded) return;
+      show(swipeTo(SCREENS, settings.screen, way));
     },
   });
 
@@ -207,7 +229,7 @@ export function App() {
       say();
     }
   }, [data, say]);
-  // A tap on the buddy: it hops and says the next of its friendly lines.
+  // A tap on the big buddy in its home: it hops and says the next of its friendly lines.
   const pets = useRef(0);
   const pet = () => {
     setLine(PET_LINES[pets.current++ % PET_LINES.length] ?? null);
@@ -215,6 +237,13 @@ export function App() {
     hop();
   };
   const said = forced === "says" ? "5 minutes left" : saying ? line : null;
+  // The always-on display is the buddy's home, dimmed, when Buddies is on, and the plain Glance
+  // when it is off. `?moment=glance` is always the plain one and `?moment=aod` always the home.
+  const alwaysOnUp = forced === "glance" || forced === "aod" || (idle && !page && !blockJustEnded);
+  const alwaysOnHome = alwaysOnUp && forced !== "glance" && (forced === "aod" || settings.buddyShows === "on");
+  const homeUp = homeOpen || alwaysOnHome;
+  // In the home the buddy says the volume, in place of the overlay.
+  const volumeLine = volumeShown ? `Volume ${Math.round(data.media.volume * 100)}` : null;
   const nothingPlaying = data.media.title.trim() === "";
   // On a screen with nothing to show, the buddy naps beside the words, unless it is switched off.
   const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={isFrozen} />;
@@ -233,9 +262,10 @@ export function App() {
 
   return (
     <Stage settings={settings} frozen={isFrozen}>
-      {Backdrop && <Backdrop />}
+      {/* Behind the home nothing shows, so what can be is not drawn: moving parts cost memory. */}
+      {Backdrop && !homeUp && <Backdrop />}
       <Tabs current={settings.screen} onPick={show} />
-      <main className="relative">
+      <main className={homeUp ? "invisible relative" : "relative"}>
         {/* With the PC off only the timer still works, so only its screen is left as it is. */}
         {!data.pcOn && settings.screen !== "pomodoro" && <PcOff pc={data.stats.pc} pomodoro={pomodoro} at={isFrozen ? FROZEN_AT : undefined} />}
         {data.pcOn && settings.screen === "now" && !nothingPlaying && <NowPlaying {...data} actions={actions} />}
@@ -250,7 +280,7 @@ export function App() {
           <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
         )}
       </main>
-      {settings.buddyShows === "on" && data.pcOn && !page && (
+      {settings.buddyShows === "on" && data.pcOn && !page && !homeUp && (
         <CornerBuddy
           kind={buddyFor(settings)}
           // It looks worried while Sleep or Shut down is being held, whatever else is going on.
@@ -260,25 +290,32 @@ export function App() {
           says={said}
           hop={hopping}
           lean={leaning ? leanWay : undefined}
-          // On the Deck it can stand on a tile, and a tile must always get its own taps.
-          onPet={settings.screen === "deck" ? undefined : pet}
+          // A tap opens its home. On the Deck it can stand on a tile, and a tile must always get its own taps.
+          onPet={settings.screen === "deck" ? undefined : () => setHome(true)}
         />
       )}
       {framed && !page && <TimerFrame pomodoro={pomodoro} />}
       {peekScreen && peekIndex !== null && !page && <Peek screen={peekScreen} button={peekIndex} data={data} />}
-      {(volumeShown || forced === "vol") && !page && <VolumeOverlay media={data.media} />}
+      {(volumeShown || forced === "vol") && !page && !homeUp && <VolumeOverlay media={data.media} />}
       {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
       {blockJustEnded && !page && <BlockDoneOverlay pomodoro={pomodoro} actions={actions} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
-      {(forced === "glance" || forced === "aod" || (idle && !page && !blockJustEnded)) && (
-        <Glance
-          media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }}
-          pomodoro={pomodoro}
-          clock={isFrozen ? FROZEN_CLOCK : undefined}
-          // `?moment=glance` is the display without a buddy and `?moment=aod` with one, whatever the settings say.
-          buddy={forced === "aod" || (forced !== "glance" && settings.buddyShows !== "off") ? buddyFor(settings) : undefined}
-          mood={moodOf({ ...data, pomodoro })}
+      {homeUp && (
+        <BuddyHome
+          kind={buddyFor(settings)}
+          mood={!alwaysOnHome && drowsy && buddyMood === "idle" ? "nap" : buddyMood}
+          data={{ ...data, pomodoro }}
+          still={isFrozen}
+          dim={alwaysOnHome}
+          at={isFrozen ? FROZEN_AT : undefined}
+          says={volumeLine ?? said}
+          hop={hopping}
+          lean={leaning ? leanWay : undefined}
+          onPet={pet}
         />
+      )}
+      {alwaysOnUp && !alwaysOnHome && (
+        <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} clock={isFrozen ? FROZEN_CLOCK : undefined} />
       )}
       {dim > 0 && <div aria-hidden data-dim className="pointer-events-none absolute inset-0 z-50 bg-black" style={{ opacity: dim }} />}
     </Stage>

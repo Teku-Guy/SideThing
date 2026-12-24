@@ -1,0 +1,263 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { SampleData } from "../data/types";
+import type { MascotState } from "../mascots/engine";
+import type { MascotId } from "../mascots/families";
+import { isNight, propsFor, type PasserKind } from "../mascots/home";
+import { Mascot } from "../mascots/Mascot";
+import { clockTime } from "./idle";
+import { usePasserBy } from "./usePasserBy";
+
+const SIZE = 230;
+
+/** The window on the wall: a sun by day, a moon and two stars by night, and a shade for naps. */
+function Window({ night, shade }: { night: boolean; shade: boolean }) {
+  return (
+    <div aria-hidden className="absolute top-[72px] left-10 h-[150px] w-[136px]">
+      {/* The night sky is the dark one of text and background, whichever mode is on. */}
+      <div className={`absolute inset-0 overflow-hidden rounded-[10px] ${night ? "bg-bk in-data-[mode=light]:bg-fg/85" : "bg-acc/20"}`}>
+        <svg viewBox="0 0 136 150" className={`absolute inset-0 ${night ? "text-fg in-data-[mode=light]:text-bk" : "text-warn"}`}>
+          {night ? (
+            <g fill="currentColor">
+              <path d="M104 48a21 21 0 1 1-24-26a17 17 0 0 0 24 26z" />
+              <circle cx="32" cy="38" r="2.5" />
+              <circle cx="46" cy="104" r="2" />
+            </g>
+          ) : (
+            <circle cx="98" cy="42" r="18" fill="currentColor" />
+          )}
+        </svg>
+        {shade && (
+          <div className="absolute inset-x-0 top-0 h-[62%] bg-bk">
+            <div className="size-full border-b-4 border-fg/35 bg-fg/20" />
+          </div>
+        )}
+      </div>
+      {/* The frame, its bars and the sill. */}
+      <div className="absolute inset-0 rounded-[10px] border-4 border-fg/30" />
+      <div className="absolute inset-y-1 left-1/2 w-[3px] -translate-x-1/2 bg-fg/30" />
+      <div className="absolute inset-x-1 top-1/2 h-[3px] -translate-y-1/2 bg-fg/30" />
+      <div className="absolute -inset-x-2 -bottom-2 h-2 rounded-full bg-fg/35" />
+    </div>
+  );
+}
+
+/** A pot plant on the floor under the window. */
+function Plant() {
+  return (
+    <svg aria-hidden width="70" height="110" viewBox="0 0 70 110" className="absolute top-[292px] left-[72px]">
+      <g fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-fg/35">
+        <path d="M35 78V26M35 66Q22 58 17 44M35 58Q48 50 53 36" />
+      </g>
+      <g className="fill-fg/30">
+        <path d="M35 30Q24 16 35 2Q46 16 35 30z" />
+        <path d="M18 48Q2 44 2 28Q18 30 18 48z" />
+        <path d="M52 40Q52 22 68 20Q69 36 52 40z" />
+      </g>
+      <path d="M16 76h38l-5 32H21z" className="fill-acc/60" />
+    </svg>
+  );
+}
+
+/**
+ * A low desk with the back of an open laptop, in front of the buddy and below its face. The lid is wide enough to hide the little
+ * keyboard some mascots are drawn with.
+ */
+function Desk() {
+  return (
+    <svg aria-hidden width="270" height="84" viewBox="0 10 270 84" className="absolute top-[350px] left-[205px]">
+      <rect x="83" y="11" width="104" height="39" rx="6" strokeWidth="2" className="fill-bk stroke-fg/50" />
+      <rect x="83" y="11" width="104" height="39" rx="6" className="fill-fg/15" />
+      <circle cx="135" cy="30" r="5" className="fill-acc" />
+      <rect x="74" y="48" width="122" height="5" rx="2.5" className="fill-fg/60" />
+      {/* Drawn twice so it is solid: the see-through tint alone would show the buddy's feet. */}
+      <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-bk" />
+      <path d="M22 60h10v26H22zM238 60h10v26h-10z" className="fill-fg/30" />
+      <rect y="52" width="270" height="12" rx="6" className="fill-bk" />
+      <rect y="52" width="270" height="12" rx="6" className="fill-fg/40" />
+    </svg>
+  );
+}
+
+/** A small speaker with two rings going out from its cone. */
+function Speaker() {
+  return (
+    <div aria-hidden className="absolute top-[312px] left-[474px] h-[92px] w-[62px] rounded-[10px] border-2 border-fg/40 bg-fg/15">
+      <i className="absolute top-2.5 left-1/2 size-3 -translate-x-1/2 rounded-full bg-fg/40" />
+      <i className="absolute bottom-2.5 left-1/2 size-10 -translate-x-1/2 rounded-full border-4 border-fg/40 bg-acc" />
+      <i data-ring="1" className="absolute -bottom-[10px] -left-[11px] size-20 rounded-full border-2 border-acc opacity-50" />
+      <i data-ring="2" className="absolute -bottom-[25px] -left-[26px] size-[110px] rounded-full border-2 border-acc opacity-25" />
+    </div>
+  );
+}
+
+/** A floor lamp turned low. */
+function Lamp() {
+  return (
+    <svg aria-hidden width="90" height="180" viewBox="0 0 90 180" className="absolute top-[226px] left-[462px] text-warn">
+      <path d="M24 44L2 176h86L66 44z" fill="currentColor" opacity="0.1" />
+      <path d="M45 40v134M27 176h36" fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-fg/40" />
+      <path d="M28 4h34l14 40H14z" fill="currentColor" opacity="0.7" />
+    </svg>
+  );
+}
+
+const PASSERS: Record<PasserKind, ReactNode> = {
+  plane: (
+    <g className="text-fg">
+      <path d="M2 14L42 4L20 30L17 20z" fill="currentColor" opacity="0.85" />
+      <path d="M42 4L17 20L15 31L21 24z" fill="currentColor" opacity="0.5" />
+    </g>
+  ),
+  leaf: (
+    <g className="text-acc">
+      <path d="M6 28Q6 6 38 6Q36 30 12 28z" fill="currentColor" />
+      <path d="M4 33L26 15" fill="none" strokeWidth="2" strokeLinecap="round" className="stroke-bk" />
+    </g>
+  ),
+  firefly: (
+    <g className="text-warn" fill="currentColor">
+      <circle cx="22" cy="18" r="15" opacity="0.2" />
+      <circle cx="22" cy="18" r="9" opacity="0.35" />
+      <circle cx="22" cy="18" r="4.5" />
+    </g>
+  ),
+};
+
+/** One card of the column at the right: what is going on, in words. */
+function Card({ children }: { children: ReactNode }) {
+  return <div className="rounded-look border border-line bg-surface px-4 py-3 leading-[1.3]">{children}</div>;
+}
+
+/**
+ * The Buddy home: the buddy, large, in a small room of its own, over the whole stage. What
+ * stands in the room comes from `propsFor`. Now and then something small goes by and the buddy
+ * watches it. `dim` is the same room as the always-on display. `at` fixes the moment shown, for
+ * screenshots. Token classes only, so every look and both modes draw it.
+ */
+export function BuddyHome({
+  kind,
+  mood,
+  data,
+  still,
+  dim = false,
+  at,
+  says,
+  hop = false,
+  lean,
+  onPet,
+}: {
+  kind: MascotId;
+  mood: MascotState;
+  data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">;
+  still: boolean;
+  dim?: boolean;
+  at?: Date;
+  says?: string | null;
+  hop?: boolean;
+  lean?: "left" | "right";
+  onPet?: () => void;
+}) {
+  const [now, setNow] = useState(() => at ?? new Date());
+  useEffect(() => {
+    if (at) return;
+    const timer = setInterval(() => setNow(new Date()), 10_000);
+    return () => clearInterval(timer);
+  }, [at]);
+  const night = isNight(now.getHours());
+  const passer = usePasserBy(!still, night);
+  const { laptop, speaker, timer, heat, lamp, asleep } = propsFor(mood, data);
+
+  // The touch that wakes the always-on display must do nothing else. The app stops its
+  // pointerdown, but the click that follows still arrives, so a click counts only when its
+  // pointerdown was seen here too. A click made without a pointer has a detail of 0.
+  const pressed = useRef(false);
+  const onClick = (detail: number) => {
+    const meant = detail === 0 || pressed.current;
+    pressed.current = false;
+    if (meant) onPet?.();
+  };
+
+  return (
+    <section data-home aria-label={dim ? "Always-on display" : "Buddy home"} className="absolute inset-0 z-30 overflow-hidden bg-bk text-fg">
+      {/* The wall, the floor and a rug. */}
+      <div aria-hidden className="absolute inset-0 bg-acc/5" />
+      <div aria-hidden className="absolute inset-x-0 top-[386px] bottom-0 border-t-2 border-fg/20 bg-fg/6" />
+      <div aria-hidden className="absolute top-[384px] left-[190px] h-[42px] w-[300px] rounded-[50%] bg-acc/20" />
+      <Window night={night} shade={lamp} />
+      <Plant />
+      {speaker && <Speaker />}
+      {lamp && <Lamp />}
+
+      {passer && (
+        <div aria-hidden data-passer={passer.from} className="absolute top-4 -left-[62px]">
+          {/* Drawn facing right. */}
+          <svg width="44" height="36" viewBox="0 0 44 36" className={passer.from === "right" ? "-scale-x-100" : ""}>
+            {PASSERS[passer.kind]}
+          </svg>
+        </div>
+      )}
+
+      <div data-buddy data-hop={hop || undefined} data-lean={lean} data-watch={passer?.watch} className="absolute top-[184px] left-[225px]" style={{ width: SIZE, height: SIZE }}>
+        <button type="button" aria-label="Pet the buddy" onPointerDown={() => (pressed.current = true)} onClick={(event) => onClick(event.detail)} className="flex size-full">
+          <Mascot kind={kind} state={mood} size={SIZE} still={still} antics />
+        </button>
+      </div>
+      {laptop && <Desk />}
+
+      {says && (
+        <div role="status" className="absolute bottom-[300px] left-[340px] z-10 w-max max-w-[300px] -translate-x-1/2">
+          <i aria-hidden className="absolute -bottom-1.5 left-1/2 size-4 -translate-x-1/2 rotate-45 bg-fg" />
+          <div className="relative truncate rounded-look bg-fg px-[18px] py-2.5 text-[18px] font-bold text-bk">{says}</div>
+        </div>
+      )}
+
+      <div className="absolute top-6 right-8 text-[18px] font-semibold tabular-nums text-sub">{clockTime(now)}</div>
+      <div className="absolute top-[72px] right-8 grid w-[264px] grid-cols-[minmax(0,1fr)] gap-3">
+        {asleep && (
+          <Card>
+            <b className="block truncate text-[17px]">{`${asleep} is asleep`}</b>
+          </Card>
+        )}
+        {laptop && (
+          <Card>
+            {/* A long name is cut short before the speed is. */}
+            <span className="flex text-[15px] whitespace-pre tabular-nums">
+              <b className="truncate">{laptop.engine}</b>
+              <span className="flex-none font-medium">{` is writing${laptop.rate ? ` · ${laptop.rate} tok/s` : ""}`}</span>
+            </span>
+          </Card>
+        )}
+        {speaker?.title && (
+          <Card>
+            <b className="block truncate text-[17px]">{speaker.title}</b>
+            <span className="block truncate text-[15px] font-medium text-fg/70">{speaker.artist}</span>
+          </Card>
+        )}
+        {heat && (
+          <Card>
+            <span className="flex items-center gap-3 text-warn">
+              <svg aria-hidden width="16" height="36" viewBox="0 0 16 36" className="flex-none">
+                <path d="M4.5 21V5.5a3.5 3.5 0 0 1 7 0V21a7 7 0 1 1-7 0z" fill="none" stroke="currentColor" strokeWidth="2" />
+                <path d="M8 27V9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                <circle cx="8" cy="27" r="4" fill="currentColor" />
+              </svg>
+              <b className="text-[24px] tabular-nums">{`${heat.tempC} °C`}</b>
+            </span>
+          </Card>
+        )}
+        {timer && (
+          <Card>
+            <span className="block text-[15px] font-medium text-fg/70">{timer.caption}</span>
+            <b className="block text-[34px] leading-[1.15] tabular-nums">{timer.left}</b>
+            <span className="mt-2 mb-1 block h-1.5 overflow-hidden rounded-full bg-fg/15">
+              <span className="block h-full rounded-full bg-acc" style={{ width: `${timer.share * 100}%` }} />
+            </span>
+          </Card>
+        )}
+      </div>
+
+      <div className="absolute inset-x-0 bottom-3 text-center text-[14px] font-medium text-sub">Press the dial or Back to return</div>
+      {dim && <div aria-hidden data-home-dim className="pointer-events-none absolute inset-0 z-20 bg-black/45" />}
+    </section>
+  );
+}

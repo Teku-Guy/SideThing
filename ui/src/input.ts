@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { swipeOf } from "./swipe";
 
 /**
  * The Car Thing's controls, as the page hears them. On the device the buttons arrive as keys
@@ -10,6 +11,7 @@ import { useEffect, useRef } from "react";
  *   dial hold     Enter held for HOLD_MS (a hold never also counts as a press)
  *   back          Escape
  *   settings      m (the small fifth button at the top right)
+ *   swipe         a quick sideways stroke of a finger (or the mouse) across the screen
  *   buttons 1-4   the digits 1 to 4: a tap is `onButton`, when the key comes up
  *   button hold   a digit held for PEEK_MS is `onPeek`, and letting go is `onPeekEnd`. A held
  *                 button never also counts as a tap (guess: assumes the device sends the key
@@ -24,6 +26,8 @@ export interface CarThingInput {
   onButton?(index: number): void;
   onPeek?(index: number): void;
   onPeekEnd?(index: number): void;
+  /** A finger swiped across the screen: "left" asks for the next screen, "right" for the one before. */
+  onSwipe?(way: "left" | "right"): void;
 }
 
 export const HOLD_MS = 600;
@@ -119,6 +123,36 @@ export function useCarThingInput(handlers: CarThingInput): void {
       peeking = false;
     };
 
+    // A swipe: where the finger went down and came up. The tap that a swipe would otherwise end
+    // in is swallowed, so swiping across a button does not also press it.
+    let from: { x: number; y: number; at: number; id: number } | undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      from = { x: event.clientX, y: event.clientY, at: event.timeStamp, id: event.pointerId };
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const start = from;
+      from = undefined;
+      if (!start || start.id !== event.pointerId) return;
+      const stage = document.querySelector("[data-stage]");
+      const scale = stage ? stage.getBoundingClientRect().width / 800 : 1;
+      const way = swipeOf({ dx: event.clientX - start.x, dy: event.clientY - start.y, ms: event.timeStamp - start.at }, scale);
+      if (!way) return;
+      const swallow = (click: Event) => {
+        click.stopPropagation();
+        click.preventDefault();
+      };
+      addEventListener("click", swallow, { capture: true, once: true });
+      // If no click follows (the finger left the element it started on), stop waiting for one.
+      setTimeout(() => removeEventListener("click", swallow, { capture: true }), 80);
+      latest.current.onSwipe?.(way);
+    };
+    const onPointerCancel = () => {
+      from = undefined;
+    };
+
+    addEventListener("pointerdown", onPointerDown);
+    addEventListener("pointerup", onPointerUp);
+    addEventListener("pointercancel", onPointerCancel);
     addEventListener("keydown", onKeyDown);
     addEventListener("keyup", onKeyUp);
     addEventListener("wheel", onWheel, { passive: true });
@@ -126,6 +160,9 @@ export function useCarThingInput(handlers: CarThingInput): void {
     return () => {
       clearTimeout(holdTimer);
       clearTimeout(peekTimer);
+      removeEventListener("pointerdown", onPointerDown);
+      removeEventListener("pointerup", onPointerUp);
+      removeEventListener("pointercancel", onPointerCancel);
       removeEventListener("keydown", onKeyDown);
       removeEventListener("keyup", onKeyUp);
       removeEventListener("wheel", onWheel);

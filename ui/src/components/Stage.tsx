@@ -39,7 +39,8 @@ export function Stage({ settings, frozen = false, children }: { settings: Settin
         data-screen={settings.screen}
         data-frozen={frozen || undefined}
         className="relative grid shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[52px_428px] overflow-hidden bg-bk font-look text-fg antialiased"
-        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, backgroundImage: "var(--st-wash)" }}
+        // pan-y: a sideways drag is ours (a swipe between screens), not the browser's to scroll with.
+        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, backgroundImage: "var(--st-wash)", touchAction: "pan-y" }}
       >
         {children}
       </div>

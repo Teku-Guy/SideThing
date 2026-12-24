@@ -1,0 +1,36 @@
+/*
+ * Movement in the Buddy home (see BuddyHome.tsx): transform and opacity only, and never more
+ * than the buddy, two rings and one passer-by at a time. Nothing here runs on a page held still
+ * for a screenshot or for someone who has asked for less motion.
+ */
+/*
+ * Liquid keeps its deep blue --st-bk in light mode, where its white comes from a veil over the
+ * wallpaper. The home has no wallpaper, so there its walls are the plain white of that veil.
+ */
+[data-look="liquid"][data-mode="light"] [data-home] { --st-bk: 255 255 255; }
+
+/* From off one edge of the 800 px stage to off the other. Its length is CROSS_MS in mascots/home.ts. */
+@keyframes home-cross {
+  0% { transform: translate(0, 0) rotate(-4deg); }
+  25% { transform: translate(220px, 16px) rotate(5deg); }
+  50% { transform: translate(440px, -6px) rotate(-5deg); }
+  75% { transform: translate(660px, 14px) rotate(4deg); }
+  100% { transform: translate(880px, 0) rotate(-2deg); }
+}
+@keyframes home-ring { from { transform: scale(0.55); opacity: 0.7; } to { transform: scale(1.25); opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-stage]:not([data-frozen]) [data-passer] { animation: home-cross 6s linear both; }
+  /* The same way across, played backwards. */
+  [data-stage]:not([data-frozen]) [data-passer="right"] { animation-direction: reverse; }
+  [data-stage]:not([data-frozen]) [data-ring] { animation: home-ring 1.8s ease-out infinite; }
+  [data-stage]:not([data-frozen]) [data-ring="2"] { animation-delay: 0.9s; }
+
+  /*
+   * The buddy watches what goes by. `rotate`, not `transform`, for the reason in
+   * styles/buddy.css. Slower than the lean with the dial, which wins while the dial turns.
+   */
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy]:not([data-lean]) [data-mascot] { transition: rotate 0.7s cubic-bezier(0.65, 0, 0.35, 1); }
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-watch="left"]:not([data-lean]) [data-mascot] { rotate: -6deg; }
+  [data-stage]:not([data-frozen]) [data-home] [data-buddy][data-watch="right"]:not([data-lean]) [data-mascot] { rotate: 6deg; }
+}

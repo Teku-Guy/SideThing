@@ -33,6 +33,8 @@
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="hot"]:not([data-still]) { animation: cn-one-shake 0.16s linear infinite alternate; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="typing"]:not([data-still]) { animation: cn-one-tap 0.28s ease-in-out infinite alternate; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="nap"]:not([data-still]) { animation: cn-one-doze 5.5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+  /* A flipbook (flipbook.css) carries the movement itself. Antics, the hop and the lean still play on top. */
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-flipbook]:not([data-still]) { animation: none; }
 }
 /* The buddy hops once as it wakes, at either effects level: the whole picture, one jump. */
 @keyframes cn-one-hop { 40% { transform: translateY(-22%) scale(0.97, 1.04); } }

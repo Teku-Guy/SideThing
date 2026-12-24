@@ -1,0 +1,9 @@
+/*
+ * The flipbook (see flipbook.ts): a strip of frames slid along behind a window one frame wide.
+ * Only a transform moves, and in whole frames, so nothing is redrawn. The window reaches past
+ * the mascot on every side, because a jump or a rising note does.
+ */
+[data-mascot][data-flipbook] { position: relative; }
+.flip { position: absolute; display: block; overflow: hidden; pointer-events: none; }
+.flip > canvas { display: block; max-width: none; will-change: transform; animation: flip 1s infinite; }
+@keyframes flip { to { transform: translateX(-100%); } }

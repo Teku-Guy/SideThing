@@ -13,8 +13,10 @@
 @import "../looks/liquid/glass.css";
 @import "../mascots/mascots.css";
 @import "../mascots/antics.css";
+@import "../mascots/flipbook.css";
 @import "./motion.css";
 @import "./buddy.css";
+@import "../moments/buddy-home.css";
 
 /*
  * The token contract. A look sets the names its own screens use, for dark and for light.

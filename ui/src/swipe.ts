@@ -1,0 +1,33 @@
+/**
+ * Whether a finger's path across the screen was a swipe, and which way. A swipe is quick, goes
+ * mostly sideways, and travels far enough that it cannot be a tap that slipped. Distances are in
+ * the screen's own pixels as they arrive (the stage may be drawn scaled, so the caller passes
+ * the scale and the limits are in 800x480 units).
+ */
+export const SWIPE_MIN_PX = 70;
+export const SWIPE_MAX_MS = 700;
+
+export interface Stroke {
+  dx: number;
+  dy: number;
+  ms: number;
+}
+
+/** "left" when the finger moved left (so the next screen comes in), "right" for the one before, or null. */
+export function swipeOf(stroke: Stroke, scale = 1): "left" | "right" | null {
+  const dx = stroke.dx / (scale > 0 ? scale : 1);
+  const dy = stroke.dy / (scale > 0 ? scale : 1);
+  if (![dx, dy, stroke.ms].every(Number.isFinite)) return null;
+  if (stroke.ms > SWIPE_MAX_MS || Math.abs(dx) < SWIPE_MIN_PX) return null;
+  // Mostly sideways: at least twice as far across as up or down.
+  if (Math.abs(dx) < Math.abs(dy) * 2) return null;
+  return dx < 0 ? "left" : "right";
+}
+
+/** The screen a swipe leads to: left goes on to the next, right back to the one before, round and round. */
+export function swipeTo<T>(screens: readonly T[], current: T, way: "left" | "right"): T {
+  const at = screens.indexOf(current);
+  if (at < 0 || screens.length === 0) return current;
+  const next = (at + (way === "left" ? 1 : -1) + screens.length) % screens.length;
+  return screens[next] ?? current;
+}
