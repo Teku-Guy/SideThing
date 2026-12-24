@@ -74,6 +74,10 @@ describe("the stand-in state", () => {
     expect(reduce(SAMPLE, { type: "runTile", id: "nope" })).toBe(SAMPLE);
     // Sleep and Shut down need a full hold: a plain run changes nothing.
     expect(reduce(SAMPLE, { type: "runTile", id: "shutdown" })).toBe(SAMPLE);
+    // After a full hold it does run, and a tile that needs no hold is not run by one.
+    const held = reduce(SAMPLE, { type: "runHeldTile", id: "shutdown" });
+    expect(held.deck.tiles.find((tile) => tile.id === "shutdown")?.result).toBe("Done");
+    expect(reduce(SAMPLE, { type: "runHeldTile", id: "terminal" })).toBe(SAMPLE);
   });
 
   it("only shows deck pages that exist", () => {

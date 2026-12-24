@@ -1,4 +1,5 @@
 import { DeckTile } from "../../components/DeckTile";
+import { holdProps } from "../../moments/holdProps";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import type { Deck, Media } from "../../data/types";
 import type { Actions } from "../../state/actions";
@@ -57,6 +58,7 @@ export function DeckScreen({ deck, media, actions }: { deck: Deck; media: Media;
               tile={tile}
               index={index}
               onRun={() => actions.runTile(tile.id)}
+              hold={holdProps(tile, actions)}
             />
           ))}
         </div>

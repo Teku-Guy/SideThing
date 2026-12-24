@@ -17,8 +17,15 @@ export interface Actions {
   skipBlock(): void;
   /** Start the running block again from its full length. */
   resetBlock(): void;
-  /** Run a deck tile by its id. */
+  /** Run a deck tile by its id. A tile that needs a hold does not run this way. */
   runTile(id: string): void;
+  /**
+   * A finger or the dial went down on a tile that needs a full hold (Sleep, Shut down). The
+   * tile runs only if the hold lasts; `holdEnd` before then cancels it.
+   */
+  holdStart(id: string): void;
+  /** The finger came up, or left the tile. */
+  holdEnd(): void;
   /** Show a deck page by its index. */
   showDeckPage(index: number): void;
 }
@@ -34,5 +41,7 @@ export const NO_ACTIONS: Actions = {
   skipBlock() {},
   resetBlock() {},
   runTile() {},
+  holdStart() {},
+  holdEnd() {},
   showDeckPage() {},
 };

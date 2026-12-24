@@ -69,6 +69,8 @@ What opens Settings is not settled, so it is one constant, `OPEN_SETTINGS_WITH` 
 
 A moment is something shown over whatever screen is up: the volume while the dial turns, a hold being confirmed, a block ending. Moments live in `src/moments/`, are drawn by `App.tsx` over the screen, and use only the shared token classes, so one moment serves every look. `?moment=<name>` keeps one on screen for a screenshot, and `node scripts/compare.mjs <look> moment-<name>` scores it against the prototype (names: `vol`, `hold`, `done`, `peek`, `frame`, `alert`, `glance`).
 
+A deck tile with `hold: true` (Sleep, Shut down) never runs on a plain press. Its button takes `{...holdProps(tile, actions)}` from `moments/holdProps.ts`: a finger going down starts a hold, the hold overlay fills over 1.5 s, and only a hold that lasts runs the tile. Letting go, or sliding off, cancels it. `moments/hold.ts` holds the sums, with tests.
+
 ### The Settings page
 
 `settings-page/model.ts` is how the page behaves, as a pure function with tests: a list of rows; a short row changes in place as the dial turns and applies at once; a long row (Look) opens its own page of choices and changes only on a press. `rows.ts` says which rows there are and how they map to `Settings`. `SettingsPage.tsx` only draws the state and reports touches. While the page is open the dial belongs to it.

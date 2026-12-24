@@ -1,4 +1,5 @@
 import { Icon } from "./Icon";
+import type { holdProps } from "../moments/holdProps";
 import type { DeckTile as TileData } from "../data/types";
 
 /** How many gradient squares the look paints, so a long deck wraps round instead of losing them. */
@@ -17,16 +18,28 @@ export function gradientOf(index: number): string {
 /**
  * One tile of the deck: a gradient square with its icon, the name, and a line under it for
  * what happened, or for a tile that only runs after a full hold.
- * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold is left
- * without a click for now: hold-to-confirm is a later ticket, so it never runs on a plain press.
+ * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold never
+ * runs on a plain press: it takes `hold`, and runs once the hold is confirmed.
  */
-export function DeckTile({ tile, index, onRun }: { tile: TileData; index: number; onRun?: () => void }) {
+export function DeckTile({
+  tile,
+  index,
+  onRun,
+  hold,
+}: {
+  tile: TileData;
+  index: number;
+  onRun?: () => void;
+  /** From `holdProps(tile, actions)`: lets a tile that asks for a hold be held. */
+  hold?: ReturnType<typeof holdProps>;
+}) {
   const result = tile.result && tile.result.trim() !== "" ? tile.result : undefined;
   const line = result ?? (tile.hold ? "Hold to run" : undefined);
   return (
     <button
       type="button"
       onClick={tile.hold ? undefined : onRun}
+      {...hold}
       className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[6px] bg-tile pr-2 text-left text-[16px] leading-[1.2] font-bold shadow-tile"
     >
       <span

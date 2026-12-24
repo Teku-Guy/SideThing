@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
+import { HoldOverlay } from "./moments/HoldOverlay";
 import { useFlash } from "./moments/useFlash";
+import { useHold } from "./moments/useHold";
 import { VolumeOverlay } from "./moments/VolumeOverlay";
 import { loadSettings, saveSettings, SCREENS, type ScreenId } from "./settings";
 import { startPage, stepPage, type PageEvent, type PageState } from "./settings-page/model";
 import { applyValues, ROWS, valuesOf } from "./settings-page/rows";
 import { SettingsPage } from "./settings-page/SettingsPage";
+import type { Actions } from "./state/actions";
 import { useStandIn } from "./state/useStandIn";
 
 /** One step of the dial is this much of the volume range. */
@@ -36,7 +39,14 @@ export function App() {
   const [isFrozen] = useState(frozen);
   const [forced] = useState(forcedMoment);
   const [volumeShown, showVolume] = useFlash(VOLUME_SHOWN_MS);
-  const { data, actions } = useStandIn(isFrozen);
+  const { data, actions: dataActions } = useStandIn(isFrozen);
+  // A held-only tile runs when its hold is confirmed. The hold itself is the app's to time.
+  const hold = useHold((id) => dataActions.runHeldTile(id));
+  const actions = useMemo<Actions>(
+    () => ({ ...dataActions, holdStart: hold.start, holdEnd: hold.end }),
+    [dataActions, hold.start, hold.end],
+  );
+  const heldTile = data.deck.tiles.find((tile) => tile.id === hold.holding) ?? (forced === "hold" ? [...data.deck.tiles].reverse().find((tile) => tile.hold) : undefined);
   const show = (screen: ScreenId) => setSettings((now) => ({ ...now, screen }));
 
   useEffect(() => saveSettings(settings), [settings]);
@@ -107,6 +117,7 @@ export function App() {
         {settings.screen === "deck" && <Deck {...data} actions={actions} />}
       </main>
       {(volumeShown || forced === "vol") && !page && <VolumeOverlay media={data.media} />}
+      {heldTile && !page && <HoldOverlay label={heldTile.label} icon={heldTile.icon} progress={forced === "hold" ? 1 : hold.progress} />}
       {page && <SettingsPage rows={ROWS} state={page} onEvent={onPageEvent} />}
     </Stage>
   );

@@ -8,7 +8,10 @@ import { reduce } from "./standin";
  * The data the screens show and the actions that change it, from the stand-in state.
  * `frozen` stops the clock, so a screenshot shows the same moment every time.
  */
-export function useStandIn(frozen: boolean): { data: SampleData; actions: Actions } {
+/** The stand-in's actions, without the two for holds: those need a clock, which App owns. */
+export type DataActions = Omit<Actions, "holdStart" | "holdEnd"> & { runHeldTile(id: string): void };
+
+export function useStandIn(frozen: boolean): { data: SampleData; actions: DataActions } {
   const [data, send] = useReducer(reduce, SAMPLE);
 
   useEffect(() => {
@@ -23,7 +26,7 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: Action
     return () => clearInterval(timer);
   }, [frozen]);
 
-  const actions = useMemo<Actions>(
+  const actions = useMemo<DataActions>(
     () => ({
       togglePlay: () => send({ type: "togglePlay" }),
       seekBy: (seconds) => send({ type: "seekBy", seconds }),
@@ -34,6 +37,7 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: Action
       skipBlock: () => send({ type: "skipBlock" }),
       resetBlock: () => send({ type: "resetBlock" }),
       runTile: (id) => send({ type: "runTile", id }),
+      runHeldTile: (id) => send({ type: "runHeldTile", id }),
       showDeckPage: (index) => send({ type: "showDeckPage", index }),
     }),
     [],

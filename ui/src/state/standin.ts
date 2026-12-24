@@ -16,6 +16,8 @@ export type Event =
   | { type: "skipBlock" }
   | { type: "resetBlock" }
   | { type: "runTile"; id: string }
+  /** A full hold on a held-only tile ended: now it runs. */
+  | { type: "runHeldTile"; id: string }
   | { type: "showDeckPage"; index: number };
 
 /** The made-up album the stand-in plays through. The first one is the prototype's. */
@@ -93,10 +95,12 @@ export function reduce(data: SampleData, event: Event): SampleData {
       return withBlock(data, data.pomodoro.current + 1);
     case "resetBlock":
       return withBlock(data, data.pomodoro.current);
-    case "runTile": {
+    case "runTile":
+    case "runHeldTile": {
       const ran = data.deck.tiles.find((tile) => tile.id === event.id);
-      // A tile that needs a full hold (Sleep, Shut down) never runs from a plain press.
-      if (!ran || ran.hold) return data;
+      // A tile that needs a full hold (Sleep, Shut down) never runs from a plain press, and a
+      // confirmed hold only runs a tile that asks for one.
+      if (!ran || Boolean(ran.hold) !== (event.type === "runHeldTile")) return data;
       return {
         ...data,
         deck: {
