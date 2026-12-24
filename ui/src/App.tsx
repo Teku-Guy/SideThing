@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Stage } from "./components/Stage";
 import { useCarThingInput } from "./input";
 import { LOOK_PARTS } from "./looks/registry";
+import { Gallery } from "./mascots/Gallery";
 import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { Glance } from "./moments/Glance";
 import { HoldOverlay } from "./moments/HoldOverlay";
@@ -53,6 +54,7 @@ export function App() {
   const [settings, setSettings] = useState(loadSettings);
   const [isFrozen] = useState(frozen);
   const [forced] = useState(forcedMoment);
+  const [gallery] = useState(() => new URLSearchParams(location.search).get("gallery") === "mascots");
   const [volumeShown, showVolume] = useFlash(VOLUME_SHOWN_MS);
   const { data, actions: dataActions } = useStandIn(isFrozen);
   // A held-only tile runs when its hold is confirmed. The hold itself is the app's to time.
@@ -152,6 +154,18 @@ export function App() {
   });
 
   const { Backdrop, Tabs, NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
+
+  // `?gallery=mascots` shows the mascots on their own, for looking at and for screenshots.
+  if (gallery) {
+    return (
+      <Stage settings={settings}>
+        {Backdrop && <Backdrop />}
+        <div className="relative row-span-2">
+          <Gallery />
+        </div>
+      </Stage>
+    );
+  }
 
   return (
     <Stage settings={settings}>

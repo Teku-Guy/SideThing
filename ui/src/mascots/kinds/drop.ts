@@ -1,0 +1,9 @@
+import type { MascotSpec } from "../engine";
+
+/** A real drop of water on the glass. Drawn as in the approved prototype. */
+export const drop: MascotSpec = { name: "Dew", vname: "Drop", hp: [44, 176, 154, 62, 1], what: "A real drop of water on the glass", sx: 56, arms: false, fp: [120, 156, 1.05], own: "L", lens: "M120 36C120 36 186 112 186 152C186 190 156 214 120 214C84 214 54 190 54 152C54 112 120 36 120 36Z",
+    body: f => `<path d="M120 36C120 36 186 112 186 152C186 190 156 214 120 214C84 214 54 190 54 152C54 112 120 36 120 36Z" ${f}/>`,
+    back: `<ellipse cx="128" cy="218" rx="46" ry="6" fill="#fff" opacity=".32" class="caus"/>`,
+    more: id => `<defs><clipPath id="${id}c"><path d="M120 36C120 36 186 112 186 152C186 190 156 214 120 214C84 214 54 190 54 152C54 112 120 36 120 36Z"/></clipPath><filter id="${id}e" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter><linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".34"/><stop offset=".5" stop-color="#000" stop-opacity="0"/></linearGradient></defs>
+      <g clip-path="url(#${id}c)"><path d="M120 36C120 36 186 112 186 152C186 190 156 214 120 214C84 214 54 190 54 152C54 112 120 36 120 36Z" fill="none" stroke="url(#${id}s)" stroke-width="26" filter="url(#${id}e)"/><path d="M186 152C186 190 156 214 120 214C100 214 82 206 70 194" fill="none" stroke="#fff" stroke-width="16" opacity=".6" filter="url(#${id}e)"/></g>
+      <path d="M120 36C120 36 186 112 186 152C186 190 156 214 120 214C84 214 54 190 54 152C54 112 120 36 120 36Z" fill="none" stroke="#fff" stroke-width="1.6" opacity=".7"/><path d="M82 150C82 130 94 108 106 92" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".92"/><circle cx="84" cy="170" r="4.5" fill="#fff" opacity=".9"/><path d="M150 196q14-8 22-24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/>`, acc: "" };
