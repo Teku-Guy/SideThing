@@ -32,7 +32,7 @@
   /* Something that is on or done: the small tick on a tile, and the green of the track bar
      and the play button on Now playing. */
   --st-ok: #1ed760;
-  /* The dot of a Pomodoro block that is not the one running. The running one takes the accent. */
+  /* The dot of an engine that is not running, and of music that is paused. */
   --st-idle: #3a3a40;
   /* The Deck tile squares, in tile order: each one's square is its colour at 18% over the
      card (the prototype's tint), and the glyph takes the colour itself. Light mode keeps the
@@ -86,7 +86,7 @@
   --st-card: #fff;
   --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 22px rgb(0 0 0 / 0.05);
   --st-ok: #0c7a3a;
-  /* The dot of a Pomodoro block that is not the one running: a pale grey ring on white cards. */
+  /* The same dot on white cards: a pale grey. */
   --st-idle: #cfcfd6;
   --st-soft: #4f4f57;
   --st-tab: #fff;

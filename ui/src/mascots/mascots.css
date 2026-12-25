@@ -33,7 +33,7 @@
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="hot"]:not([data-still]) { animation: cn-one-shake 0.16s linear infinite alternate; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="typing"]:not([data-still]) { animation: cn-one-tap 0.28s ease-in-out infinite alternate; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="nap"]:not([data-still]) { animation: cn-one-doze 5.5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
-  /* Beside a running block it sways at half the pace, and worn out by the heat it only breathes. */
+  /* Beside a running work phase it sways at half the pace, and worn out by the heat it only breathes. */
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-variant="calm"]:not([data-still]) { animation-duration: 2s; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-variant="tired"]:not([data-still]) { animation: cn-one-doze 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
   /* A flipbook (flipbook.css) carries the movement itself. Antics, the hop and the lean still play on top. */
@@ -449,7 +449,7 @@
 .cn-k-mochi .tail { animation: cn-swish 2.2s cubic-bezier(.65,0,.35,1) infinite alternate; }
 .cn-k-mochi:not(.cn-k-mochiB):not(.cn-k-mochiC) .tail { transform-box: view-box; transform-origin: 150px 200px; }
 @keyframes cn-swish { from { transform: rotate(-7deg); } to { transform: rotate(14deg); } }
-/* Beside a running block: the same dance at half the pace. */
+/* Beside a running work phase: the same dance at half the pace. */
 .cn-calm .body, .cn-calm .armL, .cn-calm .armR, .cn-calm .shadow { animation-duration: 1.84s; }
 /* The black record on Vinyl's dark brown is only its label without a lit edge. */
 [data-look="vinyl"][data-mode="dark"] .cn-k-disc:not(.cn-k-discB):not(.cn-k-discC) .art2 > circle { stroke: #a08a74; stroke-width: 4px; }

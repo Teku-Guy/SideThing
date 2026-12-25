@@ -2,6 +2,7 @@ import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, phaseName, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
+import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The timer ring: its box, the radius the stroke runs on, the stroke's width, and the length of
@@ -176,7 +177,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           <div
             className={`mt-1 flex h-9 items-center rounded-full text-[18px] ${paused ? "bg-acc px-4 font-bold text-ink" : "font-semibold text-sub"}`}
           >
-            {session ? statusLine(pomodoro) : "Repeats until you stop"}
+            {session ? statusLine(pomodoro) : REPEATS}
           </div>
         </div>
       </div>
@@ -213,7 +214,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               </button>
               {/* Ends the whole session, so it stands apart from the two that do not. */}
               <button type="button" aria-label="Stop" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} ml-auto`}>
-                <i aria-hidden="true" className="size-3.5 rounded-[3px] bg-current" />
+                <Icon name="stop" className="text-[22px]" />
                 Stop
               </button>
             </>

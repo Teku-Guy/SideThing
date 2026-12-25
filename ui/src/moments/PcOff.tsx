@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { awayLine } from "../components/lines";
 import { clockTime } from "../data/clock";
 import { bigTime, primaryLabel, statusLine, timerCaption } from "../data/pomodoro";
-import type { LinkReason, LinkState, Pomodoro } from "../data/types";
+import type { LinkReason, LinkState, PomodoroTimer } from "../data/types";
 import { lastSeen, linkHelp } from "../data/words";
 import { dateLine } from "./idle";
 
@@ -25,7 +25,7 @@ export function PcOff({
   at,
 }: {
   pc: string;
-  pomodoro: Pomodoro;
+  pomodoro: PomodoroTimer;
   link?: LinkState;
   linkReason?: LinkReason;
   staleSec?: number;

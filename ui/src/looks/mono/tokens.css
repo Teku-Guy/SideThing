@@ -23,7 +23,7 @@
   --st-soft: #bdbdbd;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
-  /* A whole white screen when a block ends would glare in the dark. */
+  /* A whole white screen when a phase ends would glare in the dark. */
   --st-done-bg: #1c1c1c;
   --st-done-fg: #fff;
   /* The big figures in the shared overlays are as thin as Mono's own. */

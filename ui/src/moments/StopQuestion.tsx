@@ -1,5 +1,5 @@
 import { stopQuestion } from "../data/pomodoro";
-import type { Pomodoro } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 import type { StopAnswer } from "../focus";
 import type { Actions } from "../state/actions";
 
@@ -12,7 +12,7 @@ const BUTTON = "h-16 flex-1 rounded-full text-[20px] font-bold whitespace-nowrap
  * Back, a tap beside the card, and leaving it alone all keep going (focus.ts). Token classes only, so
  * every look and both modes draw it right.
  */
-export function StopQuestion({ pomodoro, answer, actions }: { pomodoro: Pomodoro; answer: StopAnswer; actions: Pick<Actions, "confirmStop" | "cancelStop"> }) {
+export function StopQuestion({ pomodoro, answer, actions }: { pomodoro: PomodoroTimer; answer: StopAnswer; actions: Pick<Actions, "confirmStop" | "cancelStop"> }) {
   const words = stopQuestion(pomodoro);
   return (
     <div data-moment="stop" onClick={actions.cancelStop} className="absolute inset-0 z-20 grid place-items-center bg-shade/66">

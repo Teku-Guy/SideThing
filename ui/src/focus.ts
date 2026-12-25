@@ -36,8 +36,8 @@ export type StopAnswer = "stop" | "keep";
 
 /** What a screen draws of the dial. */
 export interface Focus extends Pick<FocusState, "index" | "scrubbing"> {
-  /** The length that is open on the timer's setup screen: "work" or "break". It is never `true` any more: that is there for the looks that are not rebuilt yet. */
-  setting?: Phase | boolean;
+  /** The length that is open on the timer's setup screen: "work" or "break". */
+  setting?: Phase;
   /** The highlighted tile needs a full hold and was only pressed: true for a second, to say "hold". */
   tooShort?: boolean;
   /** What Back would undo right now on the Pomodoro screen, for five seconds after a skip. */

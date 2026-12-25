@@ -1,5 +1,5 @@
-import { asPomodoro, clampLength, inSession, otherPhase } from "../data/pomodoro";
-import type { Phase, Pomodoro, PomodoroTimer } from "../data/types";
+import { clampLength, inSession, otherPhase } from "../data/pomodoro";
+import type { Phase, PomodoroTimer } from "../data/types";
 
 /**
  * The Pomodoro timer's rules: work, break, work, break, until the person stops. Pure functions from
@@ -26,8 +26,8 @@ export interface Lengths {
 }
 
 /** No session: the two lengths, and Start. */
-export function setupTimer({ workMin, breakMin }: Lengths): Pomodoro {
-  return asPomodoro({ workMin, breakMin, state: "setup", phase: "work", round: 1, leftSec: workMin * 60, roundsDone: 0, focusedSec: 0, ranSec: 0, endsAt: "" });
+export function setupTimer({ workMin, breakMin }: Lengths): PomodoroTimer {
+  return { workMin, breakMin, state: "setup", phase: "work", round: 1, leftSec: workMin * 60, roundsDone: 0, focusedSec: 0, ranSec: 0, endsAt: "" };
 }
 
 /** A phase's length in seconds. Never 0, or a session with odd lengths would turn round for ever. */
@@ -53,13 +53,13 @@ function nextPhase(timer: PomodoroTimer, counts: boolean): PomodoroTimer {
 }
 
 /** This phase runs out: the next one begins, and that is news. */
-export function phaseOver(timer: Pomodoro): Pomodoro {
+export function phaseOver(timer: PomodoroTimer): PomodoroTimer {
   const next = nextPhase(timer, timer.phase === "work");
-  return asPomodoro({ ...next, state: "running", turned: { to: next.phase, round: next.round } });
+  return { ...next, state: "running", turned: { to: next.phase, round: next.round } };
 }
 
 /** So many seconds pass. The same timer when nothing in it changes. */
-export function passTime(timer: Pomodoro, seconds: number): Pomodoro {
+export function passTime(timer: PomodoroTimer, seconds: number): PomodoroTimer {
   if (!(seconds > 0) || !Number.isFinite(seconds)) return timer;
   if (timer.state === "summary") {
     const shownSec = (timer.summary?.shownSec ?? 0) + seconds;
@@ -74,7 +74,7 @@ export function passTime(timer: Pomodoro, seconds: number): Pomodoro {
   };
   while (rest >= next.leftSec) {
     run(Math.max(0, next.leftSec));
-    next = phaseOver(asPomodoro(next));
+    next = phaseOver(next);
     // A page that slept for hours: whole rounds go by at once, and end where they began.
     const [work, pause] = [lengthSec(next, "work"), lengthSec(next, "break")];
     const rounds = Math.floor(rest / (work + pause));
@@ -90,27 +90,27 @@ export function passTime(timer: Pomodoro, seconds: number): Pomodoro {
     const { turned: _turned, ...old } = next;
     next = old;
   }
-  return asPomodoro(next);
+  return next;
 }
 
 /** Starts a session with the lengths that are set. Does nothing while there is one. */
-export function startTimer(timer: Pomodoro): Pomodoro {
-  return inSession(timer) ? timer : { ...setupTimer(timer), state: "running", running: true };
+export function startTimer(timer: PomodoroTimer): PomodoroTimer {
+  return inSession(timer) ? timer : { ...setupTimer(timer), state: "running" };
 }
 
 /** Pauses or goes on, and starts when there is no session. */
-export function toggleTimer(timer: Pomodoro): Pomodoro {
+export function toggleTimer(timer: PomodoroTimer): PomodoroTimer {
   if (!inSession(timer)) return startTimer(timer);
-  return asPomodoro({ ...plain(timer), state: timer.state === "running" ? "paused" : "running" });
+  return { ...plain(timer), state: timer.state === "running" ? "paused" : "running" };
 }
 
 /** Leaves this phase for the next one, which runs. No news: the person did it and knows. */
-export function skipPhase(timer: Pomodoro): Pomodoro {
-  return inSession(timer) ? asPomodoro({ ...nextPhase(plain(timer), countsNow(timer)), state: "running" }) : timer;
+export function skipPhase(timer: PomodoroTimer): PomodoroTimer {
+  return inSession(timer) ? { ...nextPhase(plain(timer), countsNow(timer)), state: "running" } : timer;
 }
 
 /** Ends the session and shows what it came to. With less than a minute of work there is nothing to show. */
-export function stopTimer(timer: Pomodoro): Pomodoro {
+export function stopTimer(timer: PomodoroTimer): PomodoroTimer {
   if (!inSession(timer)) return timer;
   const setup = setupTimer(timer);
   if (timer.focusedSec < 60) return setup;
@@ -118,28 +118,28 @@ export function stopTimer(timer: Pomodoro): Pomodoro {
 }
 
 /** The person wants to stop. A session of under a minute stops there and then, a longer one asks. */
-export function askStop(timer: Pomodoro): Pomodoro {
+export function askStop(timer: PomodoroTimer): PomodoroTimer {
   if (!inSession(timer)) return timer;
   return timer.ranSec > ASK_AFTER_SEC ? { ...timer, confirmStop: true } : stopTimer(timer);
 }
 
 /** The answer was to keep going. The timer never stopped, so only the question goes. */
-export function cancelStop(timer: Pomodoro): Pomodoro {
+export function cancelStop(timer: PomodoroTimer): PomodoroTimer {
   if (!timer.confirmStop) return timer;
   const { confirmStop: _confirmStop, ...rest } = timer;
   return rest;
 }
 
-export function dismissTurn(timer: Pomodoro): Pomodoro {
+export function dismissTurn(timer: PomodoroTimer): PomodoroTimer {
   if (!timer.turned) return timer;
   const { turned: _turned, ...rest } = timer;
   return rest;
 }
 
-export const dismissSummary = (timer: Pomodoro): Pomodoro => (timer.state === "summary" ? setupTimer(timer) : timer);
+export const dismissSummary = (timer: PomodoroTimer): PomodoroTimer => (timer.state === "summary" ? setupTimer(timer) : timer);
 
 /** Makes one of the lengths longer or shorter. Only before a session, so a length never changes under a phase that runs. */
-export function adjustLength(timer: Pomodoro, which: Phase, deltaMin: number): Pomodoro {
+export function adjustLength(timer: PomodoroTimer, which: Phase, deltaMin: number): PomodoroTimer {
   if (timer.state !== "setup" || !Number.isFinite(deltaMin)) return timer;
   const name = which === "work" ? "workMin" : "breakMin";
   const minutes = clampLength(which, timer[name] + deltaMin);

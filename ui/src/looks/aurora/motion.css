@@ -55,10 +55,3 @@
 [data-stage][data-look="aurora"][data-fx="lite"] [data-aurora-light="2"] { --light: var(--st-blob-2); }
 [data-stage][data-look="aurora"][data-fx="lite"] [data-aurora-light="3"] { --light: var(--st-blob-3); }
 [data-stage][data-look="aurora"][data-fx="lite"] [class*="backdrop-blur"] { backdrop-filter: none; }
-/*
- * A peek and a hold stand on a screen full of words, which would show through a thin card that does
- * not blur them, so those two are solid here. They are the cards that ask for a blur. PC off,
- * an empty screen and Settings have only the soft sky behind them and stay thin glass.
- */
-[data-stage][data-look="aurora"][data-mode="dark"][data-fx="lite"] .bg-surface[class*="backdrop-blur"] { --st-surf: rgb(44 35 88); }
-[data-stage][data-look="aurora"][data-mode="light"][data-fx="lite"] .bg-surface[class*="backdrop-blur"] { --st-surf: rgb(255 255 255); }

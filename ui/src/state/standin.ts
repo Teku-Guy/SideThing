@@ -1,6 +1,6 @@
 import { clockTime } from "../data/clock";
 import { inSession } from "../data/pomodoro";
-import type { DeckTile, Phase, Pomodoro, SampleData } from "../data/types";
+import type { DeckTile, Phase, PomodoroTimer, SampleData } from "../data/types";
 import { DONE } from "../data/words";
 import { adjustLength, ASK_AFTER_SEC, askStop, cancelStop, dismissSummary, dismissTurn, passTime, skipPhase, startTimer, stopTimer, toggleTimer } from "./timer";
 
@@ -27,7 +27,7 @@ export type Event =
   | { type: "dismissSummary" }
   | { type: "adjustLength"; which: Phase; deltaMin: number }
   /** Puts the timer back to what it was before a skip (`undoAfter` keeps it). */
-  | { type: "restoreTimer"; pomodoro: Pomodoro; now?: number }
+  | { type: "restoreTimer"; pomodoro: PomodoroTimer; now?: number }
   | { type: "runTile"; id: string }
   /** A full hold on a held-only tile ended: now it runs. */
   | { type: "runHeldTile"; id: string }
@@ -56,7 +56,7 @@ const endless = (data: SampleData) => !(data.media.durationSec > 0);
  */
 export function withEnd(data: SampleData, now: number | undefined): SampleData {
   const { pomodoro } = data;
-  const endsAt = pomodoro.running && now !== undefined ? clockTime(new Date(now + finite(pomodoro.leftSec) * 1000)) : "";
+  const endsAt = pomodoro.state === "running" && now !== undefined ? clockTime(new Date(now + finite(pomodoro.leftSec) * 1000)) : "";
   return endsAt === pomodoro.endsAt ? data : { ...data, pomodoro: { ...pomodoro, endsAt } };
 }
 
@@ -80,10 +80,10 @@ function withTrack(data: SampleData, step: number): SampleData {
 }
 
 /** The data with another timer in it, or the same data when it is the same timer. */
-const withTimer = (data: SampleData, pomodoro: Pomodoro): SampleData => (pomodoro === data.pomodoro ? data : { ...data, pomodoro });
+const withTimer = (data: SampleData, pomodoro: PomodoroTimer): SampleData => (pomodoro === data.pomodoro ? data : { ...data, pomodoro });
 
 /** The same for a change that starts the timer or stops it: says anew when the phase ends. */
-const timed = (data: SampleData, pomodoro: Pomodoro, now: number | undefined): SampleData => (pomodoro === data.pomodoro ? data : withEnd({ ...data, pomodoro }, now));
+const timed = (data: SampleData, pomodoro: PomodoroTimer, now: number | undefined): SampleData => (pomodoro === data.pomodoro ? data : withEnd({ ...data, pomodoro }, now));
 
 export function reduce(data: SampleData, event: Event): SampleData {
   switch (event.type) {
@@ -181,7 +181,7 @@ export const UNDO_MS = 5000;
 /** The timer as it was before the last skip. */
 export interface Undo {
   what: "skip";
-  pomodoro: Pomodoro;
+  pomodoro: PomodoroTimer;
   /** When it was skipped, in milliseconds. */
   at: number;
 }

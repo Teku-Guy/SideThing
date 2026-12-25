@@ -52,6 +52,7 @@ const PATHS = {
   pause: <path d="M8 5v14M16 5v14" {...sw} />,
   play: <path d="M8 5v14l11-7z" {...fill} />,
   skip: <path d="M6 5v14l10-7zM18 5v14" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="2" {...fill} />,
   reset: <path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5" />,
   vol: <path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7" />,
   pc: (

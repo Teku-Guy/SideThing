@@ -14,6 +14,7 @@ import {
   timerCaption,
   type LengthStop,
 } from "../../data/pomodoro";
+import { REPEATS } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -24,9 +25,6 @@ const OUTLINED =
   "flex flex-none items-center justify-center rounded-full border-[1.5px] active:border-acc active:bg-acc active:text-ink disabled:pointer-events-none disabled:opacity-35";
 /** The main button, a disc or a pill of the accent. */
 const MAIN = "flex flex-none items-center justify-center rounded-full bg-acc font-bold text-ink active:bg-fg active:text-bk";
-
-/** The end of the plan. The lengths before it come from `timerCaption`. */
-const REPEATS = "repeats until you stop";
 
 /** A round scale: `count` ticks, 6 degrees apart, the first at `from` degrees. Those before `lit` are in the accent. */
 function Ticks({ size, length, count, from, lit, only }: { size: number; length: number; count: number; from: number; lit: number; only?: "lit" }) {
@@ -122,7 +120,7 @@ function Setup({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "pomo
       </div>
       <div className="min-w-0 text-center">
         <div className="truncate text-[19px] leading-7 font-semibold tabular-nums">
-          {timerCaption(pomodoro)} · {REPEATS}
+          {timerCaption(pomodoro)} · {REPEATS.toLowerCase()}
         </div>
         <div className="mt-1 h-[22px] text-[16px] leading-[22px] font-medium text-sub">{hint}</div>
         <div className="h-[22px] truncate text-[15px] leading-[22px] font-medium text-sub">{away}</div>

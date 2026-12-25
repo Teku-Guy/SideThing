@@ -2,8 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE } from "../data/sample";
-import { asPomodoro } from "../data/pomodoro";
-import type { Pomodoro, PomodoroTimer } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 import { phaseOver, setupTimer, stopTimer } from "../state/timer";
 import { HOLD_CARD, holdCardPlace, overlaps } from "./aboveOverlay";
 import { Empty } from "./Empty";
@@ -21,8 +20,8 @@ import { VolumeOverlay } from "./VolumeOverlay";
 afterEach(cleanup);
 
 /** Work of 50 minutes with 20 left, and breaks of 10. */
-const timer = asPomodoro({ workMin: 50, breakMin: 10, state: "running", phase: "work", round: 3, leftSec: 1200, roundsDone: 2, focusedSec: 7800, ranSec: 9000, endsAt: "3:10 PM" });
-const with_ = (over: Partial<PomodoroTimer>): Pomodoro => asPomodoro({ ...timer, ...over });
+const timer: PomodoroTimer = { workMin: 50, breakMin: 10, state: "running", phase: "work", round: 3, leftSec: 1200, roundsDone: 2, focusedSec: 7800, ranSec: 9000, endsAt: "3:10 PM" };
+const with_ = (over: Partial<PomodoroTimer>): PomodoroTimer => ({ ...timer, ...over });
 const words = (container: HTMLElement) => container.textContent ?? "";
 
 describe("TurnNotice", () => {

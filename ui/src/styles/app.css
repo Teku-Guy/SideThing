@@ -119,8 +119,6 @@
   --color-spark: var(--st-spark);
   --color-hot-bar: var(--st-hot-bar);
   --color-idle: var(--st-idle);
-  --color-knob-a: var(--st-knob-a);
-  --color-knob-b: var(--st-knob-b);
   --shadow-knob: var(--st-knob-shadow);
   --shadow-knob-ok: var(--st-knob-ok-shadow);
   --shadow-track-knob: var(--st-track-knob-shadow);

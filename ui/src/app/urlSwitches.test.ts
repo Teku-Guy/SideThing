@@ -14,12 +14,13 @@ it("asks for nothing without switches", () => {
     idleMs: undefined,
     drowsyMs: undefined,
     focus: { index: null, scrubbing: false, setting: null },
+    undo: null,
     data: { link: undefined, linkReason: undefined, staleSec: undefined, volumeUnknown: false, notice: null },
   });
 });
 
 it("reads every switch", () => {
-  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
+  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&undo=skip&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
     moment: "vol",
     gallery: true,
     frozen: true,
@@ -27,6 +28,7 @@ it("reads every switch", () => {
     idleMs: 3000,
     drowsyMs: 500,
     focus: { index: 0, scrubbing: true, setting: "break" },
+    undo: "skip",
     data: { link: "attention", linkReason: "not_paired", staleSec: 180, volumeUnknown: true, notice: null },
   });
 });
@@ -35,6 +37,8 @@ it.each(["0", "-2", "soon", "", "Infinity"])("takes no wait from %j", (value) =>
   const { idleMs, drowsyMs } = readSwitches(`?idle=${value}&drowsy=${value}`);
   expect([idleMs, drowsyMs]).toEqual([undefined, undefined]);
 });
+
+it("knows no undo but that of a skip", () => expect(["?undo=1", "?undo=", "?undo=stop"].map((search) => readSwitches(search).undo)).toEqual([null, null, null]));
 
 describe("withSwitches", () => {
   const shown = (search: string) => withSwitches(SAMPLE, readSwitches(search).data);

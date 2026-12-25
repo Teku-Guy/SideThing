@@ -351,7 +351,7 @@ const lessOf = ({ x, y, r, sx, sy, o }: Move, share: number): Move => {
   const part = (value: number | undefined, rest: number) => (value === undefined ? undefined : rest + (value - rest) * share);
   return { x: part(x, 0), y: part(y, 0), r: part(r, 0), sx: part(sx, 1), sy: part(sy, 1), o };
 };
-/** Music beside a running block: half the pace, and a small sway in place of a dance. */
+/** Music beside a running work phase: half the pace, and a small sway in place of a dance. */
 const CALM_MUSIC: Clip = {
   ...CLIPS.music,
   fps: CLIPS.music.fps / 2,

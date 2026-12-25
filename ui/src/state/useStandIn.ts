@@ -83,13 +83,6 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: DataAc
       if (!frozen) tick();
       send(event);
     };
-    const adjustLength: DataActions["adjustLength"] = (which, deltaMin) => {
-      lengthSet.current = true;
-      send({ type: "adjustLength", which, deltaMin });
-    };
-    const skipPhase = () => startNow({ type: "skipPhase", now: Date.now() });
-    // What counts the time that ran catches up first as well.
-    const askStop = () => startNow({ type: "askStop" });
     return {
       togglePlay: () => send({ type: "togglePlay" }),
       seekBy: (seconds) => send({ type: "seekBy", seconds }),
@@ -98,16 +91,17 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: DataAc
       volumeBy: (share) => send({ type: "volumeBy", share }),
       startSession: () => startNow({ type: "startSession", now: Date.now() }),
       togglePomodoro: () => startNow({ type: "togglePomodoro", now: Date.now() }),
-      skipPhase,
-      askStop,
+      skipPhase: () => startNow({ type: "skipPhase", now: Date.now() }),
+      // What counts the time that ran catches up first as well.
+      askStop: () => startNow({ type: "askStop" }),
       confirmStop: () => startNow({ type: "confirmStop" }),
       cancelStop: () => send({ type: "cancelStop" }),
       dismissTurn: () => send({ type: "dismissTurn" }),
       dismissSummary: () => send({ type: "dismissSummary" }),
-      adjustLength,
-      skipBlock: skipPhase,
-      resetBlock: askStop,
-      adjustBlockMinutes: (deltaMin) => adjustLength("work", deltaMin),
+      adjustLength: (which, deltaMin) => {
+        lengthSet.current = true;
+        send({ type: "adjustLength", which, deltaMin });
+      },
       undoTimer: () => {
         const last = undoNow.current;
         if (last) startNow({ type: "restoreTimer", pomodoro: last.pomodoro, now: Date.now() });

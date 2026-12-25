@@ -55,6 +55,8 @@ describe("the timer from the address", () => {
     expect(timer("pomo=work&round=3")).toMatchObject({ round: 3, roundsDone: 2, focusedSec: 2 * 3000 + 738 });
     expect(timer("pomo=break&round=2")).toMatchObject({ state: "running", phase: "break", round: 2, roundsDone: 2, leftSec: 452, endsAt: "2:39 PM" });
     expect(timer("pomo=paused")).toMatchObject({ state: "paused", leftSec: 2262, endsAt: "" });
+    expect(timer("pomo=paused&phase=break&round=2")).toMatchObject({ state: "paused", phase: "break", round: 2, roundsDone: 2, leftSec: 452, endsAt: "" });
+    expect(timer("pomo=work&phase=break").phase).toBe("work");
     expect(timer("pomo=summary&round=4&work=25")).toMatchObject({ state: "summary", summary: { rounds: 4, focusedSec: 6000 } });
     expect(timer("pomo=setup&work=180&break=60")).toMatchObject({ workMin: 180, breakMin: 60 });
     expect(timer("pomo=work&left=5").leftSec).toBe(5);
@@ -64,7 +66,7 @@ describe("the timer from the address", () => {
   });
 
   it("is always valid", () => {
-    for (const pomo of ["setup", "work", "break", "paused", "summary"]) for (const more of ["", "&round=99999", "&work=1&break=9999&left=3"]) {
+    for (const pomo of ["setup", "work", "break", "paused", "summary"]) for (const more of ["", "&phase=break", "&round=99999", "&work=1&break=9999&left=3"]) {
       const { data } = startPlayback(SAMPLE, new URLSearchParams(`pomo=${pomo}${more}`));
       expect([pomo, more, faults(data)]).toEqual([pomo, more, []]);
     }
@@ -208,9 +210,6 @@ it("a frozen page gets the sample as it always was, with only the new fields add
       focusedSec: 738,
       ranSec: 738,
       endsAt: "3:10 PM",
-      blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }],
-      current: 0,
-      running: true,
     },
     stats: {
       pc: "Desktop",

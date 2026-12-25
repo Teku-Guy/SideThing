@@ -4,7 +4,7 @@ import { anyGpuTooWarm, writing } from "./mood";
 
 type Heard = Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn" | "link">;
 
-/** With this much of a block left, the buddy mentions it. */
+/** With this much of a phase left, the buddy mentions it. */
 export const SOON_SEC = 5 * 60;
 
 /** What a line about a new track starts with. */

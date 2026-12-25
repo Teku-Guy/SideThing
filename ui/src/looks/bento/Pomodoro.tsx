@@ -15,6 +15,7 @@ import {
   timerCaption,
   type LengthStop,
 } from "../../data/pomodoro";
+import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, MusicCard, PcOffCard } from "./MiniCard";
 
@@ -96,7 +97,7 @@ function MainCard({ label, focused, onPress }: { label: ReturnType<typeof primar
 }
 
 /** Skip and Stop: a small card with a sign over its word. */
-function SideCard({ label, icon, quiet = false, focused, onPress }: { label: string; icon: IconName | "stop"; quiet?: boolean; focused: boolean; onPress: () => void }) {
+function SideCard({ label, icon, quiet = false, focused, onPress }: { label: string; icon: IconName; quiet?: boolean; focused: boolean; onPress: () => void }) {
   return (
     <button
       type="button"
@@ -106,9 +107,7 @@ function SideCard({ label, icon, quiet = false, focused, onPress }: { label: str
         quiet ? "border-line text-sub" : "border-fg/6 bg-card shadow-card"
       }`}
     >
-      <span className="grid size-8 place-items-center text-[32px]">
-        {icon === "stop" ? <i aria-hidden="true" className="size-[18px] rounded-[4px] bg-current" /> : <Icon name={icon} />}
-      </span>
+      <Icon name={icon} className="text-[32px]" />
       {label}
     </button>
   );
@@ -200,7 +199,7 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, l
         {session ? (
           <PlanCard large title={roundLine(pomodoro)} line={nextLine(pomodoro)} />
         ) : (
-          <PlanCard title={timerCaption(pomodoro)} line="Repeats until you stop" />
+          <PlanCard title={timerCaption(pomodoro)} line={REPEATS} />
         )}
         {away ? (
           <PcOffCard away={away} className="col-span-2" />

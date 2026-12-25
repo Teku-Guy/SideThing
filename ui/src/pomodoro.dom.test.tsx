@@ -18,6 +18,7 @@ vi.mock("./looks/mono", async (original) => ({
   Pomodoro: ({ pomodoro, focus, actions }: ScreenProps) => (
     <div>
       <output data-testid="timer">{JSON.stringify([pomodoro.state, pomodoro.phase, pomodoro.leftSec, focus?.index, focus?.setting ?? null])}</output>
+      <p data-testid="undo">{String(focus?.undo)}</p>
       <p>{`${roundLine(pomodoro)}, ${nextLine(pomodoro)}, ${bigTime(pomodoro.leftSec).text}`}</p>
       {pomodoro.state === "setup" ? (
         <>
@@ -252,6 +253,22 @@ describe("a changeover", () => {
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeNull();
   });
 
+  it.each([0, 300, 700, 1000])("a top button goes to its screen and takes the notice with it, %i ms after it came, also to the screen that is there already", (ms) => {
+    for (const on of ["now", "pomodoro"]) {
+      for (const [button, there] of [["1", "now"], ["2", "pomodoro"], ["4", "deck"]] as const) {
+        turn(ms, on);
+        key(button);
+        expect([moment("turn"), stageScreen()]).toEqual([null, there]);
+        // It is gone for good, and the break runs on.
+        wait(1500);
+        expect(moment("turn")).toBeNull();
+        key("2");
+        expect(shown().slice(0, 2)).toEqual(["running", "break"]);
+        cleanup();
+      }
+    }
+  });
+
   it("shows over Settings, takes the press, and leaves Settings as it was", () => {
     open("left=1&settings=1&mode=dark", "now");
     wait(1200);
@@ -301,6 +318,18 @@ describe("during a session", () => {
     wait(5000);
     key("Escape");
     expect(shown().slice(0, 2)).toEqual(["running", "break"]);
+  });
+
+  it("undo=skip keeps the hint up for a picture, during a session only, and undoes nothing", () => {
+    const hint = () => screen.getByTestId("undo").textContent;
+    open("pomo=paused&phase=break&undo=skip");
+    expect([hint(), ...shown().slice(0, 2)]).toEqual(["skip", "paused", "break"]);
+    wait(10_000);
+    key("Escape");
+    expect([hint(), ...shown().slice(0, 2)]).toEqual(["skip", "paused", "break"]);
+    cleanup();
+    open("pomo=setup&undo=skip");
+    expect(hint()).toBe("undefined");
   });
 
   it("Stop asks first, the timer goes on, and keeping going changes nothing", () => {

@@ -63,27 +63,6 @@ export interface PomodoroTimer {
   summary?: { rounds: number; focusedSec: number; shownSec: number };
 }
 
-/** @deprecated The timer has two lengths, `workMin` and `breakMin`, and no list. */
-export interface PomodoroBlock {
-  kind: Phase;
-  /** 0 when the length is not known. Write it with `blockLength()`, which gives "–" then. */
-  minutes: number;
-}
-
-/**
- * The timer as the screens get it. Everything a screen should read is in `PomodoroTimer`. The three
- * fields here are worked out from it by `asPomodoro()`, for the looks that were drawn for a list of
- * blocks. They go once every look's Pomodoro screen is rebuilt.
- */
-export interface Pomodoro extends PomodoroTimer {
-  /** @deprecated Always the two of them: the work phase and the break. Use `workMin` and `breakMin`. */
-  blocks: PomodoroBlock[];
-  /** @deprecated 0 in a work phase, 1 in a break. Use `phase`. */
-  current: number;
-  /** @deprecated Use `state === "running"`. */
-  running: boolean;
-}
-
 /**
  * A figure the machine may not report. Undefined is "not known", which is never the same as 0. The
  * helpers in `stats.ts` take it as it is and write "–" for it, so a look needs no check of its own.
@@ -180,7 +159,7 @@ export interface SampleData {
   /** Whole seconds since the PC last sent its stats, once that is too long ago for them to count. Left out while they are fresh, and when none ever came. */
   staleSec?: number;
   media: Media;
-  pomodoro: Pomodoro;
+  pomodoro: PomodoroTimer;
   stats: Stats;
   deck: Deck;
 }

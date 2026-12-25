@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { asPomodoro, LIMITS } from "../data/pomodoro";
+import { LIMITS } from "../data/pomodoro";
 import { SAMPLE } from "../data/sample";
-import type { DeckTile, Gpu, Media, Pomodoro, PomodoroTimer } from "../data/types";
+import type { DeckTile, Gpu, Media, PomodoroTimer } from "../data/types";
 import type { Focus } from "../focus";
 import { SCREEN_NAMES, SCREENS } from "../settings";
 import { NO_ACTIONS, type Actions } from "../state/actions";
@@ -12,13 +12,6 @@ import { LOOKS, type LookId } from "./ids";
 import { LOOK_PARTS, type LookParts, type ScreenProps } from "./registry";
 
 /** Every look draws its own controls, so each one's wiring is checked: the right action, once, and no other. */
-
-/**
- * The looks whose Pomodoro screen is rebuilt for two lengths and a loop. The Pomodoro cases of the
- * others are left as todo. Add a look here once its screen is done; when all eight are in, take the
- * list away, and with it the deprecated fields (`asPomodoro` in data/pomodoro.ts).
- */
-const REBUILT: readonly LookId[] = ["green-room", "mono", "vinyl", "bento", "canvas", "aurora", "car-mode", "liquid"];
 
 /** Small play/pause controls on the other screens, by the name they have while music plays. */
 const MUSIC: Partial<Record<LookId, { name: string; on: ("Pomodoro" | "Stats" | "Deck")[] }>> = {
@@ -42,7 +35,7 @@ const press = (name: string | RegExp) => {
   return calls;
 };
 
-const timer = (over: Partial<PomodoroTimer>): Pomodoro => asPomodoro({ ...SAMPLE.pomodoro, ...over });
+const timer = (over: Partial<PomodoroTimer>): PomodoroTimer => ({ ...SAMPLE.pomodoro, ...over });
 /** No session, with these lengths. */
 const setup = (workMin = 25, breakMin = 5) => setupTimer({ workMin, breakMin });
 const dial = (over: Partial<Focus> = {}): Focus => ({ index: null, scrubbing: false, ...over });
@@ -68,7 +61,7 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
     return render(<Screen {...{ media, pomodoro, stats, deck }} actions={spies()} {...props} />);
   };
 
-  const pomodoroCases = () => {
+  describe("Pomodoro", () => {
     const lit = () => screen.getAllByRole("button").filter((one) => "focus" in one.dataset);
 
     it("before a session: shows both lengths and Start, and nothing of a session", () => {
@@ -164,9 +157,7 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
       unmount();
       expect(show("Pomodoro", { pcOn: false, link: "connecting" }).container.textContent).not.toMatch(/asleep|offline/);
     });
-  };
-  if (REBUILT.includes(look)) describe("Pomodoro", pomodoroCases);
-  else it.todo("Pomodoro: not rebuilt yet for two lengths and a loop");
+  });
 
   it("draws its Pomodoro screen in every state without breaking", () => {
     const rest = phaseOver(SAMPLE.pomodoro);

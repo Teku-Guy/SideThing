@@ -44,10 +44,10 @@ export const LEAVE_MS = 4000;
  *
  * `under` names the overlay that is up, the volume or a hold. The buddy then comes out on top of
  * its dark layer, so its lean or its worried face shows. Where it would cover something the overlay
- * shows (the elements marked `data-overlay-box`, and the volume arc) it hops aside for as long:
+ * shows (the elements marked `data-overlay-box`) it hops aside for as long:
  * onto the card of a hold, or beside the number of the volume.
  *
- * `calm` is for while a block runs (see Mascot). `leaving` is for the four seconds after the PC went
+ * `calm` is for while a work phase runs (see Mascot). `leaving` is for the four seconds after the PC went
  * off (`LEAVE_MS`): it stays where it is, yawns, falls asleep and fades away, whatever `mood` says.
  */
 export function CornerBuddy({

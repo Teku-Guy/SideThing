@@ -74,7 +74,6 @@ function toAsk(shown: Shown): Mapped {
  * | `dismissTurn` | `pomodoro.command` `start`: it takes `block_done` away and changes nothing else in a timer that runs |
  * | `cancelStop`, `dismissSummary`, `openLength` | The UI does these alone: the core knows no question, no summary and no highlight |
  * | `adjustLength` | None. GAP: no message sets a length, the core reads its blocks from its config |
- * | `skipBlock`, `resetBlock`, `adjustBlockMinutes` | As `skipPhase`, `askStop` and `adjustLength`, which they are |
  * | `runTile`, `runHeldTile` | `action.run` |
  * | `holdStart`, `holdEnd`, `scrubStart`, `showDeckPage` | The UI does these alone |
  */
@@ -98,9 +97,6 @@ export const TO_PROTOCOL: { [K in keyof Calls]: (shown: Shown, ...args: Paramete
   dismissSummary: () => LOCAL,
   openLength: () => LOCAL,
   adjustLength: () => cannot("the protocol cannot set a length"),
-  skipBlock: (shown) => toSkip(shown),
-  resetBlock: (shown) => toAsk(shown),
-  adjustBlockMinutes: () => cannot("the protocol cannot set a length"),
   runTile: (shown, id) => toTile(shown, id, false),
   runHeldTile: (shown, id) => toTile(shown, id, true),
   holdStart: () => LOCAL,

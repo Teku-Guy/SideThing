@@ -1,8 +1,8 @@
 import type { IconName } from "../components/Icon";
 import { DECK_TILES, splitPages } from "../data/deck";
 import { known, listOf } from "../data/odd";
-import { asPomodoro, DEFAULT_MINUTES, inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
-import type { Deck, DeckTile, Engine, Gpu, LinkReason, LinkState, Media, Phase, Pomodoro, Reading, SampleData, Stats, TimerState } from "../data/types";
+import { DEFAULT_MINUTES, inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
+import type { Deck, DeckTile, Engine, Gpu, LinkReason, LinkState, Media, Phase, PomodoroTimer, Reading, SampleData, Stats, TimerState } from "../data/types";
 import { setupTimer } from "./timer";
 
 /** The most entries kept of any list of things. The screens decide how many of them to show. */
@@ -17,7 +17,7 @@ export const MAX_AMOUNT = 1e7;
 /** Every icon there is. The type makes a forgotten or removed one an error here. */
 const ICONS: Record<IconName, true> = {
   mic: true, rec: true, term: true, chip: true, cam: true, lock: true, moon: true, power: true, prev: true,
-  next: true, pause: true, play: true, skip: true, reset: true, vol: true, pc: true, check: true, alert: true, settings: true,
+  next: true, pause: true, play: true, skip: true, stop: true, reset: true, vol: true, pc: true, check: true, alert: true, settings: true,
 };
 const LINKS: Record<LinkState, true> = { ok: true, connecting: true, pairing: true, attention: true, unreachable: true, off: true };
 const REASONS: Record<LinkReason, true> = { not_paired: true, paired_elsewhere: true, agent_unavailable: true, pairing_failed: true, device_storage: true };
@@ -85,7 +85,7 @@ function minutes(value: unknown): number {
   return known ? Math.max(1, known) : 0;
 }
 
-function pomodoro(value: unknown): Pomodoro {
+function pomodoro(value: unknown): PomodoroTimer {
   const from = fields(value);
   const state = oneOf(TIMER_STATES, from.state) ?? "setup";
   const [workMin, breakMin] = [minutes(from.workMin), minutes(from.breakMin)];
@@ -98,7 +98,7 @@ function pomodoro(value: unknown): Pomodoro {
   if (!inSession({ state })) return setup;
   const phase = phaseOf(from.phase);
   const turned = fields(from.turned);
-  return asPomodoro({
+  return {
     workMin,
     breakMin,
     state,
@@ -112,7 +112,7 @@ function pomodoro(value: unknown): Pomodoro {
     // News only while the phase it speaks of runs.
     ...(state === "running" && turned.to === phase && { turned: { to: phase, round: rounds(turned.round, 1) } }),
     ...(from.confirmStop === true && { confirmStop: true }),
-  });
+  };
 }
 
 function gpu(value: unknown): Gpu {

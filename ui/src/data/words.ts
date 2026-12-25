@@ -39,6 +39,8 @@ export const RUNNING = "Running";
 /** The person stopped the session. */
 export const SESSION_DONE = "Session done";
 
+/** Under the two lengths, before a session: what Start will do. */
+export const REPEATS = "Repeats until you stop";
 /** Before a session, with the highlight on Start. */
 export const TURN_TO_CHOOSE = "Turn to choose · press to start";
 /** Before a session, with the highlight on a length. */
@@ -54,8 +56,6 @@ export const VOLUME_UNKNOWN = "Volume not known";
 export const LIVE = "Live";
 /** No track. */
 export const NOTHING_PLAYING = "Nothing playing";
-/** No blocks. Only for the looks that still draw a list of them. */
-export const NO_TIMER = "No timer set";
 /** A deck, or a page of it, with nothing on it. */
 export const NO_TILES = "No tiles yet";
 /** The PC sends its stats and named no engine. */
@@ -150,6 +150,3 @@ export function lastSeen(staleSec: number | undefined): string {
   if (sec === undefined) return "";
   return `Last seen ${sec < 60 ? `${Math.floor(sec)} s` : blockLengthText(Math.floor(sec / 60))} ago`;
 }
-
-/** Under the two lengths in the timer's setup: what Start will do. */
-export const REPEATS = "Repeats until you stop";

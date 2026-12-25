@@ -84,7 +84,7 @@ export interface Layers {
   hold: boolean;
   peek: boolean;
   volume: boolean;
-  /** The line round the screen while a block runs. */
+  /** The line round the screen while a phase runs. */
   frame: boolean;
   /** The small buddy on the screens. */
   buddy: boolean;

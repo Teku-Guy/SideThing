@@ -15,7 +15,6 @@ describe("words", () => {
       BREAK: "Break",
       LIVE: "Live",
       NOTHING_PLAYING: "Nothing playing",
-      NO_TIMER: "No timer set",
       NO_TILES: "No tiles yet",
       CONNECTING: "Connecting…",
       PRESS_TO_CHANGE: "Press to change",

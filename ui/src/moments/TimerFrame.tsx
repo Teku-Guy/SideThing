@@ -1,5 +1,5 @@
 import { spentShare } from "../data/pomodoro";
-import type { Pomodoro } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 
 /** The line's place: 3 px wide, its outer edge 2 px in from the edge of the screen. */
 const LINE = { x: 3.5, y: 3.5, width: 793, height: 473, rx: 15, fill: "none" } as const;
@@ -30,7 +30,7 @@ const CAP = 2;
  * bar sliding along it, and each corner a small drawing of its own. A tick redraws one of them.
  * It lies under the small buddy, which would otherwise make it a second full-screen layer.
  */
-export function TimerFrame({ pomodoro }: { pomodoro: Pomodoro }) {
+export function TimerFrame({ pomodoro }: { pomodoro: PomodoroTimer }) {
   // Whole pixels: a move too small to see is then no change at all.
   let left = Math.round(spentShare(pomodoro) * ROUND);
   const dashes = (axis: "X" | "Y") => (pomodoro.phase === "break" ? (axis === "X" ? "break-dashes" : "break-dashes-y") : "");

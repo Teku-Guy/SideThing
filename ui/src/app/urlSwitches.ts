@@ -24,6 +24,8 @@ export interface UrlSwitches {
    * With `?freeze=1` they stay.
    */
   focus: { index: number | null; scrubbing: boolean; setting: Phase | null };
+  /** `?undo=skip` keeps the hint "Back to undo" on the timer's screen during a session. Only the hint: with nothing skipped, Back undoes nothing. */
+  undo: "skip" | null;
   /** What the stand-in never does by itself, put over its data by `withSwitches`. */
   data: {
     /** `?link=unreachable` shows how the link stands: connecting, pairing, attention, unreachable, off or ok. */
@@ -81,6 +83,7 @@ export function readSwitches(search: string): UrlSwitches {
     idleMs: msOf(query.get("idle")),
     drowsyMs: msOf(query.get("drowsy")),
     focus: { index: index ? Number(index) : null, scrubbing: query.get("scrub") === "1", setting: open === "work" || open === "break" ? open : null },
+    undo: query.get("undo") === "skip" ? "skip" : null,
     data: {
       link: oneOf(LINKS, query.get("link")),
       linkReason: oneOf(REASONS, query.get("reason")),

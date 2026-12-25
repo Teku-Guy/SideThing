@@ -5,9 +5,8 @@
  * words or anything that can be pressed. A screen that marks a spot for the buddy with
  * data-buddy-spot overrules all of this. (guess: first placements, to be looked at.)
  */
-/* Green Room keeps a player bar along the bottom, and volume in the corner of Now playing. */
+/* Green Room keeps a player bar along the bottom. */
 [data-look="green-room"] { --st-buddy-bottom: 66px; }
-[data-look="green-room"][data-screen="now"] { --st-buddy-bottom: 84px; }
 /* Canvas keeps its controls and figures along the bottom, and open sky at the top. */
 [data-look="canvas"] { --st-buddy-bottom: 344px; }
 [data-look="canvas"][data-screen="deck"] { --st-buddy-display: none; }
@@ -16,12 +15,7 @@
 /* These decks are tiles edge to edge. */
 [data-look="car-mode"][data-screen="deck"],
 [data-look="aurora"][data-screen="deck"],
-[data-look="liquid"][data-screen="deck"],
-[data-look="mono"][data-screen="deck"] { --st-buddy-display: none; }
-/* Car Mode's Pomodoro writes when the block ends in that corner. */
-[data-look="car-mode"][data-screen="pomodoro"] { --st-buddy-bottom: 200px; }
-/* Vinyl's Now playing ends its volume bar in the corner. */
-[data-look="vinyl"][data-screen="now"] { --st-buddy-bottom: 64px; }
+[data-look="liquid"][data-screen="deck"] { --st-buddy-display: none; }
 
 /*
  * The buddy leans the way the dial turns. This is `rotate`, not `transform`, because the mascot's

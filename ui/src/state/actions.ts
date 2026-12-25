@@ -33,12 +33,6 @@ export interface Actions {
   openLength(which: Phase): void;
   /** Make a length longer or shorter by so many minutes, inside `LIMITS`. Only before a session. It is remembered. */
   adjustLength(which: Phase, deltaMin: number): void;
-  /** @deprecated `skipPhase`. */
-  skipBlock(): void;
-  /** @deprecated There is no Reset any more: this is `askStop`. */
-  resetBlock(): void;
-  /** @deprecated `adjustLength("work", deltaMin)`. */
-  adjustBlockMinutes(deltaMin: number): void;
   /** Run a tile of the open deck page by its id; its `status` says how it goes. A tile that needs a hold does not run this way. */
   runTile(id: string): void;
   /**
@@ -71,9 +65,6 @@ export const NO_ACTIONS: Actions = {
   dismissSummary() {},
   openLength() {},
   adjustLength() {},
-  skipBlock() {},
-  resetBlock() {},
-  adjustBlockMinutes() {},
   runTile() {},
   holdStart() {},
   holdEnd() {},

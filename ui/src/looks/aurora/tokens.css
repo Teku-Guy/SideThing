@@ -44,9 +44,9 @@
   --st-ring-sweep-b: #b9a4ff;
   /* The same light in a break: the sky's teal, drawn in beads. */
   --st-ring-rest: #8df0e2;
-  /* The line round the screen while a block runs: the ring's own violet, quieter than the tabs. */
+  /* The line round the screen while a phase runs: the ring's own violet, quieter than the tabs. */
   --st-frame: rgb(185 164 255 / 0.7);
-  /* A block has ended: a deep violet from the sky, not the white accent. */
+  /* The timer's full-screen notices: a deep violet from the sky, not the white accent. */
   --st-done-bg: #40207f;
   --st-done-fg: #fff;
   /* The edge of a round control button next to the play button. Its fill is --st-chip. */

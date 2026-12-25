@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Deck, LinkReason, LinkState, Media, Pomodoro, Stats } from "../data/types";
+import type { Deck, LinkReason, LinkState, Media, PomodoroTimer, Stats } from "../data/types";
 import type { Focus } from "../focus";
 import type { ScreenId } from "../settings";
 import type { Actions } from "../state/actions";
@@ -25,7 +25,7 @@ import * as vinyl from "./vinyl";
  */
 export interface ScreenProps {
   media: Media;
-  pomodoro: Pomodoro;
+  pomodoro: PomodoroTimer;
   stats: Stats;
   deck: Deck;
   actions: Actions;
@@ -50,7 +50,7 @@ export interface ScreenProps {
 export interface TabsProps {
   current: ScreenId;
   onPick: (screen: ScreenId) => void;
-  /** Screens to draw dimmed, because they need the PC and it is off. */
+  /** Screens to draw dimmed: they need the PC, and it cannot be used, for whatever reason. The one in front is never among them. */
   dim?: ScreenId[];
   /** Opens Settings. When it is given, the bar draws a gear at its far right, at least 48 px. */
   onSettings?: () => void;

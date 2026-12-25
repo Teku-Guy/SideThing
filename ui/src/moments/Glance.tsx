@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bigTime, spentShare, timerCaption, turnedWords } from "../data/pomodoro";
 import { hasTrack } from "../data/media";
 import { textOf } from "../data/odd";
-import type { Media, Pomodoro } from "../data/types";
+import type { Media, PomodoroTimer } from "../data/types";
 import { clockTime } from "../data/clock";
 
 /**
@@ -13,7 +13,7 @@ import { clockTime } from "../data/clock";
  * accent, and always the dark one: a light mode's accent is too deep for black. `clock` fixes the time shown, for screenshots. With
  * Buddies on, the dimmed BuddyHome takes its place.
  */
-export function Glance({ media, pomodoro, clock, away }: { media: Media; pomodoro: Pomodoro; clock?: string; away?: string }) {
+export function Glance({ media, pomodoro, clock, away }: { media: Media; pomodoro: PomodoroTimer; clock?: string; away?: string }) {
   const [now, setNow] = useState(() => clockTime(new Date()));
   useEffect(() => {
     const timer = setInterval(() => setNow(clockTime(new Date())), 10_000);

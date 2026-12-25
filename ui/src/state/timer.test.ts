@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { asPomodoro } from "../data/pomodoro";
-import type { Pomodoro, PomodoroTimer } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 import { adjustLength, askStop, ASK_AFTER_SEC, cancelStop, dismissSummary, dismissTurn, passTime, setupTimer, skipPhase, startTimer, stopTimer, SUMMARY_SEC, toggleTimer, TURN_SEC } from "./timer";
 
 const MIN = 60;
 const setup = setupTimer({ workMin: 25, breakMin: 5 });
 const running = startTimer(setup);
-const with_ = (from: Pomodoro, over: Partial<PomodoroTimer>) => asPomodoro({ ...from, ...over });
+const with_ = (from: PomodoroTimer, over: Partial<PomodoroTimer>) => ({ ...from, ...over });
 /** Lets the time pass in steps, as the page's clock does. */
-const ticks = (from: Pomodoro, count: number, each = 1) => Array.from({ length: count }).reduce<Pomodoro>((timer) => passTime(timer, each), from);
+const ticks = (from: PomodoroTimer, count: number, each = 1) => Array.from({ length: count }).reduce<PomodoroTimer>((timer) => passTime(timer, each), from);
 
 describe("starting and pausing", () => {
   it("starts the first round of work with the lengths that are set", () => {
@@ -139,7 +138,7 @@ describe("stopping", () => {
     const third = passTime(running, 2 * 30 * MIN + 13 * MIN);
     const over = stopTimer(askStop(third));
     // Thirteen of twenty-five minutes are over half, so that is a round.
-    expect(over).toMatchObject({ state: "summary", running: false, leftSec: 1500, summary: { rounds: 3, focusedSec: 63 * MIN, shownSec: 0 } });
+    expect(over).toMatchObject({ state: "summary", leftSec: 1500, summary: { rounds: 3, focusedSec: 63 * MIN, shownSec: 0 } });
     expect(over).not.toHaveProperty("confirmStop");
     expect(stopTimer(passTime(running, 2 * 30 * MIN + 12 * MIN)).summary).toMatchObject({ rounds: 2, focusedSec: 62 * MIN });
     expect(passTime(over, SUMMARY_SEC - 1).state).toBe("summary");
@@ -179,6 +178,6 @@ describe("the two lengths", () => {
 it("never changes the timer it was given", () => {
   const given = [setup, running, passTime(running, 1501), toggleTimer(running)];
   const before = structuredClone(given);
-  for (const timer of given) for (const act of [toggleTimer, skipPhase, askStop, stopTimer, dismissTurn, (one: Pomodoro) => passTime(one, 9999)]) act(timer);
+  for (const timer of given) for (const act of [toggleTimer, skipPhase, askStop, stopTimer, dismissTurn, (one: PomodoroTimer) => passTime(one, 9999)]) act(timer);
   expect(given).toEqual(before);
 });

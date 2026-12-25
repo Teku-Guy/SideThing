@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  asPomodoro,
   bigTime,
   clampLength,
   elapsedShare,
@@ -22,10 +21,10 @@ import {
   turnedWords,
 } from "./pomodoro";
 import { SAMPLE } from "./sample";
-import type { Pomodoro, PomodoroTimer } from "./types";
+import type { PomodoroTimer } from "./types";
 
 /** The sample: work of 50 minutes, 37:42 left, running, ends 3:10 PM. */
-const timer = (over: Partial<PomodoroTimer> = {}): Pomodoro => asPomodoro({ ...SAMPLE.pomodoro, ...over });
+const timer = (over: Partial<PomodoroTimer> = {}): PomodoroTimer => ({ ...SAMPLE.pomodoro, ...over });
 const ODD = [Number.NaN, Number.POSITIVE_INFINITY, -5, undefined as never];
 const setup = timer({ state: "setup", workMin: 25, breakMin: 5, leftSec: 1500, endsAt: "" });
 
@@ -127,8 +126,4 @@ describe("bigTime", () => {
   it("reads odd input as no time left", () => {
     for (const odd of ODD) expect(bigTime(odd)).toMatchObject({ text: "0:00", unit: "" });
   });
-});
-
-it("the old fields follow the new ones", () => {
-  expect(timer({ phase: "break", state: "paused" })).toMatchObject({ blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }], current: 1, running: false });
 });

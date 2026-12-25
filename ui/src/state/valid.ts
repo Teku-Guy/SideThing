@@ -1,6 +1,6 @@
 import { DECK_TILES } from "../data/deck";
 import { inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
-import type { DeckTile, Pomodoro, SampleData } from "../data/types";
+import type { DeckTile, PomodoroTimer, SampleData } from "../data/types";
 import { MAX_AMOUNT, MAX_HISTORY, MAX_ITEMS, MAX_ROUNDS, MAX_TEXT } from "./normalise";
 
 /**
@@ -27,7 +27,7 @@ const tileOk = (tile: DeckTile) =>
 
 const rounds = (value: unknown, low: number) => Number.isInteger(value) && within(value, low, MAX_ROUNDS);
 /** A length in minutes. 0, for not known, only while a session runs or is paused. */
-const minutes = (value: number, timer: Pomodoro) => within(value, 1, LONGEST_BLOCK_MIN) || (value === 0 && inSession(timer));
+const minutes = (value: number, timer: PomodoroTimer) => within(value, 1, LONGEST_BLOCK_MIN) || (value === 0 && inSession(timer));
 
 /** The parts of the data that break the contract, by name. None is valid data; an empty list or text is valid too. */
 export function faults(data: SampleData): string[] {
@@ -57,9 +57,6 @@ export function faults(data: SampleData): string[] {
     summary:
       (pomodoro.summary !== undefined) === (pomodoro.state === "summary") &&
       (pomodoro.summary === undefined || (rounds(pomodoro.summary.rounds, 0) && within(pomodoro.summary.focusedSec, 0, MAX_AMOUNT) && within(pomodoro.summary.shownSec, 0, MAX_AMOUNT))),
-    oldFields:
-      pomodoro.blocks?.length === 2 && pomodoro.blocks[0]?.minutes === pomodoro.workMin && pomodoro.blocks[1]?.minutes === pomodoro.breakMin &&
-      pomodoro.current === (pomodoro.phase === "break" ? 1 : 0) && pomodoro.running === (pomodoro.state === "running"),
     cpu: isText(stats.pc) && measured(stats.cpuLoad, 100) && history(stats.cpuHistory),
     threads: stats.cpuThreads === undefined || (Number.isInteger(stats.cpuThreads) && measured(stats.cpuThreads)),
     ram: measured(stats.ramUsedGb) && measured(stats.ramTotalGb) && history(stats.ramHistory),

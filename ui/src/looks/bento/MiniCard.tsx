@@ -5,7 +5,7 @@ import { ProgressBar } from "../../components/ProgressBar";
 import { hasTrack } from "../../data/media";
 import { bigTime, phaseName, spentShare, statusLine } from "../../data/pomodoro";
 import { gpusToShow, loadShare, percent, shortGpuName, temperature, tooWarm } from "../../data/stats";
-import type { Gpu, Media, Pomodoro, Stats } from "../../data/types";
+import type { Gpu, Media, PomodoroTimer, Stats } from "../../data/types";
 import { NOTHING_PLAYING } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
@@ -79,7 +79,7 @@ export function MusicCard({ media, actions, open }: { media: Media; actions: Pic
  * A little of Pomodoro: the phase that runs, or that it is paused or not begun, the time left, and how
  * far in it is. The bar is cut into dashes in a break, as on the screen itself.
  */
-export function TimerCard({ pomodoro, open }: { pomodoro: Pomodoro; open?: Open }) {
+export function TimerCard({ pomodoro, open }: { pomodoro: PomodoroTimer; open?: Open }) {
   const running = pomodoro.state === "running";
   const time = bigTime(pomodoro.leftSec);
   return (

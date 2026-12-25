@@ -1,5 +1,4 @@
 import { splitPages } from "../data/deck";
-import { asPomodoro } from "../data/pomodoro";
 import { SAMPLE, wander } from "../data/sample";
 import type { DeckTile, Gpu, Media, SampleData } from "../data/types";
 import { reduce } from "./standin";
@@ -88,10 +87,10 @@ const manyEngines: Change = (data) => ({
 /** The longest lengths there are, well into the day: a break of the twelfth round with twelve minutes left. */
 const longSession: Change = (data) => ({
   ...data,
-  pomodoro: asPomodoro({
+  pomodoro: {
     workMin: 180, breakMin: 60, state: "running", phase: "break", round: 12, leftSec: 12 * 60, roundsDone: 12,
     focusedSec: 12 * 180 * 60, ranSec: 12 * 180 * 60 + (11 * 60 + 48) * 60, endsAt: data.pomodoro.endsAt,
-  }),
+  },
 });
 
 const TILE_ICONS = SAMPLE.deck.tiles.map((tile) => tile.icon);
@@ -157,7 +156,7 @@ export const STORY: readonly StoryStep[] = [
     // Started again first, in case the person stopped it meanwhile.
     apply: inOrder(timerStarts, (data) => ({
       ...data,
-      pomodoro: asPomodoro({ ...data.pomodoro, state: "running", leftSec: 5 * 60, focusedSec: (data.pomodoro.workMin - 5) * 60 }),
+      pomodoro: { ...data.pomodoro, state: "running", leftSec: 5 * 60, focusedSec: (data.pomodoro.workMin - 5) * 60 },
     })),
   },
   { name: "the break begins", afterSec: 63, apply: phaseEnds },

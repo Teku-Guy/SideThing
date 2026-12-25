@@ -31,7 +31,7 @@ export function useDial(on: {
   front: string;
   /** The always-on display is up, so no tile can be held. */
   asleep: boolean;
-  /** What Back would undo, if anything. */
+  /** What the hint says that Back undoes, if anything. */
   undo: "skip" | null;
   frozen: boolean;
   /** What the address asks to start with. */
@@ -79,7 +79,6 @@ export function useDial(on: {
       confirmStop: closes(dataActions.confirmStop),
       cancelStop: closes(dataActions.cancelStop),
       skipPhase,
-      skipBlock: skipPhase,
       openLength: (which) => dialNow.current({ type: "tapLength", which }),
       holdStart: hold.startByPointer,
       holdEnd: hold.end,

@@ -12,7 +12,7 @@ import { awayLine, volumeLabel } from "./components/lines";
 import { Stage } from "./components/Stage";
 import { useReaction } from "./mascots/useReaction";
 import { hasTrack } from "./data/media";
-import { timerNotice } from "./data/pomodoro";
+import { inSession, timerNotice } from "./data/pomodoro";
 import { linkOf } from "./data/words";
 import { useCarThingInput } from "./input";
 import type { LookId } from "./looks/ids";
@@ -139,7 +139,8 @@ export function App() {
     deck: data.deck,
     front: [settings.screen, data.pcOn, up.settingsOpen, front.home, up.peeking, notice, front.alwaysOn].join(),
     asleep: front.alwaysOn,
-    undo,
+    // Only shown: `undoable` above says whether there really is something to undo.
+    undo: undo ?? (inSession(pomodoro) ? url.undo : null),
     frozen,
     start: url.focus,
     dataActions,

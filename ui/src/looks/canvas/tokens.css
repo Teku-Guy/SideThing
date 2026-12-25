@@ -41,7 +41,7 @@
      paints both with these colours whatever the mode, so light below leaves them alone. */
   --st-done: #7dffbd;
   --st-done-ink: #06331d;
-  /* A block has ended: Pomodoro's own night sky, and in light its lilac hills, not a white glare. */
+  /* The timer's full-screen notices: Pomodoro's own night sky, and in light its lilac hills, not a white glare. */
   --st-done-bg: #1a1f5c;
   --st-done-fg: #fff;
   /* The buddy home's walls, from the same evening. */

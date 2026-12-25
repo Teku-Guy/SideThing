@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { bigTime, turnedWords } from "../data/pomodoro";
-import type { Pomodoro } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 import { FullNotice } from "./FullNotice";
 
 /**
@@ -9,7 +9,7 @@ import { FullNotice } from "./FullNotice";
  * only while `pomodoro.turned` is set; the state takes that away again (`TURN_SEC` in state/timer.ts).
  * The device has no speaker yet. When it can make a sound, this is the moment for it.
  */
-export function TurnNotice({ pomodoro, onDismiss, art, says }: { pomodoro: Pomodoro; onDismiss: () => void; art?: ReactNode; says?: string | null }) {
+export function TurnNotice({ pomodoro, onDismiss, art, says }: { pomodoro: PomodoroTimer; onDismiss: () => void; art?: ReactNode; says?: string | null }) {
   const words = turnedWords(pomodoro);
   if (!words) return null;
   const left = bigTime(pomodoro.leftSec);

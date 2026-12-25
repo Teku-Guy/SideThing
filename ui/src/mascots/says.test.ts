@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
-import type { Pomodoro } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 import { dismissTurn, passTime, phaseOver, setupTimer, skipPhase, startTimer, stopTimer, toggleTimer } from "../state/timer";
 import { PET_LINES, sayAbout, SOON_SEC } from "./says";
 
@@ -60,7 +60,7 @@ describe("sayAbout", () => {
     const work = startTimer(setup);
     const rest = phaseOver(work);
     const again = phaseOver(rest);
-    const says = (before: Pomodoro, after: Pomodoro) => [true, false].map((pcOn) => sayAbout({ ...cool, pcOn, pomodoro: before }, { ...cool, pcOn, pomodoro: after }));
+    const says = (before: PomodoroTimer, after: PomodoroTimer) => [true, false].map((pcOn) => sayAbout({ ...cool, pcOn, pomodoro: before }, { ...cool, pcOn, pomodoro: after }));
     const both = (line: string | null) => [line, line];
     expect(says(setup, work)).toEqual(both("Let's focus"));
     expect(says(work, work)).toEqual(both(null));

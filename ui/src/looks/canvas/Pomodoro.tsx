@@ -14,6 +14,7 @@ import {
   timerCaption,
   type LengthStop,
 } from "../../data/pomodoro";
+import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The dial's ring stands clear of what it is on, so it shows round the accent's own fill too. */
@@ -38,7 +39,7 @@ function Setup({ pomodoro, actions, focus }: ScreenProps) {
     <div className="flex h-full flex-col justify-end px-8 pb-5 leading-[normal]">
       <div className="mb-3.5">
         <div className="text-[30px] leading-[1.2] font-extrabold tracking-[-0.4px] whitespace-nowrap text-shadow-title tabular-nums">{timerCaption(pomodoro)}</div>
-        <div className="mt-1 text-[18px] leading-6 font-semibold text-sub">Repeats until you stop</div>
+        <div className="mt-1 text-[18px] leading-6 font-semibold text-sub">{REPEATS}</div>
       </div>
       {/* The buddy stands over the far end of the panels, clear of the words and of the moon. The space above them keeps it off the dial's ring. */}
       <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.95} className="flex gap-4 pt-3">
@@ -147,7 +148,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
             </button>
             {/* Quieter than the others: an outline with nothing in it. */}
             <button type="button" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} h-14 flex-1 border border-fg/35 text-[18px] active:bg-fg/35`}>
-              <i aria-hidden="true" className="size-3.5 rounded-[3px] bg-current" />
+              <Icon name="stop" className="text-[22px]" />
               Stop
             </button>
           </div>

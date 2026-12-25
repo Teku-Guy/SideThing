@@ -1,7 +1,7 @@
 import { trackClock } from "./media";
-import { known, listOf, placesOf, textOf } from "./odd";
-import type { Phase, Pomodoro, PomodoroBlock, PomodoroTimer } from "./types";
-import { blockLengthText, BREAK, NO_TIMER, PAUSED, READY, RUNNING, SESSION_DONE, UNKNOWN, WORK } from "./words";
+import { known, textOf } from "./odd";
+import type { Phase, PomodoroTimer } from "./types";
+import { blockLengthText, BREAK, PAUSED, READY, RUNNING, SESSION_DONE, UNKNOWN, WORK } from "./words";
 
 /* ---------- The two lengths ---------- */
 
@@ -62,7 +62,7 @@ export interface LengthStop {
 }
 
 /** The two lengths of the setup screen in the order of the dial: work, then the break. Start comes after them, at index 2. */
-export function lengthStops(pomodoro: PomodoroTimer, focus?: { index: number | null; setting?: Phase | boolean }): [LengthStop, LengthStop] {
+export function lengthStops(pomodoro: PomodoroTimer, focus?: { index: number | null; setting?: Phase }): [LengthStop, LengthStop] {
   const stop = (which: Phase, index: number): LengthStop => {
     const minutes = phaseMinutes(pomodoro, which);
     const { min, max, step } = LIMITS[which];
@@ -220,62 +220,4 @@ export function stopQuestion(pomodoro: PomodoroTimer): { title: string; line: st
 export function summaryLine({ summary }: Pick<PomodoroTimer, "summary">): string {
   if (!summary) return "";
   return [summary.rounds > 0 && counted(summary.rounds, "round"), focusedText(summary.focusedSec)].filter(Boolean).join(" · ");
-}
-
-/* ---------- For the looks that still draw a list of blocks. All of it goes once they are rebuilt ---------- */
-
-/** The timer with the old fields worked out from it. The one place that makes them. */
-export function asPomodoro(timer: PomodoroTimer): Pomodoro {
-  return {
-    ...timer,
-    blocks: [{ kind: "work", minutes: timer.workMin }, { kind: "break", minutes: timer.breakMin }],
-    current: timer.phase === "break" ? 1 : 0,
-    running: timer.state === "running",
-  };
-}
-
-/** @deprecated `LIMITS.work`. */
-export const STEP_MIN = LIMITS.work.step;
-/** @deprecated `LIMITS.work`. */
-export const MIN_BLOCK_MIN = LIMITS.work.min;
-/** @deprecated `LIMITS.work`. */
-export const MAX_BLOCK_MIN = LIMITS.work.max;
-
-/** @deprecated `state === "setup"`. */
-export const isReady = ({ state }: Pick<Pomodoro, "state">): boolean => state === "setup";
-/** @deprecated There is always a timer. */
-export const hasTimer = (pomodoro: Pick<Pomodoro, "blocks">): boolean => listOf(pomodoro.blocks).length > 0;
-/** @deprecated There is always a timer. */
-export const noTimerWords = { title: NO_TIMER, line: "Your blocks will show here" } as const;
-/** @deprecated `timerCaption`. */
-export const blockCaption = timerCaption;
-/** @deprecated `phase`. */
-export const currentIndex = ({ current }: Pick<Pomodoro, "blocks" | "current">): number => current;
-/** @deprecated `phaseName`. */
-export const blockName = (block: Pick<PomodoroBlock, "kind">): string => phaseName(block.kind);
-/** @deprecated `phaseMinutes`. */
-export const blockMinutes = (block: Pick<PomodoroBlock, "minutes">): number => Math.round(known(block.minutes) ?? 0);
-/** @deprecated `phaseLengthText`. */
-export const blockLength = (block: Pick<PomodoroBlock, "minutes">): string => blockLengthText(blockMinutes(block));
-
-/** @deprecated A session has no end of its own. */
-export const sessionOver = (_pomodoro: Pomodoro): boolean => false;
-
-/** @deprecated There is no session of a fixed length. */
-export function sessionLength(blocks: PomodoroBlock[]): string {
-  return blocks.every((block) => blockMinutes(block) > 0) ? blockLengthText(blocks.reduce((sum, block) => sum + blockMinutes(block), 0)) : UNKNOWN;
-}
-
-/** @deprecated There is no list. */
-export function blockWindow(pomodoro: Pick<Pomodoro, "blocks" | "current">, rows: number): { blocks: PomodoroBlock[]; first: number; before: number; after: number } {
-  const all = listOf(pomodoro.blocks);
-  const room = Math.max(1, placesOf(rows));
-  const first = Math.max(0, Math.min(currentIndex(pomodoro) - (room > 1 ? 1 : 0), all.length - room));
-  const blocks = all.slice(first, first + room);
-  return { blocks, first, before: first, after: all.length - first - blocks.length };
-}
-
-/** @deprecated `spentShare`. */
-export function blockFill(pomodoro: Pomodoro, index: number): number {
-  return index === pomodoro.current ? spentShare(pomodoro) : index < pomodoro.current ? 1 : 0;
 }

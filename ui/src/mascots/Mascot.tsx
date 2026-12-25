@@ -34,7 +34,7 @@ const REACTION_FACE: Partial<Record<Reaction, Face>> = { nod: "happy", flinch: "
  * `variant="worried"` with `state="hot"` is nerves in place of heat. Without it a hot mascot worries
  * about the heat, and after 20 seconds of it slumps, tired (`useSpent`). A cheer ends after
  * `settleAfterMs`, 6 seconds if left out, and it is idle from then on. `calm` is for beside a
- * running block: a small sway to music, and no antic but a stretch.
+ * running work phase: a small sway to music, and no antic but a stretch.
  *
  * At the lite level a short moment also has a face of its own (`FACES` in flipbook.ts): a reaction,
  * a touch, and the yawn before a nap. `face` holds one for as long as it is given. `asDrawn` shows

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { summaryLine } from "../data/pomodoro";
-import type { Pomodoro } from "../data/types";
+import type { PomodoroTimer } from "../data/types";
 import { SESSION_DONE } from "../data/words";
 import { FullNotice } from "./FullNotice";
 
@@ -8,7 +8,7 @@ import { FullNotice } from "./FullNotice";
  * What the session came to, for a few seconds after Stop: "3 rounds · 1 h 15 min focused". Then the
  * timer is back at its two lengths, and none of this is kept. Drawn only in the state `summary`.
  */
-export function SummaryNotice({ pomodoro, onDismiss, art, says }: { pomodoro: Pomodoro; onDismiss: () => void; art?: ReactNode; says?: string | null }) {
+export function SummaryNotice({ pomodoro, onDismiss, art, says }: { pomodoro: PomodoroTimer; onDismiss: () => void; art?: ReactNode; says?: string | null }) {
   const line = summaryLine(pomodoro);
   if (!line) return null;
   return (

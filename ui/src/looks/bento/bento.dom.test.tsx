@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { asPomodoro } from "../../data/pomodoro";
 import { SAMPLE } from "../../data/sample";
 import type { Gpu, PomodoroTimer } from "../../data/types";
 import { NO_ACTIONS } from "../../state/actions";
@@ -38,7 +37,7 @@ describe("the small GPU card", () => {
 });
 
 describe("the small timer card", () => {
-  const shown = (over: Partial<PomodoroTimer>) => render(<TimerCard pomodoro={asPomodoro({ ...SAMPLE.pomodoro, ...over })} />).container;
+  const shown = (over: Partial<PomodoroTimer>) => render(<TimerCard pomodoro={{ ...SAMPLE.pomodoro, ...over }} />).container;
   it("names the phase that runs, and cuts the bar into dashes only in a break", () => {
     const work = shown({});
     expect(work.textContent).toBe("Work37:42");

@@ -41,10 +41,10 @@
   --st-lift: 0 4px 14px rgb(12 20 70 / 0.25);
   /* Pomodoro: the sea-green tint of the glass during a break, as "r g b" (glass.css, `lg-rest`). */
   --st-rest-glass: 0 102 122;
-  /* The line round the screen while a block runs: mint, so it does not read as a second white
+  /* The line round the screen while a phase runs: mint, so it does not read as a second white
      rim beside the tab bar's. */
   --st-frame: #7dffbd;
-  /* Block done: a deep navy, because the accent is a pure white and would glare. */
+  /* The timer's full-screen notices: a deep navy, because the accent is a pure white and would glare. */
   --st-done-bg: #17266f;
   --st-done-fg: #fff;
   --st-rad: 30px;

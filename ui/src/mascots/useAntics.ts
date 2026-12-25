@@ -25,7 +25,7 @@ export interface Playing {
  * over, and so does a change of `touch`, a count of the touches it answered: that ends the antic
  * at once, because a touch comes first. `walkRoom` says how many pixels are free for a walk and is
  * asked just before one. A sleeper that wakes by itself stretches at once. `calm` leaves only that
- * and a stretch now and then, for beside a running block.
+ * and a stretch now and then, for beside a running work phase.
  */
 export function useAntics(kind: MascotId, state: MascotState, enabled: boolean, touch: number, walkRoom?: () => number, calm = false): Playing | undefined {
   const [playing, setPlaying] = useState<Playing & { state: MascotState; touch: number }>();

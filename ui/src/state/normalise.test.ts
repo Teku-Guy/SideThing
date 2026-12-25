@@ -100,12 +100,11 @@ describe("normalise", () => {
     }
   });
 
-  it("drops a notice that does not fit the state, and works the old fields out again", () => {
+  it("drops a notice that does not fit the state", () => {
     const paused = { ...phaseOver(SAMPLE.pomodoro), state: "paused" };
     expect(normalise({ ...SAMPLE, pomodoro: paused }).pomodoro).not.toHaveProperty("turned");
     expect(field("pomodoro.turned", { to: "break", round: 1 }).pomodoro).not.toHaveProperty("turned");
     expect(normalise({ ...SAMPLE, pomodoro: { ...setupTimer(SAMPLE.pomodoro), confirmStop: true } }).pomodoro).not.toHaveProperty("confirmStop");
-    expect(field("pomodoro.blocks", []).pomodoro.blocks).toEqual(SAMPLE.pomodoro.blocks);
   });
 
   it("keeps a time left of four hours and of a day", () => {
@@ -226,7 +225,6 @@ describe("isValidSampleData", () => {
     expect(wrong("stats.gpus.1", null)).toEqual(["gpus"]);
     expect(wrong("deck.page", 3)).toEqual(["page"]);
     expect(wrong("pomodoro.turned", { to: "break", round: 1 })).toEqual(["turned"]);
-    expect(wrong("pomodoro.running", false)).toEqual(["oldFields"]);
     expect(wrong("stats.cpuHistory", new Array(3))).toEqual(["cpu"]);
   });
 });

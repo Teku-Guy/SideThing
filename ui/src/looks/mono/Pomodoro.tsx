@@ -1,7 +1,8 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
 import { bigTime, inSession, lengthStops, nextLine, phaseName, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
-import type { Pomodoro as PomodoroData } from "../../data/types";
+import type { PomodoroTimer } from "../../data/types";
+import { REPEATS } from "../../data/words";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
@@ -75,7 +76,7 @@ function Stop({ stop, quiet, actions }: { stop: LengthStop; quiet: boolean; acti
 }
 
 /** Before a session: the two lengths, what they do, and Start. */
-function Setup({ pomodoro, focus, actions }: { pomodoro: PomodoroData; focus?: Focus; actions: Actions }) {
+function Setup({ pomodoro, focus, actions }: { pomodoro: PomodoroTimer; focus?: Focus; actions: Actions }) {
   const stops = lengthStops(pomodoro, focus);
   const opened = stops.some((stop) => stop.open);
   return (
@@ -86,7 +87,7 @@ function Setup({ pomodoro, focus, actions }: { pomodoro: PomodoroData; focus?: F
             <Stop key={stop.which} stop={stop} quiet={opened && !stop.open} actions={actions} />
           ))}
         </div>
-        <div className="mt-6 text-center text-[20px] font-medium text-sub">Repeats until you stop</div>
+        <div className="mt-6 text-center text-[20px] font-medium text-sub">{REPEATS}</div>
       </div>
       <div className="flex justify-center">
         <button
@@ -104,7 +105,7 @@ function Setup({ pomodoro, focus, actions }: { pomodoro: PomodoroData; focus?: F
 }
 
 /** The time left, with a small "h" beside it when it is in hours. */
-function Time({ pomodoro, className }: { pomodoro: PomodoroData; className: string }) {
+function Time({ pomodoro, className }: { pomodoro: PomodoroTimer; className: string }) {
   const { text, unit, spoken } = bigTime(pomodoro.leftSec);
   return (
     <span role="timer" aria-label={spoken} className={`leading-none font-extralight tabular-nums ${pomodoro.state === "paused" ? "text-sub" : ""} ${className}`}>
@@ -118,7 +119,7 @@ function Time({ pomodoro, className }: { pomodoro: PomodoroData; className: stri
  * During a session. In work the time fills the screen over a solid line. A break is quieter: the
  * word and the time share one line of a smaller size, over a dashed line.
  */
-function Session({ pomodoro, focus, actions }: { pomodoro: PomodoroData; focus?: Focus; actions: Actions }) {
+function Session({ pomodoro, focus, actions }: { pomodoro: PomodoroTimer; focus?: Focus; actions: Actions }) {
   const paused = pomodoro.state === "paused";
   const rest = pomodoro.phase === "break";
   const name = phaseName(pomodoro.phase);

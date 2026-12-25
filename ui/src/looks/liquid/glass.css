@@ -70,7 +70,7 @@
 }
 
 /* Under something that covers the whole screen there is nothing to see through the glass, and a blur
-   there is only work. Settings, the block-done screen, the Buddy home and the always-on display. */
+   there is only work. Settings, the timer's notices, the Buddy home and the always-on display. */
 [data-look="liquid"][data-fx="rich"]:has([data-settings]:not([aria-hidden]), [data-done-words], [data-home], [aria-label="Always-on display"]) .lg.lg {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

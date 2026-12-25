@@ -15,6 +15,7 @@ import {
   timerCaption,
   type LengthStop,
 } from "../../data/pomodoro";
+import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The dial's highlight: a ring in the text colour, so it never melts into the green button. */
@@ -26,9 +27,6 @@ const STEP = "grid size-16 place-items-center rounded-full bg-acc text-[34px] le
 /** Both layouts stand on the same lines, so Start turns into a session without a jump. */
 const HEAD = "h-[74px] pb-3.5";
 const MIDDLE = "h-[168px]";
-
-/** What a session does after the break. No shared helper says it yet. */
-const REPEATS = "Repeats until you stop";
 
 type Props = Pick<ScreenProps, "pomodoro" | "actions" | "focus">;
 
