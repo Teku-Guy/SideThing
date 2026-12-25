@@ -6,7 +6,7 @@ import type { Actions } from "./actions";
 import { normalise } from "./normalise";
 import { isWaiting, play, startPlayback, type Playback } from "./playback";
 import { UNDO_MS, undoAfter, withEnd, type Event, type Undo } from "./standin";
-import { browserReading, firstReading, inStep, readingNow, type ClockSwitch, type Stamped } from "./standinClock";
+import { SERVER_ASK_MS, SERVER_RETRY_MS, browserReading, dateHeaderMs, firstReading, inStep, readingNow, serverReading, type ClockSwitch, type ServerTime, type Stamped } from "./standinClock";
 
 /** While a tile waits for its answer the clock ticks this often, so the answer is not late. */
 const WAITING_TICK_MS = 200;
@@ -63,6 +63,8 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
   // A faster story ticks more often, so no two of its steps land in one tick.
   const tickMs = isWaiting(state) ? Math.min(WAITING_TICK_MS, 1000 / speed) : 1000 / speed;
   const lastTick = useRef(performance.now());
+  /** What the page's server said the time is, asked only while the browser's own clock cannot be believed. */
+  const server = useRef<ServerTime | undefined>(undefined);
 
   /**
    * The time that really passed, not a fixed second: a tab in the background ticks late. It is measured
@@ -72,7 +74,7 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
     const monotonic = performance.now();
     if (follows) {
       // Set, moved to another zone, or asleep for a while: the browser's clock is read anew.
-      const browser = browserReading(new Date());
+      const browser = browserReading(new Date()) ?? serverReading(server.current, monotonic);
       if (!inStep(stampedNow.current, browser, monotonic)) {
         stampedNow.current = { reading: browser, at: monotonic };
         setStamped(stampedNow.current);
@@ -88,6 +90,34 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
     const timer = setInterval(tick, tickMs);
     return () => clearInterval(timer);
   }, [frozen, tick, tickMs]);
+
+  // The Car Thing's clock starts years ago, but the PC that serves this page knows the time: ask it.
+  useEffect(() => {
+    if (!follows) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let gone = false;
+    const ask = async () => {
+      let wait = SERVER_ASK_MS;
+      if (!browserReading(new Date())) {
+        const asked = performance.now();
+        try {
+          const answer = await fetch(location.pathname, { method: "HEAD", cache: "no-store" });
+          const epochMs = dateHeaderMs(answer.headers.get("date"));
+          // The answer was made somewhere between asking and hearing.
+          if (epochMs !== undefined) server.current = { epochMs, at: (asked + performance.now()) / 2 };
+          else wait = SERVER_RETRY_MS;
+        } catch {
+          wait = SERVER_RETRY_MS;
+        }
+      }
+      if (!gone) timer = setTimeout(ask, wait);
+    };
+    void ask();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [follows]);
 
   // The five seconds end on time, not at the next tick.
   useEffect(() => {

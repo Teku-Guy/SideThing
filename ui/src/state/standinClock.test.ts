@@ -87,3 +87,25 @@ describe("keeping in step with the browser", () => {
     expect(inStep({ reading: undefined, at: 0 }, undefined, 5000)).toBe(true);
   });
 });
+
+describe("the time from the page's server", () => {
+  it("reads a Date header and adds half a second", async () => {
+    const { dateHeaderMs } = await import("./standinClock");
+    expect(dateHeaderMs("Fri, 25 Dec 2026 18:40:00 GMT")).toBe(Date.UTC(2026, 11, 25, 18, 40, 0) + 500);
+    expect(dateHeaderMs(null)).toBeUndefined();
+    expect(dateHeaderMs("soon")).toBeUndefined();
+  });
+
+  it("counts on from what the server said, in the browser's zone", async () => {
+    const { serverReading } = await import("./standinClock");
+    const said = Date.UTC(2026, 11, 25, 18, 40, 0);
+    const reading = serverReading({ epochMs: said, at: 1000 }, 61_000, 0, () => -480);
+    expect(reading).toEqual({ epochMs: said + 60_000, utcOffsetMin: -480 });
+  });
+
+  it("gives nothing when the server never said, or said a time before the build", async () => {
+    const { serverReading } = await import("./standinClock");
+    expect(serverReading(undefined, 0, 0)).toBeUndefined();
+    expect(serverReading({ epochMs: 1000, at: 0 }, 0, 2000, () => 0)).toBeUndefined();
+  });
+});

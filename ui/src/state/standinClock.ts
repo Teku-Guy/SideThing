@@ -57,3 +57,35 @@ export function inStep(stamped: Stamped, browser: ClockReading | undefined, mono
   if (!counted || !browser) return counted === browser;
   return counted.utcOffsetMin === browser.utcOffsetMin && Math.abs(counted.epochMs - browser.epochMs) < OUT_OF_STEP_MS;
 }
+
+/**
+ * The page's own server knows the time too: every answer it gives carries a `Date` header. On the
+ * Car Thing the page comes from the PC, so that is the PC's time, and it stands in for the browser's
+ * clock when that one cannot be believed. The header counts whole seconds, so half a second is added.
+ */
+export function dateHeaderMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const ms = Date.parse(header);
+  return Number.isFinite(ms) ? ms + 500 : undefined;
+}
+
+/** What the server said, and when on the page's monotonic clock. */
+export interface ServerTime {
+  epochMs: number;
+  at: number;
+}
+
+/** The zone the browser is set to at that moment. The device's zone is right even when its clock is not. */
+const browserOffset = (epochMs: number): number => -new Date(epochMs).getTimezoneOffset();
+
+/** The server's time counted on to now, in the browser's zone, or undefined when the server never said or its time cannot be believed either. */
+export function serverReading(server: ServerTime | undefined, monotonic: number, built: number = builtAt(), offsetOf: (epochMs: number) => number = browserOffset): ClockReading | undefined {
+  if (!server) return undefined;
+  const epochMs = server.epochMs + (monotonic - server.at);
+  if (!believable(epochMs, built)) return undefined;
+  return readingOf({ epochMs, utcOffsetMin: offsetOf(epochMs) });
+}
+
+/** How often the server is asked again, and how soon after it did not answer. */
+export const SERVER_ASK_MS = 10 * 60 * 1000;
+export const SERVER_RETRY_MS = 30 * 1000;
