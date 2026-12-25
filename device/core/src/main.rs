@@ -11,11 +11,12 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 
 use sidething_device_core::agent::{AgentLink, Tcp};
-use sidething_device_core::clock::SystemClock;
+use sidething_device_core::clock::{SetClock as _, SystemClock};
 use sidething_device_core::config::{Config, EXAMPLE_NAME};
 use sidething_device_core::hub::Hub;
 use sidething_device_core::note;
 use sidething_device_core::pomodoro::{Block, Pomodoro};
+use sidething_device_core::timefile::{self, TimeFile};
 use sidething_device_core::tokens::{TokenFile, TokenStore};
 
 /// Names the config file when there is no path on the command line.
@@ -150,8 +151,9 @@ fn main() -> ExitCode {
         Ok(runtime) => runtime,
         Err(problem) => return report(format_args!("cannot start the runtime: {problem}")),
     };
-    let tokens = TokenFile::next_to(source.as_deref().unwrap_or(Path::new(LOCAL_CONFIG)));
-    let ended = runtime.block_on(run(config, tokens, options.ui, options.listen));
+    let beside = source.as_deref().unwrap_or(Path::new(LOCAL_CONFIG));
+    let files = (TokenFile::next_to(beside), TimeFile::next_to(beside));
+    let ended = runtime.block_on(run(config, files, options.ui, options.listen));
     runtime.shutdown_timeout(STOP_WAIT);
     match ended {
         Ok(()) => ExitCode::SUCCESS,
@@ -162,7 +164,7 @@ fn main() -> ExitCode {
 /// Serve until the process is asked to stop.
 async fn run(
     config: Config,
-    tokens: TokenFile,
+    (tokens, time): (TokenFile, TimeFile),
     ui: PathBuf,
     listen: SocketAddr,
 ) -> Result<(), std::io::Error> {
@@ -170,6 +172,16 @@ async fn run(
         true => SystemClock::that_sets_the_system(),
         false => SystemClock::new(),
     });
+    // Read here and not on another thread: nothing is being served yet, and
+    // the config was read the same way a moment ago.
+    match timefile::read(&time) {
+        Ok(Some(saved)) => {
+            clock.restore(saved.unix_ms, saved.utc_offset_min);
+            note!("time: counting on from the saved one, rough until a PC sets it");
+        }
+        Ok(None) => note!("time: not known until a PC sets it"),
+        Err(problem) => note!("time: not known until a PC sets it ({problem})"),
+    }
     let pomodoro = Pomodoro::new(config.pomodoro, clock.as_ref())
         .map_err(|problem| std::io::Error::other(problem.to_string()))?;
     let rigs = config.rigs.iter().map(|rig| rig.name.clone()).collect();
@@ -198,6 +210,8 @@ async fn run(
         let hub = Arc::clone(&hub);
         tokio::spawn(async move { hub.run_ticks().await })
     };
+    // Runs until the runtime stops.
+    tokio::spawn(timefile::keep_saved(time, clock.clone(), Arc::clone(&hub)));
     let tokens = Arc::new(TokenStore::new(tokens));
     for rig in config.rigs {
         let link = AgentLink::new(
@@ -276,7 +290,8 @@ const HELP: &str = concat!(
     "\n",
     "  config.toml    the config with the Pomodoro blocks and the PCs to\n",
     "                 connect to. The tokens of paired PCs are kept in a file\n",
-    "                 next to it, named after it with .tokens added. Without it,\n",
+    "                 next to it, named after it with .tokens added, and the\n",
+    "                 last time a PC told it in one with .time added. Without it,\n",
     "                 $SIDETHING_CONFIG, then config/local.toml if it exists,\n",
     "                 then the built-in config/example.toml\n",
     "  --ui <folder>  the UI files to serve. Without it, $SIDETHING_UI,\n",

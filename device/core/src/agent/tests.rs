@@ -1051,6 +1051,7 @@ async fn a_frame_out_of_turn_before_trust_closes_the_link_without_a_word() {
         json!("not a frame"),
         json!({"v": 1}),
         from_agent("media.state", "c1", &json!({})),
+        from_agent("time.now", "c1", &json!({"time_ms": NOW_MS})),
         from_agent("a.type.of.tomorrow", "c1", &json!({})),
         from_agent("auth.challenge", "another", &challenge),
         from_agent("pair.offer", "another", &offer),
@@ -1063,7 +1064,19 @@ async fn a_frame_out_of_turn_before_trust_closes_the_link_without_a_word() {
         agent.text(frame.to_string()).await;
         assert!(agent.closed().await < SOON, "{frame}");
         core.until(AgentLinkState::Offline).await;
+        assert_eq!(core.clock.time_of_day(), None, "no time from it: {frame}");
     }
+    // Nor does a time that comes between the proof and the hello count.
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let mut agent = core.greeted().await;
+    let hello = agent.hello.clone();
+    agent.prove(&old(), &hello).await;
+    agent
+        .send("time.now", Some(&hello), json!({"time_ms": NOW_MS}))
+        .await;
+    assert!(agent.closed().await < SOON);
+    core.until(AgentLinkState::Offline).await;
+    assert_eq!(core.clock.time_of_day(), None);
     // Also while the person is asked.
     let mut core = Core::start(FakeDisk::default(), true);
     let mut agent = core.greeted().await;
@@ -1072,6 +1085,60 @@ async fn a_frame_out_of_turn_before_trust_closes_the_link_without_a_word() {
     agent.offer(&other()).await;
     assert!(agent.closed().await < SOON);
     core.until(AgentLinkState::Offline).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_time_from_a_trusted_agent_sets_the_clock_and_reaches_the_uis() {
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let mut watch = core.hub.watch();
+    let mut agent = core.greeted().await;
+    agent.trust(&old()).await;
+    core.until(AgentLinkState::Online).await;
+    // What the UIs were sent so far: the time of the hello, then `online`.
+    let time: Value = serde_json::from_str(&watch.try_recv().unwrap()).unwrap();
+    assert_eq!(time["type"], "time.now");
+    assert_eq!(
+        time["payload"],
+        json!({"time_ms": NOW_MS, "utc_offset_min": -480})
+    );
+    assert!(watch.try_recv().unwrap().contains("\"online\""));
+
+    // A minute later the PC's offset has changed, and then it cannot tell.
+    let later = NOW_MS + 60_000;
+    for (payload, offset) in [
+        (json!({"time_ms": later, "utc_offset_min": -420}), -420),
+        (json!({"time_ms": later + 60_000}), -420),
+    ] {
+        agent.send("time.now", None, payload.clone()).await;
+        let told = async {
+            loop {
+                match watch.try_recv() {
+                    Ok(frame) => return frame,
+                    Err(_) => sleep(Duration::from_millis(1)).await,
+                }
+            }
+        };
+        let told = timeout(SOON, told).await.expect("the UIs are told");
+        let told: Value = serde_json::from_str(&told).unwrap();
+        assert_eq!(told["type"], "time.now");
+        assert_eq!(told["from"], "device");
+        assert_eq!(told["payload"]["time_ms"], payload["time_ms"]);
+        assert_eq!(told["payload"]["utc_offset_min"], offset);
+        assert!(told["payload"].get("rough").is_none(), "{told}");
+        let now = core.clock.time_of_day().expect("set");
+        assert_eq!(json!(now.unix_ms), payload["time_ms"]);
+        assert_eq!((now.utc_offset_min, now.rough), (Some(offset), false));
+    }
+
+    // An agent never sends a rough time. One that does sets nothing.
+    let before = core.clock.unix_ms();
+    let rough = json!({"time_ms": 5, "utc_offset_min": 0, "rough": true});
+    agent.send("time.now", None, rough).await;
+    sleep(SOON).await;
+    assert_eq!(core.clock.unix_ms(), before);
+    assert_eq!(core.clock.utc_offset_min(), Some(-420));
+    assert!(watch.try_recv().is_err(), "and the UIs hear nothing");
+    assert_eq!(core.state(), AgentLinkState::Online, "the link stays");
 }
 
 #[tokio::test(start_paused = true)]

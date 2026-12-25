@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
-use sidething_device_core::clock::{FakeClock, SystemClock};
+use sidething_device_core::clock::{FakeClock, SetClock as _, SystemClock};
 use sidething_device_core::hub::{Hub, MAX_FRAME_BYTES};
 use sidething_device_core::pomodoro::{Block, BlockPhase, Pomodoro};
 
@@ -521,6 +521,58 @@ async fn a_page_from_another_origin_cannot_open_the_socket() {
     }
     // No Origin at all is not a browser page: every other test connects so.
     core.connect().await;
+}
+
+/// PROTOCOL.md, "Time": what the screen is told about the time of day, from a
+/// core that does not know it to one a PC has set.
+#[tokio::test]
+async fn the_screen_is_told_the_time_when_the_core_knows_it() {
+    const SAVED_MS: u64 = 1_800_000_000_000;
+    const PC_MS: u64 = 1_800_000_600_000;
+    let core = Core::start().await;
+    let mut early = core.connect().await;
+    // Not known: nothing after the state, and nothing a minute later.
+    core.tick(1);
+    early.expect_silence().await;
+
+    // The core starts with a saved time: rough, and counted on from there.
+    core.clock.restore(SAVED_MS, None);
+    core.clock.advance(2_000);
+    let mut late = core.connect().await;
+    let time = late.next().await;
+    assert_eq!(time["type"], "time.now");
+    assert_eq!(time["from"], "device");
+    assert!(time.get("re").is_none(), "the time answers nobody: {time}");
+    let rough = json!({"time_ms": SAVED_MS + 2_000, "rough": true});
+    assert_eq!(time["payload"], rough);
+    early.expect_silence().await;
+
+    // Once a minute, to everyone.
+    core.tick(1);
+    for browser in [&mut early, &mut late] {
+        let time = browser.next().await;
+        let rough = json!({"time_ms": SAVED_MS + 62_000, "rough": true});
+        assert_eq!(time["payload"], rough, "{time}");
+    }
+
+    // A PC sets it, as the agent link does: everyone is told at once, and
+    // `rough` is gone for good.
+    core.clock.set(PC_MS, Some(-480));
+    core.hub.clock_was_set();
+    let sure = json!({"time_ms": PC_MS, "utc_offset_min": -480});
+    for browser in [&mut early, &mut late] {
+        let time = browser.next().await;
+        assert_eq!(time["type"], "time.now");
+        assert_eq!(time["payload"], sure, "{time}");
+    }
+    core.clock.restore(SAVED_MS, None);
+    let mut last = core.connect().await;
+    assert_eq!(
+        last.next().await["payload"],
+        sure,
+        "a saved time changes nothing"
+    );
+    early.expect_silence().await;
 }
 
 #[tokio::test]

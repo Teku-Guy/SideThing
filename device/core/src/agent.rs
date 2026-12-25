@@ -1,6 +1,7 @@
 //! The core's link to one agent: it connects, proves the shared token, pairs
 //! when the person at the device says so, and connects again when the link
-//! ends. The rules are in PROTOCOL.md, "Auth and pairing".
+//! ends. The rules are in PROTOCOL.md, "Auth and pairing". On a trusted link
+//! the agent's `time.now` sets the clock (PROTOCOL.md, "Time").
 //!
 //! While a link is open its socket is always being read, except while a frame
 //! is going out. Work on the disk runs on another thread, and what waits for
@@ -326,7 +327,7 @@ impl<D: Dial> AgentLink<D> {
         self.keeper.proved(was_pending);
         self.hold = HoldBack::new();
         if let Some(time_ms) = hello.time_ms {
-            self.clock.set(time_ms, hello.utc_offset_min);
+            self.set_clock(time_ms, hello.utc_offset_min);
         }
         let named = hello.rig.as_deref().unwrap_or_default();
         self.log.say(format_args!(
@@ -414,6 +415,12 @@ impl<D: Dial> AgentLink<D> {
         self.send(socket, answer, Some(offer_id)).await
     }
 
+    /// Take the PC's time, and let the hub tell the UIs and save it.
+    fn set_clock(&self, time_ms: u64, utc_offset_min: Option<i32>) {
+        self.clock.set(time_ms, utc_offset_min);
+        self.hub.clock_was_set();
+    }
+
     /// A trusted link, until it ends.
     async fn listen(&mut self, socket: &mut Socket<D::Io>) {
         self.keeper.save_soon();
@@ -446,7 +453,16 @@ impl<D: Dial> AgentLink<D> {
             dead_at = Instant::now() + SILENCE;
             let Heard::Frame(frame) = heard else { continue };
             match Envelope::decode(&frame) {
-                // The messages an agent sends come with their own tickets.
+                Ok(Envelope {
+                    payload: Payload::TimeNow(now),
+                    ..
+                }) => match now.rough {
+                    false => self.set_clock(now.time_ms, now.utc_offset_min),
+                    // PROTOCOL.md: an agent never sends it. A time that is
+                    // not sure is not one to set a clock from.
+                    true => self.log.say(format_args!("ignored a rough \"time.now\"")),
+                },
+                // The other messages an agent sends come with their own tickets.
                 Ok(envelope) => {
                     let kind = envelope.kind();
                     let kind = quoted(kind.as_str());

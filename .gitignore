@@ -9,6 +9,8 @@ dist/
 config/local.toml*
 # The device core's pairing tokens, next to whatever config it was given.
 *.toml.tokens*
+# The time the device core saved last, next to the same config.
+*.toml.time*
 *.log
 AGENTS.local.md
 CLAUDE.local.md

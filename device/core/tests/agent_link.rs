@@ -43,6 +43,9 @@ fn hub(clock: &FakeClock, rigs: &[&str], may_accept: bool) -> Arc<Hub> {
 /// One screen, connected to a server of its own in front of `hub`.
 struct Screen(WebSocketStream<MaybeTlsStream<TcpStream>>);
 
+/// The payload of the last `time.now` that [`Screen::until`] read past.
+type Time = Option<Value>;
+
 impl Screen {
     async fn silent(hub: &Arc<Hub>) -> Screen {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
@@ -100,10 +103,25 @@ impl Screen {
 
     /// Read `agent.link` frames until one says this.
     async fn until(&mut self, state: &str, reason: Option<&str>) -> Value {
+        self.until_with_time(state, reason).await.0
+    }
+
+    /// The same, for a core whose clock an agent may set meanwhile: any
+    /// `time.now` on the way is read too.
+    async fn until_with_time(&mut self, state: &str, reason: Option<&str>) -> (Value, Time) {
+        let mut time = None;
         loop {
-            let link = self.link().await;
+            let frame = self.next().await;
+            if frame["type"] == "time.now" {
+                assert_eq!(frame["from"], "device");
+                assert!(frame.get("re").is_none(), "the time answers nobody");
+                time = Some(frame["payload"].clone());
+                continue;
+            }
+            assert_eq!(frame["type"], "agent.link", "{frame}");
+            let link = &frame["payload"];
             if link["state"] == state && link["reason"].as_str() == reason {
-                return link;
+                return (link.clone(), time);
             }
         }
     }
@@ -323,7 +341,9 @@ async fn pairing_with_the_real_agent_from_the_first_refusal_to_a_restart() {
     open_pairing(&on_pc, NOW_MS).expect("pairing opened");
     let prompt = screen.until("pairing", None).await;
     screen.answer(&prompt, true).await;
-    screen.until("online", None).await;
+    let (_online, time) = screen.until_with_time("online", None).await;
+    let told = json!({"time_ms": NOW_MS, "utc_offset_min": -480});
+    assert_eq!(time, Some(told), "the PC's time reached the screen");
     let token = pc_token();
     assert!(token.is_some(), "stored on the PC");
     let paired = Tokens {

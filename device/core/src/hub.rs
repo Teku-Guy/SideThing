@@ -9,6 +9,10 @@
 //!
 //! The only clock is the one the hub was given. [`Hub::tick`] is public and
 //! synchronous so a test can move a [`crate::clock::FakeClock`] and call it.
+//!
+//! The time of day goes out as `time.now` (PROTOCOL.md, "Time"): after a
+//! `hello`, when an agent set the clock, and once a minute. Never while the
+//! clock does not know it.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
@@ -24,13 +28,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, oneshot, Notify};
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 use tower_http::services::ServeDir;
 
 use sidething_protocol::{
     AgentLinkPayload, AgentLinkState, AgentPairPayload, AttentionReason, DecodeError, Envelope,
-    ErrorKind, ErrorPayload, HelloPayload, Payload, PomodoroCommandKind, Source,
+    ErrorKind, ErrorPayload, HelloPayload, Payload, PomodoroCommandKind, Source, TimeNowPayload,
 };
 
 use crate::clock::Clock;
@@ -53,6 +57,10 @@ const LOG_LINES_PER_LINK: u8 = 5;
 /// The longest piece of client text that goes into a log line or an `error`.
 const MAX_QUOTED_CHARS: usize = 120;
 
+/// How long the UIs go without a `time.now` at most, in the clock's
+/// milliseconds.
+const TIME_EVERY_MS: u64 = 60_000;
+
 /// The `role` a `hello` on the UI link must carry.
 const UI_ROLE: &str = "ui";
 
@@ -67,6 +75,10 @@ pub struct Hub {
     agents: Mutex<Vec<Agent>>,
     /// Whether a UI may accept a pairing: only when every UI is on this device.
     may_accept: bool,
+    /// When the UIs were last sent the time, by [`Clock::now_ms`].
+    time_told_at: AtomicU64,
+    /// Wakes whoever saves the time when an agent set the clock.
+    clock_set: Notify,
 }
 
 /// What the UIs are told about one agent.
@@ -141,7 +153,45 @@ impl Hub {
             next: AtomicU64::new(1),
             agents: Mutex::new(rigs.into_iter().map(agent).collect()),
             may_accept,
+            time_told_at: AtomicU64::new(0),
+            clock_set: Notify::new(),
         })
+    }
+
+    /// An agent has just set the clock. Every UI gets the new time, and
+    /// [`Hub::clock_set`] returns.
+    pub fn clock_was_set(&self) {
+        self.tell_time();
+        self.clock_set.notify_one();
+    }
+
+    /// Wait until an agent sets the clock. One that was set while nobody
+    /// waited counts once.
+    pub async fn clock_set(&self) {
+        self.clock_set.notified().await;
+    }
+
+    /// Send the time to every UI, if it is known, and count the minute to the
+    /// next one from here.
+    fn tell_time(&self) {
+        self.time_told_at
+            .store(self.clock.now_ms(), Ordering::Relaxed);
+        if self.out.receiver_count() > 0 {
+            if let Some(frame) = self.time_frame() {
+                let _nobody_listening = self.out.send(frame);
+            }
+        }
+    }
+
+    /// The time as a frame. `None` while the clock does not know it.
+    fn time_frame(&self) -> Option<String> {
+        let now = self.clock.time_of_day()?;
+        let payload = Payload::TimeNow(TimeNowPayload {
+            time_ms: now.unix_ms,
+            utc_offset_min: now.utc_offset_min,
+            rough: now.rough,
+        });
+        self.frame(payload, None)
     }
 
     /// The link to `rig` is in this state now. Every UI is told when that is
@@ -255,7 +305,8 @@ impl Hub {
     }
 
     /// Let the timer catch up with the clock, and send the state if it is
-    /// running or a block ended. Public so a test can call it after moving a
+    /// running or a block ended. Then send the time, if a minute has passed
+    /// since it was last sent. Public so a test can call it after moving a
     /// fake clock.
     pub fn tick(&self) {
         self.change(|timer, clock| {
@@ -263,6 +314,10 @@ impl Hub {
             let moved = timer.running() || !finished.is_empty();
             (finished, moved)
         });
+        let told_at = self.time_told_at.load(Ordering::Relaxed);
+        if self.clock.now_ms().saturating_sub(told_at) >= TIME_EVERY_MS {
+            self.tell_time();
+        }
     }
 
     /// The one way the timer changes. `act` returns the blocks that ended by
@@ -290,7 +345,8 @@ impl Hub {
         self.frame(Payload::PomodoroState(state), None)
     }
 
-    /// Everything a UI is told when it arrives: the timer, then each agent.
+    /// Everything a UI is told when it arrives: the timer, then each agent,
+    /// then the time if it is known.
     fn all_frames(&self) -> Vec<String> {
         let agents: Vec<_> = lock(&self.agents)
             .iter()
@@ -299,7 +355,8 @@ impl Hub {
         let agents = agents
             .into_iter()
             .filter_map(|(rig, state)| self.agent_frame(&rig, state));
-        self.state_frame().into_iter().chain(agents).collect()
+        let states = self.state_frame().into_iter().chain(agents);
+        states.chain(self.time_frame()).collect()
     }
 
     /// One browser, from connect to close.
@@ -553,7 +610,7 @@ fn is_local_authority(authority: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::FakeClock;
+    use crate::clock::{FakeClock, SetClock as _};
     use crate::pomodoro::{Block, BlockPhase};
     use tokio::sync::broadcast::error::TryRecvError;
 
@@ -660,6 +717,125 @@ mod tests {
         assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "nothing old");
         hub.set_agent("desktop", AgentLinkState::Online);
         assert!(watch.try_recv().expect("news").contains("\"online\""));
+    }
+
+    const HELLO: &str = r#"{"v":0,"type":"hello","id":"h1","ts":1,"from":"ui","payload":{"role":"ui","version":"0"}}"#;
+    const NOW_MS: u64 = 1_800_000_000_000;
+
+    /// A hub with one agent, and the clock it counts on.
+    fn hub_and_clock() -> (Arc<Hub>, FakeClock) {
+        let clock = FakeClock::new();
+        let block = Block {
+            phase: BlockPhase::Work,
+            minutes: 50,
+        };
+        let timer = Pomodoro::new(vec![block], &clock).expect("one block");
+        let rigs = vec!["desktop".to_owned()];
+        let hub = Hub::with_agents(timer, Arc::new(clock.clone()), rigs, true);
+        (hub, clock)
+    }
+
+    /// The types of the frames, and the payload of the last one.
+    fn read(frames: &[String]) -> (Vec<String>, serde_json::Value) {
+        let frames = frames.iter().map(|frame| {
+            let frame: serde_json::Value = serde_json::from_str(frame).expect("JSON");
+            let kind = frame["type"].as_str().expect("a type").to_owned();
+            (kind, frame["payload"].clone())
+        });
+        let (kinds, payloads): (Vec<_>, Vec<_>) = frames.unzip();
+        (kinds, payloads.last().cloned().unwrap_or_default())
+    }
+
+    #[test]
+    fn a_ui_is_told_the_time_after_hello_only_when_it_is_known() {
+        let (hub, clock) = hub_and_clock();
+        let greet = || {
+            let mut watch = hub.out.subscribe();
+            read(&hub.handle(&mut Link::default(), &mut watch, HELLO))
+        };
+        let (kinds, _) = greet();
+        assert_eq!(kinds, ["pomodoro.state", "agent.link"], "no time yet");
+
+        // The saved time: rough, and no offset when none was saved.
+        clock.restore(NOW_MS, None);
+        clock.advance(1_500);
+        let (kinds, time) = greet();
+        assert_eq!(kinds, ["pomodoro.state", "agent.link", "time.now"]);
+        let rough = serde_json::json!({"time_ms": NOW_MS + 1_500, "rough": true});
+        assert_eq!(time, rough);
+
+        // An agent set it: the offset is there and `rough` is gone.
+        clock.set(NOW_MS + 9_000, Some(-480));
+        let (kinds, time) = greet();
+        assert_eq!(kinds.last().map(String::as_str), Some("time.now"));
+        let sure = serde_json::json!({"time_ms": NOW_MS + 9_000, "utc_offset_min": -480});
+        assert_eq!(time, sure);
+
+        // One that fell behind is told again too.
+        let greeted = Link {
+            greeted: true,
+            logged: 0,
+        };
+        let (kinds, time) = read(&hub.catch_up(&greeted, &mut hub.out.subscribe()));
+        assert_eq!(kinds, ["pomodoro.state", "agent.link", "time.now"]);
+        assert_eq!(time, sure);
+    }
+
+    #[test]
+    fn every_ui_is_told_the_time_when_it_is_set_and_once_a_minute() {
+        let (hub, clock) = hub_and_clock();
+        let mut watch = hub.out.subscribe();
+        // An hour of ticks with a clock that does not know the time.
+        for _ in 0..60 {
+            clock.advance(TIME_EVERY_MS);
+            hub.tick();
+        }
+        hub.clock_was_set();
+        assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "nothing to say");
+
+        clock.restore(NOW_MS, Some(60));
+        clock.advance(TIME_EVERY_MS);
+        hub.tick();
+        let (kinds, time) = read(&[watch.try_recv().expect("the minute's frame")]);
+        assert_eq!(kinds, ["time.now"]);
+        let rough =
+            serde_json::json!({"time_ms": NOW_MS + 60_000, "utc_offset_min": 60, "rough": true});
+        assert_eq!(time, rough);
+
+        // Set half a minute later: told at once, and the minute starts there.
+        clock.advance(30_000);
+        hub.tick();
+        assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "not yet");
+        clock.set(NOW_MS, None);
+        hub.clock_was_set();
+        let (_, time) = read(&[watch.try_recv().expect("the set time")]);
+        assert_eq!(
+            time,
+            serde_json::json!({"time_ms": NOW_MS, "utc_offset_min": 60})
+        );
+        for second in 1..=120 {
+            clock.advance(1_000);
+            hub.tick();
+            match second % 60 {
+                0 => {
+                    let (_, time) = read(&[watch.try_recv().expect("a minute on")]);
+                    assert_eq!(time["time_ms"], NOW_MS + second * 1_000);
+                    assert!(time.get("rough").is_none(), "{time}");
+                }
+                _ => assert_eq!(watch.try_recv(), Err(TryRecvError::Empty), "{second}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_set_clock_wakes_whoever_saves_the_time_once() {
+        let (hub, _clock) = hub_and_clock();
+        // Set twice while nobody waited: that counts once.
+        hub.clock_was_set();
+        hub.clock_was_set();
+        let wait = Duration::from_millis(50);
+        assert!(tokio::time::timeout(wait, hub.clock_set()).await.is_ok());
+        assert!(tokio::time::timeout(wait, hub.clock_set()).await.is_err());
     }
 
     #[test]

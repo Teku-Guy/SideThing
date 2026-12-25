@@ -1,5 +1,9 @@
 //! One narrow way to ask "what time is it", so the Pomodoro can be tested
 //! without waiting for anything. See [`crate::pomodoro`].
+//!
+//! The clock also knows how well it knows the time of day: not at all, roughly
+//! (the time saved before the device was last switched off) or surely (a PC
+//! said so). PROTOCOL.md, "Time".
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -17,19 +21,73 @@ pub trait Clock: std::fmt::Debug + Send + Sync {
     /// Milliseconds since the Unix epoch, for the `ts` of a frame. A test clock
     /// makes these up; they are a stamp for the other side, not a measurement.
     fn unix_ms(&self) -> u64;
+
+    /// The time of day, or `None` while this clock was never told it. A clock
+    /// that cannot be told never knows.
+    fn time_of_day(&self) -> Option<TimeOfDay> {
+        None
+    }
+}
+
+/// What a clock that was told the time says it is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeOfDay {
+    /// Milliseconds since the Unix epoch.
+    pub unix_ms: u64,
+    /// Minutes local time is ahead of UTC. `None` while nobody said.
+    pub utc_offset_min: Option<i32>,
+    /// Whether this is only the saved time counted on, which is behind by
+    /// however long the device was off.
+    pub rough: bool,
 }
 
 /// A clock that takes the PC's time from a trusted agent.
 pub trait SetClock: Clock {
     /// It is `unix_ms` now, and local time is `utc_offset_min` minutes ahead of
-    /// UTC. Without an offset, the one from before stays.
+    /// UTC. Without an offset, the one from before stays. From here on the
+    /// time is sure.
     fn set(&self, unix_ms: u64, utc_offset_min: Option<i32>);
+
+    /// Count on from a time that was saved before the device went off. The
+    /// time is rough after this. It changes nothing once the clock was told
+    /// the time in either way, and it never sets the system's clock.
+    fn restore(&self, unix_ms: u64, utc_offset_min: Option<i32>);
+}
+
+/// How well a clock knows the time of day.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Known {
+    /// Never told.
+    #[default]
+    No,
+    /// Restored from the disk.
+    Roughly,
+    /// Set by an agent.
+    Surely,
+}
+
+/// What a clock was told, apart from the time itself.
+#[derive(Debug, Clone, Copy, Default)]
+struct Told {
+    known: Known,
+    utc_offset_min: Option<i32>,
+}
+
+impl Told {
+    fn time_of_day(self, unix_ms: u64) -> Option<TimeOfDay> {
+        (self.known != Known::No).then_some(TimeOfDay {
+            unix_ms,
+            utc_offset_min: self.utc_offset_min,
+            rough: self.known == Known::Roughly,
+        })
+    }
 }
 
 /// The real clock: a `std::time::Instant` for counting and the system time for
 /// `ts`. When it is set, the difference is kept here and added to every
 /// [`Clock::unix_ms`]. One made with [`SystemClock::that_sets_the_system`] sets
-/// the system's clock instead, if this process may do that. Counting is not touched by either.
+/// the system's clock instead, if this process may do that. A restored time is
+/// always kept as a difference. Counting is not touched by any of this.
 #[derive(Debug)]
 pub struct SystemClock {
     start: std::time::Instant,
@@ -37,7 +95,8 @@ pub struct SystemClock {
     set_system: Option<fn(u64) -> io::Result<()>>,
     /// What to add to the system's time.
     ahead_ms: AtomicI64,
-    utc_offset_min: Mutex<Option<i32>>,
+    /// Held while `ahead_ms` is changed, so a set and a restore do not mix.
+    told: Mutex<Told>,
     /// Whether the log has said that the system's clock cannot be set.
     said: AtomicBool,
 }
@@ -58,14 +117,20 @@ impl SystemClock {
             start: std::time::Instant::now(),
             set_system,
             ahead_ms: AtomicI64::new(0),
-            utc_offset_min: Mutex::new(None),
+            told: Mutex::new(Told::default()),
             said: AtomicBool::new(false),
         }
     }
 
     /// Minutes local time is ahead of UTC, as the last agent that knew it said.
     pub fn utc_offset_min(&self) -> Option<i32> {
-        *lock(&self.utc_offset_min)
+        lock(&self.told).utc_offset_min
+    }
+
+    /// How far `unix_ms` is ahead of the system's time.
+    fn ahead_of_system(unix_ms: u64) -> i64 {
+        let signed = |ms: u64| i64::try_from(ms).unwrap_or(i64::MAX);
+        signed(unix_ms).saturating_sub(signed(system_ms()))
     }
 }
 
@@ -116,13 +181,18 @@ impl Clock for SystemClock {
     fn unix_ms(&self) -> u64 {
         system_ms().saturating_add_signed(self.ahead_ms.load(Ordering::Relaxed))
     }
+
+    fn time_of_day(&self) -> Option<TimeOfDay> {
+        let told = *lock(&self.told);
+        told.time_of_day(self.unix_ms())
+    }
 }
 
 impl SetClock for SystemClock {
     fn set(&self, unix_ms: u64, utc_offset_min: Option<i32>) {
-        if utc_offset_min.is_some() {
-            *lock(&self.utc_offset_min) = utc_offset_min;
-        }
+        let mut told = lock(&self.told);
+        told.known = Known::Surely;
+        told.utc_offset_min = utc_offset_min.or(told.utc_offset_min);
         let set = self.set_system.map(|set_system| set_system(unix_ms));
         let ahead = match set {
             Some(Ok(())) => 0,
@@ -131,10 +201,24 @@ impl SetClock for SystemClock {
                 if let Some(error) = refused.filter(|_| !self.said.swap(true, Ordering::Relaxed)) {
                     note!("cannot set the system clock ({error}): the core keeps the PC's time for itself");
                 }
-                let signed = |ms: u64| i64::try_from(ms).unwrap_or(i64::MAX);
-                signed(unix_ms).saturating_sub(signed(system_ms()))
+                Self::ahead_of_system(unix_ms)
             }
         };
+        self.ahead_ms.store(ahead, Ordering::Relaxed);
+    }
+
+    fn restore(&self, unix_ms: u64, utc_offset_min: Option<i32>) {
+        let mut told = lock(&self.told);
+        if told.known != Known::No {
+            return;
+        }
+        *told = Told {
+            known: Known::Roughly,
+            utc_offset_min,
+        };
+        // Counted on with the system's clock, which runs while the core does
+        // (guess: nothing else on the device moves it without a PC).
+        let ahead = Self::ahead_of_system(unix_ms);
         self.ahead_ms.store(ahead, Ordering::Relaxed);
     }
 }
@@ -143,19 +227,20 @@ impl SetClock for SystemClock {
 /// reading, so the test can move the time a server task is counting on.
 ///
 /// It is public because the tests in `tests/` are separate programs and need it;
-/// nothing in the device build constructs one.
+/// nothing in the device build constructs one. Like the real one it does not
+/// know the time of day until it is set or restored; its `ts` is made up.
 #[derive(Debug, Clone)]
 pub struct FakeClock {
     now: Arc<AtomicU64>,
-    /// The Unix time at zero, and the offset from UTC.
-    unix: Arc<Mutex<(u64, Option<i32>)>>,
+    /// The Unix time at zero, and what it was told.
+    unix: Arc<Mutex<(u64, Told)>>,
 }
 
 impl Default for FakeClock {
     fn default() -> Self {
         Self {
             now: Arc::default(),
-            unix: Arc::new(Mutex::new((FAKE_UNIX_START, None))),
+            unix: Arc::new(Mutex::new((FAKE_UNIX_START, Told::default()))),
         }
     }
 }
@@ -180,9 +265,9 @@ impl FakeClock {
         self.now.load(Ordering::Relaxed)
     }
 
-    /// The offset from UTC it was last set to.
+    /// The offset from UTC it was last told.
     pub fn utc_offset_min(&self) -> Option<i32> {
-        lock(&self.unix).1
+        lock(&self.unix).1.utc_offset_min
     }
 }
 
@@ -190,7 +275,20 @@ impl SetClock for FakeClock {
     fn set(&self, unix_ms: u64, utc_offset_min: Option<i32>) {
         let mut unix = lock(&self.unix);
         unix.0 = unix_ms.saturating_sub(self.now.load(Ordering::Relaxed));
-        unix.1 = utc_offset_min.or(unix.1);
+        unix.1.known = Known::Surely;
+        unix.1.utc_offset_min = utc_offset_min.or(unix.1.utc_offset_min);
+    }
+
+    fn restore(&self, unix_ms: u64, utc_offset_min: Option<i32>) {
+        let mut unix = lock(&self.unix);
+        if unix.1.known != Known::No {
+            return;
+        }
+        unix.0 = unix_ms.saturating_sub(self.now.load(Ordering::Relaxed));
+        unix.1 = Told {
+            known: Known::Roughly,
+            utc_offset_min,
+        };
     }
 }
 
@@ -200,7 +298,13 @@ impl Clock for FakeClock {
     }
 
     fn unix_ms(&self) -> u64 {
-        lock(&self.unix).0 + self.now.load(Ordering::Relaxed)
+        let start = lock(&self.unix).0;
+        start.saturating_add(self.now.load(Ordering::Relaxed))
+    }
+
+    fn time_of_day(&self) -> Option<TimeOfDay> {
+        let (start, told) = *lock(&self.unix);
+        told.time_of_day(start.saturating_add(self.now.load(Ordering::Relaxed)))
     }
 }
 
@@ -258,6 +362,64 @@ mod tests {
         clock.set(4_000_000_000_000, None);
         assert!(clock.unix_ms() >= 4_000_000_000_000, "its own time follows");
         assert!(system_ms() < 4_000_000_000_000, "the system's does not");
+    }
+
+    #[test]
+    fn a_clock_knows_nothing_then_roughly_then_surely_and_never_less() {
+        let fake = FakeClock::new();
+        let real = SystemClock::new();
+        let clocks: [&dyn SetClock; 2] = [&fake, &real];
+        for clock in clocks {
+            assert_eq!(clock.time_of_day(), None, "never told");
+            clock.restore(FAKE_UNIX_START, Some(60));
+            let rough = clock.time_of_day().expect("restored");
+            assert!(rough.rough);
+            assert_eq!(rough.utc_offset_min, Some(60));
+            assert!((FAKE_UNIX_START..FAKE_UNIX_START + 5_000).contains(&rough.unix_ms));
+            assert!(clock.unix_ms() < FAKE_UNIX_START + 5_000, "ts follows");
+            // A second saved time does not replace the first.
+            clock.restore(5, None);
+            assert_eq!(clock.time_of_day().map(|now| now.rough), Some(true));
+            assert!(clock.unix_ms() >= FAKE_UNIX_START);
+
+            clock.set(4_000_000_000_000, None);
+            let sure = clock.time_of_day().expect("set");
+            assert!(!sure.rough);
+            assert_eq!(sure.utc_offset_min, Some(60), "kept without a new one");
+            assert!(sure.unix_ms >= 4_000_000_000_000);
+            // And a saved time never replaces what an agent said.
+            clock.restore(FAKE_UNIX_START, Some(-480));
+            let still = clock.time_of_day().expect("set");
+            assert!(!still.rough);
+            assert_eq!(still.utc_offset_min, Some(60));
+            assert!(still.unix_ms >= 4_000_000_000_000);
+        }
+        fake.advance(1_500);
+        let later = fake.time_of_day().expect("set");
+        assert_eq!(later.unix_ms, 4_000_000_000_000 + 1_500, "it counts on");
+    }
+
+    #[test]
+    fn a_restored_time_never_sets_the_system_and_cannot_overflow() {
+        let clock = SystemClock::with_setter(Some(|_| panic!("the system's clock was set")));
+        clock.restore(FAKE_UNIX_START, None);
+        let rough = clock.time_of_day().expect("restored");
+        assert!(rough.rough && rough.utc_offset_min.is_none());
+        assert!(
+            system_ms() > FAKE_UNIX_START + 5_000,
+            "the system's is not moved"
+        );
+        for unix_ms in [0, u64::MAX] {
+            let clock = SystemClock::new();
+            clock.restore(unix_ms, Some(i32::MIN));
+            let now = clock.time_of_day().expect("restored").unix_ms;
+            assert!(now < 5_000 || now >= i64::MAX as u64 - 5_000, "{now}");
+        }
+        let fake = FakeClock::new();
+        fake.advance(10);
+        fake.restore(u64::MAX, None);
+        fake.advance(10);
+        assert_eq!(fake.unix_ms(), u64::MAX);
     }
 
     #[test]

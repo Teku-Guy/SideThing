@@ -47,7 +47,13 @@ pub struct TokenFile(PathBuf);
 impl TokenFile {
     /// The file that belongs to `config`: its name with `.tokens` added.
     pub fn next_to(config: &Path) -> Self {
-        Self(with_suffix(config, ".tokens"))
+        Self::beside(config, ".tokens")
+    }
+
+    /// Another small file that belongs to `config`, read and written the same
+    /// careful way: its name with `suffix` added.
+    pub(crate) fn beside(config: &Path, suffix: &str) -> Self {
+        Self(with_suffix(config, suffix))
     }
 }
 
