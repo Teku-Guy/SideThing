@@ -45,6 +45,8 @@ Rules:
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |
 | `lengthStops(pomodoro, focus)` | two of `{ which, index, name, label, value: "25 min", minutes, step, focused, open, canLess, canMore }` | the two lengths before a session. Start is the third stop, index 2 |
+| `presetStops(pomodoro, focus)` | three of `{ id, name: "Classic", label: "25 / 5", spoken: "Classic, 25 minutes work, 5 minutes break", active, focused }` | the presets before a session, in the order of the dial, before the lengths. `spoken` is the button's `aria-label`, `active` its `aria-pressed`: the timer has just these two lengths, however they were set. `focused` is `data-focus`. A tap calls `actions.usePreset(id)` |
+| `PRESETS` | `{ id: "classic", name: "Classic", workMin: 25, breakMin: 5 }`, then `long` 50 and 10, `short` 15 and 3 | the three fixed presets. `presetStops` uses them already, and so do `../focus.ts` and the stand-in. A new one must have lengths that can be set, or it would never be marked |
 | `inSession(pomodoro)` | `true` while running or paused | which of the two screens to draw |
 | `phaseName(phase)` | `"Work"`, `"Break"` | the phase's name |
 | `roundLine(pomodoro)` | `"Round 3"` | the round |
@@ -63,7 +65,7 @@ Rules:
 | `otherPhase(phase)` | `"break"` for `"work"` | the phase that comes next. `nextLine` uses it already |
 | `LONGEST_BLOCK_MIN` | `1440` | the longest phase `normalise()` lets through: a day, as in the core's config. Longer than the dial can set |
 
-The quiet hint for the dial ("Back to undo", "Turn to choose · press to start", "Press to change", "Turn to set · press to keep") is `timerHint(focus, pomodoro)` in `../components/lines.ts`.
+The quiet hint for the dial ("Back to undo", "Turn to choose · press to start", "Press to use", "Press to change", "Turn to set · press to keep") is `timerHint(focus, pomodoro)` in `../components/lines.ts`.
 
 `bigTime` turns to hours and minutes at 100 minutes: `{ text: "3:00", unit: "h" }`. Draw `unit` small beside the time when it is not empty, or three hours reads as three minutes. `text.split(":")` still gives two pieces.
 
@@ -104,7 +106,7 @@ const title = titleSize(media.title, { oneLine: "text-[48px] truncate", twoLine:
 
 ## `words.ts`
 
-Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `REPEATS` ("Repeats until you stop", under the two lengths), `TURN_TO_CHOOSE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`. The helpers already use most of them, so a look rarely needs one. `LIVE` and `REPEATS` are two it does: no helper writes them. Do not type these words into a look.
+Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `CLASSIC`, `LONG_FOCUS`, `SHORT` (the names of the timer's three presets, which `presetStops()` gives), `REPEATS` ("Repeats until you stop", under the two lengths), `TURN_TO_CHOOSE`, `PRESS_TO_USE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`. The helpers already use most of them, so a look rarely needs one. `LIVE` and `REPEATS` are two it does: no helper writes them. Do not type these words into a look.
 
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |

@@ -17,7 +17,10 @@ import { openStill, steadyPicture } from "./still.mjs";
 
 const LOOKS = Object.keys(PROTO_LOOK);
 const MOMENTS = ["vol", "hold", "done", "peek", "frame", "glance", "off"];
-const NAMES = [...Object.keys(PROTO_SCREEN), ...MOMENTS.map((moment) => `moment-${moment}`)];
+// States of a screen that the frozen sample does not show, each with the address that draws it.
+// The timer's setup screen, with the presets, is one: the sample is a running work phase.
+const STATES = { "pomodoro-setup": "screen=pomodoro&pomo=setup&work=50&break=10" };
+const NAMES = [...Object.keys(PROTO_SCREEN), ...Object.keys(STATES), ...MOMENTS.map((moment) => `moment-${moment}`)];
 const ui = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 function stop(problem) {
@@ -68,6 +71,7 @@ if (mode === "check" && !jobs.some((job) => existsSync(fileOf(job)))) {
 
 const urlOf = ({ look, screen, colours }) => {
   const moment = screen.startsWith("moment-") ? screen.slice(7) : undefined;
+  if (STATES[screen]) return `${base}/?look=${look}&${STATES[screen]}&mode=${colours}&fx=rich&buddyShows=off&freeze=1`;
   return `${base}/?look=${look}&screen=${moment ? MOMENT_SCREEN[moment] : screen}&mode=${colours}&fx=rich&buddyShows=off&freeze=1${moment ? `&moment=${moment}` : ""}`;
 };
 

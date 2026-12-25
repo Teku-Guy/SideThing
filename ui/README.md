@@ -28,11 +28,11 @@ http://localhost:5199/?look=aurora&screen=pomodoro&mode=light
 - `screen`: `now`, `pomodoro`, `stats`, `deck`
 - `mode`: `dark`, `light`
 
-The look and the mode are remembered in the browser, and so are the timer's two lengths. The other switches, such as `scene=story`, `pomo=break`, `link=unreachable`, `freeze=1` and `keys=1`, are in the table "Switches in the address" in the SPEC.
+The look and the mode are remembered in the browser, and so are the timer's two lengths, which three presets (Classic, Long focus, Short) can set before a session. The other switches, such as `scene=story`, `pomo=break`, `link=unreachable`, `freeze=1` and `keys=1`, are in the table "Switches in the address" in the SPEC.
 
 ## Read more
 
 - [`SPEC.md`](SPEC.md): what this module does and must not do, the controls, the colour tokens, the commands, the dependencies. It begins with a table of contents: read only the section you need
 - [`src/data/README.md`](src/data/README.md): the shared helpers for everything a screen writes or draws
-- [`baseline/README.md`](baseline/README.md): 120 recorded pictures of the screens and moments, to see what a change altered
+- [`baseline/README.md`](baseline/README.md): 136 recorded pictures of the screens and moments, to see what a change altered
 - [`tickets/README.md`](tickets/README.md): how work is split up
