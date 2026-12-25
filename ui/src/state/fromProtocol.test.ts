@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bigTime, nextLine, phaseLengthText, primaryLabel, statusLine, turnedWords } from "../data/pomodoro";
-import { linkShown, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, STALE_MS, toSampleData, type Session } from "./fromProtocol";
+import { clockShown, linkShown, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, STALE_MS, toSampleData, type Session } from "./fromProtocol";
 import { ANSWER_SHOWN_SEC } from "./playback";
 import { readFrame, type AgentLink, type Frame, type MediaState, type MessageType, type Payloads, type PomodoroState } from "./protocol";
 import { faults } from "./valid";
@@ -161,6 +161,65 @@ describe("from the protocol", () => {
   });
 });
 
+describe("the time of day from the protocol", () => {
+  const T = Date.UTC(2026, 11, 23, 22, 0, 0);
+  const time = (time_ms: number, rest: { utc_offset_min?: number; rough?: true } = {}) => frame("time.now", { time_ms, ...rest });
+  const hear = (session: Session, one: Frame, laterMs = 0) => receive(session, one, NOW + laterMs);
+
+  it("has no clock until the core says the time", () => {
+    expect(clockShown(NOTHING_YET, NOW)).toBeUndefined();
+    expect(toSampleData(after(fixture("agent-link-online"), fixture("stats-snapshot-full")), NOW)).not.toHaveProperty("clock");
+  });
+
+  it("takes the time and the offset of the frame, and counts on from when it arrived", () => {
+    const session = after(fixture("time-now-pc"));
+    expect(toSampleData(session, NOW).clock).toEqual({ epochMs: 1766140060128, utcOffsetMin: -480 });
+    expect(toSampleData(session, NOW + 90_000).clock).toEqual({ epochMs: 1766140060128 + 90_000, utcOffsetMin: -480 });
+    // The frame's own `ts` and the device's clock play no part: only how long ago it arrived.
+    expect(clockShown(receive(NOTHING_YET, fixture("time-now-pc"), 5), 1005)).toEqual({ epochMs: 1766140060128 + 1000, utcOffsetMin: -480 });
+    expect(faults(toSampleData(session, NOW + 90_000))).toEqual([]);
+  });
+
+  it("shows no clock for a rough time", () => {
+    expect(toSampleData(after(fixture("time-now-rough")), NOW)).not.toHaveProperty("clock");
+    expect(clockShown(after(time(T, { utc_offset_min: 60, rough: true })), NOW + 60_000)).toBeUndefined();
+  });
+
+  it("shows no clock while no offset was ever heard", () => {
+    expect(toSampleData(after(time(T)), NOW)).not.toHaveProperty("clock");
+    expect(clockShown(after(time(T), time(T + 60_000)), NOW)).toBeUndefined();
+  });
+
+  it("keeps the offset it heard when a later frame leaves it out", () => {
+    const session = hear(after(time(T, { utc_offset_min: 60 })), time(T + 60_000), 60_000);
+    expect(clockShown(session, NOW + 61_000)).toEqual({ epochMs: T + 61_000, utcOffsetMin: 60 });
+    // Also the one a rough time came with, once a real time follows.
+    expect(clockShown(after(time(T - 9e6, { utc_offset_min: -300, rough: true }), time(T)), NOW)).toEqual({ epochMs: T, utcOffsetMin: -300 });
+  });
+
+  it("lets a later frame take the place of an earlier one, with its own time and offset", () => {
+    const first = after(time(T, { utc_offset_min: 60 }));
+    // The PC's clock was put back, and its zone changed.
+    const second = hear(first, time(T - 3_600_000, { utc_offset_min: 120 }), 30_000);
+    expect(clockShown(second, NOW + 40_000)).toEqual({ epochMs: T - 3_600_000 + 10_000, utcOffsetMin: 120 });
+  });
+
+  it("lets a real time take the place of a rough one, and never the other way round", () => {
+    const rough = after(time(T - 9e6, { rough: true }));
+    const real = hear(rough, time(T, { utc_offset_min: 60 }), 1000);
+    expect(clockShown(real, NOW + 1000)).toEqual({ epochMs: T, utcOffsetMin: 60 });
+    const again = hear(real, time(T - 9e6, { utc_offset_min: 0, rough: true }), 2000);
+    expect(again).toBe(real);
+    expect(clockShown(again, NOW + 2000)).toEqual({ epochMs: T + 1000, utcOffsetMin: 60 });
+    // A newer rough time does take the place of an older rough one, and is still not shown.
+    expect(hear(rough, time(T - 8e6, { rough: true }), 1000).time).toMatchObject({ timeMs: T - 8e6, rough: true });
+  });
+
+  it("gives no clock for an offset that no zone has", () => {
+    expect(toSampleData(after(time(T, { utc_offset_min: 6000 })), NOW)).not.toHaveProperty("clock");
+  });
+});
+
 describe("the timer from the protocol", () => {
   const show = (session: Session, laterMs = 0) => toSampleData(session, NOW + laterMs).pomodoro;
 
@@ -169,10 +228,14 @@ describe("the timer from the protocol", () => {
     expect(show(ready)).toMatchObject({ state: "setup", workMin: 50 });
     const running = receive(ready, timer({ remaining_s: 2990 }), NOW);
     expect(show(running, 1000)).toMatchObject({ state: "running", phase: "work", round: 1, leftSec: 2990, endsAt: "" });
-    // With the time of day handed in, it says when the phase ends: the frame is a second old by then.
+    // Once the core has said the time of day, it says when the phase ends: both frames are a second old by then.
+    const told = receive(running, frame("time.now", { time_ms: Date.UTC(2026, 11, 23, 23, 30, 0), utc_offset_min: 60 }), NOW);
     const clock = { epochMs: Date.UTC(2026, 11, 23, 23, 30, 1), utcOffsetMin: 60 };
-    expect(toSampleData(running, NOW + 1000, clock)).toMatchObject({ clock, pomodoro: { state: "running", endsAt: "1:19 AM" } });
+    expect(toSampleData(told, NOW + 1000)).toMatchObject({ clock, pomodoro: { state: "running", endsAt: "1:19 AM" } });
     expect(toSampleData(running, NOW + 1000)).not.toHaveProperty("clock");
+    // A rough time is no time of day, so it gives no end time either.
+    const rough = receive(running, frame("time.now", { time_ms: Date.UTC(2026, 11, 23, 23, 30, 0), utc_offset_min: 60, rough: true }), NOW);
+    expect(toSampleData(rough, NOW + 1000)).toMatchObject({ pomodoro: { state: "running", endsAt: "" } });
     expect(statusLine(show(running, SILENT_MS + 1))).toBe("Paused");
   });
 

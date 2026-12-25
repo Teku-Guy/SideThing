@@ -118,7 +118,13 @@ test("normal: hello is answered with every kind of data, in the envelope", async
   const { host } = await start(t, "normal");
   const link = await ui(host);
   await link.until((f) => f.type === "engine.status" && f.payload.engine === "basalt");
-  assert.deepEqual(types(link.frames), ["agent.link", "deck.layout", "engine.status", "media.state", "pomodoro.state", "stats.snapshot"]);
+  assert.deepEqual(types(link.frames), ["agent.link", "deck.layout", "engine.status", "media.state", "pomodoro.state", "stats.snapshot", "time.now"]);
+  // The time is this machine's, not the fixture's, and it comes from the core.
+  const time = link.frames.find((f) => f.type === "time.now");
+  assert.equal(time.from, "device");
+  assert.ok(Math.abs(time.payload.time_ms - Date.now()) < 5000);
+  assert.equal(time.payload.utc_offset_min, -new Date().getTimezoneOffset());
+  assert.ok(!("rough" in time.payload));
   const stats = link.frames.find((f) => f.type === "stats.snapshot");
   const original = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, "stats-snapshot-full.json"), "utf8"));
   assert.deepEqual(stats.payload, original.payload);

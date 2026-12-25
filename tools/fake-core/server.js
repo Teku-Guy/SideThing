@@ -32,6 +32,7 @@ const STATES = {
     "deck-layout-full",
     "pomodoro-state-work",
     "agent-link-online",
+    "time-now-pc",
     "media-state-pc-no-art",
     "stats-snapshot-full",
     "stats-snapshot-minimal",
@@ -136,6 +137,12 @@ let nextId = 0;
 function fresh(frame, re) {
   const out = { ...frame, id: `fake${(nextId += 1)}`, ts: Date.now() };
   if (re !== undefined) out.re = re;
+  // The core sends its own time: here this machine's, with its zone if the fixture names one.
+  if (frame.type === "time.now") {
+    out.from = "device";
+    out.payload = { ...frame.payload, time_ms: out.ts };
+    if ("utc_offset_min" in frame.payload) out.payload.utc_offset_min = -new Date().getTimezoneOffset();
+  }
   return out;
 }
 
@@ -431,6 +438,8 @@ class Connection {
         if (!p.playing) continue;
         p.position_ms = p.duration_ms > 0 ? (p.position_ms + 1000) % p.duration_ms : 0;
         this.send(frame);
+      } else if (frame.type === "time.now") {
+        if (this.ticks % 60 === 0) this.send(frame); // once a minute, as the core does
       } else if (frame.type !== "deck.layout" && frame.type !== "agent.link" && this.ticks % 2 === 0) {
         this.send(frame);
       }

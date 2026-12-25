@@ -21,7 +21,7 @@ other sites. A request with neither header is let through, so it is not a defenc
 
 | State | What the UI gets |
 | --- | --- |
-| `normal` | Agent connected (`agent.link` `online`) and everything has data: full deck, running Pomodoro, playing media, two rigs (one with two GPUs), one engine up and one down. |
+| `normal` | Agent connected (`agent.link` `online`) and everything has data: full deck, running Pomodoro, playing media, two rigs (one with two GPUs), one engine up and one down, and the time of day (`time.now`, this machine's clock and zone). |
 | `block-done` | As `normal` with one rig, but a block has just ended: `block_done` is set until the UI sends an `input.event` or a `pomodoro.command`. No terminal key; use the URL or the query parameter. |
 | `empty` | Agent connected, as little data as the fixtures allow: one tile, idle Pomodoro, a paused track with no length, no GPUs, engine down. |
 | `offline` | Agent offline (`agent.link` `offline`): only the deck and the Pomodoro, which the core owns. No frame from an agent is sent, and `action.run` and `media.command` get no reply. |
@@ -50,7 +50,8 @@ Pick one in any of these ways. One rule covers them all: **the most recent switc
 - `hello` must be the first frame, as `PROTOCOL.md` says. Any other frame before it gets an `error` and is not acted
   on. `PROTOCOL.md` names no error codes, so the code is the one in the `error-minimal` fixture.
 - `hello`: sends the state's frames. Stats, engine, media and Pomodoro frames then repeat as a live core's would, with
-  the timer and the media position moving.
+  the timer and the media position moving. A `time.now` carries this machine's time in place of the fixture's, and
+  repeats once a minute.
 - `pomodoro.command`: a small stand-in timer answers with `pomodoro.state`. It is not the real timer's rules.
 - `input.event`: clears `block_done` and sends the new `pomodoro.state`, by the interim input rule in
   [`device/core/SPEC.md`](../../device/core/SPEC.md). With no notice up it does nothing, and it never says which control it was.

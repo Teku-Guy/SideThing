@@ -1,4 +1,4 @@
-import { endTime } from "../data/clock";
+import { endTime, movedOn } from "../data/clock";
 import { splitPages } from "../data/deck";
 import type { ClockReading, DeckTile, LinkReason, LinkState, Phase, SampleData } from "../data/types";
 import { DONE } from "../data/words";
@@ -36,27 +36,20 @@ import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
  * | `agent.link` | in | Yes: `pcOn`, `link` and `linkReason`, see `linkShown()`. `offer` and `replaces` have no place |
  * | `agent.pair` | out | No: there is no pairing prompt |
  * | `companion.mood` | in | No. The buddy works its mood out itself (`mascots/mood.ts`) |
+ * | `time.now` | in | Yes: `clock`, see `clockShown()`. A `rough` one, or one with no offset ever heard, gives no clock |
  * | `error` | in | No |
  *
  * GAP: the protocol does not say how often `stats.snapshot`, `engine.status` and `media.state` come,
  * or when one of them is too old. The UI's own rule is `STALE_MS`.
  *
- * GAP: nothing on the UI link says what time it is. The device has no clock that keeps the time
- * while it is off, so its own reads a date years ago until something sets it, and the UI must not
- * show that. The PC's `hello` to the core already carries `time_ms` and `utc_offset_min`, but only
- * on the core <-> agent link, once for each link. The UI needs, from the core:
- * - the PC's wall-clock time and its zone, as `time_ms` (Unix milliseconds) and `utc_offset_min`
- *   (minutes ahead of UTC, negative west of it), both in one frame, and never the device's own
- *   clock from before a PC set it. With no PC heard since power-up the core sends none, and the
- *   screens show no clock;
- * - as soon as a link is trusted, and right after the UI's own `hello`, so a page that opens late has it;
- * - again at least once a minute while the link is up, and at once when the PC's clock or its zone
- *   changes (daylight saving, travel, the clock being set). Today the offset is stale until the next link;
- * - how old it is, if the core passes on a time it took earlier: or let the core count on and send
- *   the time as it is at the moment of sending.
- * The UI counts on from the last one by itself (`app/useNow.ts`), so it needs none more often, and
- * keeps showing the time while the PC is off. Until the protocol has this, `toSampleData()` is handed
- * no `clock`, gives none, and says no end time for the timer and no greeting by the time of day.
+ * The time of day comes from the core as `time.now`: after the UI's `hello`, every time a PC set the
+ * core's clock, and once a minute. The device has no clock that keeps the time while it is off, so
+ * this is the only time of day there is. `receive()` keeps the last one with the moment it arrived,
+ * and `clockShown()` counts on from it, so the clock goes on while the PC is off and a missed frame
+ * costs nothing. A `rough` time is the one the core saved before it lost power, and is behind by
+ * however long that was: it is never shown as the time of day. With no `time.now`, only a rough one,
+ * or no offset ever heard, the data has no `clock`: no screen shows one, the timer says no end time
+ * and the greeting is not by the time of day.
  */
 
 /** How many readings a sparkline keeps. */
@@ -89,6 +82,14 @@ interface Timer {
   /** What the frames have shown of each block, by its index: its kind, and its length if they showed it begin. */
   seen: ReadonlyMap<number, { kind?: Phase; minutes?: number }>;
 }
+/** The last `time.now` that counts. */
+interface Time {
+  timeMs: number;
+  /** The last offset heard. A frame that leaves it out keeps the one before. */
+  utcOffsetMin?: number;
+  rough: boolean;
+  atMs: number;
+}
 interface Run {
   sentMs: number;
   answer?: ActionResult & { atMs: number };
@@ -108,6 +109,7 @@ export interface Session {
   engines: ReadonlyMap<string, ReadonlyMap<EngineKind, { status: EngineStatus; atMs: number }>>;
   deck: DeckLayout | null;
   timer: Timer | null;
+  time: Time | null;
   /** By `action_id`. */
   runs: ReadonlyMap<string, Run>;
   page: number;
@@ -115,7 +117,7 @@ export interface Session {
 }
 
 export const NOTHING_YET: Session = {
-  links: new Map(), heard: new Map(), media: new Map(), stats: new Map(), engines: new Map(), deck: null, timer: null, runs: new Map(), page: 0, recent: [],
+  links: new Map(), heard: new Map(), media: new Map(), stats: new Map(), engines: new Map(), deck: null, timer: null, time: null, runs: new Map(), page: 0, recent: [],
 };
 
 const withKey = <K, V>(map: ReadonlyMap<K, V> | undefined, key: K, value: V): ReadonlyMap<K, V> => new Map(map).set(key, value);
@@ -180,9 +182,28 @@ export function receive(session: Session, frame: Frame, now: number): Session {
       const seen = withKey(known, state.block_index, { ...(kind && { kind }), ...(minutes !== undefined && { minutes }) });
       return { ...session, timer: { state, atMs: now, seen } };
     }
+    case "time.now": {
+      const { time_ms, utc_offset_min, rough } = frame.payload;
+      const before = session.time;
+      // The core never goes back from a real time to a rough one. If such a frame comes, it changes nothing.
+      if (rough && before && !before.rough) return session;
+      const utcOffsetMin = utc_offset_min ?? before?.utcOffsetMin;
+      return { ...session, time: { timeMs: time_ms, rough: rough === true, atMs: now, ...(utcOffsetMin !== undefined && { utcOffsetMin }) } };
+    }
     default:
       return session;
   }
+}
+
+/**
+ * The time of day at `now`: what the last `time.now` said, plus what has passed since it arrived, in
+ * the zone it named. Undefined when it is not known: no `time.now` yet, only a rough one, or no
+ * offset ever heard, because a moment with no zone is no local time.
+ */
+export function clockShown(session: Session, now: number): ClockReading | undefined {
+  const { time } = session;
+  if (!time || time.rough || time.utcOffsetMin === undefined) return undefined;
+  return movedOn({ epochMs: time.timeMs, utcOffsetMin: time.utcOffsetMin }, now - time.atMs);
 }
 
 /** Notes that a tile was run: call it with the `action.run` that `toProtocol()` gave. */
@@ -367,13 +388,15 @@ function deck(session: Session, now: number) {
 /**
  * What the screens show at the time `now`, in milliseconds. Call it on every frame and about once a
  * second: the track moves on between frames, an answer on a tile goes away again, and old readings
- * stop counting. `now` only measures how old a frame is, so the device's own clock will do for it.
+ * stop counting. `now` only measures how old a frame is, and it is never shown. Use a clock that only
+ * counts on and cannot be set (the page's monotonic clock), and the same one as for `receive()`: the core may set the
+ * device's own clock, and that jump would look like time that passed.
  *
- * `clock` is the time of day at this moment, as the PC said it and counted on since. Nothing in the
- * protocol gives it yet (see the gap above), so nobody passes it, and the data then has no time of day.
+ * The time of day is the session's own (`clockShown()`). Nobody hands one in.
  */
-export function toSampleData(session: Session, now: number, clock?: ClockReading): SampleData {
+export function toSampleData(session: Session, now: number): SampleData {
   const rig = rigShown(session);
+  const clock = clockShown(session, now);
   const link = linkShown(session, rig);
   const statsMs = rig === undefined ? undefined : session.stats.get(rig)?.atMs;
   return normalise({

@@ -148,6 +148,14 @@ export interface AgentPair {
 export interface CompanionMood {
   state: "idle" | "working" | "hot" | "sleeping" | "cheer" | "alert";
 }
+export interface TimeNow {
+  /** Unix milliseconds. */
+  time_ms: number;
+  /** Minutes local time is ahead of UTC. Left out when the sender cannot tell. */
+  utc_offset_min?: number;
+  /** The time is behind by however long the device was without power. Never sent as false. */
+  rough?: true;
+}
 export interface ProtocolError {
   code: string;
   message: string;
@@ -176,6 +184,7 @@ export interface Payloads {
   "agent.link": AgentLink;
   "agent.pair": AgentPair;
   "companion.mood": CompanionMood;
+  "time.now": TimeNow;
   error: ProtocolError;
 }
 export type MessageType = keyof Payloads;
@@ -305,6 +314,7 @@ const PAYLOADS: { [T in MessageType]: Check } = {
   "agent.link": link,
   "agent.pair": shape<AgentPair>({ rig: text, offer: text, accepted: flag }, {}),
   "companion.mood": shape<CompanionMood>({ state: oneOf<CompanionMood["state"]>("idle", "working", "hot", "sleeping", "cheer", "alert") }, {}),
+  "time.now": shape<TimeNow>({ time_ms: count }, { utc_offset_min: integer, rough: onlyTrue }),
   error: shape<ProtocolError>({ code: text, message: text }, { re: text }),
 };
 
