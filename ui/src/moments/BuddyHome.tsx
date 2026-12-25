@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { clockTime, isNightAt, type WallClock } from "../data/clock";
+import { clockTime, dateLine, isNightAt, type WallClock } from "../data/clock";
 import { turnedWords } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
 import { degrees } from "../data/words";
@@ -267,6 +267,7 @@ export function BuddyHome({
         <div data-burn-in className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
           {buddy}
           <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
+            {time && dateLine(now) && <div data-date className="text-[16px] font-bold tracking-[1.6px] whitespace-nowrap uppercase text-fg/50">{dateLine(now)}</div>}
             {time && <div data-clock className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{time}</div>}
             {line && (
               // Without a clock the line is all there is to read, so it is set larger and may take two lines.

@@ -136,7 +136,9 @@ describe("Glance", () => {
     expect(clock()).toBeNull();
     // With a clock, a pause leaves the big figure to it, as it always did.
     rerender(<Glance media={media} pomodoro={with_({ state: "paused" })} now={NOW} />);
-    expect(words(container)).toBe("2:32 PMNight Drive · Lumen Fields");
+    // The date stands above the clock.
+    expect(words(container)).toBe("Monday, January 52:32 PMNight Drive · Lumen Fields");
+    expect(container.querySelector("[data-date]")?.textContent).toBe("Monday, January 5");
     expect(clock()?.textContent).toBe("2:32 PM");
   });
 

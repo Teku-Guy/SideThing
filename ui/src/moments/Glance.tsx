@@ -3,7 +3,7 @@ import { bigTime, inSession, spentShare, statusLine, timerCaption, turnedWords }
 import { hasTrack } from "../data/media";
 import { textOf } from "../data/odd";
 import type { Media, PomodoroTimer } from "../data/types";
-import { clockTime, type WallClock } from "../data/clock";
+import { clockTime, dateLine, type WallClock } from "../data/clock";
 
 /**
  * The always-on display: what matters at a glance, dim, on black, after the screen has been
@@ -24,6 +24,8 @@ export function Glance({ media, pomodoro, now, away }: { media: Media; pomodoro:
   const [look, setLook] = useState<string>();
   useLayoutEffect(() => setLook(root.current?.parentElement?.closest<HTMLElement>("[data-look]")?.dataset.look), []);
   const time = clockTime(now);
+  // The date goes with the clock: above it when the clock is the big figure, beside it when the timer is.
+  const date = time ? dateLine(now) : "";
   // With a phase running the timer is the big figure; otherwise the clock is. With no clock, a paused session's timer is.
   const running = pomodoro.state === "running";
   const timing = running || (!time && inSession(pomodoro));
@@ -36,7 +38,12 @@ export function Glance({ media, pomodoro, now, away }: { media: Media; pomodoro:
   const left = bigTime(pomodoro.leftSec);
   return (
     <div data-moment ref={root} data-look={look} data-mode="dark" role="status" aria-label="Always-on display" className="absolute inset-0 z-40 bg-black text-white">
-      {timing && time && <div data-clock className="absolute top-7 right-9 text-[18px] font-semibold tabular-nums text-white/55">{time}</div>}
+      {timing && time && (
+        <div className="absolute top-7 right-9 text-[18px] font-semibold tabular-nums text-white/55">
+          {date && <span data-date>{date} · </span>}
+          <span data-clock>{time}</span>
+        </div>
+      )}
       <div className="absolute top-1/2 left-10 max-w-[720px] -translate-y-[54%] leading-[normal]">
         {timing && (
           <div className={`text-[18px] font-bold tracking-[1.6px] uppercase ${turned ? "text-white/90" : "text-white/55"}`}>
@@ -44,6 +51,7 @@ export function Glance({ media, pomodoro, now, away }: { media: Media; pomodoro:
             {!running && `, ${statusLine(pomodoro).toLowerCase()}`}
           </div>
         )}
+        {!timing && date && <div data-date className="text-[18px] font-bold tracking-[1.6px] uppercase text-white/55">{date}</div>}
         {figure && (
           <div data-clock={timing ? undefined : ""} className="text-[176px] leading-[1.02] font-light tracking-[-7px] tabular-nums text-white/62">
             {timing ? left.text : time}
