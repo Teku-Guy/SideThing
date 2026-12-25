@@ -14,7 +14,7 @@ export function SummaryNotice({ pomodoro, onDismiss, art, says }: { pomodoro: Po
   // A countdown and a stopwatch are no work, so the tally has nothing to add to them.
   const tally = pomodoro.summary?.ended ? [] : [todayLine(pomodoro), weekLine(pomodoro)].filter(Boolean);
   return (
-    <FullNotice calm moment="summary" label={`${headline}. ${line}`} caption={pomodoro.summary?.ended ? sessionName({ kind: pomodoro.kind, phase: "work" }) : "Pomodoro"} headline={headline} hint="Press to close" onDismiss={onDismiss} art={art} says={says}>
+    <FullNotice calm alarm={pomodoro.summary?.ended?.what === "timeUp"} moment="summary" label={`${headline}. ${line}`} caption={pomodoro.summary?.ended ? sessionName({ kind: pomodoro.kind, phase: "work" }) : "Pomodoro"} headline={headline} hint="Press to close" onDismiss={onDismiss} art={art} says={says}>
       {/* Beside the buddy each fact has a line of its own, clear of the rings. */}
       <div className="mt-2 text-[28px] leading-[1.25] font-semibold">{art ? line.split(" · ").map((fact) => <div key={fact}>{fact}</div>) : line}</div>
       {/* What it adds up to, when the source keeps count: today, and the seven days that end today. */}

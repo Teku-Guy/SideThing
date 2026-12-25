@@ -28,6 +28,10 @@
 @keyframes st-leave { from { opacity: 1; } }
 /* A thin bar thickens and fades back, like a heartbeat. */
 @keyframes st-beat { 40% { opacity: 0.35; transform: scaleY(2.5); } }
+/* A ring goes out from the dial and fades as it goes. */
+@keyframes st-ring-out { from { opacity: 0.7; transform: scale(0.12); } to { opacity: 0; transform: scale(1); } }
+/* The whole screen lights up and settles. */
+@keyframes st-flash { 50% { opacity: 0.45; } }
 /* One ring swells and brightens, then settles back to how it is drawn. */
 @keyframes st-ripple { 25% { opacity: 0.55; transform: scale(1.05); } 60% { opacity: 0.25; transform: none; } }
 
@@ -67,6 +71,14 @@
   [data-stage]:not([data-frozen]) [data-done-words] { animation: st-rise 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
   /* The always-on display: the bar beats while a phase has just begun. */
   [data-stage]:not([data-frozen]) [data-moment] [data-turned] { animation: st-beat 1s ease-in-out 5; }
+  /*
+   * A countdown is up, at every effects level: three flashes, and rings out of the dial for a minute
+   * (25 times 2.4 seconds), after which they rest. Only opacity and scale move.
+   */
+  [data-stage]:not([data-frozen]) [data-alarm-flash] { animation: st-flash 0.45s ease-in-out 0.1s 3; }
+  [data-stage]:not([data-frozen]) [data-ring-out] { animation: st-ring-out 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) 25 backwards; }
+  [data-stage]:not([data-frozen]) [data-ring-out]:nth-child(2) { animation-delay: 0.8s; }
+  [data-stage]:not([data-frozen]) [data-ring-out]:nth-child(3) { animation-delay: 1.6s; }
   /* The rings ripple outward one after another, a few times, and then rest. */
   [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple] { animation: st-ripple 2.4s ease-in-out 0.3s 6; }
   [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple]:nth-child(2) { animation-delay: 0.55s; }

@@ -345,3 +345,20 @@ it("an empty screen says what is missing and what to do", () => {
   render(<Empty title="No tiles yet" line="Tiles you set up on the PC show up here." />);
   expect(words(screen.getByRole("status"))).toBe("No tiles yetTiles you set up on the PC show up here.");
 });
+
+describe("the notice that a countdown is up", () => {
+  const up = { ...setupTimer({ workMin: 25, breakMin: 5, kind: "countdown" as const }), state: "summary" as const, summary: { rounds: 0, focusedSec: 0, shownSec: 0, ended: { what: "timeUp" as const, sec: 1500 } } };
+
+  it("flashes and sends rings out from the dial's place, and a session that was stopped does neither", () => {
+    const { container, unmount } = render(<SummaryNotice pomodoro={up} onDismiss={() => {}} />);
+    expect(container.textContent).toContain("Time's up");
+    expect(container.querySelectorAll("[data-alarm-flash]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-ring-out]")).toHaveLength(3);
+    expect(container.querySelector("[data-tally]")).toBeNull();
+    unmount();
+    const stopped = stopTimer({ ...setupTimer({ workMin: 25, breakMin: 5 }), state: "running", focusedSec: 600, ranSec: 600, leftSec: 900 });
+    const plain = render(<SummaryNotice pomodoro={stopped} onDismiss={() => {}} />);
+    expect(plain.container.textContent).toContain("Session done");
+    expect(plain.container.querySelector("[data-alarm-flash], [data-ring-out]")).toBeNull();
+  });
+});

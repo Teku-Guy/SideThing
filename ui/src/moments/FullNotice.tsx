@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 
+/** Where the device's dial is, seen from the screen: off its right edge, a little above the middle. */
+const DIAL_AT = "top-[190px] left-[860px]";
+
 /** The three rings, from the inside out. */
 const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
 
@@ -12,6 +15,10 @@ const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
  * sit further off the right edge and the headline has one line.
  * `says` is what the buddy says about it, in a bubble over its head. Without `art` it is not drawn.
  * `calm` leaves the rings still. How it arrives and the rings' ripple (`data-ripple`) are in styles/motion.css.
+ * `alarm` is for something that ended while nobody may have been looking, a countdown: the screen
+ * flashes a few times as it arrives, and for a minute rings go out one after another from where the
+ * device's dial is, beside the screen and a little above its middle, as if the dial had rung. The
+ * still rings are centred there too.
  * `moment` marks the root (`data-moment`), for the colours a buddy takes on this screen (mascots.css).
  */
 export function FullNotice({
@@ -25,6 +32,7 @@ export function FullNotice({
   art,
   says,
   calm = false,
+  alarm = false,
 }: {
   moment: "turn" | "summary";
   /** All of it in one sentence, for a screen reader. */
@@ -38,6 +46,7 @@ export function FullNotice({
   art?: ReactNode;
   says?: string | null;
   calm?: boolean;
+  alarm?: boolean;
 }) {
   // On one line the longer headlines are set smaller, to end before the outermost ring.
   const size = art
@@ -49,7 +58,16 @@ export function FullNotice({
         {label}
       </p>
       {/* A point the rings and the buddy are centred on. */}
-      <div aria-hidden="true" className={`pointer-events-none absolute top-1/2 ${art ? "left-[685px]" : "left-[860px]"}`}>
+      {alarm && <i aria-hidden="true" data-alarm-flash className="pointer-events-none absolute inset-0 bg-done-fg opacity-0" />}
+      {/* The dial is right of the screen, a little above its middle. The rings that go out are one size, and only their scale moves. */}
+      {alarm && (
+        <div aria-hidden="true" data-alarm-rings className={`pointer-events-none absolute ${DIAL_AT}`}>
+          {[0, 1, 2].map((ring) => (
+            <i key={ring} data-ring-out className="absolute top-0 left-0 size-[720px] -translate-1/2 rounded-full border-[6px] border-done-fg opacity-0" />
+          ))}
+        </div>
+      )}
+      <div aria-hidden="true" className={`pointer-events-none absolute ${alarm && !art ? DIAL_AT : `top-1/2 ${art ? "left-[685px]" : "left-[860px]"}`}`}>
         {RINGS.map((ring) => (
           <i key={ring} data-ripple={calm ? undefined : true} className={`absolute top-0 left-0 ${ring} -translate-1/2 rounded-full border-[3px] border-done-fg opacity-25`} />
         ))}
