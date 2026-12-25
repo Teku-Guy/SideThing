@@ -39,12 +39,19 @@ export const RUNNING = "Running";
 /** The person stopped the session. */
 export const SESSION_DONE = "Session done";
 
+/** The names of the timer's three presets. */
+export const CLASSIC = "Classic";
+export const LONG_FOCUS = "Long focus";
+export const SHORT = "Short";
+
 /** Under the two lengths, before a session: what Start will do. */
 export const REPEATS = "Repeats until you stop";
 /** Before a session, with the highlight on Start. */
 export const TURN_TO_CHOOSE = "Turn to choose · press to start";
 /** Before a session, with the highlight on a length. */
 export const PRESS_TO_CHANGE = "Press to change";
+/** Before a session, with the highlight on a preset. */
+export const PRESS_TO_USE = "Press to use";
 /** While the dial sets a length. */
 export const TURN_TO_SET = "Turn to set · press to keep";
 /** For a few seconds after a phase was skipped. */

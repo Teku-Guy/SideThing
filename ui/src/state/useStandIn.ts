@@ -102,6 +102,10 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: DataAc
         lengthSet.current = true;
         send({ type: "adjustLength", which, deltaMin });
       },
+      usePreset: (id) => {
+        lengthSet.current = true;
+        send({ type: "usePreset", id });
+      },
       undoTimer: () => {
         const last = undoNow.current;
         if (last) startNow({ type: "restoreTimer", pomodoro: last.pomodoro, now: Date.now() });

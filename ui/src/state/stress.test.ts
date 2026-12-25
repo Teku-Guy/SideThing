@@ -78,7 +78,7 @@ const EVENTS: Event[] = [
   { type: "volumeBy", share: 0.05 }, { type: "togglePomodoro", now: NOW }, { type: "askStop" }, { type: "cancelStop" },
   { type: "togglePomodoro", now: NOW }, { type: "runTile", id: "terminal" }, { type: "tick", seconds: 0.7, now: NOW }, { type: "runHeldTile", id: "sleep" },
   { type: "showDeckPage", index: 1 }, { type: "tick", seconds: 4000, now: NOW }, { type: "dismissTurn" }, { type: "skipPhase", now: NOW }, { type: "confirmStop" }, { type: "dismissSummary" },
-  { type: "adjustLength", which: "work", deltaMin: 5 }, { type: "adjustLength", which: "break", deltaMin: -1 }, { type: "startSession", now: NOW }, { type: "tick", seconds: 9, now: NOW },
+  { type: "adjustLength", which: "work", deltaMin: 5 }, { type: "adjustLength", which: "break", deltaMin: -1 }, { type: "usePreset", id: "short" }, { type: "startSession", now: NOW }, { type: "tick", seconds: 9, now: NOW },
 ];
 
 describe("the stand-in is honest", () => {

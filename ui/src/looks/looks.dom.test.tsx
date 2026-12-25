@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LIMITS } from "../data/pomodoro";
+import { LIMITS, PRESETS, presetStops } from "../data/pomodoro";
 import { SAMPLE } from "../data/sample";
 import type { DeckTile, Gpu, Media, PomodoroTimer } from "../data/types";
 import type { Focus } from "../focus";
@@ -18,6 +18,9 @@ const MUSIC: Partial<Record<LookId, { name: string; on: ("Pomodoro" | "Stats" | 
   "green-room": { name: "Pause music", on: ["Pomodoro", "Stats", "Deck"] },
   bento: { name: "Pause Night Drive", on: ["Pomodoro", "Stats", "Deck"] },
 };
+
+/** The looks whose setup screen draws the three presets. The others have them as a todo. */
+const WITH_PRESETS: LookId[] = [];
 
 /** Every action called since the last look at it, in order, each with what it was given. */
 let calls: unknown[][] = [];
@@ -103,6 +106,41 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
           unmount();
         });
       }
+    });
+
+    /** A test of the presets, or a todo while the look does not draw them. */
+    const presetTest = (name: string, run: () => void) => (WITH_PRESETS.includes(look) ? it(name, run) : it.todo(name));
+
+    presetTest("setup offers the three presets, each calls usePreset with its id, and the one that matches the lengths is marked (aria-pressed)", () => {
+      const marked = (workMin: number, breakMin: number) => {
+        const { unmount } = show("Pomodoro", { pomodoro: setup(workMin, breakMin), focus: dial({ index: 2 }) });
+        const states = presetStops(setup()).map((stop) => {
+          expect(button(stop.spoken).textContent).toContain(stop.label);
+          expect(press(stop.spoken)).toEqual([["usePreset", stop.id]]);
+          return button(stop.spoken).getAttribute("aria-pressed");
+        });
+        unmount();
+        return states;
+      };
+      PRESETS.forEach(({ workMin, breakMin }, own) => expect(marked(workMin, breakMin)).toEqual(PRESETS.map((_, at) => String(at === own))));
+      expect(marked(90, 12)).toEqual(["false", "false", "false"]);
+    });
+
+    presetTest("the highlight goes over the presets, in their order before the lengths, and they are gone during a session", () => {
+      const names = presetStops(setup()).map((stop) => stop.spoken);
+      names.forEach((name, preset) => {
+        const { container, unmount } = show("Pomodoro", { pomodoro: setup(), focus: dial({ preset }) });
+        expect(lit()).toEqual([button(name)]);
+        expect(container.textContent).toContain("Press to use");
+        unmount();
+      });
+      const { unmount } = show("Pomodoro", { pomodoro: setup(), focus: dial({ index: 0, setting: "work" }) });
+      expect(lit().filter((one) => names.includes(one.getAttribute("aria-label") ?? ""))).toEqual([]);
+      const row = [...names, "Work length", "Break length", "Start"].map(button);
+      expect(screen.getAllByRole("button").filter((one) => row.includes(one as HTMLButtonElement))).toEqual(row);
+      unmount();
+      show("Pomodoro", { pomodoro: timer({}), focus: dial() });
+      for (const name of names) noButton(name);
     });
 
     it("running: says the phase, the round, the time, when it ends and what is next", () => {

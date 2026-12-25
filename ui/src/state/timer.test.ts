@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PomodoroTimer } from "../data/types";
-import { adjustLength, askStop, ASK_AFTER_SEC, cancelStop, dismissSummary, dismissTurn, passTime, setupTimer, skipPhase, startTimer, stopTimer, SUMMARY_SEC, toggleTimer, TURN_SEC } from "./timer";
+import { adjustLength, askStop, ASK_AFTER_SEC, cancelStop, dismissSummary, dismissTurn, passTime, setLengths, setupTimer, skipPhase, startTimer, stopTimer, SUMMARY_SEC, toggleTimer, TURN_SEC } from "./timer";
 
 const MIN = 60;
 const setup = setupTimer({ workMin: 25, breakMin: 5 });
@@ -172,6 +172,13 @@ describe("the two lengths", () => {
 
   it("stand still during a session", () => {
     for (const timer of [running, toggleTimer(running), stopTimer(passTime(running, 100))]) expect(adjustLength(timer, "work", 5)).toBe(timer);
+  });
+
+  it("can be set both at once, inside their limits and before a session only", () => {
+    expect(setLengths(setup, { workMin: 50, breakMin: 10 })).toEqual(setupTimer({ workMin: 50, breakMin: 10 }));
+    expect(setLengths(setup, { workMin: 999, breakMin: 0 })).toMatchObject({ workMin: 180, breakMin: 1, leftSec: 180 * MIN });
+    expect(setLengths(setup, { workMin: 25, breakMin: 5 })).toBe(setup);
+    for (const timer of [running, toggleTimer(running), stopTimer(passTime(running, 100))]) expect(setLengths(timer, { workMin: 50, breakMin: 10 })).toBe(timer);
   });
 });
 

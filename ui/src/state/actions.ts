@@ -1,3 +1,4 @@
+import type { PresetId } from "../data/pomodoro";
 import type { Phase } from "../data/types";
 
 /**
@@ -33,6 +34,8 @@ export interface Actions {
   openLength(which: Phase): void;
   /** Make a length longer or shorter by so many minutes, inside `LIMITS`. Only before a session. It is remembered. */
   adjustLength(which: Phase, deltaMin: number): void;
+  /** Set both lengths to those of a preset, and close a length that is open. Only before a session. They are remembered. */
+  usePreset(id: PresetId): void;
   /** Run a tile of the open deck page by its id; its `status` says how it goes. A tile that needs a hold does not run this way. */
   runTile(id: string): void;
   /**
@@ -65,6 +68,7 @@ export const NO_ACTIONS: Actions = {
   dismissSummary() {},
   openLength() {},
   adjustLength() {},
+  usePreset() {},
   runTile() {},
   holdStart() {},
   holdEnd() {},

@@ -1,5 +1,5 @@
 import { DECK_TILES } from "./data/deck";
-import { stepOf, type TimerNotice } from "./data/pomodoro";
+import { PRESETS, stepOf, type PresetId, type TimerNotice } from "./data/pomodoro";
 import type { Phase } from "./data/types";
 import type { ScreenId } from "./settings";
 
@@ -8,7 +8,7 @@ export { DECK_TILES };
 /**
  * What the dial does on the screen in front, with nothing about how it looks. The dial belongs
  * to the screen: it moves a highlight over the Deck's tiles and the timer's controls, scrubs the
- * track once its bar was tapped, sets the two lengths of the timer before a session, and is the
+ * track once its bar was tapped, picks a preset or sets the two lengths of the timer before a session, and is the
  * volume everywhere else. What the timer shows over the screens (the Stop question, the summary, the
  * notice of a changeover) takes the dial first. The app feeds this module what the dial did and what
  * is in front, and carries out the answer. Every decision is here.
@@ -20,6 +20,8 @@ export { DECK_TILES };
 export interface FocusState {
   /** The highlighted tile or control, in reading order, or null while nothing is highlighted. */
   index: number | null;
+  /** The highlighted preset on the timer's setup screen, counted from 0, or null. `index` is null while there is one. */
+  preset: number | null;
   /** The track bar was tapped: the dial moves through the track. */
   scrubbing: boolean;
   /** The dial is down on a tile that needs a full hold, and that hold is running. */
@@ -38,6 +40,8 @@ export type StopAnswer = "stop" | "keep";
 export interface Focus extends Pick<FocusState, "index" | "scrubbing"> {
   /** The length that is open on the timer's setup screen: "work" or "break". */
   setting?: Phase;
+  /** The highlighted preset on the timer's setup screen, counted from 0. Left out when none is; `index` is null when one is. */
+  preset?: number;
   /** The highlighted tile needs a full hold and was only pressed: true for a second, to say "hold". */
   tooShort?: boolean;
   /** What Back would undo right now on the Pomodoro screen, for five seconds after a skip. */
@@ -52,7 +56,7 @@ export interface Surface {
   pcOn: boolean;
   /** Something is playing or paused, so there is a track to play, pause and scrub. */
   hasTrack: boolean;
-  /** There is no session, so the Pomodoro screen has its two lengths and Start. */
+  /** There is no session, so the Pomodoro screen has its presets, its two lengths and Start. */
   timerSetup: boolean;
   /** What the timer shows over the screens, if anything. */
   notice: TimerNotice | null;
@@ -76,6 +80,8 @@ export type FocusEvent =
   | { type: "tapBar" }
   /** A touch on one of the timer's two lengths: opens it, or closes it when it is open. */
   | { type: "tapLength"; which: Phase }
+  /** A touch on one of the timer's presets. */
+  | { type: "tapPreset"; id: PresetId }
   /** A touch on any control. The finger has taken over from the dial. */
   | { type: "touch" }
   /** The state was left alone for `restMs`. */
@@ -106,6 +112,8 @@ export type FocusResult =
   | { do: "undoTimer" }
   /** Make one of the two lengths this many minutes longer or shorter. */
   | { do: "adjustLength"; which: Phase; deltaMin: number }
+  /** Set both lengths to those of this preset. */
+  | { do: "usePreset"; id: PresetId }
   | { do: "runTile"; index: number }
   | { do: "activate"; control: PomodoroControl }
   | { do: "holdStart"; index: number }
@@ -124,12 +132,12 @@ export const HIGHLIGHT_REST_MS = 15_000;
 export const QUESTION_REST_MS = 15_000;
 /** The Pomodoro screen's controls during a session, in the order every look draws them. */
 export const POMODORO_CONTROLS: readonly PomodoroControl[] = ["toggle", "skip", "stop"];
-/** What the highlight goes through before a session, in the order every look draws it. */
+/** What `index` counts before a session, in the order every look draws it. The presets come before these, and `preset` counts them. */
 export const SETUP_STOPS = ["work", "break", "start"] as const;
 /** Where the highlight rests before a session, so that one press starts. */
 export const START_INDEX = SETUP_STOPS.indexOf("start");
 
-export const NO_FOCUS: FocusState = { index: null, scrubbing: false, holding: false, setting: null, answer: "stop", rested: null };
+export const NO_FOCUS: FocusState = { index: null, preset: null, scrubbing: false, holding: false, setting: null, answer: "stop", rested: null };
 
 /** True while the timer's setup screen has the dial. */
 export const inSetup = (surface: Surface) => surface.screen === "pomodoro" && surface.timerSetup && !surface.covered && surface.notice === null;
@@ -150,8 +158,9 @@ const canScrub = (surface: Surface) =>
   surface.screen === "now" && surface.pcOn && surface.hasTrack && !surface.covered && !surface.notice;
 
 /** The state to begin with. A highlight, an open length or scrubbing that was asked for is kept only where it fits. */
-export function startFocus(surface: Surface, wanted: { index?: number | null; scrubbing?: boolean; setting?: Phase | null } = {}): FocusState {
+export function startFocus(surface: Surface, wanted: { index?: number | null; scrubbing?: boolean; setting?: Phase | null; preset?: number | null } = {}): FocusState {
   if (inSetup(surface) && wanted.setting) return openAt(wanted.setting);
+  if (inSetup(surface) && PRESETS[wanted.preset ?? -1]) return { ...NO_FOCUS, preset: wanted.preset ?? null };
   const index = wanted.index ?? null;
   const fits = index !== null && Number.isInteger(index) && index >= 0 && index < itemsOf(surface).length;
   return { ...atRest(surface), ...(fits && { index }), scrubbing: wanted.scrubbing === true && canScrub(surface) };
@@ -160,12 +169,23 @@ export function startFocus(surface: Surface, wanted: { index?: number | null; sc
 /** A length that is open, with the highlight on it. */
 const openAt = (which: Phase): FocusState => ({ ...NO_FOCUS, index: SETUP_STOPS.indexOf(which), setting: which });
 
+/**
+ * Where the highlight is before a session once the dial has turned: over the presets, Work, the break
+ * and Start, which is one row with two ends. It does not go round, so a quick turn back always ends on
+ * the first preset, and a turn on from Start stays there.
+ */
+function turnSetup(state: FocusState, steps: number): FocusState {
+  const from = state.preset ?? PRESETS.length + (state.index ?? START_INDEX);
+  const to = Math.max(0, Math.min(PRESETS.length + START_INDEX, from + steps));
+  return { ...NO_FOCUS, ...(to < PRESETS.length ? { preset: to } : { index: to - PRESETS.length }) };
+}
+
 /** How long this state may be left alone before the app sends `timeout`, or null for as long as it likes. `notice` is what the timer shows over the screens. */
 export function restMs(state: FocusState, notice: TimerNotice | null = null): number | null {
   if (notice) return notice === "stop" ? QUESTION_REST_MS : null;
   if (state.holding) return null;
   if (state.scrubbing) return SCRUB_REST_MS;
-  return state.index === null ? null : HIGHLIGHT_REST_MS;
+  return state.index === null && state.preset === null ? null : HIGHLIGHT_REST_MS;
 }
 
 export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent): { state: FocusState; result: FocusResult } {
@@ -174,7 +194,7 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
   const none = atRest(surface);
   const items = itemsOf(surface);
   const item = state.index === null ? undefined : items[state.index];
-  const clear = state.index === none.index && !state.scrubbing && !state.holding && state.setting === null && state.rested === null;
+  const clear = state.index === none.index && state.preset === null && !state.scrubbing && !state.holding && state.setting === null && state.rested === null;
   /** Nothing chosen any more. The same state when nothing was, so that no wait starts again. */
   const cleared = clear ? state : none;
 
@@ -185,6 +205,7 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
       if (steps === 0 || state.holding) return answer(state);
       if (state.scrubbing) return answer({ ...state }, { do: "seekBy", seconds: steps * SCRUB_STEP_SEC });
       if (state.setting) return answer({ ...state }, { do: "adjustLength", which: state.setting, deltaMin: steps * stepOf(state.setting) });
+      if (inSetup(surface)) return answer(turnSetup(state, steps));
       if (items.length > 0) {
         // The first step lands on the first item, or going left on the last.
         const from = state.index ?? (steps > 0 ? -1 : 0);
@@ -199,8 +220,10 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
       return state.holding ? answer({ ...state, holding: false }, { do: "holdEnd" }) : answer(state);
     case "press":
       if (state.scrubbing) return answer(NO_FOCUS);
-      // Before a session: a length opens, an open one is kept and the highlight goes on to the next stop, and Start starts.
+      // Before a session: a preset is used and the highlight goes on to Start, a length opens, an open one is kept and the highlight goes on to the next stop, and Start starts.
       if (inSetup(surface)) {
+        const preset = PRESETS[state.preset ?? -1];
+        if (preset) return answer(none, { do: "usePreset", id: preset.id });
         const at = state.index ?? START_INDEX;
         if (state.setting) return answer({ ...NO_FOCUS, index: at + 1 });
         const stop = SETUP_STOPS[at];
@@ -238,6 +261,9 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
     case "tapLength":
       if (!inSetup(surface)) return answer(state);
       return answer(state.setting === event.which ? { ...state, setting: null } : openAt(event.which));
+    case "tapPreset":
+      // An open length closes: its value has just been replaced.
+      return inSetup(surface) ? answer(none, { do: "usePreset", id: event.id }) : answer(state);
     case "tapBar":
       return answer(canScrub(surface) ? { ...NO_FOCUS, scrubbing: true } : state);
     case "timeout":
@@ -283,7 +309,7 @@ function stepNotice(surface: Surface, notice: TimerNotice, state: FocusState, ev
 
 /**
  * True when a press made the next press mean something else: it skipped or asked to stop, started a
- * session, answered what the timer showed, opened or closed a length, ended scrubbing, or showed the
+ * session, used a preset, answered what the timer showed, opened or closed a length, ended scrubbing, or showed the
  * highlight. A quick second press was then meant for what the first one did, so the app ignores it.
  * Pausing or running a tile twice is not that.
  */

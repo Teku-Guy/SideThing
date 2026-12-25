@@ -1,7 +1,7 @@
 import { tileNote, tileNoteShort } from "../data/deck";
 import { volumeText } from "../data/media";
 import type { DeckTile, LinkReason, LinkState, Media, PomodoroTimer } from "../data/types";
-import { BACK_TO_UNDO, CONNECTING, linkLine, linkOf, PRESS_TO_CHANGE, TURN_TO_CHOOSE, TURN_TO_SET, UNKNOWN, VOLUME_UNKNOWN } from "../data/words";
+import { BACK_TO_UNDO, CONNECTING, linkLine, linkOf, PRESS_TO_CHANGE, PRESS_TO_USE, TURN_TO_CHOOSE, TURN_TO_SET, UNKNOWN, VOLUME_UNKNOWN } from "../data/words";
 import { SETUP_STOPS, type Focus } from "../focus";
 
 /** What a screen is told of the link to the PC. */
@@ -24,13 +24,15 @@ export function awayLine({ pcOn = true, link, linkReason }: Link, pc: string | u
 
 /**
  * The quiet hint on a Pomodoro screen: "Back to undo" for the few seconds after a skip, "Turn to set ·
- * press to keep" while a length is open, and before a session, with nothing open, "Turn to choose ·
- * press to start". "" when there is none, so give it a place of a fixed height.
+ * press to keep" while a length is open, and before a session, with nothing open, what a press does
+ * where the highlight is: "Press to use" on a preset, "Press to change" on a length, "Turn to choose ·
+ * press to start" on Start. "" when there is none, so give it a place of a fixed height.
  */
 export function timerHint(focus: Focus | undefined, pomodoro?: Pick<PomodoroTimer, "state">): string {
   if (focus?.undo) return BACK_TO_UNDO;
   if (focus?.setting) return TURN_TO_SET;
   if (pomodoro?.state !== "setup" || !focus) return "";
+  if (focus.preset !== undefined) return PRESS_TO_USE;
   // The highlight is on a length, or on Start.
   return focus.index === null || SETUP_STOPS[focus.index] === "start" ? TURN_TO_CHOOSE : PRESS_TO_CHANGE;
 }

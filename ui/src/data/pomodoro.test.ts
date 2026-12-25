@@ -9,6 +9,8 @@ import {
   phaseLengthText,
   phaseMinutes,
   phaseName,
+  PRESETS,
+  presetStops,
   primaryLabel,
   roundLine,
   spentShare,
@@ -49,6 +51,26 @@ describe("the two lengths", () => {
     const ends = (workMin: number, breakMin: number) => lengthStops(timer({ workMin, breakMin })).map(({ canLess, canMore }) => [canLess, canMore]);
     expect(ends(5, 60)).toEqual([[false, true], [true, false]]);
     expect(ends(180, 1)).toEqual([[true, false], [false, true]]);
+  });
+});
+
+describe("the presets", () => {
+  it("presetStops has all a look needs to draw them", () => {
+    expect(presetStops(setup, { preset: 1 })).toEqual([
+      { id: "classic", name: "Classic", label: "25 / 5", spoken: "Classic, 25 minutes work, 5 minutes break", active: true, focused: false },
+      { id: "long", name: "Long focus", label: "50 / 10", spoken: "Long focus, 50 minutes work, 10 minutes break", active: false, focused: true },
+      { id: "short", name: "Short", label: "15 / 3", spoken: "Short, 15 minutes work, 3 minutes break", active: false, focused: false },
+    ]);
+  });
+
+  it("only the one with both lengths of the timer is active, and none when they are not known", () => {
+    const active = (workMin: number, breakMin: number) => presetStops({ ...setup, workMin, breakMin }).filter((stop) => stop.active).map(({ id }) => id);
+    expect([active(50, 10), active(15, 3), active(25, 10), active(30, 5), active(0, 0), active(NaN, 5)]).toEqual([["long"], ["short"], [], [], [], []]);
+    expect(presetStops(setup).some((stop) => stop.focused)).toBe(false);
+  });
+
+  it("are lengths that can be set, or using one would not make it active", () => {
+    for (const { workMin, breakMin } of PRESETS) expect([clampLength("work", workMin), clampLength("break", breakMin)]).toEqual([workMin, breakMin]);
   });
 });
 

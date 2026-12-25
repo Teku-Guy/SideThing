@@ -145,3 +145,10 @@ export function adjustLength(timer: PomodoroTimer, which: Phase, deltaMin: numbe
   const minutes = clampLength(which, timer[name] + deltaMin);
   return minutes === timer[name] ? timer : setupTimer({ ...timer, [name]: minutes });
 }
+
+/** Sets both lengths at once, each brought into its limits. Only before a session, as `adjustLength`. */
+export function setLengths(timer: PomodoroTimer, lengths: Lengths): PomodoroTimer {
+  if (timer.state !== "setup") return timer;
+  const [workMin, breakMin] = [clampLength("work", lengths.workMin), clampLength("break", lengths.breakMin)];
+  return workMin === timer.workMin && breakMin === timer.breakMin ? timer : setupTimer({ workMin, breakMin });
+}

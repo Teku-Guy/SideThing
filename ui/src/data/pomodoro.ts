@@ -1,7 +1,7 @@
 import { trackClock } from "./media";
 import { known, textOf } from "./odd";
 import type { Phase, PomodoroTimer } from "./types";
-import { blockLengthText, BREAK, PAUSED, READY, RUNNING, SESSION_DONE, UNKNOWN, WORK } from "./words";
+import { blockLengthText, BREAK, CLASSIC, LONG_FOCUS, PAUSED, READY, RUNNING, SESSION_DONE, SHORT, UNKNOWN, WORK } from "./words";
 
 /* ---------- The two lengths ---------- */
 
@@ -73,6 +73,51 @@ export function lengthStops(pomodoro: PomodoroTimer, focus?: { index: number | n
     };
   };
   return [stop("work", 0), stop("break", 1)];
+}
+
+/* ---------- The presets ---------- */
+
+export type PresetId = "classic" | "long" | "short";
+
+/** Two lengths to set at once, in minutes. Both must be lengths that can be set, or no timer would ever match them. */
+export interface Preset {
+  id: PresetId;
+  name: string;
+  workMin: number;
+  breakMin: number;
+}
+
+/** The presets on the setup screen, in the order of the dial. They are fixed: a person cannot save their own. */
+export const PRESETS: readonly Preset[] = [
+  { id: "classic", name: CLASSIC, workMin: 25, breakMin: 5 },
+  { id: "long", name: LONG_FOCUS, workMin: 50, breakMin: 10 },
+  { id: "short", name: SHORT, workMin: 15, breakMin: 3 },
+];
+
+/** One of the presets, with all that a look needs to draw it. */
+export interface PresetStop {
+  /** For `actions.usePreset(id)`. */
+  id: PresetId;
+  /** "Classic". */
+  name: string;
+  /** "25 / 5". */
+  label: string;
+  /** For the button's aria-label: "Classic, 25 minutes work, 5 minutes break". */
+  spoken: string;
+  /** The timer has just these two lengths, however they were set. For aria-pressed. */
+  active: boolean;
+  /** The highlight is on it. */
+  focused: boolean;
+}
+
+/** The presets of the setup screen in the order of the dial. Work, the break and Start come after them. */
+export function presetStops(pomodoro: PomodoroTimer, focus?: { preset?: number }): PresetStop[] {
+  return PRESETS.map(({ id, name, workMin, breakMin }, at) => ({
+    id, name, label: `${workMin} / ${breakMin}`,
+    spoken: `${name}, ${counted(workMin, "minute")} work, ${counted(breakMin, "minute")} break`,
+    active: phaseMinutes(pomodoro, "work") === workMin && phaseMinutes(pomodoro, "break") === breakMin,
+    focused: focus?.preset === at,
+  }));
 }
 
 /* ---------- The session ---------- */

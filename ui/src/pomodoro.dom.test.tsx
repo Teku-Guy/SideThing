@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { bigTime, lengthStops, nextLine, primaryLabel, roundLine } from "./data/pomodoro";
+import { bigTime, lengthStops, nextLine, presetStops, primaryLabel, roundLine } from "./data/pomodoro";
 import * as mono from "./looks/mono";
 import type { ScreenProps } from "./looks/registry";
 import { loadLengths } from "./settings";
@@ -18,10 +18,14 @@ vi.mock("./looks/mono", async (original) => ({
   Pomodoro: ({ pomodoro, focus, actions }: ScreenProps) => (
     <div>
       <output data-testid="timer">{JSON.stringify([pomodoro.state, pomodoro.phase, pomodoro.leftSec, focus?.index, focus?.setting ?? null])}</output>
+      <p data-testid="preset">{String(focus?.preset)}</p>
       <p data-testid="undo">{String(focus?.undo)}</p>
       <p>{`${roundLine(pomodoro)}, ${nextLine(pomodoro)}, ${bigTime(pomodoro.leftSec).text}`}</p>
       {pomodoro.state === "setup" ? (
         <>
+          {presetStops(pomodoro, focus).map((stop) => (
+            <button key={stop.id} aria-label={stop.spoken} aria-pressed={stop.active} onClick={() => actions.usePreset(stop.id)}>{stop.label}</button>
+          ))}
           {lengthStops(pomodoro, focus).map((stop) => (
             <div key={stop.which}>
               <button aria-label={stop.label} onClick={() => actions.openLength(stop.which)}>{stop.value}</button>
@@ -74,6 +78,13 @@ const shown = () => {
   const [state, phase, left, ...dial] = JSON.parse(screen.getByTestId("timer").textContent!) as [string, string, number, number | null, string | null];
   return [state, phase, Math.round(left), ...dial];
 };
+/** The highlighted preset, and the one that is marked as the timer's own. */
+const presets = () => [
+  screen.getByTestId("preset").textContent,
+  screen.queryAllByRole("button", { pressed: true }).map((chip) => chip.textContent).join(),
+];
+const LONG = "Long focus, 50 minutes work, 10 minutes break";
+const SHORT = "Short, 15 minutes work, 3 minutes break";
 const moment = (name: "turn" | "stop" | "summary") => {
   const found = document.querySelector(`[data-moment="${name}"]`);
   return found?.closest("[data-leaving]") ? null : found;
@@ -103,7 +114,7 @@ describe("before a session", () => {
 
   it("the dial sets work to 30 and the break to 10, and they are there again next time", () => {
     open();
-    key("ArrowRight");
+    key("ArrowLeft", 2);
     press();
     expect(shown()).toEqual(["setup", "work", 1500, 0, "work"]);
     key("ArrowRight");
@@ -120,6 +131,61 @@ describe("before a session", () => {
     expect(screen.getByRole("button", { name: "Work length" }).textContent).toBe("30 min");
     press();
     expect(document.body.textContent).toContain("Next: Break · 10 min");
+  });
+
+  it("turning back to a preset, a press and a press start a session of 50 and 10", () => {
+    open();
+    expect(presets()).toEqual(["undefined", "25 / 5"]);
+    key("ArrowLeft", 4);
+    expect([shown(), presets()]).toEqual([["setup", "work", 1500, null, null], ["1", "25 / 5"]]);
+    press();
+    expect([shown(), presets()]).toEqual([["setup", "work", 3000, 2, null], ["undefined", "50 / 10"]]);
+    expect(loadLengths()).toEqual({ workMin: 50, breakMin: 10 });
+    press();
+    expect(shown().slice(0, 3)).toEqual(["running", "work", 3000]);
+    expect(document.body.textContent).toContain("Next: Break · 10 min");
+  });
+
+  it("the second half of a double press on a preset does not start", () => {
+    open("preset=1");
+    key("Enter");
+    wait(150);
+    key("Enter");
+    expect(shown()).toEqual(["setup", "work", 3000, 2, null]);
+  });
+
+  it("the dial stops at both ends, and a highlight on a preset goes back to Start by itself", () => {
+    open();
+    key("ArrowRight", 3);
+    expect(shown().at(3)).toBe(2);
+    key("ArrowLeft", 9);
+    expect(presets()[0]).toBe("0");
+    wait(15_000);
+    expect([shown().at(3), presets()]).toEqual([2, ["undefined", "25 / 5"]]);
+  });
+
+  it("a finger uses a preset, also while a length is open, which closes it, and it is there again next time", () => {
+    open("open=break");
+    tap(SHORT);
+    expect([shown(), presets()]).toEqual([["setup", "work", 900, 2, null], ["undefined", "15 / 3"]]);
+    expect(screen.queryByRole("button", { name: "Longer" })).toBeNull();
+    cleanup();
+    open();
+    expect([shown()[2], presets()[1]]).toEqual([900, "15 / 3"]);
+    // One that is changed by hand is nobody's any more.
+    tap("Break length");
+    tap("Longer");
+    expect(presets()[1]).toBe("");
+    tap(LONG);
+    expect(presets()[1]).toBe("50 / 10");
+  });
+
+  it("preset=2 puts the highlight on the third preset, and never during a session", () => {
+    open("pomo=setup&preset=2&freeze=1");
+    expect(presets()[0]).toBe("2");
+    cleanup();
+    open("pomo=work&preset=2");
+    expect([shown().at(3), presets()[0]]).toEqual([null, "undefined"]);
   });
 
   it("a finger opens a length, steps it, and starts", () => {
@@ -399,7 +465,7 @@ describe("during a session", () => {
 describe("with the PC off", () => {
   it("everything is the same", () => {
     open("pc=off&idle=99999");
-    key("ArrowRight");
+    key("ArrowLeft", 2);
     press();
     key("ArrowLeft", 4);
     press();

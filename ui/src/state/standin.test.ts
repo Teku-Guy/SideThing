@@ -126,13 +126,15 @@ describe("the stand-in state", () => {
     const setup = reduce(reduce(SAMPLE, { type: "confirmStop" }), { type: "dismissSummary" });
     expect(setup.pomodoro).toMatchObject({ state: "setup", workMin: 50, breakMin: 10 });
     expect(reduce(setup, { type: "adjustLength", which: "break", deltaMin: 3 }).pomodoro.breakMin).toBe(13);
+    expect(reduce(setup, { type: "usePreset", id: "short" }).pomodoro).toMatchObject({ state: "setup", workMin: 15, breakMin: 3, leftSec: 900 });
+    for (const id of ["long", "nonsense" as never] as const) expect(reduce(setup, { type: "usePreset", id })).toBe(setup);
     const asked = reduce(SAMPLE, { type: "askStop" });
     expect(asked.pomodoro.confirmStop).toBe(true);
     expect(reduce(asked, { type: "cancelStop" }).pomodoro).toEqual(SAMPLE.pomodoro);
     const turned = reduce(SAMPLE, { type: "tick", seconds: 2262 });
     expect(reduce(turned, { type: "dismissTurn" }).pomodoro).not.toHaveProperty("turned");
     // What changes nothing gives the same data back, so nothing is drawn again.
-    for (const event of [{ type: "startSession" }, { type: "cancelStop" }, { type: "dismissTurn" }, { type: "dismissSummary" }, { type: "adjustLength", which: "work", deltaMin: 5 }] as Event[]) expect(reduce(SAMPLE, event)).toBe(SAMPLE);
+    for (const event of [{ type: "startSession" }, { type: "cancelStop" }, { type: "dismissTurn" }, { type: "dismissSummary" }, { type: "adjustLength", which: "work", deltaMin: 5 }, { type: "usePreset", id: "classic" }] as Event[]) expect(reduce(SAMPLE, event)).toBe(SAMPLE);
   });
 });
 

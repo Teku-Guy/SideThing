@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DECK_TILES } from "./data/deck";
+import { PRESETS } from "./data/pomodoro";
 import {
   HIGHLIGHT_REST_MS,
   NO_FOCUS,
@@ -34,6 +35,7 @@ const deck = surface({ screen: "deck" });
 const pomodoro = surface({ screen: "pomodoro" });
 const stats = surface({ screen: "stats" });
 const at = (index: number): FocusState => ({ ...NO_FOCUS, index });
+const onPreset = (preset: number): FocusState => ({ ...NO_FOCUS, preset });
 const scrubbing: FocusState = { ...NO_FOCUS, scrubbing: true };
 const holding: FocusState = { ...at(7), holding: true };
 const nothing = { do: "nothing" };
@@ -242,8 +244,37 @@ describe("the Pomodoro screen before a session", () => {
     expect(play(setup, NO_FOCUS, ...shortPress).did).toEqual([{ do: "startSession" }]);
   });
 
-  it("a turn goes through work, the break and Start, round and round, and changes nothing", () => {
-    expect([1, 2, 3, -1].map((steps) => stepFocus(setup, home, turn(steps)))).toEqual([0, 1, 2, 1].map((index) => ({ state: at(index), result: nothing })));
+  it("a turn goes over the presets, work, the break and Start, stops at both ends, and changes nothing", () => {
+    const row = [onPreset(0), onPreset(1), onPreset(2), at(0), at(1), home];
+    // One step at a time, back from Start and then on again, with two steps too many at each end.
+    const walk = (from: FocusState, step: number, count: number) => Array.from({ length: count }, () => (from = stepFocus(setup, from, turn(step)).state));
+    expect(walk(home, -1, 7)).toEqual([...row.slice(0, -1).reverse(), row[0], row[0]]);
+    expect(walk(onPreset(0), 1, 7)).toEqual([...row.slice(1), home, home]);
+    // Many steps at once.
+    for (const [from, steps, to] of [[home, 1, home], [home, -99, onPreset(0)], [onPreset(1), 99, home], [at(0), -2, onPreset(1)], [NO_FOCUS, -1, at(1)]] as const) {
+      expect(stepFocus(setup, from, turn(steps))).toEqual({ state: to, result: nothing });
+    }
+  });
+
+  it("a press on a preset uses it and lands on Start, so the next one starts", () => {
+    PRESETS.forEach(({ id }, preset) => {
+      expect(play(setup, onPreset(preset), ...shortPress)).toEqual({ state: home, did: [{ do: "usePreset", id }] });
+    });
+    expect(play(setup, home, turn(-4), ...shortPress, ...shortPress)).toEqual({ state: NO_FOCUS, did: [{ do: "usePreset", id: "long" }, { do: "startSession" }] });
+  });
+
+  it("a touch on a preset uses it, closes an open length and takes the highlight home, before a session only", () => {
+    const tap: FocusEvent = { type: "tapPreset", id: "short" };
+    for (const from of [home, open("work"), open("break"), onPreset(0)]) expect(stepFocus(setup, from, tap)).toEqual({ state: home, result: { do: "usePreset", id: "short" } });
+    expect(stepFocus(pomodoro, at(1), tap)).toEqual({ state: at(1), result: nothing });
+  });
+
+  it("a highlight on a preset goes home when it is left alone, by Back, by a touch and when something comes over it", () => {
+    expect(restMs(onPreset(0))).toBe(HIGHLIGHT_REST_MS);
+    for (const type of ["timeout", "back", "touch", "screenChange"] as const) expect(stepFocus(setup, onPreset(1), { type })).toEqual({ state: home, result: nothing });
+    for (const type of ["timeout", "screenChange"] as const) expect(stepFocus(stats, onPreset(1), { type }).state).toMatchObject({ index: null, preset: null });
+    expect(stepFocus(setup, onPreset(1), { type: "hold" }).result).toEqual({ do: "openSettings" });
+    expect(stepFocus(setup, onPreset(1), { type: "countChanged" }).state).toEqual(onPreset(1));
   });
 
   it("a press opens a length, a turn sets it by its own step, and a press keeps it and goes on", () => {
@@ -258,7 +289,7 @@ describe("the Pomodoro screen before a session", () => {
   });
 
   it("presses alone go from work to a running session", () => {
-    const { state, did } = play(setup, home, turn(1), ...shortPress, turn(1), ...shortPress, ...shortPress, turn(5), ...shortPress, ...shortPress);
+    const { state, did } = play(setup, home, turn(-2), ...shortPress, turn(1), ...shortPress, ...shortPress, turn(5), ...shortPress, ...shortPress);
     expect(did).toEqual([{ do: "adjustLength", which: "work", deltaMin: 5 }, { do: "adjustLength", which: "break", deltaMin: 5 }, { do: "startSession" }]);
     expect(state).toEqual(NO_FOCUS);
   });
@@ -305,6 +336,13 @@ describe("the Pomodoro screen before a session", () => {
   it("can be asked to start with a length open", () => {
     expect(startFocus(setup, { setting: "break" })).toEqual(open("break"));
     expect(startFocus(pomodoro, { setting: "break" })).toEqual(NO_FOCUS);
+  });
+
+  it("can be asked to start on a preset, where there is one, and an open length wins", () => {
+    expect(startFocus(setup, { preset: 2, index: 0 })).toEqual(onPreset(2));
+    expect(startFocus(setup, { preset: 1, setting: "work" })).toEqual(open("work"));
+    for (const preset of [-1, 3, 0.5, NaN, null]) expect(startFocus(setup, { preset })).toEqual(home);
+    for (const on of [pomodoro, now, { ...setup, covered: true }]) expect(startFocus(on, { preset: 1 })).toEqual(NO_FOCUS);
   });
 });
 
@@ -434,7 +472,7 @@ describe("pressMoved", () => {
     expect(press(now, scrubbing)).toBe(true);
     for (const notice of ["turn", "stop", "summary"] as const) expect(press(surface({ notice }), NO_FOCUS)).toBe(true);
     const setup = surface({ screen: "pomodoro", timerSetup: true });
-    for (const from of [at(0), at(START_INDEX), { ...at(0), setting: "work" as const }]) expect(press(setup, from)).toBe(true);
+    for (const from of [onPreset(0), at(0), at(START_INDEX), { ...at(0), setting: "work" as const }]) expect(press(setup, from)).toBe(true);
   });
 
   it("is false for a press that can be repeated", () => {

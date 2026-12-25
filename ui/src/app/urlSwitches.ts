@@ -20,10 +20,11 @@ export interface UrlSwitches {
   drowsyMs: number | undefined;
   /**
    * `?focus=2` starts with the third tile or control highlighted (they count from 0), and `?scrub=1`
-   * with the track bar selected. `?open=work` starts with that length of the timer open, before a session.
+   * with the track bar selected. `?open=work` starts with that length of the timer open, before a session,
+   * and `?preset=1` with the second preset highlighted (they count from 0 too). `open` wins over `preset`, and `preset` over `focus`.
    * With `?freeze=1` they stay.
    */
-  focus: { index: number | null; scrubbing: boolean; setting: Phase | null };
+  focus: { index: number | null; scrubbing: boolean; setting: Phase | null; preset: number | null };
   /** `?undo=skip` keeps the hint "Back to undo" on the timer's screen during a session. Only the hint: with nothing skipped, Back undoes nothing. */
   undo: "skip" | null;
   /** What the stand-in never does by itself, put over its data by `withSwitches`. */
@@ -72,6 +73,7 @@ export function withSwitches(data: SampleData, { link, linkReason, staleSec, vol
 export function readSwitches(search: string): UrlSwitches {
   const query = new URLSearchParams(search);
   const index = query.get("focus");
+  const preset = query.get("preset");
   const open = query.get("open");
   const moment = query.get("moment");
   const stale = msOf(query.get("stale"));
@@ -82,7 +84,12 @@ export function readSwitches(search: string): UrlSwitches {
     settingsOpen: query.get("settings") === "1",
     idleMs: msOf(query.get("idle")),
     drowsyMs: msOf(query.get("drowsy")),
-    focus: { index: index ? Number(index) : null, scrubbing: query.get("scrub") === "1", setting: open === "work" || open === "break" ? open : null },
+    focus: {
+      index: index ? Number(index) : null,
+      scrubbing: query.get("scrub") === "1",
+      setting: open === "work" || open === "break" ? open : null,
+      preset: preset ? Number(preset) : null,
+    },
     undo: query.get("undo") === "skip" ? "skip" : null,
     data: {
       link: oneOf(LINKS, query.get("link")),

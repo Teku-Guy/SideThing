@@ -94,8 +94,8 @@ describe("to the protocol", () => {
   it("says what the protocol has no message for, and what the UI does alone", () => {
     expect(TO_PROTOCOL.volumeBy(shown(), 0.05)).toEqual(why);
     expect(TO_PROTOCOL.adjustLength(shown(), "work", 5)).toEqual(why);
-    const local = [TO_PROTOCOL.cancelStop(shown()), TO_PROTOCOL.dismissSummary(shown()), TO_PROTOCOL.openLength(shown(), "work"), TO_PROTOCOL.holdStart(shown(), "t1"), TO_PROTOCOL.holdEnd(shown()), TO_PROTOCOL.scrubStart(shown()), TO_PROTOCOL.showDeckPage(shown(), 1)];
-    expect(local).toEqual(Array(7).fill({ local: true }));
+    const local = [TO_PROTOCOL.cancelStop(shown()), TO_PROTOCOL.dismissSummary(shown()), TO_PROTOCOL.openLength(shown(), "work"), TO_PROTOCOL.usePreset(shown(), "long"), TO_PROTOCOL.holdStart(shown(), "t1"), TO_PROTOCOL.holdEnd(shown()), TO_PROTOCOL.scrubStart(shown()), TO_PROTOCOL.showDeckPage(shown(), 1)];
+    expect(local).toEqual(Array(8).fill({ local: true }));
   });
 
   it("makes frames that the protocol takes", () => {

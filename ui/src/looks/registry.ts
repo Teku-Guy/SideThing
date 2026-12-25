@@ -32,7 +32,8 @@ export interface ScreenProps {
   /**
    * What the dial has selected: the highlighted tile (Deck) or control (Pomodoro), in reading
    * order, and whether the track bar has the dial (Now playing). Left out, nothing is.
-   * On Pomodoro `setting` is the length that is open before a session, "work" or "break". See `Focus` in focus.ts.
+   * On Pomodoro `setting` is the length that is open before a session, "work" or "break", and `preset`
+   * the highlighted preset, while `index` is null. See `Focus` in focus.ts.
    */
   focus?: Focus;
   /** False while the PC cannot be used, for whatever reason. Left out, it can. */

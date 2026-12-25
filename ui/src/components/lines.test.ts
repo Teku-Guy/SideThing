@@ -21,6 +21,7 @@ it("the timer's hint is the undo first, then what the dial does before a session
   expect([timerHint(undefined), timerHint(undefined, setup), timerHint(focus), timerHint(focus, { state: "running" })]).toEqual(["", "", "", ""]);
   expect(timerHint({ ...focus, setting: "work" }, setup)).toBe("Turn to set · press to keep");
   expect([0, 1, 2, null].map((index) => timerHint({ ...focus, index }, setup))).toEqual(["Press to change", "Press to change", "Turn to choose · press to start", "Turn to choose · press to start"]);
+  expect(timerHint({ ...focus, preset: 0 }, setup)).toBe("Press to use");
   expect(timerHint({ ...focus, undo: "skip" }, { state: "running" })).toBe("Back to undo");
 });
 

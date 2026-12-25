@@ -13,21 +13,21 @@ it("asks for nothing without switches", () => {
     settingsOpen: false,
     idleMs: undefined,
     drowsyMs: undefined,
-    focus: { index: null, scrubbing: false, setting: null },
+    focus: { index: null, scrubbing: false, setting: null, preset: null },
     undo: null,
     data: { link: undefined, linkReason: undefined, staleSec: undefined, volumeUnknown: false, notice: null },
   });
 });
 
 it("reads every switch", () => {
-  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&undo=skip&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
+  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&preset=2&undo=skip&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
     moment: "vol",
     gallery: true,
     frozen: true,
     settingsOpen: true,
     idleMs: 3000,
     drowsyMs: 500,
-    focus: { index: 0, scrubbing: true, setting: "break" },
+    focus: { index: 0, scrubbing: true, setting: "break", preset: 2 },
     undo: "skip",
     data: { link: "attention", linkReason: "not_paired", staleSec: 180, volumeUnknown: true, notice: null },
   });

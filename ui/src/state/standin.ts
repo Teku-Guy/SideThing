@@ -1,8 +1,8 @@
 import { clockTime } from "../data/clock";
-import { inSession } from "../data/pomodoro";
+import { inSession, PRESETS, type PresetId } from "../data/pomodoro";
 import type { DeckTile, Phase, PomodoroTimer, SampleData } from "../data/types";
 import { DONE } from "../data/words";
-import { adjustLength, ASK_AFTER_SEC, askStop, cancelStop, dismissSummary, dismissTurn, passTime, skipPhase, startTimer, stopTimer, toggleTimer } from "./timer";
+import { adjustLength, ASK_AFTER_SEC, askStop, cancelStop, dismissSummary, dismissTurn, passTime, setLengths, skipPhase, startTimer, stopTimer, toggleTimer } from "./timer";
 
 /**
  * The stand-in for the backend: made-up data that reacts to the controls, so the front end can
@@ -26,6 +26,7 @@ export type Event =
   | { type: "dismissTurn" }
   | { type: "dismissSummary" }
   | { type: "adjustLength"; which: Phase; deltaMin: number }
+  | { type: "usePreset"; id: PresetId }
   /** Puts the timer back to what it was before a skip (`undoAfter` keeps it). */
   | { type: "restoreTimer"; pomodoro: PomodoroTimer; now?: number }
   | { type: "runTile"; id: string }
@@ -149,6 +150,10 @@ export function reduce(data: SampleData, event: Event): SampleData {
       return withTimer(data, dismissSummary(data.pomodoro));
     case "adjustLength":
       return withTimer(data, adjustLength(data.pomodoro, event.which, event.deltaMin));
+    case "usePreset": {
+      const preset = PRESETS.find(({ id }) => id === event.id);
+      return preset ? withTimer(data, setLengths(data.pomodoro, preset)) : data;
+    }
     case "runTile":
     case "runHeldTile": {
       const ran = data.deck.tiles.find((tile) => tile.id === event.id);

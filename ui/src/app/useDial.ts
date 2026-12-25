@@ -35,7 +35,7 @@ export function useDial(on: {
   undo: "skip" | null;
   frozen: boolean;
   /** What the address asks to start with. */
-  start: { index: number | null; scrubbing: boolean; setting: Phase | null };
+  start: { index: number | null; scrubbing: boolean; setting: Phase | null; preset: number | null };
   dataActions: DataActions;
   onVolume: () => void;
   /** The dial played or paused the music. */
@@ -80,6 +80,7 @@ export function useDial(on: {
       cancelStop: closes(dataActions.cancelStop),
       skipPhase,
       openLength: (which) => dialNow.current({ type: "tapLength", which }),
+      usePreset: (id) => dialNow.current({ type: "tapPreset", id }),
       holdStart: hold.startByPointer,
       holdEnd: hold.end,
       scrubStart: () => dialNow.current({ type: "tapBar" }),
@@ -132,6 +133,9 @@ export function useDial(on: {
         break;
       case "adjustLength":
         actions.adjustLength(result.which, result.deltaMin);
+        break;
+      case "usePreset":
+        dataActions.usePreset(result.id);
         break;
       case "activate":
         ({ toggle: actions.togglePomodoro, skip: actions.skipPhase, stop: actions.askStop })[result.control]();
@@ -218,7 +222,8 @@ export function useDial(on: {
     focus: {
       ...focus,
       // At once, also in the first draw after the screen or the session changed.
-      index: inSetup(surface) ? (focus.index ?? START_INDEX) : focus.index,
+      index: inSetup(surface) && focus.preset === null ? (focus.index ?? START_INDEX) : focus.index,
+      preset: inSetup(surface) ? (focus.preset ?? undefined) : undefined,
       setting: focus.setting ?? undefined,
       tooShort: tooShort && focus.index !== null && surface.tiles[focus.index]?.hold === true && surface.screen === "deck",
       undo: on.undo ?? undefined,
