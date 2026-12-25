@@ -1,22 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
-import {
-  bigTime,
-  inSession,
-  lengthStops,
-  nextLine,
-  phaseName,
-  presetStops,
-  primaryLabel,
-  roundLine,
-  spentShare,
-  statusLine,
-  timerCaption,
-  type LengthStop,
-  type PresetStop,
-} from "../../data/pomodoro";
-import { REPEATS } from "../../data/words";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 
 /** The dial's ring stands clear of what it is on, so it shows round the accent's own fill too. */
@@ -42,7 +27,7 @@ function Setup({ pomodoro, actions, focus }: ScreenProps) {
     <div className="flex h-full flex-col justify-end px-8 pb-5 leading-[normal]">
       <div className="mb-3">
         <div className="text-[30px] leading-[1.2] font-extrabold tracking-[-0.4px] whitespace-nowrap text-shadow-title tabular-nums">{timerCaption(pomodoro)}</div>
-        <div className="mt-1 text-[18px] leading-6 font-semibold text-sub">{REPEATS}</div>
+        <div className="mt-1 text-[18px] leading-6 font-semibold text-sub">{setupLine(pomodoro)}</div>
       </div>
       {/* The presets stop short of the right edge: the buddy stands there, on the far end of the panels. */}
       <div role="group" aria-label="Presets" className="flex gap-3">

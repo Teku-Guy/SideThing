@@ -2,20 +2,7 @@ import { Icon } from "../../components/Icon";
 import { awayLine, timerHint } from "../../components/lines";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { ProgressBar } from "../../components/ProgressBar";
-import {
-  bigTime,
-  inSession,
-  lengthStops,
-  nextLine,
-  phaseName,
-  presetStops,
-  primaryLabel,
-  roundLine,
-  spentShare,
-  statusLine,
-  type LengthStop,
-} from "../../data/pomodoro";
-import { REPEATS } from "../../data/words";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 
 /** The dial's highlight: a ring in the text colour, so it never melts into the green button. */
@@ -128,7 +115,7 @@ function Setup({ pomodoro, actions, focus }: Props) {
         {/* Two lines of a fixed height each, so the hint may change or go and nothing moves. */}
         <div className="col-start-3 font-medium whitespace-nowrap text-sub">
           <div className="h-6 text-[18px] leading-6">{timerHint(focus, pomodoro)}</div>
-          <div className="mt-1 h-[22px] text-[16px] leading-[22px]">{REPEATS}</div>
+          <div className="mt-1 h-[22px] text-[16px] leading-[22px]">{setupLine(pomodoro)}</div>
         </div>
       </div>
     </>

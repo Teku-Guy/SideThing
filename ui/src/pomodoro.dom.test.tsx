@@ -217,16 +217,97 @@ describe("before a session", () => {
     expect(shown()).toEqual(["setup", "work", 1800, 2, null]);
   });
 
-  it("keeps nothing of a session", () => {
+  it("keeps the work that was done, by day, and none of the session once it is over", () => {
     open();
     press();
     wait(100_000);
+    // While it runs the session is kept, so that the page can go on with it.
+    expect(localStorage.getItem("sidething.session")).toMatch(/"state":"running"/);
     tap("Stop");
     wait(500);
     press();
     expect(moment("summary")).not.toBeNull();
-    const kept = JSON.stringify(Object.fromEntries(Object.keys(localStorage).map((name) => [name, localStorage.getItem(name)])));
-    expect(kept).not.toMatch(/focused|round|session|summary/i);
+    expect(moment("summary")!.querySelector("[data-tally]")?.textContent).toBe("Today 1 min7 days 1 min");
+    expect(localStorage.getItem("sidething.session")).toBeNull();
+    const days = Object.values((JSON.parse(localStorage.getItem("sidething.focus")!) as { days: Record<string, { rounds: number; sec: number }> }).days);
+    expect(days).toHaveLength(1);
+    expect(days[0]!.rounds).toBe(0);
+    expect(Math.abs(days[0]!.sec - 100)).toBeLessThan(2);
+  });
+});
+
+describe("a page that loads again", () => {
+  it("goes on with the session that ran, as if it had never been away", () => {
+    open();
+    press();
+    wait(100_000);
+    const before = shown();
+    expect(before.slice(0, 2)).toEqual(["running", "work"]);
+    cleanup();
+    // A minute with no page at all.
+    act(() => vi.advanceTimersByTime(60_000));
+    open();
+    const after = shown();
+    expect(after.slice(0, 2)).toEqual(["running", "work"]);
+    // Up to 15 seconds were not saved, and they passed all the same.
+    expect((before[2] as number) - (after[2] as number)).toBeGreaterThanOrEqual(59);
+    expect((before[2] as number) - (after[2] as number)).toBeLessThanOrEqual(61);
+  });
+
+  it("keeps a pause as it was", () => {
+    open();
+    press();
+    wait(30_000);
+    press();
+    const before = shown();
+    expect(before[0]).toBe("paused");
+    cleanup();
+    act(() => vi.advanceTimersByTime(3_600_000));
+    open();
+    expect(shown().slice(0, 3)).toEqual(before.slice(0, 3));
+  });
+
+  it("is paused where it was when nobody can tell how long it was away", () => {
+    open();
+    press();
+    wait(30_000);
+    const before = shown();
+    cleanup();
+    // The device was switched off: its clock begins again, before the moment the session was saved at.
+    vi.setSystemTime(Date.now() - 86_400_000);
+    open();
+    const after = shown();
+    expect(after[0]).toBe("paused");
+    expect(Math.abs((after[2] as number) - (before[2] as number))).toBeLessThanOrEqual(15);
+  });
+
+  it("starts without a session when the last one was stopped, and does not keep one the address asked for", () => {
+    open();
+    press();
+    wait(5000);
+    tap("Stop");
+    cleanup();
+    open();
+    expect(shown()[0]).toBe("setup");
+    cleanup();
+    open("pomo=work");
+    wait(20_000);
+    expect(localStorage.getItem("sidething.session")).toBeNull();
+  });
+
+  it("counts the time it was away as work, once", () => {
+    open();
+    press();
+    wait(120_000);
+    cleanup();
+    act(() => vi.advanceTimersByTime(180_000));
+    open();
+    wait(1000);
+    tap("Stop");
+    wait(500);
+    press();
+    const days = Object.values((JSON.parse(localStorage.getItem("sidething.focus")!) as { days: Record<string, { sec: number }> }).days);
+    expect(Math.round(days[0]!.sec / 10) * 10).toBe(300);
   });
 });
 

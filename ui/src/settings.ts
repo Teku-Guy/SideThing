@@ -146,7 +146,7 @@ export function loadLengths(): TimerLengths {
   }
 }
 
-/** Only the two lengths are ever kept. Nothing about a session is. */
+/** The two lengths. The session that runs and the work by day are kept apart from them, see `state/kept.ts`. */
 export function saveLengths({ workMin, breakMin }: TimerLengths): void {
   try {
     localStorage.setItem(LENGTHS_KEY, JSON.stringify({ workMin, breakMin }));

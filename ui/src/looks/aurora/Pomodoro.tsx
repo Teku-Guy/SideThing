@@ -1,8 +1,7 @@
 import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
-import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The timer ring: its box, the radius the stroke runs on, the stroke's width, and the length of
@@ -206,7 +205,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           <div
             className={`mt-1 flex h-9 items-center rounded-full text-[18px] ${paused ? "bg-acc px-4 font-bold text-ink" : "font-semibold text-sub"}`}
           >
-            {session ? statusLine(pomodoro) : REPEATS}
+            {session ? statusLine(pomodoro) : setupLine(pomodoro)}
           </div>
         </div>
       </div>

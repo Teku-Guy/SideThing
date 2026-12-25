@@ -3,7 +3,7 @@ import { readingOf } from "../data/clock";
 import { DECK_TILES, splitPages } from "../data/deck";
 import { known, listOf } from "../data/odd";
 import { DEFAULT_MINUTES, inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
-import type { Deck, DeckTile, Engine, Gpu, LinkReason, LinkState, Media, Phase, PomodoroTimer, Reading, SampleData, Stats, TimerState } from "../data/types";
+import type { Deck, DeckTile, Engine, FocusTally, Gpu, LinkReason, LinkState, Media, Phase, PomodoroTimer, Reading, SampleData, Stats, TimerState } from "../data/types";
 import { setupTimer } from "./timer";
 
 /** The most entries kept of any list of things. The screens decide how many of them to show. */
@@ -86,7 +86,22 @@ function minutes(value: unknown): number {
   return known ? Math.max(1, known) : 0;
 }
 
+/** The tally, or nothing when it says nothing. */
+function tallyOf(value: unknown): FocusTally | undefined {
+  if (!isObject(value)) return undefined;
+  const from = fields(value);
+  const whole = (one: unknown) => Math.floor(amount(one));
+  const tally = { todayMin: whole(from.todayMin), todayRounds: whole(from.todayRounds), weekMin: whole(from.weekMin), weekRounds: whole(from.weekRounds) };
+  return tally.weekMin > 0 || tally.weekRounds > 0 || tally.todayMin > 0 || tally.todayRounds > 0 ? tally : undefined;
+}
+
 function pomodoro(value: unknown): PomodoroTimer {
+  const timer = timerOf(value);
+  const tally = tallyOf(fields(value).tally);
+  return tally ? { ...timer, tally } : timer;
+}
+
+function timerOf(value: unknown): PomodoroTimer {
   const from = fields(value);
   const state = oneOf(TIMER_STATES, from.state) ?? "setup";
   const [workMin, breakMin] = [minutes(from.workMin), minutes(from.breakMin)];

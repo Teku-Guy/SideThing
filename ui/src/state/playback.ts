@@ -116,9 +116,17 @@ function posed(timer: PomodoroTimer, query: URLSearchParams): PomodoroTimer | nu
  *
  * `clock` is the time of day, to say when the phase ends. A frozen page gives none, and keeps the end
  * time in the sample; a posed timer's is then worked out from the frozen page's time (`FROZEN_READING`).
- * `lengths` are the person's own, which a frozen page does not give either.
+ * `lengths` are the person's own, which a frozen page does not give either. `session` is the session
+ * that was running when the page was last open (`kept.ts`): it takes the place of the setup.
  */
-export function startPlayback(sample: SampleData, query: URLSearchParams, clock?: ClockReading, lengths?: Lengths): Playback {
+/** True when the address asks for nothing about the timer or the story: then the timer is the person's own, and is kept. */
+export function isPlain(query: URLSearchParams): boolean {
+  const scene = query.get("scene");
+  if (scene === "story" || scene === "stress" || isScene(scene)) return false;
+  return !["left", "moment", "pomo", "work", "break", "round"].some((name) => query.has(name));
+}
+
+export function startPlayback(sample: SampleData, query: URLSearchParams, clock?: ClockReading, lengths?: Lengths, session?: PomodoroTimer): Playback {
   const scene = query.get("scene");
   const story = scene === "story";
   const stress = scene === "stress";
@@ -126,9 +134,7 @@ export function startPlayback(sample: SampleData, query: URLSearchParams, clock?
 
   const poses = posed(data.pomodoro, query);
   if (poses) data = { ...data, pomodoro: poses };
-  else if (lengths && !story && !stress && !isScene(scene) && !query.has("left") && !query.has("moment")) {
-    data = { ...data, pomodoro: setupTimer(lengths) };
-  }
+  else if (lengths && isPlain(query)) data = { ...data, pomodoro: session ?? setupTimer(lengths) };
 
   const left = Number(query.get("left") ?? "");
   if (Number.isFinite(left) && left > 0 && inSession(data.pomodoro)) data = { ...data, pomodoro: { ...data.pomodoro, leftSec: left } };

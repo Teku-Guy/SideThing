@@ -4,7 +4,8 @@ import type { SampleData } from "../data/types";
 import { loadLengths, saveLengths } from "../settings";
 import type { Actions } from "./actions";
 import { normalise } from "./normalise";
-import { isWaiting, play, startPlayback, type Playback } from "./playback";
+import { dayOf, readTally, restoredSession, SESSION_KEY, sessionMark, sessionText, TALLY_KEY, tallyOn, tallyText, worked } from "./kept";
+import { isPlain, isWaiting, play, startPlayback, type Playback } from "./playback";
 import { UNDO_MS, undoAfter, withEnd, type Event, type Undo } from "./standin";
 import { SERVER_ASK_MS, SERVER_RETRY_MS, browserReading, dateHeaderMs, firstReading, inStep, readingNow, serverReading, type ClockSwitch, type ServerTime, type Stamped } from "./standinClock";
 
@@ -17,6 +18,25 @@ export type DataActions = Omit<Actions, "holdStart" | "holdEnd" | "scrubStart" |
   /** Puts the timer back to what it was before the last skip. Does nothing once `undo` is null. */
   undoTimer(): void;
 };
+
+/** What is saved under a name in the browser, or null: storage can be off. */
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Saves a text under a name, or takes it away when there is none. Storage can be off or full: then nothing is kept. */
+function store(key: string, text: string | null): void {
+  try {
+    if (text === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, text);
+  } catch {
+    // What is not kept is counted again from nothing.
+  }
+}
 
 /** The playback, and what Back can still undo in it. */
 interface Held {
@@ -34,7 +54,8 @@ function step({ playback, undo }: Held, event: Event): Held {
  * `frozen` stops the clock, so a screenshot shows the same moment every time. The switches in
  * the address, such as `?scene=music`, are listed at `startPlayback`.
  * `undo` says what `actions.undoTimer()` would undo, for five seconds after a skip.
- * The two lengths of the timer are kept in the browser. Nothing about a session ever is.
+ * The two lengths of the timer are kept in the browser, and so are the session that runs and the
+ * work done by day (`kept.ts`), unless the page is frozen or the address poses the timer.
  *
  * The time of day comes with the data, as `data.clock`, the way a PC will send it: here it is the
  * browser's clock when that can be believed, and left out when it cannot (`standinClock.ts`).
@@ -48,10 +69,14 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
   const stampedNow = useRef(stamped);
   /** The time of day at this moment, for saying when a phase ends. */
   const clockNow = useCallback(() => (frozen ? stampedNow.current.reading : readingNow(stampedNow.current, performance.now())), [frozen]);
+  // The person's own timer is kept: its session goes on after the page loads again, and its work is counted by day.
+  const [keeps] = useState(() => !frozen && isPlain(new URLSearchParams(location.search)));
+  const [restored] = useState(() => (keeps ? restoredSession(stored(SESSION_KEY), Date.now()) : null));
+  const [tally, setTally] = useState(() => (keeps ? readTally(stored(TALLY_KEY)) : null));
   const [{ playback: state, undo }, send] = useReducer(step, SAMPLE, (sample) => {
     const { reading } = stamped;
     // A frozen page keeps the sample's end time and has no lengths of the person's, unless the address asks for a time.
-    const playback = startPlayback(sample, new URLSearchParams(location.search), frozen && clock === undefined ? undefined : reading, frozen ? undefined : loadLengths());
+    const playback = startPlayback(sample, new URLSearchParams(location.search), frozen && clock === undefined ? undefined : reading, frozen ? undefined : loadLengths(), restored?.timer);
     // With no time known, the end time in the sample is not kept either.
     return { playback: reading ? playback : { ...playback, data: withEnd(playback.data, undefined) }, undo: null };
   });
@@ -59,7 +84,12 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
   undoNow.current = undo;
   const { speed } = state;
   // The one door for data: whatever the source, the screens get it through here.
-  const data = useMemo(() => normalise(stamped.reading ? { ...state.data, clock: stamped.reading } : state.data), [state.data, stamped.reading]);
+  const day = dayOf(stamped.reading);
+  const shownTally = useMemo(() => (tally ? tallyOn(tally, day) : undefined), [tally, day]);
+  const data = useMemo(() => {
+    const timed = stamped.reading ? { ...state.data, clock: stamped.reading } : state.data;
+    return normalise(shownTally ? { ...timed, pomodoro: { ...timed.pomodoro, tally: shownTally } } : timed);
+  }, [state.data, stamped.reading, shownTally]);
   // A faster story ticks more often, so no two of its steps land in one tick.
   const tickMs = isWaiting(state) ? Math.min(WAITING_TICK_MS, 1000 / speed) : 1000 / speed;
   const lastTick = useRef(performance.now());
@@ -125,6 +155,38 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
     const timer = setTimeout(tick, Math.max(0, undo.at + UNDO_MS - Date.now()));
     return () => clearTimeout(timer);
   }, [frozen, undo, tick]);
+
+  // The session is saved when it changes and every few seconds while it runs, and taken away when it ends.
+  const mark = keeps ? sessionMark(state.data.pomodoro) : null;
+  const timerNow = useRef(state.data.pomodoro);
+  timerNow.current = state.data.pomodoro;
+  useEffect(() => {
+    if (mark !== null) store(SESSION_KEY, sessionText(timerNow.current, Date.now()));
+  }, [mark]);
+
+  // Work is counted as it is done, so that a session nobody stops still counts. Whole minutes and rounds reach the store.
+  const counted = useRef(restored?.was ?? { focusedSec: 0, roundsDone: 0 });
+  const { focusedSec, roundsDone, state: timerState, summary } = state.data.pomodoro;
+  const doneRounds = timerState === "summary" && summary ? summary.rounds : roundsDone;
+  const doneMin = Math.floor((timerState === "summary" && summary ? summary.focusedSec : focusedSec) / 60);
+  useEffect(() => {
+    if (!keeps) return;
+    const now = timerNow.current;
+    // After Stop the timer is at its setup, with nothing in it. Only there does a session begin, so only there the count begins again.
+    if (now.state === "setup") {
+      counted.current = { focusedSec: 0, roundsDone: 0 };
+    }
+    const was = counted.current;
+    const total = now.state === "summary" && now.summary ? now.summary.focusedSec : now.focusedSec;
+    // Back can put a skip back, and then the session has a little less in it: nothing is taken off, and nothing counts twice.
+    const [sec, rounds] = now.state === "setup" ? [0, 0] : [Math.max(0, total - was.focusedSec), Math.max(0, doneRounds - was.roundsDone)];
+    counted.current = { focusedSec: Math.max(was.focusedSec, now.state === "setup" ? 0 : total), roundsDone: Math.max(was.roundsDone, now.state === "setup" ? 0 : doneRounds) };
+    setTally((before) => {
+      const next = worked(before ?? readTally(null), day, rounds, sec);
+      if (next !== before) store(TALLY_KEY, tallyText(next));
+      return next;
+    });
+  }, [keeps, doneRounds, doneMin, timerState, day]);
 
   // Saved only after the person set one: a scene or the story has lengths of its own.
   const lengthSet = useRef(false);

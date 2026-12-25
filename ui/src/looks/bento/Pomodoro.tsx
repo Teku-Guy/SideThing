@@ -2,22 +2,7 @@ import { Fragment } from "react";
 import { awayLine, timerHint } from "../../components/lines";
 import { Icon, type IconName } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
-import {
-  bigTime,
-  inSession,
-  lengthStops,
-  nextLine,
-  phaseName,
-  presetStops,
-  primaryLabel,
-  roundLine,
-  spentShare,
-  statusLine,
-  timerCaption,
-  type LengthStop,
-  type PresetStop,
-} from "../../data/pomodoro";
-import { REPEATS } from "../../data/words";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, MusicCard, PcOffCard } from "./MiniCard";
 
@@ -231,7 +216,7 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, l
         {session ? (
           <PlanCard large title={roundLine(pomodoro)} line={nextLine(pomodoro)} />
         ) : (
-          <PlanCard title={timerCaption(pomodoro)} line={REPEATS} />
+          <PlanCard title={timerCaption(pomodoro)} line={setupLine(pomodoro)} />
         )}
         {away ? (
           <PcOffCard away={away} className="col-span-2" />

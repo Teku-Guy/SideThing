@@ -1,7 +1,6 @@
 import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, nextLine, phaseLengthText, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
-import { REPEATS } from "../../data/words";
+import { bigTime, inSession, lengthStops, nextLine, phaseLengthText, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -114,7 +113,7 @@ function Setup({ pomodoro, actions, focus }: Pick<ScreenProps, "pomodoro" | "act
       {/* In the middle of the screen, so that the buddy has its place at the end of it and nothing looks missing without one. */}
       <div data-buddy-spot data-buddy-at="right" className="lg lg-small flex h-20 w-[588px] items-center justify-between rounded-full pr-2.5 pl-8">
         <div className="min-w-0">
-          <div className="text-[19px] leading-[26px] font-bold">{REPEATS}</div>
+          <div className="text-[19px] leading-[26px] font-bold">{setupLine(pomodoro)}</div>
           <div className="h-[22px] text-[16px] leading-[22px] font-semibold whitespace-nowrap">{timerHint(focus, pomodoro)}</div>
         </div>
         <button type="button" data-focus={focus?.index === 2 || undefined} onClick={() => actions.startSession()} className={`${MAIN} w-[216px]`}>

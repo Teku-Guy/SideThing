@@ -1,22 +1,6 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import {
-  bigTime,
-  inSession,
-  LIMITS,
-  lengthStops,
-  nextLine,
-  phaseName,
-  presetStops,
-  primaryLabel,
-  roundLine,
-  spentShare,
-  statusLine,
-  timerCaption,
-  type LengthStop,
-  type PresetStop,
-} from "../../data/pomodoro";
-import { REPEATS } from "../../data/words";
+import { bigTime, inSession, lengthStops, LIMITS, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -152,7 +136,7 @@ function Setup({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "pomo
       </div>
       <div className="min-w-0 text-center">
         <div className="truncate text-[19px] leading-7 font-semibold tabular-nums">
-          {timerCaption(pomodoro)} · {REPEATS.toLowerCase()}
+          {timerCaption(pomodoro)} · {setupLine(pomodoro).toLowerCase()}
         </div>
         <div className="mt-1 h-[22px] text-[16px] leading-[22px] font-medium text-sub">{hint}</div>
         <div className="h-[22px] truncate text-[15px] leading-[22px] font-medium text-sub">{away}</div>

@@ -35,6 +35,14 @@ export type Phase = "work" | "break";
 export type TimerState = "setup" | "running" | "paused" | "summary";
 
 /** The Pomodoro timer: work, break, work, break, with no end but Stop. The device runs it itself, so it needs no PC. */
+/** How much was worked, in whole minutes and in rounds that counted: today, and in the seven days that end today. */
+export interface FocusTally {
+  todayMin: number;
+  todayRounds: number;
+  weekMin: number;
+  weekRounds: number;
+}
+
 export interface PomodoroTimer {
   /** How long a work phase is, in minutes. 0 when it is not known, which only a backend can cause. */
   workMin: number;
@@ -59,6 +67,11 @@ export interface PomodoroTimer {
   turned?: { to: Phase; round: number };
   /** The person asked to stop, and is asked whether they mean it. The timer goes on meanwhile. */
   confirmStop?: true;
+  /**
+   * What was worked lately, when the source keeps count. It is no part of the timer's rules: the
+   * source puts it in beside the timer, and it is left out while there is nothing to show.
+   */
+  tally?: FocusTally;
   /** What was done, only in `summary`. `shownSec` is how long it has been up. */
   summary?: { rounds: number; focusedSec: number; shownSec: number };
 }

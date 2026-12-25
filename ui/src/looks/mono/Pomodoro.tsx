@@ -1,8 +1,7 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
-import { REPEATS } from "../../data/words";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
@@ -120,7 +119,7 @@ function Setup({ pomodoro, focus, actions }: { pomodoro: PomodoroTimer; focus?: 
             <Stop key={stop.which} stop={stop} quiet={opened && !stop.open} actions={actions} />
           ))}
         </div>
-        <div className="mt-4 text-center text-[20px] font-medium text-sub">{REPEATS}</div>
+        <div className="mt-4 text-center text-[20px] font-medium text-sub">{setupLine(pomodoro)}</div>
       </div>
       <div className="flex justify-center">
         <button

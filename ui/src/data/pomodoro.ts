@@ -1,7 +1,7 @@
 import { trackClock } from "./media";
 import { known, textOf } from "./odd";
 import type { Phase, PomodoroTimer } from "./types";
-import { blockLengthText, BREAK, CLASSIC, LONG_FOCUS, PAUSED, READY, RUNNING, SESSION_DONE, SHORT, UNKNOWN, WORK } from "./words";
+import { blockLengthText, BREAK, CLASSIC, LONG_FOCUS, PAUSED, READY, REPEATS, RUNNING, SESSION_DONE, SHORT, UNKNOWN, WORK } from "./words";
 
 /* ---------- The two lengths ---------- */
 
@@ -259,6 +259,29 @@ export function stopQuestion(pomodoro: PomodoroTimer): { title: string; line: st
     stop: "Stop",
     keep: "Keep going",
   };
+}
+
+/** One stretch of the tally: "50 min · 2 rounds", "1 h 15 min", "1 round". "" when nothing was done in it. */
+function workText(minutes: number, rounds: number): string {
+  const [min, done] = [Math.floor(known(minutes) ?? 0), Math.floor(known(rounds) ?? 0)];
+  return [min > 0 && blockLengthText(min), done > 0 && counted(done, "round")].filter(Boolean).join(" · ");
+}
+
+/** What was worked today: "Today 50 min · 2 rounds". "" when nothing was, or nobody keeps count. */
+export function todayLine({ tally }: Pick<PomodoroTimer, "tally">): string {
+  const text = tally ? workText(tally.todayMin, tally.todayRounds) : "";
+  return text ? `Today ${text}` : "";
+}
+
+/** What was worked in the seven days that end today: "7 days 6 h 10 min · 15 rounds". "" when nothing was. */
+export function weekLine({ tally }: Pick<PomodoroTimer, "tally">): string {
+  const text = tally ? workText(tally.weekMin, tally.weekRounds) : "";
+  return text ? `7 days ${text}` : "";
+}
+
+/** The line under Start, before a session: what was worked today, or else that the timer repeats until it is stopped. */
+export function setupLine(pomodoro: Pick<PomodoroTimer, "tally">): string {
+  return todayLine(pomodoro) || REPEATS;
 }
 
 /** What the session came to: "3 rounds · 1 h 15 min focused", "12 min focused" when no round counted. "" without a summary. */

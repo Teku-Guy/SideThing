@@ -1,7 +1,6 @@
 import { Icon } from "../../components/Icon";
 import { timerHint } from "../../components/lines";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
-import { REPEATS } from "../../data/words";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 
 /** The dial's highlight is in the text colour, so it shows on the green button as well. */
@@ -50,7 +49,7 @@ function Setup({ pomodoro, actions, focus }: ScreenProps) {
         </button>
         {/* Ends well before the right edge: the buddy's place. */}
         <div className="ml-7 w-[290px]">
-          <div className="text-[22px] leading-[30px] font-bold">{REPEATS}</div>
+          <div className="text-[22px] leading-[30px] font-bold">{setupLine(pomodoro)}</div>
           <div className="h-[26px] truncate text-[20px] leading-[26px] font-medium text-sub">{timerHint(focus, pomodoro)}</div>
         </div>
       </div>
