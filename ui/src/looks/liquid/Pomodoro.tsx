@@ -1,6 +1,6 @@
 import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, nextLine, phaseLengthText, phaseName, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseLengthText, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import { REPEATS } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
@@ -33,6 +33,33 @@ function Bead({ label, sign, enabled, place, onClick }: { label: string; sign: s
 }
 
 /**
+ * One of the three presets: a low pill of glass with its two lengths over its name. In front of them
+ * is a bead, empty on two and filled with a tick on the one whose lengths the timer has, and that
+ * one's rim is lit all the way round (`lg-picked`). Every chip keeps the bead's place, so nothing
+ * shifts when another becomes the one in use.
+ */
+function PresetChip({ stop, actions }: { stop: PresetStop; actions: Actions }) {
+  return (
+    <button
+      type="button"
+      aria-label={stop.spoken}
+      aria-pressed={stop.active}
+      data-focus={stop.focused || undefined}
+      onClick={() => actions.usePreset(stop.id)}
+      className={`lg lg-small flex h-[52px] w-[188px] flex-none items-center gap-3 rounded-full pr-4 pl-4 text-left ${stop.active ? "lg-picked" : ""} ${RING}`}
+    >
+      <span aria-hidden="true" className={`flex size-6 flex-none items-center justify-center rounded-full border-2 text-ink [text-shadow:none] ${stop.active ? "border-acc bg-acc" : "border-fg/70"}`}>
+        {stop.active && <Icon name="check" className="text-[17px]" />}
+      </span>
+      <span className="block min-w-0">
+        <span className="block text-[19px] leading-[22px] font-bold whitespace-nowrap tabular-nums">{stop.label}</span>
+        <span className="block text-[14px] leading-[18px] font-semibold whitespace-nowrap">{stop.name}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
  * One of the two lengths, as a lens of glass with the figure in it and its unit under that. The
  * open one is filled white, so it reads as lit, and has a minus and a plus beside it, whose places
  * are kept free while it is closed.
@@ -50,11 +77,11 @@ function LengthLens({ stop, actions }: { stop: LengthStop; actions: Actions }) {
         aria-label={stop.label}
         data-focus={stop.focused || undefined}
         onClick={() => actions.openLength(stop.which)}
-        className={`lg lg-lens row-start-1 size-[252px] rounded-full text-center font-bold ${place.lens} ${stop.open ? "on" : "lg-blur"} ${RING}`}
+        className={`lg lg-lens row-start-1 size-[224px] rounded-full text-center font-bold ${place.lens} ${stop.open ? "on" : "lg-blur"} ${RING}`}
       >
         <span className="block">
           <span className="block text-[24px] leading-[30px]">{stop.name}</span>
-          <span className={`flex h-[104px] items-center justify-center gap-2 leading-none whitespace-nowrap tabular-nums ${words.length > 1 ? "text-[64px]" : "text-[104px]"}`}>
+          <span className={`flex h-[96px] items-center justify-center gap-2 leading-none whitespace-nowrap tabular-nums ${words.length > 1 ? "text-[60px]" : "text-[96px]"}`}>
             {words.map((word, at) => (
               <span key={at} className={at % 2 ? "self-center pt-5 text-[28px]" : "tracking-[-2px]"}>
                 {word}{" "}
@@ -69,12 +96,17 @@ function LengthLens({ stop, actions }: { stop: LengthStop; actions: Actions }) {
   );
 }
 
-/** Before a session: the two lengths side by side, and Start in a long pill of glass under them. */
+/** Before a session: the three presets in a row as wide as the pill, the two lengths side by side under them, and Start in a long pill of glass at the foot. */
 function Setup({ pomodoro, actions, focus }: Pick<ScreenProps, "pomodoro" | "actions" | "focus">) {
   const stops = lengthStops(pomodoro, focus);
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-[22px] pt-2 [text-shadow:var(--st-text-shadow)]">
-      <div className="grid grid-cols-[60px_252px_60px_252px_60px] items-center gap-x-3">
+    <div className="flex h-full flex-col items-center justify-center gap-3.5 pt-2 [text-shadow:var(--st-text-shadow)]">
+      <div role="group" aria-label="Presets" className="flex gap-3">
+        {presetStops(pomodoro, focus).map((stop) => (
+          <PresetChip key={stop.id} stop={stop} actions={actions} />
+        ))}
+      </div>
+      <div className="grid grid-cols-[60px_224px_60px_224px_60px] items-center gap-x-4">
         {stops.map((stop) => (
           <LengthLens key={stop.which} stop={stop} actions={actions} />
         ))}

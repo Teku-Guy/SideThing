@@ -117,6 +117,13 @@
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 
+/* The timer's preset that is in use: its rim is lit all the way round, in the accent. The same
+   ring as the light on the rim, so nothing changes size. */
+[data-look="liquid"] .lg.lg-picked::before {
+  padding: 2.5px;
+  background: var(--st-acc);
+}
+
 /* What is inside the glass sits above its highlight and rim. */
 [data-look="liquid"] .lg > * {
   position: relative;

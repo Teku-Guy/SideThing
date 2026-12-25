@@ -1,6 +1,6 @@
 import { Icon } from "../../components/Icon";
 import { timerHint } from "../../components/lines";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
 import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -10,10 +10,12 @@ const PILL = `inline-flex flex-none items-center justify-center gap-3 rounded-fu
 const MAIN = `${PILL} border-acc bg-acc text-ink`;
 const STEP =
   "grid size-20 place-items-center rounded-full border-2 border-acc pb-1.5 text-[50px] leading-none font-bold text-acc active:bg-fg active:text-bk disabled:opacity-30";
+/** A preset: a quiet pill, its figures large over its name. All three are one width. */
+const CHIP = `flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full border-2 whitespace-nowrap ${LIT}`;
 
 /**
- * Car Mode's Pomodoro screen. Before a session: two rows of very large type, Work and Break, over a
- * large Start. During one: the phase, one enormous time, a thick bar and three controls.
+ * Car Mode's Pomodoro screen. Before a session: three presets in one line, then two rows of very
+ * large type, Work and Break, over a large Start. During one: the phase, one enormous time, a thick bar and three controls.
  */
 export function Pomodoro(props: ScreenProps) {
   return inSession(props.pomodoro) ? <Session {...props} /> : <Setup {...props} />;
@@ -21,12 +23,29 @@ export function Pomodoro(props: ScreenProps) {
 
 function Setup({ pomodoro, actions, focus }: ScreenProps) {
   return (
-    <div className="flex h-full flex-col px-9 pt-3">
+    <div className="flex h-full flex-col px-9 pt-2">
+      {/* The preset whose lengths are set is the solid one: told by its fill, not by a colour. */}
+      <div role="group" aria-label="Presets" className="mb-3 flex h-16 flex-none gap-3">
+        {presetStops(pomodoro, focus).map((stop) => (
+          <button
+            key={stop.id}
+            type="button"
+            aria-label={stop.spoken}
+            aria-pressed={stop.active}
+            data-focus={stop.focused || undefined}
+            onClick={() => actions.usePreset(stop.id)}
+            className={`${CHIP} ${stop.active ? "border-fg bg-fg text-bk active:border-control active:bg-control active:text-fg" : "border-control active:bg-fg active:text-bk"}`}
+          >
+            <span className="text-[30px] leading-none font-extrabold tabular-nums">{stop.label}</span>
+            <span className={`text-[16px] leading-none font-bold ${stop.active ? "" : "text-sub"}`}>{stop.name}</span>
+          </button>
+        ))}
+      </div>
       {lengthStops(pomodoro, focus).map((stop) => (
         <LengthRow key={stop.which} stop={stop} actions={actions} />
       ))}
-      <div data-buddy-spot data-buddy-at="bottom-right" className="mt-[14px] flex h-[92px] items-center">
-        <button type="button" onClick={() => actions.startSession()} data-focus={focus?.index === 2 || undefined} className={`${MAIN} h-[92px] w-[320px] text-[36px]`}>
+      <div data-buddy-spot data-buddy-at="bottom-right" className="mt-0.5 flex h-[88px] flex-none items-center">
+        <button type="button" onClick={() => actions.startSession()} data-focus={focus?.index === 2 || undefined} className={`${MAIN} h-[88px] w-[320px] text-[36px]`}>
           <Icon name="play" /> {primaryLabel(pomodoro)}
         </button>
         {/* Ends well before the right edge: the buddy's place. */}
@@ -47,7 +66,7 @@ function Setup({ pomodoro, actions, focus }: ScreenProps) {
 function LengthRow({ stop, actions }: { stop: LengthStop } & Pick<ScreenProps, "actions">) {
   const { which, open, step } = stop;
   return (
-    <div className="relative mb-[14px] h-[120px] flex-none">
+    <div className="relative mb-2.5 h-24 flex-none">
       <button
         type="button"
         aria-label={stop.label}
@@ -57,18 +76,18 @@ function LengthRow({ stop, actions }: { stop: LengthStop } & Pick<ScreenProps, "
         className={`flex size-full items-center justify-between rounded-look bg-chip px-6 active:bg-control ${open ? "outline-4 outline-acc" : "outline-fg data-focus:outline-4"}`}
       >
         <span className="text-[44px] leading-none font-bold">{stop.name}</span>
-        <span className={`text-[100px] leading-none font-extrabold tracking-[-2px] whitespace-nowrap tabular-nums ${open ? "text-acc" : ""}`}>
+        <span className={`text-[80px] leading-none font-extrabold tracking-[-2px] whitespace-nowrap tabular-nums ${open ? "text-acc" : ""}`}>
           {/* The figures large and their units small: "1 h 30 min" is one value of two pairs. */}
           {stop.value.split(" ").map((part, index) => (
-            <span key={index} className={/^[a-z]/.test(part) ? "text-[36px] tracking-normal" : ""}>
-              {index > 0 && <span className="text-[36px]"> </span>}
+            <span key={index} className={/^[a-z]/.test(part) ? "text-[32px] tracking-normal" : ""}>
+              {index > 0 && <span className="text-[32px]"> </span>}
               {part}
             </span>
           ))}
         </span>
       </button>
       {open && (
-        <div className="absolute top-5 left-[172px] flex gap-4">
+        <div className="absolute top-2 left-[172px] flex gap-4">
           <button type="button" aria-label="Shorter" disabled={!stop.canLess} onClick={() => actions.adjustLength(which, -step)} className={STEP}>
             −
           </button>

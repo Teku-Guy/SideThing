@@ -1,6 +1,6 @@
 import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, phaseName, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
 import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
@@ -93,7 +93,7 @@ function LengthCard({ stop, actions }: { stop: LengthStop; actions: ScreenProps[
   const { which, open } = stop;
   const step = "grid size-14 place-items-center rounded-full border border-ink/25 bg-ink/10 active:bg-ink/30 disabled:opacity-35";
   return (
-    <div className="relative h-[84px]">
+    <div className="relative h-[74px]">
       <button
         type="button"
         aria-label={stop.label}
@@ -106,12 +106,12 @@ function LengthCard({ stop, actions }: { stop: LengthStop; actions: ScreenProps[
         {/* The same light as this length has on the ring: whole for work, in beads for the break. */}
         <i
           aria-hidden="true"
-          className={`h-[42px] w-1.5 flex-none rounded-full ${which === "break" ? "break-dashes-y" : ""}`}
+          className={`h-[38px] w-1.5 flex-none rounded-full ${which === "break" ? "break-dashes-y" : ""}`}
           style={{ background: open ? "currentColor" : which === "break" ? "var(--st-ring-rest)" : "linear-gradient(var(--st-ring-sweep-a), var(--st-ring-sweep-b))" }}
         />
         <span className="min-w-0">
-          <span className={`block text-[17px] leading-5 font-semibold ${open ? "" : "text-sub"}`}>{stop.name}</span>
-          <span className="block text-[36px] leading-[42px] font-extrabold tracking-[-1px] whitespace-nowrap tabular-nums">{stop.value}</span>
+          <span className={`block text-[16px] leading-[18px] font-semibold ${open ? "" : "text-sub"}`}>{stop.name}</span>
+          <span className="block text-[34px] leading-[38px] font-extrabold tracking-[-1px] whitespace-nowrap tabular-nums">{stop.value}</span>
         </span>
         {!open && <Sign d="M7 9.5l5-5 5 5M7 14.5l5 5 5-5" className="absolute right-6 text-sub" />}
       </button>
@@ -130,9 +130,38 @@ function LengthCard({ stop, actions }: { stop: LengthStop; actions: ScreenProps[
 }
 
 /**
+ * One of the three presets: a small pane of glass, quieter than the lengths under it. The one whose
+ * lengths are set is lit from within and its mark is filled, so it is told by more than a colour.
+ * Fill, edge and mark change only in colour, so nothing moves when another one becomes the set one.
+ */
+function PresetChip({ stop, actions }: { stop: PresetStop; actions: ScreenProps["actions"] }) {
+  return (
+    <button
+      type="button"
+      aria-label={stop.spoken}
+      aria-pressed={stop.active}
+      data-focus={stop.focused || undefined}
+      onClick={() => actions.usePreset(stop.id)}
+      className={`flex h-[50px] min-w-0 flex-1 items-center justify-center gap-2 rounded-[18px] border text-left text-fg shadow-glass backdrop-blur-[24px] active:bg-fg/20 ${
+        stop.active ? "border-(color:--st-preset-on-line)" : "border-glass-line"
+      } ${FOCUS}`}
+      style={{ backgroundImage: stop.active ? "var(--st-preset-on)" : "var(--st-glass)" }}
+    >
+      <i aria-hidden="true" className={`grid size-4 flex-none place-items-center rounded-full border-2 ${stop.active ? "border-fg" : "border-fg/45"}`}>
+        <i className={`size-2 rounded-full bg-fg ${stop.active ? "" : "opacity-0"}`} />
+      </i>
+      <span className="min-w-0">
+        <span className="block text-[18px] leading-5 font-extrabold whitespace-nowrap tabular-nums">{stop.label}</span>
+        <span className="block text-[14px] leading-4 font-semibold whitespace-nowrap text-sub">{stop.name}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
  * Aurora's Pomodoro screen: a ring of light around the time on the left, and on the right what it is
  * about, over the controls. Before a session the ring shows one round of the loop and the right side holds the
- * two lengths over Start. During one the ring fills as the phase goes by, and the right side names the
+ * three presets, the two lengths and Start. During one the ring fills as the phase goes by, and the right side names the
  * phase and the next one over Pause, Skip and Stop. Every part keeps its place from one state to the next.
  * A break fills the ring in beads and turns the sky teal (`data-aurora-rest`, in tokens.css). The sky
  * itself belongs to the look's Backdrop.
@@ -182,21 +211,28 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         </div>
       </div>
 
-      <div className="absolute top-[78px] right-7 left-[378px]">
+      <div className="absolute top-[66px] right-7 left-[378px]">
         {session ? (
-          <div data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className={`flex h-[180px] flex-col rounded-[22px] px-6 ${GLASS}`} style={GLASS_FILL}>
+          <div data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className={`flex h-[220px] flex-col rounded-[22px] px-6 ${GLASS}`} style={GLASS_FILL}>
             <div className={`flex grow items-center text-[68px] leading-none font-extrabold tracking-[-2px] ${paused ? "text-fg/60" : ""}`}>{phaseName(pomodoro.phase)}</div>
             <div className="flex h-[58px] flex-none items-center border-t border-fg/12 text-[20px] font-semibold whitespace-nowrap text-sub">{nextLine(pomodoro)}</div>
           </div>
         ) : (
-          <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.5} className="flex h-[180px] flex-col gap-3">
-            {stops.map((stop) => (
-              <LengthCard key={stop.which} stop={stop} actions={actions} />
-            ))}
+          <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.5} className="flex h-[220px] flex-col">
+            <div role="group" aria-label="Presets" className="mb-3 flex gap-2.5">
+              {presetStops(pomodoro, focus).map((stop) => (
+                <PresetChip key={stop.id} stop={stop} actions={actions} />
+              ))}
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {stops.map((stop) => (
+                <LengthCard key={stop.which} stop={stop} actions={actions} />
+              ))}
+            </div>
           </div>
         )}
 
-        <div className="mt-5 flex h-[76px] items-center gap-3.5">
+        <div className="mt-4 flex h-[72px] items-center gap-3.5">
           {session ? (
             <>
               <button
@@ -204,7 +240,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                 aria-label={primary}
                 onClick={() => actions.togglePomodoro()}
                 data-focus={focus?.index === 0 || undefined}
-                className={`grid size-[76px] flex-none place-items-center rounded-full bg-acc text-[30px] text-ink shadow-play active:opacity-75 ${FOCUS}`}
+                className={`grid size-[72px] flex-none place-items-center rounded-full bg-acc text-[30px] text-ink shadow-play active:opacity-75 ${FOCUS}`}
               >
                 <Icon name={paused ? "play" : "pause"} />
               </button>
@@ -235,7 +271,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           )}
         </div>
 
-        <div className="mt-4 flex h-8 justify-center">
+        <div className="mt-3 flex h-8 justify-center">
           {hint && <div className="flex items-center rounded-full bg-(image:--st-hint-scrim) px-4 text-[16px] font-semibold whitespace-nowrap text-sub">{hint}</div>}
         </div>
       </div>

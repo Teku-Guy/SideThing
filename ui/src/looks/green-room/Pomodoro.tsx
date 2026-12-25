@@ -8,11 +8,11 @@ import {
   lengthStops,
   nextLine,
   phaseName,
+  presetStops,
   primaryLabel,
   roundLine,
   spentShare,
   statusLine,
-  timerCaption,
   type LengthStop,
 } from "../../data/pomodoro";
 import { REPEATS } from "../../data/words";
@@ -87,9 +87,27 @@ function Setup({ pomodoro, actions, focus }: Props) {
   const [work, rest] = lengthStops(pomodoro, focus);
   return (
     <>
-      <div className={`${HEAD} flex flex-col justify-end whitespace-nowrap`}>
-        <div className="text-[22px] leading-[28px] font-extrabold tracking-[-0.3px] tabular-nums">{timerCaption(pomodoro)}</div>
-        <div className="text-[17px] leading-[22px] font-medium text-sub">{REPEATS}</div>
+      {/* Three ready pairs of lengths, where the lengths were written out: the cards say them anyway.
+          Each is as wide as its own words, which never change, so nothing moves when one is taken. */}
+      <div role="group" aria-label="Presets" className={`${HEAD} flex items-end gap-3 whitespace-nowrap`}>
+        {presetStops(pomodoro, focus).map((stop) => (
+          <button
+            key={stop.id}
+            type="button"
+            aria-label={stop.spoken}
+            aria-pressed={stop.active}
+            data-focus={stop.focused || undefined}
+            onClick={() => actions.usePreset(stop.id)}
+            className={`${PILL} h-[52px] border-2 bg-chip pr-5 pl-3.5 active:bg-fg/25 ${stop.active ? "border-acc" : "border-transparent"}`}
+          >
+            {/* Chosen or not, as on a radio button: a tick on the accent, or an empty ring. */}
+            <span className={`grid size-6 flex-none place-items-center rounded-full border-2 text-[16px] ${stop.active ? "border-acc bg-acc text-ink" : "border-fg/30"}`}>
+              {stop.active && <Icon name="check" />}
+            </span>
+            <span className="text-[21px] tabular-nums">{stop.label}</span>
+            <span className="text-[16px] font-medium text-sub">{stop.name}</span>
+          </button>
+        ))}
       </div>
       <div className={`${MIDDLE} grid grid-cols-[1fr_52px_1fr]`}>
         <LengthCard stop={work} actions={actions} />
@@ -107,7 +125,11 @@ function Setup({ pomodoro, actions, focus }: Props) {
           <Icon name="play" />
           {primaryLabel(pomodoro)}
         </button>
-        <div className="col-start-3 text-[18px] font-medium whitespace-nowrap text-sub">{timerHint(focus, pomodoro)}</div>
+        {/* Two lines of a fixed height each, so the hint may change or go and nothing moves. */}
+        <div className="col-start-3 font-medium whitespace-nowrap text-sub">
+          <div className="h-6 text-[18px] leading-6">{timerHint(focus, pomodoro)}</div>
+          <div className="mt-1 h-[22px] text-[16px] leading-[22px]">{REPEATS}</div>
+        </div>
       </div>
     </>
   );

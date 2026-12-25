@@ -1,6 +1,6 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, primaryLabel, roundLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
 import { REPEATS } from "../../data/words";
 import type { Focus } from "../../focus";
@@ -75,19 +75,52 @@ function Stop({ stop, quiet, actions }: { stop: LengthStop; quiet: boolean; acti
   );
 }
 
-/** Before a session: the two lengths, what they do, and Start. */
+/**
+ * A preset: its name and its two lengths as one line of words. The one whose lengths are set is
+ * white and underlined, the others grey. The dial on it draws the ring of the other words round it.
+ * The line's place is always kept and the weights never change, so nothing moves. `quiet` is for
+ * while a length is open.
+ */
+function Preset({ stop, quiet, actions }: { stop: PresetStop; quiet: boolean; actions: Actions }) {
+  const figures = quiet ? "text-sub" : stop.active ? "text-fg" : "text-soft group-data-focus:text-fg";
+  const line = !stop.active ? "border-transparent" : quiet ? "border-fg/30" : "border-acc";
+  return (
+    <button
+      type="button"
+      aria-label={stop.spoken}
+      aria-pressed={stop.active}
+      data-focus={stop.focused || undefined}
+      data-press="tint"
+      onClick={() => actions.usePreset(stop.id)}
+      className="group grid h-14 place-items-center rounded-full -outline-offset-2 outline-acc [--st-rad:9999px] data-focus:outline-2"
+    >
+      <span className="relative flex items-baseline gap-2.5 whitespace-nowrap">
+        <span className={`text-[16px] font-medium ${stop.active && !quiet ? "text-soft" : "text-sub"}`}>{stop.name}</span>
+        <span className={`text-[22px] font-medium tabular-nums ${figures}`}>{stop.label}</span>
+        <span aria-hidden="true" className={`absolute inset-x-0 -bottom-1.5 border-b-2 ${line}`} />
+      </span>
+    </button>
+  );
+}
+
+/** Before a session: the presets, the two lengths, what they do, and Start. */
 function Setup({ pomodoro, focus, actions }: { pomodoro: PomodoroTimer; focus?: Focus; actions: Actions }) {
   const stops = lengthStops(pomodoro, focus);
   const opened = stops.some((stop) => stop.open);
   return (
     <>
+      <div role="group" aria-label="Presets" className="-mx-4 mt-8 grid grid-cols-3 gap-2">
+        {presetStops(pomodoro, focus).map((stop) => (
+          <Preset key={stop.id} stop={stop} quiet={opened} actions={actions} />
+        ))}
+      </div>
       <div className="my-auto">
         <div className="-mx-8 grid grid-cols-2 gap-4">
           {stops.map((stop) => (
             <Stop key={stop.which} stop={stop} quiet={opened && !stop.open} actions={actions} />
           ))}
         </div>
-        <div className="mt-6 text-center text-[20px] font-medium text-sub">{REPEATS}</div>
+        <div className="mt-4 text-center text-[20px] font-medium text-sub">{REPEATS}</div>
       </div>
       <div className="flex justify-center">
         <button

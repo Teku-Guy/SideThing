@@ -7,12 +7,14 @@ import {
   lengthStops,
   nextLine,
   phaseName,
+  presetStops,
   primaryLabel,
   roundLine,
   spentShare,
   statusLine,
   timerCaption,
   type LengthStop,
+  type PresetStop,
 } from "../../data/pomodoro";
 import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
@@ -25,7 +27,8 @@ const FROSTED = "border border-frost-line bg-frost backdrop-blur-[20px]";
 
 /**
  * Canvas's Pomodoro screen, painted straight onto the picture. Before a session: what will happen in
- * big words on the sky, the two lengths as frosted panels on the hills, and Start. During one: the
+ * big words on the sky, three presets as small frosted pills, the two lengths as frosted panels on
+ * the hills, and Start. During one: the
  * phase, the time left, its bar, and the controls. The picture says the phase as well: work is a
  * night with a high moon, a break is a dawn (tokens.css, by `data-canvas-scene`).
  */
@@ -37,16 +40,22 @@ function Setup({ pomodoro, actions, focus }: ScreenProps) {
   const [work, rest] = lengthStops(pomodoro, focus);
   return (
     <div className="flex h-full flex-col justify-end px-8 pb-5 leading-[normal]">
-      <div className="mb-3.5">
+      <div className="mb-3">
         <div className="text-[30px] leading-[1.2] font-extrabold tracking-[-0.4px] whitespace-nowrap text-shadow-title tabular-nums">{timerCaption(pomodoro)}</div>
         <div className="mt-1 text-[18px] leading-6 font-semibold text-sub">{REPEATS}</div>
       </div>
-      {/* The buddy stands over the far end of the panels, clear of the words and of the moon. The space above them keeps it off the dial's ring. */}
+      {/* The presets stop short of the right edge: the buddy stands there, on the far end of the panels. */}
+      <div role="group" aria-label="Presets" className="flex gap-3">
+        {presetStops(pomodoro, focus).map((stop) => (
+          <Preset key={stop.id} stop={stop} actions={actions} />
+        ))}
+      </div>
+      {/* The buddy stands over the far end of the panels, clear of the words, of the presets and of the moon. The space above them keeps it off the dial's ring. */}
       <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.95} className="flex gap-4 pt-3">
         <Length stop={work} actions={actions} />
         <Length stop={rest} actions={actions} />
       </div>
-      <div className="mt-5 flex h-[72px] items-center justify-between">
+      <div className="mt-4 flex h-[72px] items-center justify-between">
         <div className="text-[18px] font-semibold text-sub">{timerHint(focus, pomodoro)}</div>
         <button type="button" onClick={() => actions.startSession()} data-focus={focus?.index === 2 || undefined} className={`${MAIN} h-[72px] w-[360px] text-[24px]`}>
           <Icon name="play" />
@@ -58,6 +67,32 @@ function Setup({ pomodoro, actions, focus }: ScreenProps) {
 }
 
 /**
+ * One of the three presets: a frosted pill, quieter than a length and than Start. The one whose
+ * lengths the timer has is brighter, has the accent's edge, and its disc is filled with a check.
+ * Every pill is as wide as the others and keeps the disc's place, so nothing moves when it changes.
+ */
+function Preset({ stop, actions }: { stop: PresetStop; actions: ScreenProps["actions"] }) {
+  return (
+    <button
+      type="button"
+      aria-label={stop.spoken}
+      aria-pressed={stop.active}
+      data-focus={stop.focused || undefined}
+      onClick={() => actions.usePreset(stop.id)}
+      className={`flex h-13 w-[208px] items-center gap-2 rounded-full border-2 px-3 whitespace-nowrap backdrop-blur-[20px] active:bg-fg/35 ${RING} ${
+        stop.active ? "border-acc bg-(--st-frost-open)" : "border-frost-line bg-frost"
+      }`}
+    >
+      <span className={`grid size-5 shrink-0 place-items-center rounded-full text-[14px] ${stop.active ? "bg-acc text-ink" : "border-2 border-faint"}`}>
+        {stop.active && <Icon name="check" />}
+      </span>
+      <span className="text-[20px] leading-6 font-bold tabular-nums">{stop.label}</span>
+      <span className="text-[15px] leading-6 font-semibold text-sub">{stop.name}</span>
+    </button>
+  );
+}
+
+/**
  * One of the two lengths. A tap or a press opens it: the panel brightens, its ring closes round it,
  * and a minus and a plus appear in the room that is always kept for them.
  */
@@ -65,7 +100,7 @@ function Length({ stop, actions }: { stop: LengthStop; actions: ScreenProps["act
   const step =
     "absolute top-1/2 -mt-8 grid size-16 place-items-center rounded-full bg-acc text-[40px] leading-none font-semibold text-ink active:bg-acc/70 disabled:opacity-35";
   return (
-    <div className="relative h-[124px] flex-1">
+    <div className="relative h-[116px] flex-1">
       <button
         type="button"
         aria-label={stop.label}

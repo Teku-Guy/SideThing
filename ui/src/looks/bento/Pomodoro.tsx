@@ -8,12 +8,14 @@ import {
   lengthStops,
   nextLine,
   phaseName,
+  presetStops,
   primaryLabel,
   roundLine,
   spentShare,
   statusLine,
   timerCaption,
   type LengthStop,
+  type PresetStop,
 } from "../../data/pomodoro";
 import { REPEATS } from "../../data/words";
 import type { ScreenProps } from "../registry";
@@ -30,11 +32,11 @@ const WASH = "bg-(--st-card-wash)!";
 /** "1 h 30 min" with its figures large and its units small. The words stay as the helper wrote them. */
 function Length({ value }: { value: string }) {
   return (
-    <span className="block text-[30px] leading-none font-bold whitespace-nowrap text-sub">
+    <span className="block text-[26px] leading-none font-bold whitespace-nowrap text-sub">
       {value.split(" ").map((word, i) => (
         <Fragment key={i}>
           {i > 0 && " "}
-          {/^[a-z]/.test(word) ? word : <span className="text-[88px] font-extrabold tracking-[-3px] text-fg tabular-nums">{word}</span>}
+          {/^[a-z]/.test(word) ? word : <span className="text-[70px] font-extrabold tracking-[-2.5px] text-fg tabular-nums">{word}</span>}
         </Fragment>
       ))}
     </span>
@@ -54,7 +56,7 @@ function LengthCard({ stop, actions }: { stop: LengthStop } & Pick<ScreenProps, 
         aria-expanded={stop.open}
         onClick={() => actions.openLength(stop.which)}
         data-focus={stop.focused || undefined}
-        className={`${CARD} ${RING} flex size-full flex-col justify-between px-6 pt-[18px] pb-4 text-left ${stop.open ? WASH : "active:bg-fg/14"}`}
+        className={`${CARD} ${RING} flex size-full flex-col justify-between px-6 pt-3.5 pb-3 text-left ${stop.open ? WASH : "active:bg-fg/14"}`}
       >
         <span className={`${LABEL} text-[16px]! ${stop.open ? "text-acc" : "text-sub"}`}>{stop.name}</span>
         <Length value={stop.value} />
@@ -78,6 +80,30 @@ function LengthCard({ stop, actions }: { stop: LengthStop } & Pick<ScreenProps, 
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A preset: a small card of the tray, above the two lengths it sets. The one whose lengths the timer
+ * has is washed in the accent, edged with it and ticked. The tick's place is always kept and the
+ * edge is always there, so nothing moves when another one is used.
+ */
+function PresetChip({ stop, actions }: { stop: PresetStop } & Pick<ScreenProps, "actions">) {
+  return (
+    <button
+      type="button"
+      aria-label={stop.spoken}
+      aria-pressed={stop.active}
+      onClick={() => actions.usePreset(stop.id)}
+      data-focus={stop.focused || undefined}
+      className={`flex min-w-0 items-center justify-center gap-2 rounded-[14px] border whitespace-nowrap shadow-card ${RING} ${
+        stop.active ? `border-acc ${WASH} active:bg-acc/30!` : "border-fg/6 bg-card active:bg-fg/14"
+      }`}
+    >
+      <Icon name="check" className={`-ml-1 text-[18px] text-acc [stroke-width:3] ${stop.active ? "" : "opacity-0"}`} />
+      <b className="text-[20px] font-extrabold tracking-[-0.3px] tabular-nums">{stop.label}</b>
+      <span className={`text-[14px] font-semibold ${stop.active ? "text-fg" : "text-sub"}`}>{stop.name}</span>
+    </button>
   );
 }
 
@@ -125,7 +151,7 @@ function PlanCard({ title, line, large = false }: { title: string; line: string;
 
 /**
  * Bento's Pomodoro screen: a tray of cards that keep their places. At the left what the timer is
- * about: before a session its two lengths, during one the time. At the right what can be done, with
+ * about: before a session the presets over its two lengths, during one the time. At the right what can be done, with
  * the main button always at the top. Along the bottom the plan, and a little of what the PC is doing.
  */
 export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, linkReason, open }: ScreenProps) {
@@ -165,7 +191,13 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, l
             <div className="mt-4 h-6 text-right text-[16px] font-semibold text-soft">{hint}</div>
           </div>
         ) : (
-          <div className="grid min-h-0 grid-rows-2 gap-2.5">
+          <div className="grid min-h-0 grid-rows-[52px_minmax(0,1fr)_minmax(0,1fr)] gap-2.5">
+            {/* The middle one has the longest name, so it is the widest. */}
+            <div role="group" aria-label="Presets" className="grid min-w-0 grid-cols-[1fr_1.3fr_1fr] gap-2.5">
+              {presetStops(pomodoro, focus).map((stop) => (
+                <PresetChip key={stop.id} stop={stop} actions={actions} />
+              ))}
+            </div>
             {lengthStops(pomodoro, focus).map((stop) => (
               <LengthCard key={stop.which} stop={stop} actions={actions} />
             ))}

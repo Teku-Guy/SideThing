@@ -7,12 +7,14 @@ import {
   lengthStops,
   nextLine,
   phaseName,
+  presetStops,
   primaryLabel,
   roundLine,
   spentShare,
   statusLine,
   timerCaption,
   type LengthStop,
+  type PresetStop,
 } from "../../data/pomodoro";
 import { REPEATS } from "../../data/words";
 import type { Actions } from "../../state/actions";
@@ -102,10 +104,40 @@ function Knob({ stop, actions }: { stop: LengthStop; actions: Actions }) {
   );
 }
 
-/** Before a session: the front of an amplifier, with a knob for each length and Start beside them. */
+/**
+ * A preset, as one of the amplifier's source switches: a small lamp, the two lengths and the name.
+ * The one whose lengths are set has its lamp lit, its face filled, and its edge and its name in the text colour,
+ * like a switch that is in. Nothing changes size between the two: same border, same type.
+ */
+function Switch({ stop, actions }: { stop: PresetStop; actions: Actions }) {
+  return (
+    <button
+      type="button"
+      aria-label={stop.spoken}
+      aria-pressed={stop.active}
+      data-focus={stop.focused || undefined}
+      onClick={() => actions.usePreset(stop.id)}
+      className={`group flex h-14 w-[168px] flex-none items-center gap-3 rounded-look border-[1.5px] pl-4 text-left active:border-acc active:bg-acc active:text-ink ${RING} ${stop.active ? "border-fg bg-chip" : "border-fg/30"}`}
+    >
+      <i aria-hidden="true" className={`size-3 flex-none rounded-full border-2 group-active:border-ink ${stop.active ? "border-acc bg-acc group-active:bg-ink" : "border-fg/45"}`} />
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[20px] leading-6 font-bold whitespace-nowrap tabular-nums">{stop.label}</span>
+        <span className={`text-[14px] leading-[18px] font-medium whitespace-nowrap group-active:text-ink ${stop.active ? "" : "text-sub"}`}>{stop.name}</span>
+      </span>
+    </button>
+  );
+}
+
+/** Before a session: the front of an amplifier, with a row of preset switches, a knob for each length and Start beside them. */
 function Setup({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "pomodoro" | "actions" | "focus"> & { hint: string; away: string }) {
   return (
-    <div data-parts className="grid grid-cols-[528px_1fr] gap-y-6">
+    <div data-parts className="grid grid-cols-[528px_1fr] gap-y-4">
+      {/* The row of source switches, over the knobs. The place beside it, over Start, stays empty. */}
+      <div role="group" aria-label="Presets" className="col-span-2 flex w-[528px] justify-between">
+        {presetStops(pomodoro, focus).map((stop) => (
+          <Switch key={stop.id} stop={stop} actions={actions} />
+        ))}
+      </div>
       <div className="flex justify-between">
         {lengthStops(pomodoro, focus).map((stop) => (
           <Knob key={stop.which} stop={stop} actions={actions} />

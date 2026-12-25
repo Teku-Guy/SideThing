@@ -44,6 +44,10 @@
   --st-ring-sweep-b: #b9a4ff;
   /* The same light in a break: the sky's teal, drawn in beads. */
   --st-ring-rest: #8df0e2;
+  /* The preset whose lengths are set: glass lit from within in the ring's violet, over a deeper shade
+     than plain glass so its words stay readable when the sky behind it is bright, and its edge. */
+  --st-preset-on: linear-gradient(180deg, rgb(185 164 255 / 0.34), rgb(185 164 255 / 0.18)), linear-gradient(rgb(11 9 24 / 0.4), rgb(11 9 24 / 0.4));
+  --st-preset-on-line: rgb(214 201 255 / 0.85);
   /* The line round the screen while a phase runs: the ring's own violet, quieter than the tabs. */
   --st-frame: rgb(185 164 255 / 0.7);
   /* The timer's full-screen notices: a deep violet from the sky, not the white accent. */
@@ -132,6 +136,8 @@
   --st-ring-sweep-a: #5b3fd6;
   --st-ring-sweep-b: #5b3fd6;
   --st-ring-rest: #0b7a70;
+  --st-preset-on: linear-gradient(180deg, rgb(91 63 214 / 0.2), rgb(91 63 214 / 0.12)), linear-gradient(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.8));
+  --st-preset-on-line: rgb(59 42 140 / 0.75);
   --st-frame: rgb(91 63 214 / 0.7);
   --st-done-bg: #3b2a8c;
   --st-control-line: rgb(255 255 255 / 0.95);

@@ -20,7 +20,7 @@ const MUSIC: Partial<Record<LookId, { name: string; on: ("Pomodoro" | "Stats" | 
 };
 
 /** The looks whose setup screen draws the three presets. The others have them as a todo. */
-const WITH_PRESETS: LookId[] = [];
+const WITH_PRESETS: LookId[] = ["green-room", "mono", "vinyl", "bento", "canvas", "aurora", "car-mode", "liquid"];
 
 /** Every action called since the last look at it, in order, each with what it was given. */
 let calls: unknown[][] = [];
