@@ -106,14 +106,6 @@ export function dimOpacity(brightness: Brightness): number {
   return Math.round(share * 75) / 100;
 }
 
-/** A clock time as the always-on display writes it: "2:32 PM". */
-export function clockTime(date: Date): string {
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return "";
-  return `${hours % 12 === 0 ? 12 : hours % 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
-}
-
 /** A date as the PC-off screen writes it: "Wednesday, December 23". */
 export function dateLine(date: Date): string {
   const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][date.getDay()];

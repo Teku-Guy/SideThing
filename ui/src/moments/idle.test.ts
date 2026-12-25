@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysOnDelayMs, AWAKE, clockTime, dateLine, dimOpacity, isIdle, stepWake, WHEEL_PAUSE_MS, type WakeInput } from "./idle";
+import { alwaysOnDelayMs, AWAKE, dateLine, dimOpacity, isIdle, stepWake, WHEEL_PAUSE_MS, type WakeInput } from "./idle";
 
 describe("always-on", () => {
   it("waits one or five minutes, or never", () => {
@@ -79,14 +79,6 @@ describe("dimOpacity", () => {
   });
 });
 
-describe("clockTime", () => {
-  it("writes twelve-hour times", () => {
-    expect(clockTime(new Date(2026, 0, 1, 14, 32))).toBe("2:32 PM");
-    expect(clockTime(new Date(2026, 0, 1, 0, 5))).toBe("12:05 AM");
-    expect(clockTime(new Date(2026, 0, 1, 12, 0))).toBe("12:00 PM");
-    expect(clockTime(new Date(Number.NaN))).toBe("");
-  });
-});
 
 describe("dateLine", () => {
   it("writes the day and the date", () => {

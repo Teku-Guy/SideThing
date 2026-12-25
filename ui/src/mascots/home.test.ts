@@ -38,7 +38,9 @@ describe("propsFor", () => {
   });
 
   it("says the PC is asleep, and shows nothing that needs it", () => {
-    expect(propsFor("music", { ...quiet, pcOn: false })).toEqual({ ...NOTHING, asleep: "Desktop" });
+    expect(propsFor("music", { ...quiet, pcOn: false })).toEqual({ ...NOTHING, asleep: "Desktop is asleep or off" });
+    // A PC that cannot be reached is not said to be asleep.
+    expect(propsFor("music", { ...quiet, pcOn: false, link: "unreachable" }).asleep).not.toMatch(/asleep/);
     expect(propsFor("idle", { ...SAMPLE, pcOn: false }).timer).not.toBeNull();
   });
 });

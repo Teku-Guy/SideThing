@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { clockTime } from "../data/clock";
 import { blockDone } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
-import { degrees, PC_AWAY } from "../data/words";
+import { degrees } from "../data/words";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
 import { DRIFT_EVERY_MS, isNight, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
@@ -152,7 +152,7 @@ function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | 
   if (timer) return `${timer.caption} · ${timer.left}${timer.unit && ` ${timer.unit}`}`;
   if (laptop) return `${laptop.engine} is writing`;
   if (speaker?.title) return [speaker.title, speaker.artist].filter(Boolean).join(" · ");
-  if (asleep) return `${asleep} ${PC_AWAY}`;
+  if (asleep) return asleep;
   return null;
 }
 
@@ -309,7 +309,7 @@ export function BuddyHome({
       <div className="absolute top-[72px] right-8 grid w-[264px] grid-cols-[minmax(0,1fr)] gap-3">
         {asleep && (
           <Card>
-            <b className="block truncate text-[17px]">{`${asleep} ${PC_AWAY}`}</b>
+            <b className="block truncate text-[17px]">{asleep}</b>
           </Card>
         )}
         {laptop && (

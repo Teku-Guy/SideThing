@@ -1,7 +1,7 @@
 import { bigTime, blockCaption, elapsedShare } from "../data/pomodoro";
 import { amount, isWriting } from "../data/stats";
 import type { SampleData } from "../data/types";
-import { pcName } from "../data/words";
+import { CONNECTING, linkLine, linkOf } from "../data/words";
 import type { MascotState } from "./engine";
 
 /** What stands in the Buddy home right now. Null or false is not there. */
@@ -16,7 +16,7 @@ export interface HomeProps {
   heat: { tempC: number } | null;
   /** A lamp turned low, and the window shade down. */
   lamp: boolean;
-  /** The PC that is off or asleep. */
+  /** What to say when the PC cannot be used: that it is asleep or off, offline, connecting and so on. */
   asleep: string | null;
 }
 
@@ -25,8 +25,10 @@ export interface HomeProps {
  * laptop, the speaker, the thermometer and the lamp. The timer runs beside any of them, and
  * the PC being off is worth saying whatever the mood.
  */
-export function propsFor(mood: MascotState, data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">): HomeProps {
+export function propsFor(mood: MascotState, data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn" | "link" | "linkReason">): HomeProps {
   const { media, pomodoro, stats, pcOn } = data;
+  const link = linkOf(data);
+  const away = link === "connecting" ? CONNECTING : linkLine(link, stats.pc, data.linkReason);
   const writing = stats.engines.find(isWriting);
   const temps = stats.gpus.flatMap((gpu) => (Number.isFinite(gpu.tempC) ? [gpu.tempC as number] : []));
   const block = pomodoro.blocks[pomodoro.current];
@@ -45,7 +47,7 @@ export function propsFor(mood: MascotState, data: Pick<SampleData, "media" | "po
         : null,
     heat: pcOn && mood === "hot" && temps.length > 0 ? { tempC: Math.round(Math.max(...temps)) } : null,
     lamp: mood === "nap",
-    asleep: pcOn ? null : pcName(stats.pc),
+    asleep: pcOn || away === "" ? null : away,
   };
 }
 
