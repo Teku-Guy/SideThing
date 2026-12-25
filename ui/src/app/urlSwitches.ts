@@ -1,5 +1,6 @@
 import { inSession, type TimerNotice } from "../data/pomodoro";
 import type { LinkReason, LinkState, Phase, SampleData } from "../data/types";
+import { coreAddress } from "../state/core";
 import type { ClockSwitch } from "../state/standinClock";
 
 const LINKS: readonly LinkState[] = ["ok", "connecting", "pairing", "attention", "unreachable", "off"];
@@ -34,6 +35,11 @@ export interface UrlSwitches {
    * clock, on the day of the frozen page. Left out, the stand-in takes the browser's clock if it can be believed.
    */
   clock: ClockSwitch;
+  /**
+   * `?core=1` takes the data from the device core that served the page, and `?core=localhost:8765` from
+   * the one there, as `ws://<host>/ws`. Left out, the stand-in makes the data up. Null is the stand-in.
+   */
+  core: string | null;
   /** What the stand-in never does by itself, put over its data by `withSwitches`. */
   data: {
     /** `?link=unreachable` shows how the link stands: connecting, pairing, attention, unreachable, off or ok. */
@@ -85,7 +91,7 @@ function clockOf(value: string | null): ClockSwitch {
   return { hours: Number(hours), minutes: Number(minutes) };
 }
 
-export function readSwitches(search: string): UrlSwitches {
+export function readSwitches(search: string, pageHost = ""): UrlSwitches {
   const query = new URLSearchParams(search);
   const index = query.get("focus");
   const preset = query.get("preset");
@@ -107,6 +113,7 @@ export function readSwitches(search: string): UrlSwitches {
     },
     undo: query.get("undo") === "skip" ? "skip" : null,
     clock: clockOf(query.get("clock")),
+    core: coreAddress(query.get("core"), pageHost),
     data: {
       link: oneOf(LINKS, query.get("link")),
       linkReason: oneOf(REASONS, query.get("reason")),

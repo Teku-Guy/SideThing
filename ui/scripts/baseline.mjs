@@ -2,7 +2,7 @@
 //   node scripts/baseline.mjs record                      write a picture of every screen and moment
 //   node scripts/baseline.mjs check                       compare the build with those pictures, PASS or FAIL for each
 //   node scripts/baseline.mjs --update <look> <screen>    write one screen again, after a change you meant to make
-// <screen> is now, pomodoro, stats, deck, or moment-<vol|hold|done|peek|frame|glance|off>.
+// <screen> is now, pomodoro, stats, deck, or moment-<vol|hold|done|peek|frame|glance|off|pair>.
 // Options: --only <look>   --threshold <percent of pixels, 0.10>   --dir <folder, ui/baseline>   --url <address>
 // A failing check exits 1 and leaves <name>-{now,diff}.png in .compare/baseline/.
 // Pictures are ui/baseline/<look>/<screen>-<mode>.png, moments in dark only. Needs the UI running: npm run dev
@@ -16,7 +16,7 @@ import { MODES, MOMENT_SCREEN, PROTO_LOOK, PROTO_SCREEN } from "./looks.mjs";
 import { openStill, steadyPicture } from "./still.mjs";
 
 const LOOKS = Object.keys(PROTO_LOOK);
-const MOMENTS = ["vol", "hold", "done", "peek", "frame", "glance", "off"];
+const MOMENTS = ["vol", "hold", "done", "peek", "frame", "glance", "off", "pair"];
 // States of a screen that the frozen sample does not show, each with the address that draws it.
 // The timer's setup screen, with the presets, is one: the sample is a running work phase.
 const STATES = { "pomodoro-setup": "screen=pomodoro&pomo=setup&work=50&break=10" };

@@ -159,3 +159,17 @@ export function lastSeen(staleSec: number | undefined): string {
   if (sec === undefined) return "";
   return `Last seen ${sec < 60 ? `${Math.floor(sec)} s` : blockLengthText(Math.floor(sec / 60))} ago`;
 }
+
+/** The pairing prompt: a PC asks, and only a press on the device says yes. `pc` is the name the core gives it, such as "desktop". */
+export function pairQuestion(pc: string | undefined | null, replaces: boolean): { title: string; line: string; waiting: string; stuck: string; no: string; yes: string } {
+  const text = typeof pc === "string" ? pc.trim() : "";
+  const name = text === "" ? "this PC" : text.charAt(0).toUpperCase() + text.slice(1);
+  return {
+    title: `Pair with ${name}?`,
+    line: replaces ? `This replaces the pairing the device has for ${name} now.` : `${name} will be able to show its music and stats here, and run the Deck.`,
+    waiting: "Pairing…",
+    stuck: "Not accepted. Pairing has to be answered on the device itself.",
+    no: "Not now",
+    yes: "Pair",
+  };
+}

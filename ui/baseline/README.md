@@ -2,7 +2,7 @@
 
 `npm run check:pictures` compares the build with the pictures in this folder and prints PASS or FAIL for each. They show how every screen should look now. The prototype's pictures, which the design started from, are in `reference/`.
 
-There are 136: for each of the eight looks the four screens in dark and light, the timer's setup screen in dark and light, and seven moments in dark. They are drawn at the rich effects level with Buddies off, on a frozen page. The lite level, the buddy, Settings and the link states are not in them.
+There are 144: for each of the eight looks the four screens in dark and light, the timer's setup screen in dark and light, and eight moments in dark. They are drawn at the rich effects level with Buddies off, on a frozen page. The lite level, the buddy, Settings and the link states are not in them.
 
 The pictures with the timer in them were recorded again after the Pomodoro timer was redesigned as two lengths that repeat: for each look `pomodoro` in both modes, `moment-done`, `moment-glance` and `moment-off`. `pomodoro` is work running, and `moment-done` is the notice that a break has begun. The two lengths before a session, a running break, a pause, the Stop question and the summary are not in the pictures.
 
@@ -26,4 +26,4 @@ A picture fails when more than 0.10% of its pixels differ. What the build drew a
 Text is drawn a little differently by each system and browser, so record and check on the same computer. CI does not run this check.
 
 
-The timer's setup screen, with the three presets, has its own pictures: `pomodoro-setup-dark.png` and `pomodoro-setup-light.png` in each look's folder (the address is in `STATES` in `scripts/baseline.mjs`). That makes 136 pictures.
+The timer's setup screen, with the three presets, has its own pictures: `pomodoro-setup-dark.png` and `pomodoro-setup-light.png` in each look's folder (the address is in `STATES` in `scripts/baseline.mjs`). With the pairing prompt (`moment-pair`), which the prototype does not have, that makes 144 pictures.

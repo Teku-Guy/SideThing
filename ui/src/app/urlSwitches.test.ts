@@ -16,6 +16,7 @@ it("asks for nothing without switches", () => {
     focus: { index: null, scrubbing: false, setting: null, preset: null },
     undo: null,
     clock: undefined,
+    core: null,
     data: { link: undefined, linkReason: undefined, staleSec: undefined, volumeUnknown: false, notice: null },
   });
 });
@@ -31,6 +32,7 @@ it("reads every switch", () => {
     focus: { index: 0, scrubbing: true, setting: "break", preset: 2 },
     undo: "skip",
     clock: "unknown",
+    core: null,
     data: { link: "attention", linkReason: "not_paired", staleSec: 180, volumeUnknown: true, notice: null },
   });
 });
@@ -87,4 +89,11 @@ describe("withSwitches", () => {
     const data = shown("?link=attention&reason=not_paired&stale=180&volume=unknown");
     expect(normalise(data)).toEqual(data);
   });
+});
+
+it("?core= names the device core to take the data from", () => {
+  expect(readSwitches("?core=1", "localhost:8765").core).toBe("ws://localhost:8765/ws");
+  expect(readSwitches("?core=localhost:8765", "localhost:5199").core).toBe("ws://localhost:8765/ws");
+  expect(readSwitches("?core=http://example.com/", "localhost:5199").core).toBeNull();
+  expect(readSwitches("", "localhost:5199").core).toBeNull();
 });

@@ -10,8 +10,8 @@ import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
 /**
  * From the wire protocol to what the screens show. Two pure steps, with the time handed in:
  * `receive()` keeps what each frame said, and `toSampleData()` makes the UI's data out of all of it,
- * through `normalise()`. NOT CONNECTED YET: nothing opens a socket, and the screens still run on
- * the stand-in (`useStandIn.ts`).
+ * through `normalise()`. `useCore.ts` opens the socket and calls them when the address says `?core=`;
+ * without it the screens run on the stand-in (`useStandIn.ts`).
  *
  * Every message of the protocol, and whether the UI has a place for it:
  *
@@ -33,8 +33,8 @@ import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
  * | `notify` | in | No |
  * | `power.command` | core -> agent | Not on this link |
  * | `auth.challenge`, `auth.proof`, `pair.offer`, `pair.answer` | core <-> agent | Not on this link |
- * | `agent.link` | in | Yes: `pcOn`, `link` and `linkReason`, see `linkShown()`. `offer` and `replaces` have no place |
- * | `agent.pair` | out | No: there is no pairing prompt |
+ * | `agent.link` | in | Yes: `pcOn`, `link` and `linkReason`, see `linkShown()`. `offer` and `replaces` are the pairing prompt, see `pairPrompt()` in `core.ts` |
+ * | `agent.pair` | out | Yes: the answer to the pairing prompt, see `pairAnswer()` in `core.ts` |
  * | `companion.mood` | in | No. The buddy works its mood out itself (`mascots/mood.ts`) |
  * | `time.now` | in | Yes: `clock`, see `clockShown()`. A `rough` one, or one with no offset ever heard, gives no clock |
  * | `error` | in | No |

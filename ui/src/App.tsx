@@ -29,6 +29,7 @@ import { HoldOverlay } from "./moments/HoldOverlay";
 import { Fade } from "./moments/Fade";
 import { alwaysOnDelayMs, dimOpacity } from "./moments/idle";
 import { Peek, PEEKABLE } from "./moments/Peek";
+import { PairQuestion, type PairChoice } from "./moments/PairQuestion";
 import { StopQuestion } from "./moments/StopQuestion";
 import { SummaryNotice } from "./moments/SummaryNotice";
 import { TimerFrame } from "./moments/TimerFrame";
@@ -40,7 +41,7 @@ import { SCREENS, type ScreenId } from "./settings";
 import { pageBrightness, ROWS } from "./settings-page/rows";
 import { SettingsPage } from "./settings-page/SettingsPage";
 import { FROZEN_READING } from "./state/standinClock";
-import { useStandIn } from "./state/useStandIn";
+import { useData } from "./state/useData";
 import { swipeTo } from "./swipe";
 
 /**
@@ -59,6 +60,9 @@ const PLAY_NOTE_MS = 1200;
 /** These looks show the music on their Stats anyway, so there it needs no saying. */
 const MUSIC_ON_STATS: readonly LookId[] = ["green-room", "mono", "bento"];
 
+/** A prompt that is still up this long after a yes was not taken by the core. */
+const PAIR_STUCK_MS = 3000;
+
 /** The time of the frozen page, which `?moment=off` shows on the PC-off screen whether the page is frozen or not. */
 const FROZEN_NOW = wallClock(FROZEN_READING);
 
@@ -67,10 +71,10 @@ const FROZEN_NOW = wallClock(FROZEN_READING);
  * `app/`: what is up in layers.ts, the dial in useDial.ts, the buddy in useBuddy.ts.
  */
 export function App() {
-  const [url] = useState(() => readSwitches(location.search));
+  const [url] = useState(() => readSwitches(location.search, location.host));
   const { moment, frozen } = url;
   const { settings, page, show, ...settingsPage } = useSettingsPage(url.settingsOpen);
-  const { data: given, actions: dataActions, undo } = useStandIn(frozen, url.clock);
+  const { data: given, actions: dataActions, undo, pairing, answerPair } = useData(frozen, url.clock, url.core);
   const switched = useMemo(() => withSwitches(given, url.data), [given, url]);
   // The one answer to "what time is it", for every clock, date, greeting and end time. Undefined when the data says no time.
   const now = useNow(switched.clock, frozen);
@@ -114,7 +118,30 @@ export function App() {
   };
   // While it may not sleep there is nothing to wake: the first touch is an ordinary one.
   // A frozen page is a picture of one screen: it never dims and never goes idle.
-  const idle = useIdle(frozen ? null : (url.idleMs ?? alwaysOnDelayMs(settings.alwaysOn)), canSleep(up));
+  // A PC asks to pair: the prompt takes the front from everything, the always-on display too, until it is answered or the core takes it away.
+  const prompt = pairing ?? (moment === "pair" || moment === "pair-replaces" ? { rig: data.stats.pc, offer: "", replaces: moment === "pair-replaces" } : null);
+  const [pairGone, setPairGone] = useState(false);
+  const [pairChoice, setPairChoice] = useState<PairChoice>("no");
+  const [pairAsked, setPairAsked] = useState<"waiting" | "stuck" | null>(null);
+  const offer = prompt?.offer;
+  // A new offer is a new question.
+  useEffect(() => {
+    setPairChoice("no");
+    setPairAsked(null);
+  }, [offer]);
+  useEffect(() => {
+    if (pairAsked !== "waiting") return;
+    const timer = setTimeout(() => setPairAsked("stuck"), PAIR_STUCK_MS);
+    return () => clearTimeout(timer);
+  }, [pairAsked]);
+  const pairUp = prompt !== null && !pairGone;
+  const answerPrompt = (accepted: boolean) => {
+    // The address's own prompt has nobody to answer to: it only goes away.
+    if (!pairing) return setPairGone(true);
+    answerPair(accepted);
+    if (accepted) setPairAsked("waiting");
+  };
+  const idle = useIdle(frozen ? null : (url.idleMs ?? alwaysOnDelayMs(settings.alwaysOn)), canSleep(up) && !pairUp);
   // Settings never dims below 30%, so the Brightness row can always be read while it is set.
   const dim = frozen ? 0 : dimOpacity(page ? pageBrightness(settings.brightness) : settings.brightness);
   const frontInput: FrontInput = { ...up, idle };
@@ -198,17 +225,21 @@ export function App() {
   // The button whose hold put the Stop question or the summary away: letting it go does nothing more.
   const spentButton = useRef<number | null>(null);
   useCarThingInput({
-    onButton: goTo,
+    onButton: (index) => {
+      if (!pairUp) goTo(index);
+    },
     // Holding the button of another screen peeks at it. A screen with nothing to peek at, or
     // the one already up, is treated as a tap when the button comes up. So is any held in the home.
     // Over the Stop question and the summary it only puts them away. A changeover is in nobody's way.
     onPeek: (index) => {
+      if (pairUp) return;
       const spent = notice === "stop" || notice === "summary";
       spentButton.current = spent ? index : null;
       leaveNotice();
       if (!spent && !page && !front.home && canPeek(index)) setPeeking(index);
     },
     onPeekEnd: (index, dropped) => {
+      if (pairUp) return void (peeking === index && setPeeking(null));
       if (peeking === index) setPeeking(null);
       else if (spentButton.current !== index && !dropped) goTo(index);
       spentButton.current = null;
@@ -218,6 +249,8 @@ export function App() {
     // What the timer shows comes before all of them: a press is about that alone.
     // Everything else the dial does depends on the screen in front, see focus.ts.
     onTurn: (steps) => {
+      // The prompt has two answers: any turn goes to the other one.
+      if (pairUp) return void (steps !== 0 && setPairChoice(steps > 0 ? "yes" : "no"));
       if (notice) return dial.turn(steps);
       if (page) return settingsPage.onEvent({ type: "turn", steps });
       // Nor may a highlight move behind the card of a hold.
@@ -226,6 +259,7 @@ export function App() {
       buddy.leanWith(steps);
     },
     onPress: () => {
+      if (pairUp) return void ((pairAsked !== "waiting" || pairChoice === "no") && answerPrompt(pairChoice === "yes"));
       if (dial.isSpent()) return;
       if (notice) {
         if (!dial.isDouble()) dial.press();
@@ -236,30 +270,32 @@ export function App() {
         dial.pressMoved();
       } else dial.press();
     },
-    onPressDown: () => dial.pressDown(!page && !front.home && !up.peeking),
+    onPressDown: () => dial.pressDown(!page && !front.home && !up.peeking && !pairUp),
     // Always passed on: a hold that is running must end when the dial comes up, whatever is in front.
     onPressUp: dial.pressUp,
     onHold: () => {
-      if (dial.isSpent()) return;
+      if (pairUp || dial.isSpent()) return;
       // A slow press on a Settings row is still a press.
       if (page && !notice) settingsPage.onEvent({ type: "hold" });
       else dial.longPress();
     },
     onSettingsButton: () => {
+      if (pairUp) return;
       if (page) {
         leaveNotice();
         settingsPage.close();
       } else if (OPEN_SETTINGS_WITH.settingsButton) openSettings();
     },
     onBack: () => {
-      if (notice) dial.back();
+      if (pairUp) answerPrompt(false);
+      else if (notice) dial.back();
       else if (page) settingsPage.onEvent({ type: "back" });
       else if (front.home) setHome(false);
       else if (!up.peeking) dial.back();
     },
     // To the next screen, or back to the one before. Not while something is up over the screens.
     onSwipe: (way) => {
-      if (!page && !front.home && !notice && !up.peeking) show(swipeTo(SCREENS, settings.screen, way));
+      if (!page && !front.home && !notice && !up.peeking && !pairUp) show(swipeTo(SCREENS, settings.screen, way));
     },
   });
 
@@ -406,6 +442,11 @@ export function App() {
       {layers.glance && (
         <Part look={look} fills>
           <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} now={now} away={awayLine(data, data.stats.pc)} />
+        </Part>
+      )}
+      {pairUp && prompt && (
+        <Part look={look} fills>
+          <PairQuestion pc={prompt.rig} replaces={prompt.replaces} choice={pairChoice} waiting={pairAsked !== null} stuck={pairAsked === "stuck"} onAnswer={answerPrompt} />
         </Part>
       )}
       {/* Not over the always-on display, which is dim as it is: darker still, it could not be read. */}

@@ -99,10 +99,10 @@ describe("the stand-in is honest", () => {
     }
   });
 
-  it("reads the time nowhere but in the hook", () => {
+  it("reads the time nowhere but in the two hooks", () => {
     const sources = import.meta.glob<string>(["./*.ts", "!./*.test.ts"], { query: "?raw", import: "default", eager: true });
     const asks = Object.entries(sources).filter(([, text]) => /Date\.now\(|new Date\(\)|performance\.now|Math\.random/.test(text)).map(([path]) => path);
-    expect(asks).toEqual(["./useStandIn.ts"]);
+    expect(asks).toEqual(["./useCore.ts", "./useStandIn.ts"]);
   });
 
   it("writes the end time as every other clock in the UI is written", () => {
