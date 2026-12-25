@@ -11,11 +11,19 @@
 @keyframes st-rise { from { opacity: 0; transform: translateY(10px); } }
 
 @keyframes st-fade { from { opacity: 0; } }
-/* A screen that a swipe brought slides in from the side the finger came from. Each has two names, so one swipe after another runs it again. */
-@keyframes st-slide-left-0 { from { transform: translateX(64px); } }
-@keyframes st-slide-left-1 { from { transform: translateX(64px); } }
-@keyframes st-slide-right-0 { from { transform: translateX(-64px); } }
-@keyframes st-slide-right-1 { from { transform: translateX(-64px); } }
+/*
+ * A swipe: the screen it leads to slides in from the side the finger went to, and the one it left
+ * slides away before it, both across the whole width. The one that comes has two names, so one swipe
+ * after another runs it again; the one that leaves is a new element every time.
+ */
+@keyframes st-slide-left-0 { from { transform: translateX(100%); } }
+@keyframes st-slide-left-1 { from { transform: translateX(100%); } }
+@keyframes st-slide-right-0 { from { transform: translateX(-100%); } }
+@keyframes st-slide-right-1 { from { transform: translateX(-100%); } }
+@keyframes st-slide-out-left { to { transform: translateX(-100%); } }
+@keyframes st-slide-out-right { to { transform: translateX(100%); } }
+/* Drawn only where it slides. */
+[data-slide-out] { display: none; }
 /* The other way. What leaves is drawn at opacity 0 already, so this only says where it comes from. */
 @keyframes st-leave { from { opacity: 1; } }
 /* A thin bar thickens and fades back, like a heartbeat. */
@@ -24,11 +32,17 @@
 @keyframes st-ripple { 25% { opacity: 0.55; transform: scale(1.05); } 60% { opacity: 0.25; transform: none; } }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* A swipe: the whole screen slides in at once, and its parts do not rise as well. Only the transform moves, which costs the least. Not on Liquid, as below. */
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="left-0"] { animation: st-slide-left-0 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="left-1"] { animation: st-slide-left-1 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="right-0"] { animation: st-slide-right-0 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="right-1"] { animation: st-slide-right-1 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
+  /*
+   * A swipe, at every effects level: it answers what the finger just did. Only the transform moves,
+   * which costs the least. Not on Liquid, as below. The parts of the screen do not rise as well.
+   */
+  [data-stage]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="left-0"] { animation: st-slide-left-0 0.26s cubic-bezier(0.3, 0, 0.2, 1); }
+  [data-stage]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="left-1"] { animation: st-slide-left-1 0.26s cubic-bezier(0.3, 0, 0.2, 1); }
+  [data-stage]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="right-0"] { animation: st-slide-right-0 0.26s cubic-bezier(0.3, 0, 0.2, 1); }
+  [data-stage]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="right-1"] { animation: st-slide-right-1 0.26s cubic-bezier(0.3, 0, 0.2, 1); }
+  /* It stays where it ends until it is taken away, a moment later. */
+  [data-stage]:not([data-frozen]):not([data-look="liquid"]) [data-slide-out="left"] { display: block; animation: st-slide-out-left 0.26s cubic-bezier(0.3, 0, 0.2, 1) forwards; }
+  [data-stage]:not([data-frozen]):not([data-look="liquid"]) [data-slide-out="right"] { display: block; animation: st-slide-out-right 0.26s cubic-bezier(0.3, 0, 0.2, 1) forwards; }
   /* A screen arrives: its parts rise in one after another. */
   [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main:not([data-slide]) > * > * {
     animation: st-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Body } from "./app/Body";
-import { canSleep, frontOf, layersOf, type FrontInput } from "./app/layers";
+import { canSleep, frontOf, layersOf, type FrontInput, type Layers } from "./app/layers";
 import { Part } from "./app/Part";
 import { PlayNote } from "./app/PlayNote";
 import { readSwitches, withSwitches } from "./app/urlSwitches";
@@ -60,6 +60,17 @@ const PLAY_NOTE_MS = 1200;
 /** These looks show the music on their Stats anyway, so there it needs no saying. */
 const MUSIC_ON_STATS: readonly LookId[] = ["green-room", "mono", "bento"];
 
+/** The last swipe between screens: which way, where to, and what it left. */
+interface Slid {
+  way: "left" | "right" | null;
+  to: ScreenId | null;
+  from: ScreenId | null;
+  fromKind: Layers["body"];
+  turn: number;
+}
+/** How long the screen that was left is kept for its slide. A little longer than the slide in motion.css. */
+const SLIDE_OUT_MS = 320;
+
 /** A prompt that is still up this long after a yes was not taken by the core. */
 const PAIR_STUCK_MS = 3000;
 
@@ -88,10 +99,18 @@ export function App() {
   const [playToggled, showPlayNote] = useFlash(PLAY_NOTE_MS);
   const [home, setHome] = useState(false);
   // The last swipe: the screen it led to slides in from that side (motion.css). A button changes the screen at once.
-  const [slid, setSlid] = useState<{ way: "left" | "right" | null; to: ScreenId | null; turn: number }>({ way: null, to: null, turn: 0 });
+  const [slid, setSlid] = useState<Slid>({ way: null, to: null, from: null, fromKind: null, turn: 0 });
+  // The screen that was left is drawn once more while it slides away, and then no longer.
+  const [slidingOut, setSlidingOut] = useState(false);
+  useEffect(() => {
+    if (!slid.way) return;
+    setSlidingOut(true);
+    const timer = setTimeout(() => setSlidingOut(false), SLIDE_OUT_MS);
+    return () => clearTimeout(timer);
+  }, [slid.way, slid.turn]);
   // Leaving that screen any other way forgets the swipe, or coming back by a button would slide too.
   useEffect(() => {
-    if (slid.way && slid.to !== settings.screen) setSlid((last) => ({ ...last, way: null, to: null }));
+    if (slid.way && slid.to !== settings.screen) setSlid((last) => ({ ...last, way: null, to: null, from: null, fromKind: null }));
   }, [slid, settings.screen]);
   const [peeking, setPeeking] = useState<number | null>(null);
   const peekIndex = peeking ?? (moment === "peek" ? SCREENS.indexOf("stats") : null);
@@ -303,7 +322,7 @@ export function App() {
     onSwipe: (way) => {
       if (page || front.home || notice || up.peeking || pairUp) return;
       const to = swipeTo(SCREENS, settings.screen, way);
-      setSlid((last) => ({ way, to, turn: last.turn + 1 }));
+      setSlid((last) => ({ way, to, from: settings.screen, fromKind: layers.body, turn: last.turn + 1 }));
       show(to);
     },
   });
@@ -338,8 +357,18 @@ export function App() {
         <Tabs current={settings.screen} onPick={show} onSettings={openSettings} dim={data.pcOn ? undefined : NEEDS_PC.filter((screen) => screen !== settings.screen)} />
       </Part>
       {/* Its row is named, so it stays there when the tabs are missing. */}
+      {/* The screen a swipe left slides away under the one that comes. Liquid's glass cannot move, and a frozen page is one picture. */}
+      {slidingOut && slid.way && slid.from && slid.to === settings.screen && !frozen && look !== "liquid" && !layers.home && (
+        <div key={slid.turn} aria-hidden inert data-slide-out={slid.way} className="pointer-events-none relative col-start-1 row-start-2">
+          <Body kind={slid.fromKind} settings={{ ...settings, screen: slid.from }} frozen={frozen} now={now} screen={{ ...screenGiven, open: undefined }} />
+        </div>
+      )}
       {/* Two names for the same slide, by turns, so that it runs again for each swipe. */}
-      <main inert={layers.stop} data-slide={slid.way && slid.to === settings.screen ? `${slid.way}-${slid.turn % 2}` : undefined} className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
+      <main
+        inert={layers.stop}
+        data-slide={slid.way && slid.to === settings.screen ? `${slid.way}-${slid.turn % 2}` : undefined}
+        className={`relative col-start-1 row-start-2 ${layers.home ? "invisible" : ""}`}
+      >
         <Body kind={layers.body} settings={settings} frozen={frozen} now={moment === "off" && url.clock === undefined ? FROZEN_NOW : now} screen={screenGiven} />
       </main>
       {layers.buddy && (

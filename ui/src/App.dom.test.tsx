@@ -389,6 +389,12 @@ describe("what the dial and a finger reach", () => {
     expect(slide()).toBeNull();
     swipeLeft();
     expect(slide()).toBe("left-1");
+    // The screen that was left is drawn once more, to slide away, and is gone a moment later.
+    const leaving = () => document.querySelector("[data-slide-out]");
+    expect(leaving()?.getAttribute("data-slide-out")).toBe("left");
+    expect(leaving()?.hasAttribute("inert")).toBe(true);
+    wait(320);
+    expect(leaving()).toBeNull();
     // The next swipe has another name, so the slide runs again.
     swipeLeft();
     expect(slide()).toBe("left-0");
