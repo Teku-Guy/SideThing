@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "time.now",
+  "id": "t4",
+  "ts": 1766140000182,
+  "from": "device",
+  "payload": {
+    "time_ms": 1766140000182,
+    "rough": false
+  }
+}

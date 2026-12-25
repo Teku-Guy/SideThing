@@ -99,6 +99,8 @@ pub enum MessageType {
     AgentLink,
     /// `agent.pair`
     AgentPair,
+    /// `time.now`
+    TimeNow,
     /// `error`
     Error,
     /// A `type` this build does not speak, name kept verbatim. PROTOCOL.md says
@@ -137,13 +139,14 @@ impl MessageType {
             Self::PairAnswer => "pair.answer",
             Self::AgentLink => "agent.link",
             Self::AgentPair => "agent.pair",
+            Self::TimeNow => "time.now",
             Self::Error => "error",
             Self::Unknown(_) => "",
         }
     }
 
     /// Every type v1 uses, in the order of the table in PROTOCOL.md.
-    pub fn known() -> [Self; 19] {
+    pub fn known() -> [Self; 20] {
         [
             Self::Hello,
             Self::InputEvent,
@@ -163,6 +166,7 @@ impl MessageType {
             Self::PairAnswer,
             Self::AgentLink,
             Self::AgentPair,
+            Self::TimeNow,
             Self::Error,
         ]
     }
@@ -189,6 +193,7 @@ impl MessageType {
             "pair.answer" => Self::PairAnswer,
             "agent.link" => Self::AgentLink,
             "agent.pair" => Self::AgentPair,
+            "time.now" => Self::TimeNow,
             "error" => Self::Error,
             other => Self::Unknown(other.to_string()),
         }
@@ -759,6 +764,28 @@ pub struct AgentPairPayload {
     pub accepted: bool,
 }
 
+/// `time.now` payload: what time it is, from the PC or from the device core.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct TimeNowPayload {
+    /// Unix milliseconds.
+    pub time_ms: u64,
+    /// Minutes local time is ahead of UTC, negative west of it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub utc_offset_min: Option<i32>,
+    /// The time was not confirmed since the device started: it is the last
+    /// time the core saved, or later. On the wire it is `true` or left out.
+    #[serde(
+        default,
+        deserialize_with = "only_true",
+        skip_serializing_if = "is_false"
+    )]
+    pub rough: bool,
+}
+
 /// `error` payload: something went wrong.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ErrorPayload {
@@ -793,6 +820,7 @@ pub enum Payload {
     PairAnswer(PairAnswerPayload),
     AgentLink(AgentLinkPayload),
     AgentPair(AgentPairPayload),
+    TimeNow(TimeNowPayload),
     Error(ErrorPayload),
     /// A `type` this build does not know, kept as it arrived so it can be logged
     /// or relayed.
@@ -825,6 +853,7 @@ impl Payload {
             MessageType::PairAnswer => Self::PairAnswer(typed(&kind, value)?),
             MessageType::AgentLink => Self::AgentLink(typed(&kind, value)?),
             MessageType::AgentPair => Self::AgentPair(typed(&kind, value)?),
+            MessageType::TimeNow => Self::TimeNow(typed(&kind, value)?),
             MessageType::Error => Self::Error(typed(&kind, value)?),
             MessageType::Unknown(name) => Self::Unknown { name, value },
         })
@@ -851,6 +880,7 @@ impl Payload {
             Self::PairAnswer(_) => MessageType::PairAnswer,
             Self::AgentLink(_) => MessageType::AgentLink,
             Self::AgentPair(_) => MessageType::AgentPair,
+            Self::TimeNow(_) => MessageType::TimeNow,
             Self::Error(_) => MessageType::Error,
             Self::Unknown { name, .. } => MessageType::Unknown(name.clone()),
         }
@@ -878,6 +908,7 @@ impl Payload {
             Self::PairAnswer(_) => MessageType::PairAnswer.wire_name(),
             Self::AgentLink(_) => MessageType::AgentLink.wire_name(),
             Self::AgentPair(_) => MessageType::AgentPair.wire_name(),
+            Self::TimeNow(_) => MessageType::TimeNow.wire_name(),
             Self::Error(_) => MessageType::Error.wire_name(),
         }
     }
@@ -930,6 +961,7 @@ impl Payload {
             | Self::PairAnswer(_)
             | Self::AgentLink(_)
             | Self::AgentPair(_)
+            | Self::TimeNow(_)
             | Self::Error(_)
             | Self::Unknown { .. } => Ok(()),
         }
@@ -965,6 +997,7 @@ impl Serialize for Payload {
             Self::PairAnswer(payload) => payload.serialize(serializer),
             Self::AgentLink(payload) => payload.serialize(serializer),
             Self::AgentPair(payload) => payload.serialize(serializer),
+            Self::TimeNow(payload) => payload.serialize(serializer),
             Self::Error(payload) => payload.serialize(serializer),
             Self::Unknown { value, .. } => value.serialize(serializer),
         }

@@ -22,7 +22,7 @@ const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid
 
 /// The message types v1 uses, in the order of the table in protocol/PROTOCOL.md.
 /// `notify` and `companion.mood` are v2, so they belong in `Unknown`, not here.
-const V1_TYPES: [&str; 19] = [
+const V1_TYPES: [&str; 20] = [
     "hello",
     "input.event",
     "media.state",
@@ -41,13 +41,14 @@ const V1_TYPES: [&str; 19] = [
     "pair.answer",
     "agent.link",
     "agent.pair",
+    "time.now",
     "error",
 ];
 
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 21] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 23] = [
     ("hello", "/rig"),
     ("hello", "/nonce"),
     ("hello", "/time_ms"),
@@ -68,13 +69,15 @@ const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 21] = [
     ("agent.link", "/offer"),
     ("agent.link", "/replaces"),
     ("agent.link", "/reason"),
+    ("time.now", "/utc_offset_min"),
+    ("time.now", "/rough"),
     ("error", "/re"),
 ];
 
 /// Every invalid fixture and the one reason it must be rejected. `detail` is a
 /// fragment the error message has to contain, so a test cannot pass by
 /// rejecting the frame for some unrelated reason.
-const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 72] = [
+const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 74] = [
     ("not-json-truncated", ErrorKind::InvalidJson, Some("EOF")),
     ("not-json-empty", ErrorKind::InvalidJson, Some("EOF")),
     ("not-an-object-array", ErrorKind::NotAnObject, None),
@@ -316,6 +319,16 @@ const INVALID_FRAMES: [(&str, ErrorKind, Option<&str>); 72] = [
     ),
     (
         "payload-agent-link-replaces-is-false",
+        ErrorKind::InvalidPayload,
+        Some("left out"),
+    ),
+    (
+        "payload-time-now-missing-time-ms",
+        ErrorKind::InvalidPayload,
+        Some("`time_ms`"),
+    ),
+    (
+        "payload-time-now-rough-is-false",
         ErrorKind::InvalidPayload,
         Some("left out"),
     ),

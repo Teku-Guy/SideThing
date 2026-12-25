@@ -36,7 +36,8 @@ pub use messages::{
     HelloPayload, InputAction, InputEventPayload, LiveField, MediaCommandKind, MediaCommandPayload,
     MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload, PairOfferPayload,
     Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload,
-    PowerCommandKind, PowerCommandPayload, Proof, Prover, RamStats, StatsSnapshotPayload, Token,
+    PowerCommandKind, PowerCommandPayload, Proof, Prover, RamStats, StatsSnapshotPayload,
+    TimeNowPayload, Token,
 };
 
 /// The protocol version this crate speaks, sent as the envelope's `v`. It goes

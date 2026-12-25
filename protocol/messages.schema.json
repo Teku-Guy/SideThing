@@ -36,6 +36,7 @@
         "pair.answer",
         "agent.link",
         "agent.pair",
+        "time.now",
         "companion.mood",
         "error"
       ]

@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "type": "time.now",
+  "id": "t1",
+  "ts": 1766140060128,
+  "from": "agent:desktop",
+  "payload": {
+    "time_ms": 1766140060128,
+    "utc_offset_min": -480
+  }
+}

@@ -41,6 +41,7 @@ All links are WebSocket, text frames, one JSON object per frame.
 | `pair.answer` | core -> agent | `{accepted}` |
 | `agent.link` | core -> ui | `{rig, state: "connecting"\|"offline"\|"pairing"\|"online"\|"attention", offer?, replaces?, reason?}` |
 | `agent.pair` | ui -> core | `{rig, offer, accepted}` |
+| `time.now` | agent -> core, core -> ui | `{time_ms, utc_offset_min?, rough?}` |
 | `companion.mood` | core -> ui | `{state: "idle"\|"working"\|"hot"\|"sleeping"\|"cheer"\|"alert"}` |
 | `error` | any | `{code, message, re?}` |
 
@@ -73,6 +74,8 @@ the payload's `re` both hold the frame's `id`. When the frame had no readable
   sends the UI nothing but `error` frames, and acts on nothing the UI sends.
   After it, the core sends the current `pomodoro.state`, and then one
   `agent.link` for each agent it connects to. A second `hello` is ignored.
+- If the core knows what time it is, it sends a `time.now` right after those, again
+  every time its clock is set, and once a minute. See "Time".
 - A frame the UI sends is at most 8 KiB (8192 bytes). The core closes the link
   on a larger one.
 - `input.event` also goes ui -> core on this link (see the table), until the
@@ -111,6 +114,14 @@ A `not_paired` that follows `pairing_failed` or `device_storage` does not replac
 - The first answer to a prompt counts. The core logs and ignores an answer whose `offer` is not the one it is asking about now, so a late press accepts nothing. When its link to the core closes, the UI forgets every prompt; the core sends the ones that are still up after the next `hello`. The core sends no reply to an `agent.pair`: the next `agent.link` shows what happened.
 - The core cannot see whether a button was pressed. It trusts the UI for that, because the UI is the page the core serves itself on the device's loopback address. The `Origin` check on `/ws` keeps other web pages out. It does not keep out another program on the device. When the core listens on any other address than loopback, it ignores `accepted: true`, because a UI on another machine cannot press a button on the device. The prompt then stays up. A UI whose prompt is still there after a yes should say that the pairing has to be accepted on the device, with the core listening on loopback.
 
+## Time
+The Car Thing has no clock that keeps the time while it is off, and no internet. `time.now` is how it learns the time: `time_ms` is Unix milliseconds, `utc_offset_min` the minutes local time is ahead of UTC right then (negative west of it).
+
+- **Agent -> core.** On a trusted link the agent sends one `time.now` a minute, the first one a minute after its `hello`: the PC's clock and offset, read when the frame is made. `utc_offset_min` is left out when the PC cannot tell, and the core then keeps the offset it has. The agent never sends `rough`. The core sets its clock from each one, exactly as from the `time_ms` of the agent's `hello`. A `time.now` on a link that is not trusted is a frame that is not allowed at that point, and sets nothing. With two agents the last one heard wins.
+- **Core -> UI.** The core sends its own time: after the UI's `hello` (after the `agent.link` frames), every time an agent set its clock, and once a minute. `utc_offset_min` is left out while the core has never been told one. The UI counts on from the last `time.now` by itself, so a missed frame costs nothing. While the core does not know the time at all it sends no `time.now`, and the UI shows no time of day.
+- **`rough`.** The core writes the time to its disk when an agent sets it and every 5 minutes after that, with the offset. When it starts, it reads that back and counts on from it: the result is behind by however long the device was without power. Until an agent sets the clock again, every `time.now` the core sends carries `rough: true`. `rough` is `true` or left out, never `false`. A UI must not show a rough time as the time of day; it may use it where being behind does no harm. The first `time.now` without `rough` replaces it. A rough time is never written back to the disk, so a device that starts many times without a PC does not drift further than its last real time plus what it counted. The core never moves from a time an agent gave it back to a rough one.
+- A core that sets the system's clock (`device.set_clock`) sets it only from an agent, never from the saved time.
+
 ## Auth and pairing (core <-> agent)
 
 The agent serves only `/ws`, only on the one address in its config, and never on a wildcard address (`0.0.0.0` or `::`). It refuses a handshake that carries an `Origin` header, because a browser sends one and the device core does not. Until a link is trusted, the agent reads nothing but the frames below.
@@ -125,7 +136,7 @@ The agent serves only `/ws`, only on the one address in its config, and never on
 1. The core's first frame is `hello` with `role: "core"`, its `version` (not empty) and a new `nonce`, sent with `from: "device"`. The agent checks all of that: a first frame that is not `hello` is `hello_required`, and a `hello` with another `role` or `from`, an empty `version` or no `nonce` is `bad_hello`.
 2. The agent answers `auth.challenge` with `re` set to the `hello`'s `id`: its own new `nonce` and the agent's proof.
 3. The core checks the agent's proof. If it is wrong, this is not the PC it paired with: the core closes the link and sends nothing more. If it is right, the core sends `auth.proof` with `re` set to the challenge's `id` and the core's proof.
-4. The agent checks the core's proof. If it is wrong: `error` with code `unauthorized`, and the link is closed. If it is right, the link is trusted and the agent answers the `hello` (`re` is the `hello`'s `id`): `role: "agent"`, its `rig`, its `version`, `time_ms` (the PC's clock, Unix milliseconds) and `utc_offset_min` (minutes the PC's local time is ahead of UTC right now, negative west of it; left out when the PC cannot tell, and then the core keeps the offset it has). The core sets its clock from these. The offset is the one in force when the `hello` was sent: after a daylight-saving change it is stale until the next link.
+4. The agent checks the core's proof. If it is wrong: `error` with code `unauthorized`, and the link is closed. If it is right, the link is trusted and the agent answers the `hello` (`re` is the `hello`'s `id`): `role: "agent"`, its `rig`, its `version`, `time_ms` (the PC's clock, Unix milliseconds) and `utc_offset_min` (minutes the PC's local time is ahead of UTC right now, negative west of it; left out when the PC cannot tell, and then the core keeps the offset it has). The core sets its clock from these. The offset is the one in force when the `hello` was sent. On a trusted link the agent then sends a `time.now` once a minute (see "Time"), so a daylight-saving change or a clock that was corrected reaches the core within a minute.
 
 **Unpaired** (no token in the agent's config):
 1. The core sends `hello` as above.

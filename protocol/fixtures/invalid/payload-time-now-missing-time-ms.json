@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "time.now",
+  "id": "t3",
+  "ts": 1766140000181,
+  "from": "agent:desktop",
+  "payload": {
+    "utc_offset_min": -480
+  }
+}

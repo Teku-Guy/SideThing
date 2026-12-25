@@ -128,6 +128,11 @@ fn sample(kind: &MessageType) -> Payload {
             offer: "o1".to_string(),
             accepted: true,
         }),
+        MessageType::TimeNow => Payload::TimeNow(sidething_protocol::TimeNowPayload {
+            time_ms: 1_766_140_060_128,
+            utc_offset_min: Some(-480),
+            rough: true,
+        }),
         MessageType::Error => Payload::Error(sidething_protocol::ErrorPayload {
             code: "bad_frame".to_string(),
             message: "Example frame rejected".to_string(),
