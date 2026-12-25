@@ -1,6 +1,6 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, LIMITS, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, LIMITS, nextLine, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -200,7 +200,7 @@ function Session({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "po
       </div>
       <div data-parts className="relative min-w-0">
         <div className="relative border-b border-rule pb-3">
-          <div className="text-[64px] leading-[72px] font-extrabold tracking-[-1px]">{phaseName(pomodoro.phase)}</div>
+          <div className="text-[64px] leading-[72px] font-extrabold tracking-[-1px]">{sessionName(pomodoro)}</div>
           {/* The buddy stands on the line beside the name, and walks along as the phase goes by. */}
           <i aria-hidden="true" data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className="absolute right-0 -bottom-px left-[204px] h-0" />
         </div>
@@ -222,7 +222,7 @@ function Session({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "po
             className={`${OUTLINED} ${RING} ml-3.5 h-[60px] w-[104px] gap-2 border-fg/35 text-[17px] font-semibold`}
           >
             <Icon name="skip" className="text-[20px]" />
-            Skip
+            {skipLabel(pomodoro)}
           </button>
           {/* Apart from the others and quieter: nobody should end a session by a near miss. */}
           <button

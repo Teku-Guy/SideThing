@@ -1,7 +1,7 @@
 import { trackClock } from "./media";
 import { known, textOf } from "./odd";
 import type { Phase, PomodoroTimer } from "./types";
-import { blockLengthText, BREAK, CLASSIC, LONG_FOCUS, PAUSED, READY, REPEATS, RUNNING, SESSION_DONE, SHORT, UNKNOWN, WORK } from "./words";
+import { blockLengthText, BREAK, CLASSIC, NO_LIMIT, COUNTDOWN, COUNTS_UP, LONG_FOCUS, OFF, PAUSED, READY, REPEATS, RUNNING, RUNS_ONCE, SESSION_DONE, SHORT, STOPPED, STOPWATCH, TIME_UP, UNKNOWN, WORK } from "./words";
 
 /* ---------- The two lengths ---------- */
 
@@ -54,7 +54,7 @@ export interface LengthStop {
   focused: boolean;
   /** It is open: the dial changes it, and the minus and the plus show. */
   open: boolean;
-  /** False at that end of the range: switch the button off. */
+  /** False at that end of the range: switch the button off. One step below the shortest is another timer: no break, or a stopwatch. */
   canLess: boolean;
   canMore: boolean;
   /** Minutes one step changes it by. */
@@ -63,13 +63,18 @@ export interface LengthStop {
 
 /** The two lengths of the setup screen in the order of the dial: work, then the break. Start comes after them, at index 2. */
 export function lengthStops(pomodoro: PomodoroTimer, focus?: { index: number | null; setting?: Phase }): [LengthStop, LengthStop] {
+  const { kind } = pomodoro;
   const stop = (which: Phase, index: number): LengthStop => {
-    const minutes = phaseMinutes(pomodoro, which);
     const { min, max, step } = LIMITS[which];
     const name = phaseName(which);
+    // Below its shortest a length is something else: the break is off, or work counts up. A stopwatch has no break at all.
+    const below = which === "work" ? kind === "stopwatch" : kind === "countdown";
+    const none = which === "break" && kind === "stopwatch";
+    const minutes = below || none ? min : phaseMinutes(pomodoro, which);
+    const value = none ? UNKNOWN : below ? (which === "work" ? NO_LIMIT : OFF) : phaseLengthText(pomodoro, which);
     return {
-      which, index, name, label: `${name} length`, value: phaseLengthText(pomodoro, which), minutes, step,
-      focused: focus?.index === index, open: focus?.setting === which, canLess: minutes > min, canMore: minutes < max,
+      which, index, name, label: `${name} length`, value, minutes, step,
+      focused: focus?.index === index, open: focus?.setting === which, canLess: !below && !none, canMore: !none && (below || minutes < max),
     };
   };
   return [stop("work", 0), stop("break", 1)];
@@ -115,7 +120,7 @@ export function presetStops(pomodoro: PomodoroTimer, focus?: { preset?: number }
   return PRESETS.map(({ id, name, workMin, breakMin }, at) => ({
     id, name, label: `${workMin} / ${breakMin}`,
     spoken: `${name}, ${counted(workMin, "minute")} work, ${counted(breakMin, "minute")} break`,
-    active: phaseMinutes(pomodoro, "work") === workMin && phaseMinutes(pomodoro, "break") === breakMin,
+    active: !pomodoro.kind && phaseMinutes(pomodoro, "work") === workMin && phaseMinutes(pomodoro, "break") === breakMin,
     focused: focus?.preset === at,
   }));
 }
@@ -128,14 +133,28 @@ export const phaseName = (phase: Phase): string => (phase === "break" ? BREAK : 
 /** True while there is a session, running or paused. */
 export const inSession = ({ state }: Pick<PomodoroTimer, "state">): boolean => state === "running" || state === "paused";
 
-/** "Round 3". */
-export const roundLine = ({ round }: Pick<PomodoroTimer, "round">): string => `Round ${Math.max(1, Math.floor(known(round) ?? 1))}`;
+/** What runs, in a word: "Work" or "Break", "Timer" for a countdown, "Stopwatch". */
+export const sessionName = ({ kind, phase }: Pick<PomodoroTimer, "kind" | "phase">): string => (kind === "countdown" ? COUNTDOWN : kind === "stopwatch" ? STOPWATCH : phaseName(phase));
+
+/** "Round 3". Of a countdown its length, "25 min", and of a stopwatch nothing: neither has rounds. */
+export function roundLine(pomodoro: Pick<PomodoroTimer, "round"> & Partial<Pick<PomodoroTimer, "kind" | "workMin" | "breakMin" | "phase">>): string {
+  if (pomodoro.kind === "stopwatch") return "";
+  if (pomodoro.kind === "countdown") return blockLengthText(Math.round(known(pomodoro.workMin) ?? 0));
+  return `Round ${Math.max(1, Math.floor(known(pomodoro.round) ?? 1))}`;
+}
+
+/** What the second button of a session does: "Skip" to the next phase, or "Restart" for a countdown and a stopwatch, which have none. */
+export const skipLabel = ({ kind }: Pick<PomodoroTimer, "kind">): "Skip" | "Restart" => (kind ? "Restart" : "Skip");
 
 /** What the timer is, on one line: "Work · Round 3", before a session "25 min work · 5 min break", after it "Session done". */
 export function timerCaption(pomodoro: PomodoroTimer): string {
-  if (pomodoro.state === "summary") return SESSION_DONE;
-  if (pomodoro.state === "setup") return `${phaseLengthText(pomodoro, "work")} work · ${phaseLengthText(pomodoro, "break")} break`;
-  return `${phaseName(pomodoro.phase)} · ${roundLine(pomodoro)}`;
+  if (pomodoro.state === "summary") return doneWord(pomodoro);
+  if (pomodoro.state === "setup") {
+    if (pomodoro.kind === "stopwatch") return STOPWATCH;
+    if (pomodoro.kind === "countdown") return `${phaseLengthText(pomodoro, "work")} ${COUNTDOWN.toLowerCase()}`;
+    return `${phaseLengthText(pomodoro, "work")} work · ${phaseLengthText(pomodoro, "break")} break`;
+  }
+  return [sessionName(pomodoro), roundLine(pomodoro)].filter(Boolean).join(" · ");
 }
 
 /**
@@ -143,7 +162,7 @@ export function timerCaption(pomodoro: PomodoroTimer): string {
  * "Paused", "Ready" before a session and "Session done" after it. An end time is never written
  * while the timer stands still, because it would be wrong. Never "", so draw it at a fixed height.
  */
-export function statusLine(pomodoro: Pick<PomodoroTimer, "state" | "endsAt">): string {
+export function statusLine(pomodoro: Pick<PomodoroTimer, "state" | "endsAt"> & Partial<Pick<PomodoroTimer, "summary">>): string {
   switch (pomodoro.state) {
     case "running": {
       const ends = textOf(pomodoro.endsAt);
@@ -152,7 +171,7 @@ export function statusLine(pomodoro: Pick<PomodoroTimer, "state" | "endsAt">): s
     case "paused":
       return PAUSED;
     case "summary":
-      return SESSION_DONE;
+      return doneWord(pomodoro);
     default:
       return READY;
   }
@@ -166,6 +185,7 @@ export function primaryLabel({ state }: Pick<PomodoroTimer, "state">): "Pause" |
 /** What comes after this phase: "Next: Break · 5 min". Without the length when that is not known, and "" outside a session. */
 export function nextLine(pomodoro: PomodoroTimer): string {
   if (!inSession(pomodoro)) return "";
+  if (pomodoro.kind) return pomodoro.kind === "countdown" ? RUNS_ONCE : COUNTS_UP;
   const next = otherPhase(pomodoro.phase);
   const length = phaseLengthText(pomodoro, next);
   return `Next: ${phaseName(next)}${length === UNKNOWN ? "" : ` · ${length}`}`;
@@ -181,7 +201,22 @@ export function elapsedShare(totalSec: number, leftSec: number): number {
 
 /** How much of the phase has gone by, 0 to 1. 0 outside a session, and when its length is not known. */
 export function spentShare(pomodoro: PomodoroTimer): number {
-  return inSession(pomodoro) ? elapsedShare(phaseMinutes(pomodoro) * 60, pomodoro.leftSec) : 0;
+  if (!inSession(pomodoro)) return 0;
+  // A stopwatch has no end to be part of the way to: its bar goes round once a minute.
+  if (pomodoro.kind === "stopwatch") return ((known(pomodoro.leftSec) ?? 0) % 60) / 60;
+  return elapsedShare(phaseMinutes(pomodoro) * 60, pomodoro.leftSec);
+}
+
+/** What stands over a summary: "Session done", "Time's up" after a countdown, "Stopped" after a stopwatch. */
+export function doneWord({ summary }: Partial<Pick<PomodoroTimer, "summary">>): string {
+  return summary?.ended ? (summary.ended.what === "timeUp" ? TIME_UP : STOPPED) : SESSION_DONE;
+}
+
+/** What a stopwatch counted: "0:42", "12:34", "1:02:03". */
+function countedTime(seconds: number): string {
+  const sec = Math.max(0, Math.floor(known(seconds) ?? 0));
+  const [hours, rest] = [Math.floor(sec / 3600), sec % 3600];
+  return hours > 0 ? `${hours}:${trackClock(rest).padStart(5, "0")}` : trackClock(rest);
 }
 
 /** "1 minute", "37 minutes". */
@@ -253,6 +288,7 @@ function focusedText(focusedSec: number): string {
 
 /** The words of the Stop question. `line` says what the session has come to: "Round 3 · 1 h 15 min focused". */
 export function stopQuestion(pomodoro: PomodoroTimer): { title: string; line: string; stop: string; keep: string } {
+  if (pomodoro.kind) return { title: "Stop the timer?", line: bigTime(pomodoro.leftSec).spoken, stop: "Stop", keep: "Keep going" };
   return {
     title: "Stop the session?",
     line: [roundLine(pomodoro), focusedText(pomodoro.focusedSec)].filter(Boolean).join(" · "),
@@ -280,12 +316,15 @@ export function weekLine({ tally }: Pick<PomodoroTimer, "tally">): string {
 }
 
 /** The line under Start, before a session: what was worked today, or else that the timer repeats until it is stopped. */
-export function setupLine(pomodoro: Pick<PomodoroTimer, "tally">): string {
+export function setupLine(pomodoro: Pick<PomodoroTimer, "tally" | "kind">): string {
+  if (pomodoro.kind) return pomodoro.kind === "countdown" ? RUNS_ONCE : COUNTS_UP;
   return todayLine(pomodoro) || REPEATS;
 }
 
 /** What the session came to: "3 rounds · 1 h 15 min focused", "12 min focused" when no round counted. "" without a summary. */
 export function summaryLine({ summary }: Pick<PomodoroTimer, "summary">): string {
   if (!summary) return "";
+  // A countdown says how long it was, and a stopwatch what it counted, to the second.
+  if (summary.ended) return summary.ended.what === "timeUp" ? blockLengthText(Math.round(summary.ended.sec / 60)) : countedTime(summary.ended.sec);
   return [summary.rounds > 0 && counted(summary.rounds, "round"), focusedText(summary.focusedSec)].filter(Boolean).join(" · ");
 }

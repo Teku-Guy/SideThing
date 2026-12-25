@@ -48,6 +48,16 @@ export const SHORT = "Short";
 
 /** Under the two lengths, before a session: what Start will do. */
 export const REPEATS = "Repeats until you stop";
+/** The break, turned off: the work length runs once. */
+export const OFF = "Off";
+/** Work, turned below its shortest: a stopwatch. Two words, so that a look sets the first as large as a figure and the second as small as a unit. */
+export const NO_LIMIT = "No limit";
+export const COUNTDOWN = "Timer";
+export const STOPWATCH = "Stopwatch";
+export const RUNS_ONCE = "Runs once, then stops";
+export const COUNTS_UP = "Counts up until you stop";
+export const TIME_UP = "Time's up";
+export const STOPPED = "Stopped";
 /** Before a session, with the highlight on Start. */
 export const TURN_TO_CHOOSE = "Turn to choose · press to start";
 /** Before a session, with the highlight on a length. */

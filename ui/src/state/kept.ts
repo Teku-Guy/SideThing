@@ -28,8 +28,8 @@ const count = (value: unknown, max = MAX_AMOUNT): number | undefined => (typeof 
 /** The text to save for a timer at the device's time `at`, or null when there is no session to keep. */
 export function sessionText(timer: PomodoroTimer, at: number): string | null {
   if (!inSession(timer)) return null;
-  const { workMin, breakMin, state, phase, round, leftSec, roundsDone, focusedSec, ranSec } = timer;
-  return JSON.stringify({ at, timer: { workMin, breakMin, state, phase, round, leftSec, roundsDone, focusedSec, ranSec } });
+  const { kind, workMin, breakMin, state, phase, round, leftSec, roundsDone, focusedSec, ranSec } = timer;
+  return JSON.stringify({ at, timer: { ...(kind && { kind }), workMin, breakMin, state, phase, round, leftSec, roundsDone, focusedSec, ranSec } });
 }
 
 /** When a saved session is due to be saved again: this changes with every pause, phase and round, and every `KEEP_EVERY_SEC` of running. */
@@ -65,7 +65,8 @@ export function restoredSession(saved: string | null, now: number): Restored | n
   const running = from.state === "running";
   if (!running && from.state !== "paused") return null;
   if (!workMin || !breakMin || !round || leftSec === undefined || roundsDone === undefined || focusedSec === undefined || ranSec === undefined || !phase) return null;
-  const kept: PomodoroTimer = { workMin, breakMin, state: running ? "running" : "paused", phase, round: Math.floor(round), leftSec, roundsDone: Math.floor(roundsDone), focusedSec, ranSec, endsAt: "" };
+  const kind = from.kind === "countdown" || from.kind === "stopwatch" ? from.kind : undefined;
+  const kept: PomodoroTimer = { ...(kind && { kind }), workMin, breakMin, state: running ? "running" : "paused", phase, round: Math.floor(round), leftSec, roundsDone: Math.floor(roundsDone), focusedSec, ranSec, endsAt: "" };
   const was = { focusedSec, roundsDone: kept.roundsDone };
   if (!running) return { timer: kept, was };
   const away = at === undefined ? -1 : now - at;

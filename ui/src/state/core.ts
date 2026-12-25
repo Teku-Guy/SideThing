@@ -87,7 +87,7 @@ export function pairAnswer(session: Session, prompt: PairPrompt, accepted: boole
 /** A call from a screen, by its name. */
 export type Call = { [K in keyof Calls]: { name: K; args: Parameters<Calls[K]> } }[keyof Calls];
 
-const lengthsOf = ({ workMin, breakMin }: Lengths): Lengths => ({ workMin, breakMin });
+const lengthsOf = ({ workMin, breakMin }: Pick<Lengths, "workMin" | "breakMin">): Lengths => ({ workMin, breakMin });
 
 /** What the page does about a call by itself. */
 function alone(linked: Linked, call: Call, data: SampleData): Linked {
@@ -102,7 +102,8 @@ function alone(linked: Linked, call: Call, data: SampleData): Linked {
     case "adjustLength": {
       const [which, deltaMin] = call.args as [Phase, number];
       const next = adjustLength(pomodoro, which, deltaMin);
-      return next === pomodoro ? linked : { session, local: { ...local, lengths: lengthsOf(next) } };
+      // A countdown and a stopwatch are the stand-in's: the core's timer has blocks, and no way to be told of another kind.
+      return next === pomodoro || next.kind ? linked : { session, local: { ...local, lengths: lengthsOf(next) } };
     }
     case "usePreset": {
       const preset = PRESETS.find(({ id }) => id === (call.args[0] as PresetId));

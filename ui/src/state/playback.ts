@@ -76,11 +76,21 @@ function posed(timer: PomodoroTimer, query: URLSearchParams): PomodoroTimer | nu
   const turned = query.get("moment") === "done";
   const pose = asked ?? (turned ? "break" : work || pause || rounds ? "work" : undefined);
   if (!pose) return null;
+  const asKind = query.get("kind");
+  const kind = asKind === "countdown" || asKind === "stopwatch" ? asKind : undefined;
   const setup = setupTimer({
     workMin: work ? clampLength("work", work) : timer.workMin,
     breakMin: pause ? clampLength("break", pause) : timer.breakMin,
+    kind,
   });
   if (pose === "setup") return setup;
+  // A countdown and a stopwatch a quarter of the way through the work length, or what they came to.
+  if (kind) {
+    const quarter = Math.round(setup.workMin * 60 * 0.246);
+    const sec = kind === "stopwatch" ? quarter : setup.workMin * 60;
+    if (pose === "summary") return { ...setup, state: "summary", summary: { rounds: 0, focusedSec: 0, shownSec: 0, ended: { what: kind === "stopwatch" ? "stopwatch" : "timeUp", sec } } };
+    return { ...setup, state: pose === "paused" ? "paused" : "running", leftSec: kind === "stopwatch" ? quarter : setup.workMin * 60 - quarter, ranSec: quarter };
+  }
   const round = Math.min(rounds ?? (pose === "summary" ? 3 : 1), 99);
   const [workSec, breakSec] = [setup.workMin * 60, setup.breakMin * 60];
   if (pose === "summary") return { ...setup, state: "summary", summary: { rounds: round, focusedSec: round * workSec, shownSec: 0 } };
@@ -106,7 +116,8 @@ function posed(timer: PomodoroTimer, query: URLSearchParams): PomodoroTimer | nu
  *   watched without waiting 37 minutes.
  * - `?pomo=setup`, `work`, `break`, `paused` or `summary` puts the timer in that state, `&round=3` in that
  *   round, and `&work=90&break=15` gives it those lengths. `?moment=done` begins with a break that has just begun.
- *   A pause is one of work, unless `&phase=break` makes it one of the break.
+ *   A pause is one of work, unless `&phase=break` makes it one of the break. `&kind=countdown` or
+ *   `&kind=stopwatch` poses that timer in place of the Pomodoro.
  * - `?pc=off` (or `?moment=off`, for compare.mjs) starts with the PC off.
  * - `?fail=record` makes the tile with that id fail when it is run.
  * - `?empty=now` starts with nothing playing, `?empty=deck` with no tiles, `?empty=all` with both.
@@ -123,7 +134,7 @@ function posed(timer: PomodoroTimer, query: URLSearchParams): PomodoroTimer | nu
 export function isPlain(query: URLSearchParams): boolean {
   const scene = query.get("scene");
   if (scene === "story" || scene === "stress" || isScene(scene)) return false;
-  return !["left", "moment", "pomo", "work", "break", "round"].some((name) => query.has(name));
+  return !["left", "moment", "pomo", "work", "break", "round", "kind"].some((name) => query.has(name));
 }
 
 export function startPlayback(sample: SampleData, query: URLSearchParams, clock?: ClockReading, lengths?: Lengths, session?: PomodoroTimer): Playback {

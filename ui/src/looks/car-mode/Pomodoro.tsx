@@ -1,6 +1,6 @@
 import { Icon } from "../../components/Icon";
 import { timerHint } from "../../components/lines";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 
 /** The dial's highlight is in the text colour, so it shows on the green button as well. */
@@ -114,7 +114,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
   return (
     <div className="flex h-full flex-col px-9 pt-3">
       <div className="flex h-12 flex-none items-baseline whitespace-nowrap">
-        <span className={`text-[44px] leading-[48px] font-extrabold ${paused || onBreak ? "" : "text-acc"}`}>{phaseName(pomodoro.phase)}</span>
+        <span className={`text-[44px] leading-[48px] font-extrabold ${paused || onBreak ? "" : "text-acc"}`}>{sessionName(pomodoro)}</span>
         <span className="ml-4 text-[28px] font-bold text-sub">{roundLine(pomodoro)}</span>
         <span className="ml-auto text-[24px] font-bold text-acc">{timerHint(focus, pomodoro)}</span>
       </div>
@@ -138,7 +138,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
         data-buddy-at="above"
         data-buddy-shift={1}
         role="progressbar"
-        aria-label={phaseName(pomodoro.phase)}
+        aria-label={sessionName(pomodoro)}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(share)}
@@ -155,7 +155,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
           <Icon name={paused ? "play" : "pause"} /> {primaryLabel(pomodoro)}
         </button>
         <button type="button" onClick={() => actions.skipPhase()} data-focus={focus?.index === 1 || undefined} className={`${PILL} h-20 w-[180px] border-control`}>
-          <Icon name="skip" /> Skip
+          <Icon name="skip" /> {skipLabel(pomodoro)}
         </button>
         {/* Alone at the far end, smaller and quieter, so that no hand meets it by mistake. */}
         <button type="button" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} ml-auto h-16 w-[128px] border-control text-[22px] text-sub`}>

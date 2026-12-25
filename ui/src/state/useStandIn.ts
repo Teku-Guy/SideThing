@@ -190,11 +190,11 @@ export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: Sample
 
   // Saved only after the person set one: a scene or the story has lengths of its own.
   const lengthSet = useRef(false);
-  const { workMin, breakMin } = state.data.pomodoro;
+  const { workMin, breakMin, kind } = state.data.pomodoro;
   useEffect(() => {
-    if (lengthSet.current) saveLengths({ workMin, breakMin });
+    if (lengthSet.current) saveLengths({ workMin, breakMin, kind });
     lengthSet.current = false;
-  }, [workMin, breakMin]);
+  }, [workMin, breakMin, kind]);
 
   const actions = useMemo<DataActions>(() => {
     // What starts something catches up first, or the time since the last tick would count for it too.

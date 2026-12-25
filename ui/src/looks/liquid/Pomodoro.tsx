@@ -1,6 +1,6 @@
 import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, nextLine, phaseLengthText, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseLengthText, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -167,7 +167,7 @@ function Session({ pomodoro, actions, focus }: Pick<ScreenProps, "pomodoro" | "a
           className={`lg h-[108px] rounded-[34px] px-7 pt-4 ${glass} ${rest || paused ? "" : "on"}`}
         >
           <div className="flex items-baseline justify-between leading-[48px] font-bold">
-            <span className="text-[38px] tracking-[-0.5px]">{phaseName(pomodoro.phase)}</span>
+            <span className="text-[38px] tracking-[-0.5px]">{sessionName(pomodoro)}</span>
             <span className="text-[20px] tabular-nums">{phaseLengthText(pomodoro)}</span>
           </div>
           <div aria-hidden="true" className={`mt-3 h-3 ${paused ? "opacity-60" : ""}`}>
@@ -193,7 +193,7 @@ function Session({ pomodoro, actions, focus }: Pick<ScreenProps, "pomodoro" | "a
               className={`flex h-[60px] w-[112px] flex-none items-center justify-center gap-2 rounded-full text-[18px] font-semibold ${RING}`}
             >
               <Icon name="skip" className="text-[24px]" />
-              Skip
+              {skipLabel(pomodoro)}
             </button>
           </div>
           {/* On its own, away from the thumb that pauses. */}

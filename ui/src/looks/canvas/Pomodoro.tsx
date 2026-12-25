@@ -1,7 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 
 /** The dial's ring stands clear of what it is on, so it shows round the accent's own fill too. */
@@ -117,7 +117,8 @@ function Length({ stop, actions }: { stop: LengthStop; actions: ScreenProps["act
 
 /** "2 h 55 min" with its figures large and its units small, so that every length fits at one size. */
 function Figures({ text }: { text: string }) {
-  return text.split(/([a-z]+)/).map((part, at) =>
+  // A unit is a word in small letters. "Off" and the "No" of "No limit" are set as figures are.
+  return text.split(/((?<![A-Za-z])[a-z]+)/).map((part, at) =>
     at % 2 ? (
       <span key={at} className="text-[22px] font-bold tracking-normal">
         {part}
@@ -140,7 +141,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
       <div className="flex items-end justify-between">
         <div>
           <div className="flex h-[52px] items-center gap-4 whitespace-nowrap">
-            <div className="text-[46px] leading-none font-extrabold tracking-[-1px] text-shadow-title">{phaseName(pomodoro.phase)}</div>
+            <div className="text-[46px] leading-none font-extrabold tracking-[-1px] text-shadow-title">{sessionName(pomodoro)}</div>
             <div className="text-[18px] leading-[23px] font-semibold tabular-nums">
               <div className="text-sub">{roundLine(pomodoro)}</div>
               <div className="font-bold">{statusLine(pomodoro)}</div>
@@ -164,7 +165,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
           <div className="mt-3.5 flex gap-3.5">
             <button type="button" onClick={() => actions.skipPhase()} data-focus={focus?.index === 1 || undefined} className={`${PILL} ${FROSTED} h-14 flex-1 text-[18px] active:bg-fg/35`}>
               <Icon name="skip" className="text-[22px]" />
-              Skip
+              {skipLabel(pomodoro)}
             </button>
             {/* Quieter than the others: an outline with nothing in it. */}
             <button type="button" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} h-14 flex-1 border border-fg/35 text-[18px] active:bg-fg/35`}>
@@ -177,7 +178,7 @@ function Session({ pomodoro, actions, focus }: ScreenProps) {
       <div className="mt-2">
         <ProgressBar
           value={spent}
-          label={`${phaseName(pomodoro.phase)} progress`}
+          label={`${sessionName(pomodoro)} progress`}
           className={`h-2 rounded-full ${pomodoro.phase === "break" ? "[&>div]:break-dashes" : ""} ${paused ? "[&>div]:opacity-55" : ""}`}
         />
         <div className="mt-2.5 flex h-6 items-center justify-between text-[18px] font-semibold whitespace-nowrap tabular-nums">

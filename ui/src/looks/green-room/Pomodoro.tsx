@@ -2,7 +2,7 @@ import { Icon } from "../../components/Icon";
 import { awayLine, timerHint } from "../../components/lines";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { ProgressBar } from "../../components/ProgressBar";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, type LengthStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 
 /** The dial's highlight: a ring in the text colour, so it never melts into the green button. */
@@ -133,7 +133,7 @@ function Session({ pomodoro, actions, focus }: Props) {
   return (
     <div data-resting={resting || undefined}>
       <div className={`${HEAD} flex items-end gap-4 whitespace-nowrap`}>
-        <span className={`text-[46px] leading-[48px] font-extrabold tracking-[-1px] ${resting ? "" : "text-acc"}`}>{phaseName(pomodoro.phase)}</span>
+        <span className={`text-[46px] leading-[48px] font-extrabold tracking-[-1px] ${resting ? "" : "text-acc"}`}>{sessionName(pomodoro)}</span>
         <span className="text-[24px] leading-[40px] font-bold text-sub tabular-nums">{roundLine(pomodoro)}</span>
       </div>
       <div className={`${MIDDLE} grid grid-cols-[1fr_272px] gap-6`}>
@@ -150,7 +150,7 @@ function Session({ pomodoro, actions, focus }: Props) {
           </button>
           <button type="button" onClick={() => actions.skipPhase()} data-focus={focus?.index === 1 || undefined} className={`${PILL} bg-chip text-[20px] active:bg-fg/25`}>
             <Icon name="skip" />
-            Skip
+            {skipLabel(pomodoro)}
           </button>
           {/* No fill: it is there to be found, not to be hit. */}
           <button type="button" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} border-2 border-fg/25 text-[20px] text-sub active:bg-fg/25`}>

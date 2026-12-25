@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { awayLine, timerHint } from "../../components/lines";
 import { Icon, type IconName } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, timerCaption, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, MusicCard, PcOffCard } from "./MiniCard";
 
@@ -159,7 +159,7 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, l
         {session ? (
           <div className={`${CARD} px-6 pt-4 ${resting ? WASH : ""}`}>
             <div className="flex h-10 items-center justify-between gap-3">
-              <span className="text-[34px] leading-none font-extrabold tracking-[-0.5px] text-acc">{phaseName(pomodoro.phase)}</span>
+              <span className="text-[34px] leading-none font-extrabold tracking-[-0.5px] text-acc">{sessionName(pomodoro)}</span>
               <span className={`${LABEL} flex-none text-[16px]! ${paused ? "rounded-full bg-fg px-4 py-1.5 text-bk" : resting ? "text-fg" : "text-sub"}`}>{statusLine(pomodoro)}</span>
             </div>
             {/* The first digit stands over the left end of the bar. */}
@@ -196,7 +196,7 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, l
           />
           {session ? (
             <div className="grid min-h-0 grid-cols-[1fr_96px] gap-2.5">
-              <SideCard label="Skip" icon="skip" focused={focus?.index === 1} onPress={() => actions.skipPhase()} />
+              <SideCard label={skipLabel(pomodoro)} icon="skip" focused={focus?.index === 1} onPress={() => actions.skipPhase()} />
               <SideCard label="Stop" icon="stop" quiet focused={focus?.index === 2} onPress={() => actions.askStop()} />
             </div>
           ) : (

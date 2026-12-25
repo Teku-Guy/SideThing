@@ -52,9 +52,10 @@ export function faults(data: SampleData): string[] {
       ["setup", "running", "paused", "summary"].includes(pomodoro.state) && ["work", "break"].includes(pomodoro.phase) &&
       isText(pomodoro.endsAt) && (pomodoro.endsAt === "" || pomodoro.state === "running"),
     lengths: minutes(pomodoro.workMin, pomodoro) && minutes(pomodoro.breakMin, pomodoro),
-    timeLeft: within(pomodoro.leftSec, 0, LONGEST_BLOCK_MIN * 60) && (inSession(pomodoro) || pomodoro.leftSec === pomodoro.workMin * 60),
+    timeLeft: within(pomodoro.leftSec, 0, LONGEST_BLOCK_MIN * 60) && (inSession(pomodoro) || pomodoro.leftSec === (pomodoro.kind === "stopwatch" ? 0 : pomodoro.workMin * 60)),
     rounds: rounds(pomodoro.round, 1) && rounds(pomodoro.roundsDone, 0) && within(pomodoro.focusedSec, 0, MAX_AMOUNT) && within(pomodoro.ranSec, 0, MAX_AMOUNT),
     turned: pomodoro.turned === undefined || (pomodoro.state === "running" && pomodoro.turned.to === pomodoro.phase && rounds(pomodoro.turned.round, 1)),
+    kind: [undefined, "countdown", "stopwatch"].includes(pomodoro.kind) && (!pomodoro.kind || pomodoro.phase === "work"),
     confirmStop: pomodoro.confirmStop === undefined || (pomodoro.confirmStop === true && inSession(pomodoro)),
     summary:
       (pomodoro.summary !== undefined) === (pomodoro.state === "summary") &&

@@ -49,8 +49,9 @@ describe("the two lengths", () => {
       { which: "break", index: 1, name: "Break", label: "Break length", value: "5 min", minutes: 5, step: 1, focused: false, open: false, canLess: true, canMore: true },
     ]);
     const ends = (workMin: number, breakMin: number) => lengthStops(timer({ workMin, breakMin })).map(({ canLess, canMore }) => [canLess, canMore]);
-    expect(ends(5, 60)).toEqual([[false, true], [true, false]]);
-    expect(ends(180, 1)).toEqual([[true, false], [false, true]]);
+    // At its shortest a length can still go one step down: work to a stopwatch, the break to none.
+    expect(ends(5, 60)).toEqual([[true, true], [true, false]]);
+    expect(ends(180, 1)).toEqual([[true, false], [true, true]]);
   });
 });
 

@@ -188,3 +188,57 @@ it("never changes the timer it was given", () => {
   for (const timer of given) for (const act of [toggleTimer, skipPhase, askStop, stopTimer, dismissTurn, (one: PomodoroTimer) => passTime(one, 9999)]) act(timer);
   expect(given).toEqual(before);
 });
+
+describe("a countdown and a stopwatch", () => {
+  const plain = setupTimer({ workMin: 5, breakMin: 1 });
+  const countdown = adjustLength(plain, "break", -1);
+  const stopwatch = adjustLength(plain, "work", -5);
+
+  it("a length turned one step below its shortest makes another timer, and turned up again a Pomodoro", () => {
+    expect(countdown).toMatchObject({ kind: "countdown", workMin: 5, breakMin: 1, state: "setup" });
+    expect(stopwatch).toMatchObject({ kind: "stopwatch", workMin: 5, breakMin: 1, state: "setup" });
+    expect(adjustLength(countdown, "break", -1)).toBe(countdown);
+    expect(adjustLength(stopwatch, "work", -5)).toBe(stopwatch);
+    expect(adjustLength(countdown, "break", 1)).toEqual(plain);
+    expect(adjustLength(stopwatch, "work", 5)).toEqual(plain);
+    // Not from above the shortest in one go: that only reaches the shortest.
+    expect(adjustLength(setupTimer({ workMin: 10, breakMin: 3 }), "break", -5)).toMatchObject({ breakMin: 1 });
+    expect(adjustLength(setupTimer({ workMin: 10, breakMin: 3 }), "break", -5).kind).toBeUndefined();
+  });
+
+  it("a stopwatch has no break to set, a countdown's work can still be set, and a preset is a Pomodoro again", () => {
+    expect(adjustLength(stopwatch, "break", 1)).toBe(stopwatch);
+    expect(adjustLength(countdown, "work", 5)).toMatchObject({ kind: "countdown", workMin: 10 });
+    expect(adjustLength(countdown, "work", -5)).toMatchObject({ kind: "stopwatch" });
+    expect(setLengths(countdown, { workMin: 25, breakMin: 5 }).kind).toBeUndefined();
+    expect(setLengths(countdown, { workMin: 5, breakMin: 1 }).kind).toBeUndefined();
+  });
+
+  it("a countdown runs the work length once and then says that the time is up, until it is put away", () => {
+    const running = passTime(startTimer(countdown), 100);
+    expect(running).toMatchObject({ kind: "countdown", state: "running", phase: "work", leftSec: 200, focusedSec: 0 });
+    const up = passTime(running, 200);
+    expect(up).toMatchObject({ kind: "countdown", state: "summary", summary: { ended: { what: "timeUp", sec: 300 } } });
+    expect(passTime(up, 3600)).toBe(up);
+    expect(passTime(startTimer(countdown), 9999).state).toBe("summary");
+    expect(dismissSummary(up)).toEqual(countdown);
+  });
+
+  it("a stopwatch counts up, and Stop says what it counted without asking", () => {
+    const running = passTime(startTimer(stopwatch), 754);
+    expect(running).toMatchObject({ kind: "stopwatch", state: "running", leftSec: 754, focusedSec: 0, ranSec: 754 });
+    expect(passTime(toggleTimer(running), 100).leftSec).toBe(754);
+    const stopped = askStop(running);
+    expect(stopped).toMatchObject({ kind: "stopwatch", state: "summary", summary: { ended: { what: "stopwatch", sec: 754 } } });
+    expect(passTime(stopped, 3600)).toBe(stopped);
+    expect(askStop(startTimer(stopwatch))).toEqual(stopwatch);
+    expect(passTime(startTimer(stopwatch), 1e7).leftSec).toBe(86_400);
+  });
+
+  it("Skip begins either again, running, and a countdown stopped early says nothing", () => {
+    expect(skipPhase(toggleTimer(passTime(startTimer(countdown), 100)))).toMatchObject({ kind: "countdown", state: "running", leftSec: 300, ranSec: 0 });
+    expect(skipPhase(passTime(startTimer(stopwatch), 100))).toMatchObject({ kind: "stopwatch", state: "running", leftSec: 0 });
+    expect(askStop(passTime(startTimer(countdown), 100))).toMatchObject({ confirmStop: true });
+    expect(stopTimer(passTime(startTimer(countdown), 100))).toEqual(countdown);
+  });
+});

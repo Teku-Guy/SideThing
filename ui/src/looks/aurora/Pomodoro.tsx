@@ -1,6 +1,6 @@
 import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, phaseMinutes, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
@@ -213,7 +213,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
       <div className="absolute top-[66px] right-7 left-[378px]">
         {session ? (
           <div data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className={`flex h-[220px] flex-col rounded-[22px] px-6 ${GLASS}`} style={GLASS_FILL}>
-            <div className={`flex grow items-center text-[68px] leading-none font-extrabold tracking-[-2px] ${paused ? "text-fg/60" : ""}`}>{phaseName(pomodoro.phase)}</div>
+            <div className={`flex grow items-center text-[68px] leading-none font-extrabold tracking-[-2px] ${paused ? "text-fg/60" : ""}`}>{sessionName(pomodoro)}</div>
             <div className="flex h-[58px] flex-none items-center border-t border-fg/12 text-[20px] font-semibold whitespace-nowrap text-sub">{nextLine(pomodoro)}</div>
           </div>
         ) : (
@@ -243,9 +243,9 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               >
                 <Icon name={paused ? "play" : "pause"} />
               </button>
-              <button type="button" aria-label="Skip" onClick={() => actions.skipPhase()} data-focus={focus?.index === 1 || undefined} className={PILL}>
+              <button type="button" aria-label={skipLabel(pomodoro)} onClick={() => actions.skipPhase()} data-focus={focus?.index === 1 || undefined} className={PILL}>
                 <Icon name="skip" />
-                Skip
+                {skipLabel(pomodoro)}
               </button>
               {/* Ends the whole session, so it stands apart from the two that do not. */}
               <button type="button" aria-label="Stop" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} ml-auto`}>

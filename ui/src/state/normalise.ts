@@ -3,7 +3,7 @@ import { readingOf } from "../data/clock";
 import { DECK_TILES, splitPages } from "../data/deck";
 import { known, listOf } from "../data/odd";
 import { DEFAULT_MINUTES, inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
-import type { Deck, DeckTile, Engine, FocusTally, Gpu, LinkReason, LinkState, Media, Phase, PomodoroTimer, Reading, SampleData, Stats, TimerState } from "../data/types";
+import type { Deck, DeckTile, Engine, FocusTally, Gpu, LinkReason, LinkState, Media, Phase, PomodoroTimer, Reading, SampleData, Stats, TimerKind, TimerState } from "../data/types";
 import { setupTimer } from "./timer";
 
 /** The most entries kept of any list of things. The screens decide how many of them to show. */
@@ -23,6 +23,8 @@ const ICONS: Record<IconName, true> = {
 const LINKS: Record<LinkState, true> = { ok: true, connecting: true, pairing: true, attention: true, unreachable: true, off: true };
 const REASONS: Record<LinkReason, true> = { not_paired: true, paired_elsewhere: true, agent_unavailable: true, pairing_failed: true, device_storage: true };
 const TIMER_STATES: Record<TimerState, true> = { setup: true, running: true, paused: true, summary: true };
+const TIMER_KINDS: Record<TimerKind, true> = { countdown: true, stopwatch: true };
+const ENDINGS: Record<"timeUp" | "stopwatch", true> = { timeUp: true, stopwatch: true };
 /** The most rounds counted. */
 export const MAX_ROUNDS = 9999;
 /** For a tile whose icon is missing or not one of ours. */
@@ -107,18 +109,26 @@ function timerOf(value: unknown): PomodoroTimer {
   const [workMin, breakMin] = [minutes(from.workMin), minutes(from.breakMin)];
   const ended = fields(from.summary);
   // Before a session the lengths are what the person sets, so there they always are something.
-  const setup = setupTimer({ workMin: workMin || DEFAULT_MINUTES.work, breakMin: breakMin || DEFAULT_MINUTES.break });
+  const kind = oneOf(TIMER_KINDS, from.kind);
+  const setup = setupTimer({ workMin: workMin || DEFAULT_MINUTES.work, breakMin: breakMin || DEFAULT_MINUTES.break, kind });
   if (state === "summary" && isObject(from.summary)) {
-    return { ...setup, state, summary: { rounds: rounds(ended.rounds, 0), focusedSec: amount(ended.focusedSec), shownSec: amount(ended.shownSec) } };
+    const how = fields(ended.ended);
+    const what = oneOf(ENDINGS, how.what);
+    return {
+      ...setup, state,
+      summary: { rounds: rounds(ended.rounds, 0), focusedSec: amount(ended.focusedSec), shownSec: amount(ended.shownSec), ...(what && { ended: { what, sec: amount(how.sec) } }) },
+    };
   }
   if (!inSession({ state })) return setup;
   const phase = phaseOf(from.phase);
   const turned = fields(from.turned);
   return {
+    ...(kind && { kind }),
     workMin,
     breakMin,
     state,
-    phase,
+    // A countdown and a stopwatch have no break.
+    phase: kind ? "work" : phase,
     round: rounds(from.round, 1),
     leftSec: reading(from.leftSec, 0, LONGEST_BLOCK_MIN * 60) ?? 0,
     roundsDone: rounds(from.roundsDone, 0),
@@ -126,7 +136,7 @@ function timerOf(value: unknown): PomodoroTimer {
     ranSec: amount(from.ranSec),
     endsAt: state === "running" ? text(from.endsAt) : "",
     // News only while the phase it speaks of runs.
-    ...(state === "running" && turned.to === phase && { turned: { to: phase, round: rounds(turned.round, 1) } }),
+    ...(state === "running" && !kind && turned.to === phase && { turned: { to: phase, round: rounds(turned.round, 1) } }),
     ...(from.confirmStop === true && { confirmStop: true }),
   };
 }

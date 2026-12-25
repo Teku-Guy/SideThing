@@ -43,7 +43,15 @@ export interface FocusTally {
   weekRounds: number;
 }
 
+/**
+ * A timer that is not a Pomodoro. A countdown runs the work length once and says when it is up. A
+ * stopwatch counts up until it is stopped. Neither has a break or a round, and neither counts as work.
+ */
+export type TimerKind = "countdown" | "stopwatch";
+
 export interface PomodoroTimer {
+  /** Left out for the Pomodoro. Set before a session by turning a length below its shortest: the break for a countdown, work for a stopwatch. */
+  kind?: TimerKind;
   /** How long a work phase is, in minutes. 0 when it is not known, which only a backend can cause. */
   workMin: number;
   /** How long a break is, in minutes. 0 when it is not known. */
@@ -53,7 +61,7 @@ export interface PomodoroTimer {
   phase: Phase;
   /** Which round it is, counted from 1. A round is a work phase, and its break still belongs to it. */
   round: number;
-  /** Seconds left in the phase. The whole length of a work phase in `setup` and `summary`. */
+  /** Seconds left in the phase. The whole length of a work phase in `setup` and `summary`. Of a stopwatch that runs: the seconds it has counted. */
   leftSec: number;
   /** The rounds that count as done. A work phase left early counts when at least half of it ran. */
   roundsDone: number;
@@ -73,7 +81,13 @@ export interface PomodoroTimer {
    */
   tally?: FocusTally;
   /** What was done, only in `summary`. `shownSec` is how long it has been up. */
-  summary?: { rounds: number; focusedSec: number; shownSec: number };
+  summary?: {
+    rounds: number;
+    focusedSec: number;
+    shownSec: number;
+    /** A countdown ran out, or a stopwatch was stopped: this stays up until it is put away, and `sec` is the countdown's length or what the stopwatch counted. */
+    ended?: { what: "timeUp" | "stopwatch"; sec: number };
+  };
 }
 
 /**

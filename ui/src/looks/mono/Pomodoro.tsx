@@ -1,6 +1,6 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
-import { bigTime, inSession, lengthStops, nextLine, phaseName, presetStops, primaryLabel, roundLine, setupLine, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
+import { bigTime, inSession, lengthStops, nextLine, presetStops, primaryLabel, roundLine, sessionName, setupLine, skipLabel, spentShare, statusLine, type LengthStop, type PresetStop } from "../../data/pomodoro";
 import type { PomodoroTimer } from "../../data/types";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
@@ -12,7 +12,7 @@ const WORD = "h-16 rounded-full -outline-offset-2 outline-acc [--st-rad:9999px] 
 /** A length in words, "2 h 55 min", with its figures large and its units small. */
 function Length({ value }: { value: string }) {
   return value.split(" ").map((word, index) => (
-    <span key={index} className={/[a-z]/.test(word) ? "text-[22px] font-medium tracking-normal" : undefined}>
+    <span key={index} className={/^[a-z]/.test(word) ? "text-[22px] font-medium tracking-normal" : undefined}>
       {index > 0 && <span className="text-[22px] tracking-normal"> </span>}
       {word}
     </span>
@@ -154,11 +154,11 @@ function Time({ pomodoro, className }: { pomodoro: PomodoroTimer; className: str
 function Session({ pomodoro, focus, actions }: { pomodoro: PomodoroTimer; focus?: Focus; actions: Actions }) {
   const paused = pomodoro.state === "paused";
   const rest = pomodoro.phase === "break";
-  const name = phaseName(pomodoro.phase);
+  const name = sessionName(pomodoro);
   const round = <span className="text-[22px] leading-8 font-medium text-sub">{roundLine(pomodoro)}</span>;
   const controls = [
     { name: primaryLabel(pomodoro), look: "w-40 text-[26px] font-bold text-fg", onPress: () => actions.togglePomodoro() },
-    { name: "Skip", look: "w-28 text-[20px] font-medium text-soft", onPress: () => actions.skipPhase() },
+    { name: skipLabel(pomodoro), look: "w-28 text-[20px] font-medium text-soft", onPress: () => actions.skipPhase() },
     // Apart from the other two and quieter, so that nobody hits it by accident.
     { name: "Stop", look: "ml-12 w-28 text-[20px] font-medium text-sub", onPress: () => actions.askStop() },
   ];

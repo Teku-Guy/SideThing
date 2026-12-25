@@ -62,7 +62,8 @@ const endless = (data: SampleData) => !(data.media.durationSec > 0);
  */
 export function withEnd(data: SampleData, clock: ClockReading | undefined): SampleData {
   const { pomodoro } = data;
-  const endsAt = pomodoro.state === "running" ? endTime(clock, finite(pomodoro.leftSec)) : "";
+  // A stopwatch has no end.
+  const endsAt = pomodoro.state === "running" && pomodoro.kind !== "stopwatch" ? endTime(clock, finite(pomodoro.leftSec)) : "";
   return endsAt === pomodoro.endsAt ? data : { ...data, pomodoro: { ...pomodoro, endsAt } };
 }
 

@@ -236,6 +236,72 @@ describe("before a session", () => {
   });
 });
 
+describe("a countdown and a stopwatch", () => {
+  it("the break turned below a minute is off: the work length runs once, says that the time is up, and waits", () => {
+    open();
+    tap("Break length");
+    key("ArrowLeft", 4);
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("1 min");
+    key("ArrowLeft");
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("Off");
+    expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+    tap("Start");
+    expect(shown().slice(0, 3)).toEqual(["running", "work", 1500]);
+    wait(1500_000);
+    expect(moment("summary")!.textContent).toContain("Time's up");
+    expect(moment("summary")!.textContent).toContain("25 min");
+    // Nobody may be looking when it ends, so it stays until it is put away.
+    wait(600_000);
+    expect(moment("summary")).not.toBeNull();
+    press();
+    expect(moment("summary")).toBeNull();
+    // It is a countdown still, the next time and after the page loads again, and counts as no work.
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("Off");
+    expect(localStorage.getItem("sidething.focus")).toBeNull();
+    cleanup();
+    open();
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("Off");
+    tap("Break length");
+    key("ArrowRight");
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("1 min");
+  });
+
+  it("work turned below five minutes is a stopwatch: it counts up, and Stop says what it counted", () => {
+    open();
+    tap("Work length");
+    key("ArrowLeft", 4);
+    expect(screen.getByRole("button", { name: "Work length" }).textContent).toBe("5 min");
+    key("ArrowLeft");
+    expect(screen.getByRole("button", { name: "Work length" }).textContent).toBe("No limit");
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("–");
+    tap("Start");
+    expect(shown().slice(0, 3)).toEqual(["running", "work", 0]);
+    // Not so long that the screen goes to sleep, where the first touch only wakes it.
+    wait(100_000);
+    expect(shown()[2]).toBe(100);
+    tap("Stop");
+    wait(100);
+    expect(moment("stop")).toBeNull();
+    expect(moment("summary")!.textContent).toContain("Stopped");
+    expect(moment("summary")!.textContent).toContain("1:40");
+    wait(600_000);
+    expect(moment("summary")).not.toBeNull();
+  });
+
+  it("a stopwatch that runs goes on after the page loads again", () => {
+    open();
+    tap("Work length");
+    key("ArrowLeft", 5);
+    tap("Start");
+    wait(100_000);
+    cleanup();
+    act(() => vi.advanceTimersByTime(60_000));
+    open();
+    expect(shown().slice(0, 2)).toEqual(["running", "work"]);
+    expect(Math.abs((shown()[2] as number) - 160)).toBeLessThanOrEqual(1);
+  });
+});
+
 describe("a page that loads again", () => {
   it("goes on with the session that ran, as if it had never been away", () => {
     open();

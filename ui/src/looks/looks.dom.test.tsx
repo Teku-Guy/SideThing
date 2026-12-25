@@ -7,7 +7,7 @@ import type { DeckTile, Gpu, Media, PomodoroTimer } from "../data/types";
 import type { Focus } from "../focus";
 import { SCREEN_NAMES, SCREENS } from "../settings";
 import { NO_ACTIONS, type Actions } from "../state/actions";
-import { phaseOver, setupTimer, stopTimer, toggleTimer } from "../state/timer";
+import { passTime, phaseOver, setupTimer, startTimer, stopTimer, toggleTimer } from "../state/timer";
 import { LOOKS, type LookId } from "./ids";
 import { LOOK_PARTS, type LookParts, type ScreenProps } from "./registry";
 
@@ -89,13 +89,43 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
     });
 
     it.each([
-      ["work", LIMITS.work.min, LIMITS.break.max, true, false],
-      ["work", LIMITS.work.max, LIMITS.break.min, false, true],
-      ["break", LIMITS.work.max, LIMITS.break.min, true, false],
-      ["break", LIMITS.work.min, LIMITS.break.max, false, true],
-    ] as const)("switches the minus and the plus of %s off at the ends (%i and %i minutes)", (setting, workMin, breakMin, shorter, longer) => {
-      show("Pomodoro", { pomodoro: setup(workMin, breakMin), focus: dial({ index: setting === "work" ? 0 : 1, setting }) });
+      // At its shortest a length can still go one step down: to no break, or to a stopwatch.
+      ["work", LIMITS.work.min, LIMITS.break.max, undefined, false, false],
+      ["work", LIMITS.work.max, LIMITS.break.min, undefined, false, true],
+      ["break", LIMITS.work.max, LIMITS.break.min, undefined, false, false],
+      ["break", LIMITS.work.min, LIMITS.break.max, undefined, false, true],
+      ["break", 25, 5, "countdown", true, false],
+      ["work", 25, 5, "stopwatch", true, false],
+      // A stopwatch has no break to set.
+      ["break", 25, 5, "stopwatch", true, true],
+    ] as const)("switches the minus and the plus of %s off at the ends (%i and %i minutes, %s)", (setting, workMin, breakMin, kind, shorter, longer) => {
+      show("Pomodoro", { pomodoro: setupTimer({ workMin, breakMin, kind }), focus: dial({ index: setting === "work" ? 0 : 1, setting }) });
       expect([button("Shorter").disabled, button("Longer").disabled]).toEqual([shorter, longer]);
+    });
+
+    it.each([
+      ["countdown", "Break length", "Off", "Runs once, then stops"],
+      ["stopwatch", "Work length", "No", "Counts up until you stop"],
+    ] as const)("a %s is told by its length and by the line that says what it does", (kind, length, value, line) => {
+      show("Pomodoro", { pomodoro: setupTimer({ workMin: 25, breakMin: 5, kind }) });
+      expect(button(length).textContent).toContain(value);
+      expect(document.body.textContent?.toLowerCase()).toContain(line.toLowerCase());
+      expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+    });
+
+    it.each([
+      ["countdown", "Timer", "25 min", "Runs once, then stops"],
+      ["stopwatch", "Stopwatch", "", "Counts up until you stop"],
+    ] as const)("a %s that runs says what it is, has Restart for Skip and no round", (kind, name, length, next) => {
+      show("Pomodoro", { pomodoro: passTime(startTimer(setupTimer({ workMin: 25, breakMin: 5, kind })), 65) });
+      const text = document.body.textContent ?? "";
+      expect(text).toContain(name);
+      expect(text).toContain(next);
+      expect(text).not.toMatch(/Round|Next:/);
+      if (length) expect(text).toContain(length);
+      expect(text.replace(/\s/g, "")).toContain(kind === "stopwatch" ? "1:05" : "23:55");
+      expect(press("Restart")).toEqual([["skipPhase"]]);
+      expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
     });
 
     it("puts the highlight on the stop or the control that the dial is on, and on no other", () => {

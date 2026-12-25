@@ -1,4 +1,5 @@
 import { clampLength, DEFAULT_MINUTES } from "./data/pomodoro";
+import type { TimerKind } from "./data/types";
 import { DEFAULT_LOOK, isLook, type LookId } from "./looks/ids";
 import { FAMILIES } from "./mascots/families";
 
@@ -121,18 +122,21 @@ const LENGTHS_KEY = "sidething.pomodoro";
 export interface TimerLengths {
   workMin: number;
   breakMin: number;
+  /** A countdown or a stopwatch, when that is what the timer was set to. Left out for the Pomodoro. */
+  kind?: TimerKind;
 }
 
 /** The lengths as they were saved. One that is missing or cannot be set is what a new device starts with. */
 export function readLengths(saved: string | null): TimerLengths {
-  let stored: { workMin?: unknown; breakMin?: unknown } = {};
+  let stored: { workMin?: unknown; breakMin?: unknown; kind?: unknown } = {};
   try {
     stored = Object(saved ? JSON.parse(saved) : {}) as typeof stored;
   } catch {
     stored = {};
   }
-  const { workMin, breakMin } = stored;
+  const { workMin, breakMin, kind } = stored;
   return {
+    ...((kind === "countdown" || kind === "stopwatch") && { kind }),
     workMin: typeof workMin === "number" ? clampLength("work", workMin) : DEFAULT_MINUTES.work,
     breakMin: typeof breakMin === "number" ? clampLength("break", breakMin) : DEFAULT_MINUTES.break,
   };
@@ -147,9 +151,9 @@ export function loadLengths(): TimerLengths {
 }
 
 /** The two lengths. The session that runs and the work by day are kept apart from them, see `state/kept.ts`. */
-export function saveLengths({ workMin, breakMin }: TimerLengths): void {
+export function saveLengths({ workMin, breakMin, kind }: TimerLengths): void {
   try {
-    localStorage.setItem(LENGTHS_KEY, JSON.stringify({ workMin, breakMin }));
+    localStorage.setItem(LENGTHS_KEY, JSON.stringify({ workMin, breakMin, ...(kind && { kind }) }));
   } catch {
     // Storage can be off or full. The lengths then last until the page closes.
   }
