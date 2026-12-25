@@ -2,10 +2,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
+import { phaseOver, setupTimer, toggleTimer } from "../state/timer";
 import { crossShare, DRIFT_MAX, nextDrift, CROSS_MS, isNight, nextPasser, nextPasserGapMs, propsFor } from "./home";
 
 const NOTHING = { laptop: null, speaker: null, timer: null, heat: null, lamp: false, asleep: null };
-const quiet = { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, running: false } };
+const quiet = { ...SAMPLE, pomodoro: setupTimer(SAMPLE.pomodoro) };
 
 describe("propsFor", () => {
   it("shows one prop for what the buddy is doing", () => {
@@ -27,14 +28,14 @@ describe("propsFor", () => {
     expect(propsFor("typing", { ...quiet, stats: { ...quiet.stats, engines: [] } })).toEqual(NOTHING);
   });
 
-  it("keeps the timer beside any mood while a block runs", () => {
+  it("keeps the timer beside any mood while a phase runs", () => {
     const { timer, speaker } = propsFor("music", SAMPLE);
     expect(speaker).not.toBeNull();
     expect(propsFor("idle", { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, leftSec: 180 * 60 } }).timer).toMatchObject({ left: "3:00", unit: "h" });
-    expect(timer).toMatchObject({ left: "37:42", unit: "", caption: "Work · 1 of 3" });
+    expect(timer).toMatchObject({ left: "37:42", unit: "", caption: "Work · Round 1", phase: "work" });
     expect(timer?.share).toBeCloseTo(0.246);
-    expect(propsFor("idle", { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, current: 1, leftSec: 60 } }).timer?.caption).toBe("Break · 2 of 3");
-    expect(propsFor("idle", { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, blocks: [] } }).timer).toBeNull();
+    expect(propsFor("idle", { ...SAMPLE, pomodoro: phaseOver(SAMPLE.pomodoro) }).timer).toMatchObject({ caption: "Break · Round 1", phase: "break" });
+    expect(propsFor("idle", { ...SAMPLE, pomodoro: toggleTimer(SAMPLE.pomodoro) }).timer).toBeNull();
   });
 
   it("says the PC is asleep, and shows nothing that needs it", () => {

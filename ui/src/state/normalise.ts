@@ -1,8 +1,9 @@
 import type { IconName } from "../components/Icon";
 import { DECK_TILES, splitPages } from "../data/deck";
 import { known, listOf } from "../data/odd";
-import { LONGEST_BLOCK_MIN } from "../data/pomodoro";
-import type { Deck, DeckTile, Engine, Gpu, LinkReason, LinkState, Media, Pomodoro, PomodoroBlock, Reading, SampleData, Stats } from "../data/types";
+import { asPomodoro, DEFAULT_MINUTES, inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
+import type { Deck, DeckTile, Engine, Gpu, LinkReason, LinkState, Media, Phase, Pomodoro, Reading, SampleData, Stats, TimerState } from "../data/types";
+import { setupTimer } from "./timer";
 
 /** The most entries kept of any list of things. The screens decide how many of them to show. */
 export const MAX_ITEMS = 64;
@@ -20,6 +21,9 @@ const ICONS: Record<IconName, true> = {
 };
 const LINKS: Record<LinkState, true> = { ok: true, connecting: true, pairing: true, attention: true, unreachable: true, off: true };
 const REASONS: Record<LinkReason, true> = { not_paired: true, paired_elsewhere: true, agent_unavailable: true, pairing_failed: true, device_storage: true };
+const TIMER_STATES: Record<TimerState, true> = { setup: true, running: true, paused: true, summary: true };
+/** The most rounds counted. */
+export const MAX_ROUNDS = 9999;
 /** For a tile whose icon is missing or not one of ours. */
 const PLAIN_ICON: IconName = "pc";
 
@@ -68,30 +72,47 @@ function media(value: unknown): Media {
   };
 }
 
-function block(value: unknown): PomodoroBlock {
-  const from = fields(value);
-  const minutes = measured(from.minutes, LONGEST_BLOCK_MIN);
-  return {
-    kind: from.kind === "break" ? "break" : "work",
-    // In the core's range, not in the dial's or in its steps: a block of 52 minutes or of 4 hours
-    // stays one. A length that is not known stays so: 0, never a guess.
-    minutes: minutes ? Math.max(1, minutes) : 0,
-  };
+/** A whole number of rounds, from `low` up. */
+const rounds = (value: unknown, low: number): number => Math.floor(reading(value, low, MAX_ROUNDS) ?? low);
+const phaseOf = (value: unknown): Phase => (value === "break" ? "break" : "work");
+
+/**
+ * A length in minutes, in the core's range, not in the dial's or in its steps: a phase of 52 minutes
+ * or of 4 hours stays one. 0 when it is not known, never a guess.
+ */
+function minutes(value: unknown): number {
+  const known = measured(value, LONGEST_BLOCK_MIN);
+  return known ? Math.max(1, known) : 0;
 }
 
 function pomodoro(value: unknown): Pomodoro {
   const from = fields(value);
-  const blocks = list(from.blocks).map(block);
-  const { finished } = from;
-  const ended = typeof finished === "number" && Number.isInteger(finished) && finished >= 0 && finished < blocks.length;
-  return {
+  const state = oneOf(TIMER_STATES, from.state) ?? "setup";
+  const [workMin, breakMin] = [minutes(from.workMin), minutes(from.breakMin)];
+  const ended = fields(from.summary);
+  // Before a session the lengths are what the person sets, so there they always are something.
+  const setup = setupTimer({ workMin: workMin || DEFAULT_MINUTES.work, breakMin: breakMin || DEFAULT_MINUTES.break });
+  if (state === "summary" && isObject(from.summary)) {
+    return { ...setup, state, summary: { rounds: rounds(ended.rounds, 0), focusedSec: amount(ended.focusedSec), shownSec: amount(ended.shownSec) } };
+  }
+  if (!inSession({ state })) return setup;
+  const phase = phaseOf(from.phase);
+  const turned = fields(from.turned);
+  return asPomodoro({
+    workMin,
+    breakMin,
+    state,
+    phase,
+    round: rounds(from.round, 1),
     leftSec: reading(from.leftSec, 0, LONGEST_BLOCK_MIN * 60) ?? 0,
-    current: place(from.current, blocks.length),
-    blocks,
-    running: from.running === true,
-    endsAt: text(from.endsAt),
-    ...(ended && { finished }),
-  };
+    roundsDone: rounds(from.roundsDone, 0),
+    focusedSec: amount(from.focusedSec),
+    ranSec: amount(from.ranSec),
+    endsAt: state === "running" ? text(from.endsAt) : "",
+    // News only while the phase it speaks of runs.
+    ...(state === "running" && turned.to === phase && { turned: { to: phase, round: rounds(turned.round, 1) } }),
+    ...(from.confirmStop === true && { confirmStop: true }),
+  });
 }
 
 function gpu(value: unknown): Gpu {
@@ -173,7 +194,7 @@ function deck(value: unknown): Deck {
  * screen has to expect a missing or an odd value. Every list is a list, every text a text ("" when
  * not known) and every number a finite one inside its range. What the machine measures (the stats) is
  * undefined when it is missing, negative or not a number, never a false 0; a temperature or a token
- * rate is then left out. The volume is 0 with `volumeKnown: false`, a block's length is 0, and the
+ * rate is then left out. The volume is 0 with `volumeKnown: false`, the length of a phase that runs is 0, and the
  * track's times and the time left have no way to say so, and are 0. A deck page with more tiles than
  * a screen shows becomes several. Data that is already valid comes out equal to what went in.
  */

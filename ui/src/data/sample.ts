@@ -1,3 +1,4 @@
+import { asPomodoro } from "./pomodoro";
 import type { DeckTile, SampleData } from "./types";
 
 /** Thirty made-up readings that wander around a level, for the sparklines. */
@@ -51,17 +52,19 @@ export const SAMPLE: SampleData = {
     volume: 0.6,
     output: "Desktop speakers",
   },
-  pomodoro: {
+  // Work of 50 minutes with 37:42 left. The lengths are the prototype's; a person's own start at 25 and 5.
+  pomodoro: asPomodoro({
+    workMin: 50,
+    breakMin: 10,
+    state: "running",
+    phase: "work",
+    round: 1,
     leftSec: 37 * 60 + 42,
-    current: 0,
-    blocks: [
-      { kind: "work", minutes: 50 },
-      { kind: "break", minutes: 10 },
-      { kind: "work", minutes: 50 },
-    ],
-    running: true,
+    roundsDone: 0,
+    focusedSec: 12 * 60 + 18,
+    ranSec: 12 * 60 + 18,
     endsAt: "3:10 PM",
-  },
+  }),
   stats: {
     pc: "Desktop",
     cpuLoad: 23,

@@ -1,8 +1,10 @@
-import type { SampleData, Stats } from "../data/types";
+import { asPomodoro, clampLength, inSession } from "../data/pomodoro";
+import type { Phase, Pomodoro, SampleData, Stats } from "../data/types";
 import { drift } from "./drift";
 import { dueSteps, isScene, SCENES, STORY } from "./scenes";
 import { stressed } from "./stress";
 import { clamp, finite, reduce, withEnd, type Event } from "./standin";
+import { setupTimer, type Lengths } from "./timer";
 
 /** The PC "answers" this long after a tile was run. */
 export const ANSWER_SEC = 0.6;
@@ -56,6 +58,45 @@ function answered(state: Playback, seconds: number): Playback {
   return { ...state, data, runs };
 }
 
+/** The time on a frozen page, 2:32 PM, for a picture of the timer that the sample does not have. */
+const FROZEN_NOW = new Date(2026, 11, 23, 14, 32, 18).getTime();
+
+const POSES = ["setup", "work", "break", "paused", "summary"] as const;
+
+/**
+ * The timer in the state the address asks for, or null when it asks for none. It is what the state would be
+ * after `round` rounds with these lengths, a quarter into the phase, as the sample is.
+ */
+function posed(timer: Pomodoro, query: URLSearchParams): Pomodoro | null {
+  const count = (name: string) => {
+    const value = Number(query.get(name) ?? "");
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+  };
+  const [work, pause, rounds] = [count("work"), count("break"), count("round")];
+  const asked = POSES.find((name) => name === query.get("pomo"));
+  // The notice of a changeover, by itself, is that of a break that begins.
+  const turned = query.get("moment") === "done";
+  const pose = asked ?? (turned ? "break" : work || pause || rounds ? "work" : undefined);
+  if (!pose) return null;
+  const setup = setupTimer({
+    workMin: work ? clampLength("work", work) : timer.workMin,
+    breakMin: pause ? clampLength("break", pause) : timer.breakMin,
+  });
+  if (pose === "setup") return setup;
+  const round = Math.min(rounds ?? (pose === "summary" ? 3 : 1), 99);
+  const [workSec, breakSec] = [setup.workMin * 60, setup.breakMin * 60];
+  if (pose === "summary") return { ...setup, state: "summary", summary: { rounds: round, focusedSec: round * workSec, shownSec: 0 } };
+  const phase: Phase = pose === "break" ? "break" : "work";
+  const spent = turned ? 1 : Math.round((phase === "work" ? workSec : breakSec) * 0.246);
+  const roundsDone = phase === "work" ? round - 1 : round;
+  return asPomodoro({
+    ...setup, state: pose === "paused" ? "paused" : "running", phase, round, roundsDone,
+    leftSec: (phase === "work" ? workSec : breakSec) - spent,
+    focusedSec: roundsDone * workSec + (phase === "work" ? spent : 0),
+    ranSec: roundsDone * workSec + (round - 1) * breakSec + spent,
+  });
+}
+
 /**
  * The starting data with one of the address's switches applied after another:
  * - `?scene=music` starts in a named situation (`SCENES`), and `?scene=story` plays the story,
@@ -63,23 +104,35 @@ function answered(state: Playback, seconds: number): Playback {
  * - `?scene=stress` changes every reading on every tick, for watching the memory on the device over
  *   hours. It takes `&speed=` too. Pausing the music or the timer still works, and stops that part.
  * - `?live=1` makes the stats move. In the story they always do.
- * - `?left=5` starts with that many seconds left on the running block, so the end of a block can
- *   be watched without waiting 37 minutes.
+ * - `?left=5` starts with that many seconds left on the phase that runs, so a changeover can be
+ *   watched without waiting 37 minutes.
+ * - `?pomo=setup`, `work`, `break`, `paused` or `summary` puts the timer in that state, `&round=3` in that
+ *   round, and `&work=90&break=15` gives it those lengths. `?moment=done` begins with a break that has just begun.
  * - `?pc=off` (or `?moment=off`, for compare.mjs) starts with the PC off.
  * - `?fail=record` makes the tile with that id fail when it is run.
  * - `?empty=now` starts with nothing playing, `?empty=deck` with no tiles, `?empty=all` with both.
  *
- * `now` is the time in milliseconds, to say when the running block ends. A frozen page gives none,
- * and keeps the time in the sample.
+ * Asked for nothing about the timer, a page that is not frozen begins without a session, at the
+ * person's own `lengths`. A frozen page has the sample's, which runs, as the comparisons need it.
+ *
+ * `now` is the time in milliseconds, to say when the phase ends. A frozen page gives none, and keeps
+ * the time in the sample.
  */
-export function startPlayback(sample: SampleData, query: URLSearchParams, now?: number): Playback {
+export function startPlayback(sample: SampleData, query: URLSearchParams, now?: number, lengths?: Lengths): Playback {
   const scene = query.get("scene");
   const story = scene === "story";
   const stress = scene === "stress";
   let data = story ? STORY[0]!.apply(sample) : isScene(scene) ? SCENES[scene](sample) : sample;
 
+  const poses = posed(data.pomodoro, query);
+  if (poses) data = { ...data, pomodoro: poses };
+  else if (lengths && now !== undefined && !story && !stress && !isScene(scene) && !query.has("left") && !query.has("moment")) {
+    data = { ...data, pomodoro: setupTimer(lengths) };
+  }
+
   const left = Number(query.get("left") ?? "");
-  if (Number.isFinite(left) && left > 0) data = { ...data, pomodoro: { ...data.pomodoro, leftSec: left } };
+  if (Number.isFinite(left) && left > 0 && inSession(data.pomodoro)) data = { ...data, pomodoro: { ...data.pomodoro, leftSec: left } };
+  if (poses) data = withEnd(data, FROZEN_NOW);
   if (query.get("pc") === "off" || query.get("moment") === "off") data = { ...data, pcOn: false };
   const empty = query.get("empty");
   if (empty === "now" || empty === "all") {
@@ -117,7 +170,7 @@ export function play(state: Playback, event: Event): Playback {
   // The PC answers in real time, however fast the story runs.
   const after = answered(state, Math.max(0, finite(event.seconds)));
   let { data, storySec, level, drifted } = after;
-  data = reduce(data, { type: "tick", seconds });
+  data = reduce(data, { type: "tick", seconds, now: event.now });
   if (level) {
     data = { ...data, stats: drift(data.stats, level, drifted) };
     drifted += 1;
@@ -133,6 +186,6 @@ export function play(state: Playback, event: Event): Playback {
     if (due.length > 0) data = withEnd(data, event.now);
     storySec = until;
   }
-  if (state.stress) data = stressed(state.data, data, drifted, Object.keys(after.runs), event.now);
+  if (state.stress) data = stressed(state.data, data, drifted, Object.keys(after.runs));
   return { ...after, data, storySec, level, drifted };
 }

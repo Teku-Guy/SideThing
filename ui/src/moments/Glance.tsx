@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { bigTime, blockCaption, currentIndex, spentShare } from "../data/pomodoro";
+import { bigTime, spentShare, timerCaption, turnedWords } from "../data/pomodoro";
 import { hasTrack } from "../data/media";
 import { textOf } from "../data/odd";
 import type { Media, Pomodoro } from "../data/types";
@@ -25,14 +25,16 @@ export function Glance({ media, pomodoro, clock, away }: { media: Media; pomodor
   const [look, setLook] = useState<string>();
   useLayoutEffect(() => setLook(root.current?.parentElement?.closest<HTMLElement>("[data-look]")?.dataset.look), []);
   const time = clock ?? now;
-  // With a block running the timer is the big figure; otherwise the clock is.
-  const timing = pomodoro.running && currentIndex(pomodoro) >= 0;
+  // With a phase running the timer is the big figure; otherwise the clock is.
+  const timing = pomodoro.state === "running";
+  // A phase that has just begun: its caption says so, brighter, and the bar beats a few times (styles/motion.css).
+  const turned = turnedWords(pomodoro);
   const left = bigTime(pomodoro.leftSec);
   return (
     <div data-moment ref={root} data-look={look} data-mode="dark" role="status" aria-label="Always-on display" className="absolute inset-0 z-40 bg-black text-white">
       {timing && <div className="absolute top-7 right-9 text-[18px] font-semibold tabular-nums text-white/55">{time}</div>}
       <div className="absolute top-1/2 left-10 max-w-[720px] -translate-y-[54%] leading-[normal]">
-        {timing && <div className="text-[14px] font-bold tracking-[1.6px] text-white/55 uppercase">{blockCaption(pomodoro)}</div>}
+        {timing && <div className={`text-[18px] font-bold tracking-[1.6px] uppercase ${turned ? "text-white/90" : "text-white/55"}`}>{turned?.line ?? timerCaption(pomodoro)}</div>}
         <div className="text-[176px] leading-[1.02] font-light tracking-[-7px] tabular-nums text-white/62">
           {timing ? left.text : time}
           {timing && left.unit && <span className="ml-4 text-[64px] tracking-normal">{left.unit}</span>}
@@ -43,8 +45,8 @@ export function Glance({ media, pomodoro, clock, away }: { media: Media; pomodor
         {away && <div className="truncate text-[20px] font-medium text-white/55">{away}</div>}
       </div>
       {timing && (
-        <div className="absolute right-10 bottom-[30px] left-10 h-1 rounded-full bg-white/10">
-          <div className="absolute inset-y-0 left-0 rounded-full bg-acc/70" style={{ width: `${spentShare(pomodoro) * 100}%` }} />
+        <div data-turned={turned ? "" : undefined} className={`absolute right-10 bottom-[30px] left-10 h-1 rounded-full ${turned ? "bg-white/40" : "bg-white/10"}`}>
+          <div className={`absolute inset-y-0 left-0 bg-acc/70 ${pomodoro.phase === "break" ? "break-dashes" : "rounded-full"}`} style={{ width: `${spentShare(pomodoro) * 100}%` }} />
         </div>
       )}
     </div>

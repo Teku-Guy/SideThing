@@ -1,3 +1,5 @@
+import type { Phase } from "../data/types";
+
 /**
  * Everything a screen can ask for. Screens call these and never change data themselves.
  * Today the stand-in state answers them; later the same calls go to the device core.
@@ -11,18 +13,32 @@ export interface Actions {
   previousTrack(): void;
   /** Change the volume by this much of the whole range, such as 0.05 or -0.05. */
   volumeBy(share: number): void;
-  /** Pause the running block, or carry on with it. */
+  /** Before a session: start one with the two lengths that are set. During one: pause it, or go on. */
   togglePomodoro(): void;
-  /** Move on to the next block. It waits, ready, until it is started. After the last one the session is over. */
+  /** Start a session with the two lengths that are set. Does nothing while there is one. */
+  startSession(): void;
+  /** Leave this phase for the next one, which runs at once, also from a pause. Back undoes it for five seconds. */
+  skipPhase(): void;
+  /** Stop, asking first when the session has run for over a minute (`confirmStop` in the data shows the question). */
+  askStop(): void;
+  /** Yes, stop: ends the session and shows what it came to. */
+  confirmStop(): void;
+  /** No, keep going. The timer went on meanwhile. */
+  cancelStop(): void;
+  /** Put away the notice that a phase has just begun. The timer goes on. */
+  dismissTurn(): void;
+  /** Put away the summary. The two lengths are there again, ready to start. */
+  dismissSummary(): void;
+  /** A length was tapped before a session: open it for the dial and for the minus and the plus, or close it when it is open. */
+  openLength(which: Phase): void;
+  /** Make a length longer or shorter by so many minutes, inside `LIMITS`. Only before a session. It is remembered. */
+  adjustLength(which: Phase, deltaMin: number): void;
+  /** @deprecated `skipPhase`. */
   skipBlock(): void;
-  /** Stop, and put the current block back to its full length, ready to set or start again. */
+  /** @deprecated There is no Reset any more: this is `askStop`. */
   resetBlock(): void;
-  /** Make the current block this many minutes longer or shorter. Only while it is ready (`isReady`). */
+  /** @deprecated `adjustLength("work", deltaMin)`. */
   adjustBlockMinutes(deltaMin: number): void;
-  /** Put away the notice that a block ended. The next block stays ready: nothing starts and nothing is lost. */
-  dismissBlockDone(): void;
-  /** Stop: the current block is ready again. If a block had just ended, the first block is. */
-  stopTimer(): void;
   /** Run a tile of the open deck page by its id; its `status` says how it goes. A tile that needs a hold does not run this way. */
   runTile(id: string): void;
   /**
@@ -46,11 +62,18 @@ export const NO_ACTIONS: Actions = {
   previousTrack() {},
   volumeBy() {},
   togglePomodoro() {},
+  startSession() {},
+  skipPhase() {},
+  askStop() {},
+  confirmStop() {},
+  cancelStop() {},
+  dismissTurn() {},
+  dismissSummary() {},
+  openLength() {},
+  adjustLength() {},
   skipBlock() {},
   resetBlock() {},
   adjustBlockMinutes() {},
-  dismissBlockDone() {},
-  stopTimer() {},
   runTile() {},
   holdStart() {},
   holdEnd() {},

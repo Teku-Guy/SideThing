@@ -1,7 +1,9 @@
 import { splitPages } from "../data/deck";
+import { asPomodoro } from "../data/pomodoro";
 import { SAMPLE, wander } from "../data/sample";
-import type { DeckTile, Gpu, Media, Pomodoro, SampleData } from "../data/types";
-import { blockEnded, reduce, unfinished } from "./standin";
+import type { DeckTile, Gpu, Media, SampleData } from "../data/types";
+import { reduce } from "./standin";
+import { phaseOver, setupTimer, startTimer } from "./timer";
 
 /**
  * Named situations for the stand-in, so every mood of the buddy can be seen without waiting for
@@ -23,13 +25,11 @@ const pcIs =
   (on: boolean): Change =>
   (data) => ({ ...data, pcOn: on });
 
-/** Pausing or starting the timer also puts away a block that had just ended. */
-const timing =
-  (on: boolean): Change =>
-  (data) => {
-    const put = unfinished(data);
-    return { ...put, pomodoro: { ...put.pomodoro, running: on } };
-  };
+/** No session: the lengths are set, and nothing counts. */
+const timerOff: Change = (data) => ({ ...data, pomodoro: setupTimer(data.pomodoro) });
+const timerStarts: Change = (data) => ({ ...data, pomodoro: startTimer(data.pomodoro) });
+/** The phase that counts down runs out, and the next one begins. */
+const phaseEnds: Change = (data) => ({ ...data, pomodoro: phaseOver(data.pomodoro) });
 
 /** GPU 0 is the one that does the work, so it is the only one a scene changes. */
 const gpu0 =
@@ -54,7 +54,7 @@ const settled: Change = (data) => ({
   stats: { ...data.stats, gpus: data.stats.gpus.map((gpu, i) => (i === 0 && gpu.load !== undefined ? { ...gpu, history: wander(gpu.load, 1.3) } : gpu)) },
 });
 
-const nothingOn = inOrder(playing(false), enginesRest, timing(false), coolGpu);
+const nothingOn = inOrder(playing(false), enginesRest, coolGpu);
 
 const track =
   (changes: Partial<Media>): Change =>
@@ -85,10 +85,14 @@ const manyEngines: Change = (data) => ({
   },
 });
 
-const MANY_BLOCKS: Pomodoro["blocks"] = [50, 10, 50, 10, 50, 30, 50, 10].map((minutes, i) => ({ kind: i % 2 === 0 ? "work" : "break", minutes }));
-
-/** The sixth of eight blocks, a break, with twelve minutes left. */
-const manyBlocks: Change = (data) => ({ ...data, pomodoro: { ...data.pomodoro, blocks: MANY_BLOCKS, current: 5, leftSec: 12 * 60, running: true } });
+/** The longest lengths there are, well into the day: a break of the twelfth round with twelve minutes left. */
+const longSession: Change = (data) => ({
+  ...data,
+  pomodoro: asPomodoro({
+    workMin: 180, breakMin: 60, state: "running", phase: "break", round: 12, leftSec: 12 * 60, roundsDone: 12,
+    focusedSec: 12 * 180 * 60, ranSec: 12 * 180 * 60 + (11 * 60 + 48) * 60, endsAt: data.pomodoro.endsAt,
+  }),
+});
 
 const TILE_ICONS = SAMPLE.deck.tiles.map((tile) => tile.icon);
 
@@ -104,19 +108,20 @@ const manyTiles: Change = (data) => {
 };
 
 export const SCENES = {
-  quiet: inOrder(nothingOn, settled),
-  focus: inOrder(nothingOn, timing(true), settled),
+  quiet: inOrder(nothingOn, timerOff, settled),
+  focus: inOrder(nothingOn, settled),
   music: inOrder(playing(true), enginesRest, coolGpu, settled),
   /** The sample is already this. */
   writing: (data) => data,
   hot: inOrder(hotGpu, settled),
-  done: blockEnded,
+  /** A work phase has just run out, and the break runs. */
+  done: phaseEnds,
   /** A radio stream, which has no length. */
   live: track({ title: "Harbor Radio", artist: "Live from the pier", positionSec: 754, durationSec: 0 }),
   /** Text and a length that do not fit: 3 h 12 min, a good way in. */
   long: track({ title: LONG_TITLE, artist: LONG_ARTIST, positionSec: 4321, durationSec: (3 * 60 + 12) * 60 }),
   /** More of everything than a screen has room for. */
-  many: inOrder(manyGpus, manyEngines, manyBlocks, manyTiles),
+  many: inOrder(manyGpus, manyEngines, longSession, manyTiles),
 } satisfies Record<string, Change>;
 
 export type SceneName = keyof typeof SCENES;
@@ -138,8 +143,8 @@ const nextTrack: Change = (data) => reduce(data, { type: "nextTrack" });
  * line the buddy says has been read before the next one.
  */
 export const STORY: readonly StoryStep[] = [
-  { name: "quiet", afterSec: 0, apply: inOrder((data) => ({ ...data, pomodoro: SAMPLE.pomodoro }), nothingOn) },
-  { name: "the timer starts", afterSec: 6, apply: timing(true) },
+  { name: "quiet", afterSec: 0, apply: inOrder((data) => ({ ...data, pomodoro: setupTimer(SAMPLE.pomodoro) }), nothingOn) },
+  { name: "the timer starts", afterSec: 6, apply: timerStarts },
   { name: "music starts", afterSec: 12, apply: inOrder(nextTrack, playing(true)) },
   { name: "next track", afterSec: 20, apply: nextTrack },
   { name: "a model writes", afterSec: 27, apply: inOrder(engineWrites, busyGpu) },
@@ -149,10 +154,14 @@ export const STORY: readonly StoryStep[] = [
   {
     name: "five minutes left",
     afterSec: 57,
-    apply: inOrder(timing(true), (data) => ({ ...data, pomodoro: { ...data.pomodoro, leftSec: 5 * 60 } })),
+    // Started again first, in case the person stopped it meanwhile.
+    apply: inOrder(timerStarts, (data) => ({
+      ...data,
+      pomodoro: asPomodoro({ ...data.pomodoro, state: "running", leftSec: 5 * 60, focusedSec: (data.pomodoro.workMin - 5) * 60 }),
+    })),
   },
-  { name: "the block ends", afterSec: 63, apply: blockEnded },
-  { name: "the PC sleeps", afterSec: 70, apply: inOrder(nothingOn, pcIs(false)) },
+  { name: "the break begins", afterSec: 63, apply: phaseEnds },
+  { name: "the PC sleeps", afterSec: 70, apply: inOrder(nothingOn, timerOff, pcIs(false)) },
   { name: "the PC wakes", afterSec: 76, apply: pcIs(true) },
 ];
 

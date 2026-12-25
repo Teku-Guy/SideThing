@@ -45,25 +45,13 @@ describe("the stand-in state", () => {
     expect(down.media.volume).toBe(0);
   });
 
-  it("moves through the blocks: on to the next when one ends, skip, and reset", () => {
-    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
-    expect(ended.pomodoro.current).toBe(1);
-    expect(ended.pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[1]!.minutes * 60);
+  it("goes into the next phase as one ends, along with everything else that happens in that tick", () => {
+    const ended = reduce(SAMPLE, { type: "tick", seconds: 2262 });
+    expect(ended.pomodoro).toMatchObject({ phase: "break", state: "running", leftSec: 600, turned: { to: "break", round: 1 } });
     // The same tick also ended the track: neither change may drop the other.
     expect(ended.media.title).toBe(TRACKS[1].title);
-    // The new block has not started, so it must not keep the old end time.
+    // Nobody said what time it is, so the old end time must not stay.
     expect(ended.pomodoro.endsAt).toBe("");
-    const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
-    expect(last.pomodoro.current).toBe(2);
-    expect(reduce(SAMPLE, { type: "resetBlock" }).pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[0]!.minutes * 60);
-  });
-
-  it("does not break with no blocks", () => {
-    const empty = { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, blocks: [] } };
-    expect(reduce(empty, { type: "skipBlock" })).toBe(empty);
-    const ticked = reduce(empty, { type: "tick", seconds: 99999 });
-    expect(ticked.pomodoro.blocks).toEqual([]);
-    expect(Number.isFinite(ticked.pomodoro.leftSec)).toBe(true);
   });
 
   it("marks the tile that ran and puts it first in recent, without repeats", () => {
@@ -109,16 +97,22 @@ describe("the stand-in state", () => {
     }
   });
 
-  it("says when a block ends as it starts, and takes it back when it stops", () => {
+  it("says when a phase ends as it starts, and takes it back when it stops", () => {
     const now = new Date(2026, 11, 23, 23, 50).getTime();
     const paused = reduce(SAMPLE, { type: "togglePomodoro", now });
     expect(paused.pomodoro.endsAt).toBe("");
     expect(reduce(paused, { type: "togglePomodoro", now }).pomodoro.endsAt).toBe("12:27 AM");
     expect(reduce(paused, { type: "togglePomodoro" }).pomodoro.endsAt).toBe("");
-    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
-    expect(reduce(ended, { type: "skipBlock", now }).pomodoro).toMatchObject({ running: true, endsAt: "12:40 AM" });
-    expect(reduce(SAMPLE, { type: "skipBlock", now }).pomodoro.endsAt).toBe("");
-    for (const type of ["resetBlock", "stopTimer"] as const) expect(reduce(SAMPLE, { type }).pomodoro.endsAt).toBe("");
+    expect(reduce(SAMPLE, { type: "skipPhase", now }).pomodoro.endsAt).toBe("12:00 AM");
+    const stopped = reduce(SAMPLE, { type: "confirmStop" });
+    expect(stopped.pomodoro).toMatchObject({ state: "summary", endsAt: "" });
+    expect(reduce(reduce(stopped, { type: "dismissSummary" }), { type: "startSession", now }).pomodoro.endsAt).toBe("12:40 AM");
+  });
+
+  it("says when the phase ends that a tick has begun", () => {
+    const now = new Date(2026, 11, 23, 15, 10, 1).getTime();
+    expect(reduce(SAMPLE, { type: "tick", seconds: 2263, now }).pomodoro.endsAt).toBe("3:20 PM");
+    expect(reduce(SAMPLE, { type: "tick", seconds: 1, now }).pomodoro.endsAt).toBe(SAMPLE.pomodoro.endsAt);
   });
 
   it("never changes the data it was given", () => {
@@ -128,106 +122,50 @@ describe("the stand-in state", () => {
     expect(JSON.stringify(SAMPLE)).toBe(before);
   });
 
-  it("stops when a block runs out, and waits to be told to start or skip the next", () => {
-    const ended = reduce(SAMPLE, { type: "tick", seconds: SAMPLE.pomodoro.leftSec + 5 });
-    expect(ended.pomodoro).toMatchObject({ current: 1, finished: 0, running: false, leftSec: 600 });
-    // More time passing changes nothing while it waits.
-    expect(reduce(ended, { type: "tick", seconds: 30 }).pomodoro.leftSec).toBe(600);
-    const started = reduce(ended, { type: "togglePomodoro" });
-    expect(started.pomodoro.running).toBe(true);
-    expect(started.pomodoro.finished).toBeUndefined();
-    const skipped = reduce(ended, { type: "skipBlock" });
-    expect(skipped.pomodoro).toMatchObject({ current: 2, running: true });
-    expect(skipped.pomodoro.finished).toBeUndefined();
+  it("passes every event of the timer on to its rules", () => {
+    const setup = reduce(reduce(SAMPLE, { type: "confirmStop" }), { type: "dismissSummary" });
+    expect(setup.pomodoro).toMatchObject({ state: "setup", workMin: 50, breakMin: 10 });
+    expect(reduce(setup, { type: "adjustLength", which: "break", deltaMin: 3 }).pomodoro.breakMin).toBe(13);
+    const asked = reduce(SAMPLE, { type: "askStop" });
+    expect(asked.pomodoro.confirmStop).toBe(true);
+    expect(reduce(asked, { type: "cancelStop" }).pomodoro).toEqual(SAMPLE.pomodoro);
+    const turned = reduce(SAMPLE, { type: "tick", seconds: 2262 });
+    expect(reduce(turned, { type: "dismissTurn" }).pomodoro).not.toHaveProperty("turned");
+    // What changes nothing gives the same data back, so nothing is drawn again.
+    for (const event of [{ type: "startSession" }, { type: "cancelStop" }, { type: "dismissTurn" }, { type: "dismissSummary" }, { type: "adjustLength", which: "work", deltaMin: 5 }] as Event[]) expect(reduce(SAMPLE, event)).toBe(SAMPLE);
   });
 });
 
-describe("leaving a block that ended, and undoing", () => {
-  const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
-  const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
-
-  it("putting the notice away keeps the next block, ready and at its place", () => {
-    const later = reduce(ended, { type: "dismissBlockDone" });
-    expect(later.pomodoro).toMatchObject({ current: 1, running: false, leftSec: 600 });
-    expect(later.pomodoro.finished).toBeUndefined();
-    expect(reduce(SAMPLE, { type: "dismissBlockDone" })).toBe(SAMPLE);
-  });
-
-  it("skipping the last block ends the session, as its running out does", () => {
-    const skipped = reduce(last, { type: "skipBlock", now: 0 });
-    const ranOut = reduce(reduce(last, { type: "togglePomodoro" }), { type: "tick", seconds: 99999 });
-    expect(skipped.pomodoro).toEqual(ranOut.pomodoro);
-    expect(skipped.pomodoro).toMatchObject({ finished: 2, current: 0, running: false });
-  });
-
+describe("undoing a skip", () => {
   /** Plays events and returns the data and what can be undone. */
   const play = (from: typeof SAMPLE, ...events: Event[]) =>
     events.reduce(({ data, undo }, event) => ({ data: reduce(data, event), undo: undoAfter(undo, event, data) }), { data: from, undo: null as ReturnType<typeof undoAfter> });
   const now = new Date(2026, 11, 23, 14, 32).getTime();
+  const paused = reduce(SAMPLE, { type: "togglePomodoro" });
 
-  it.each<[string, typeof SAMPLE, Event]>([
-    ["a skip", SAMPLE, { type: "skipBlock", now }],
-    ["a reset", SAMPLE, { type: "resetBlock", now }],
-    ["a skip of the last block", last, { type: "skipBlock", now }],
-  ])("puts the timer back to exactly what it was before %s", (_what, before, event) => {
-    const { data, undo } = play(before, event, { type: "tick", seconds: 1, now: now + 1000 });
+  it.each([["running", SAMPLE], ["paused", paused]])("puts a timer that was %s back to exactly what it was", (_what, before) => {
+    const { data, undo } = play(before, { type: "skipPhase", now }, { type: "tick", seconds: 3, now: now + 3000 });
+    expect(data.pomodoro.phase).toBe("break");
     const back = play(data, { type: "restoreTimer", pomodoro: undo!.pomodoro, now }).data.pomodoro;
     expect({ ...back, endsAt: "" }).toEqual({ ...before.pomodoro, endsAt: "" });
-    // The end is worked out again: the block now ends as much later as the undo took.
-    expect(back.endsAt === "").toBe(!before.pomodoro.running);
+    // The end is worked out again: the phase now ends as much later as the undo took.
+    expect(back.endsAt === "").toBe(before === paused);
   });
 
-  it("keeps one step, for five seconds, and lets go of it once used", () => {
-    const { undo } = play(SAMPLE, { type: "skipBlock", now });
+  it("keeps one step, for five seconds, and lets go of it once used or once the session is over", () => {
+    const { undo } = play(SAMPLE, { type: "skipPhase", now });
     expect(undo).toMatchObject({ what: "skip", at: now });
     expect(undoAfter(undo, { type: "tick", seconds: 1, now: now + UNDO_MS - 1 }, SAMPLE)).toBe(undo);
     expect(undoAfter(undo, { type: "tick", seconds: 1, now: now + UNDO_MS }, SAMPLE)).toBeNull();
     expect(undoAfter(undo, { type: "restoreTimer", pomodoro: SAMPLE.pomodoro }, SAMPLE)).toBeNull();
-    // A reset of a block that has not begun loses nothing, so it does not push the skip out.
-    const ready = reduce(SAMPLE, { type: "skipBlock" });
-    expect(undoAfter(undo, { type: "resetBlock", now }, ready)).toBe(undo);
-  });
-});
-
-describe("setting and stopping the timer", () => {
-  const ready = reduce(SAMPLE, { type: "resetBlock" });
-  const adjust = (data: typeof SAMPLE, deltaMin: number) => reduce(data, { type: "adjustBlockMinutes", deltaMin });
-
-  it("reset stops at the full length, and skip leaves the next block ready", () => {
-    expect(ready.pomodoro).toMatchObject({ current: 0, running: false, leftSec: 3000, endsAt: "" });
-    expect(reduce(SAMPLE, { type: "skipBlock" }).pomodoro).toMatchObject({ current: 1, running: false, leftSec: 600 });
+    expect(undoAfter(undo, { type: "confirmStop" }, SAMPLE)).toBeNull();
+    // The question alone ends nothing, but a session of under a minute ends without one.
+    expect(undoAfter(undo, { type: "askStop" }, SAMPLE)).toBe(undo);
+    expect(undoAfter(undo, { type: "askStop" }, { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, ranSec: 30 } })).toBeNull();
   });
 
-  it("changes the current block only, and counts down from the new length", () => {
-    const longer = adjust(ready, 15);
-    expect(longer.pomodoro.blocks.map((block) => block.minutes)).toEqual([65, 10, 50]);
-    expect(longer.pomodoro.leftSec).toBe(65 * 60);
-    expect(adjust(longer, -20).pomodoro.leftSec).toBe(45 * 60);
-    const running = reduce(reduce(longer, { type: "togglePomodoro" }), { type: "tick", seconds: 10 });
-    expect(running.pomodoro).toMatchObject({ running: true, leftSec: 65 * 60 - 10 });
-    expect(reduce(running, { type: "resetBlock" }).pomodoro.leftSec).toBe(65 * 60);
-  });
-
-  it("stays from 5 to 180 minutes", () => {
-    expect(adjust(ready, 999).pomodoro.leftSec).toBe(180 * 60);
-    expect(adjust(ready, -999).pomodoro.leftSec).toBe(5 * 60);
-    expect(adjust(ready, NaN)).toBe(ready);
-  });
-
-  it("does nothing while running, part way through, after a block ended, or with no blocks", () => {
-    const paused = reduce(SAMPLE, { type: "togglePomodoro" });
-    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
-    const empty = { ...ready, pomodoro: { ...ready.pomodoro, blocks: [] } };
-    for (const data of [SAMPLE, paused, ended, empty]) expect(adjust(data, 5)).toBe(data);
-    expect(reduce(empty, { type: "stopTimer" })).toBe(empty);
-  });
-
-  it("stop makes the current block ready, or the first one when a block had just ended", () => {
-    const paused = reduce(SAMPLE, { type: "togglePomodoro" });
-    for (const data of [SAMPLE, paused]) expect(reduce(data, { type: "stopTimer" }).pomodoro).toEqual(ready.pomodoro);
-    const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
-    const stopped = reduce(ended, { type: "stopTimer" }).pomodoro;
-    expect(stopped).toMatchObject({ current: 0, running: false, leftSec: 3000 });
-    expect(stopped.finished).toBeUndefined();
+  it("has nothing to undo where there is no session", () => {
+    const setup = reduce(reduce(SAMPLE, { type: "confirmStop" }), { type: "dismissSummary" });
+    expect(undoAfter(null, { type: "skipPhase", now }, setup)).toBeNull();
   });
 });

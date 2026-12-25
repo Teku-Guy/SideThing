@@ -1,10 +1,11 @@
 import { clockTime } from "../data/clock";
 import { splitPages } from "../data/deck";
-import type { DeckTile, LinkReason, LinkState, PomodoroBlock, SampleData } from "../data/types";
+import type { DeckTile, LinkReason, LinkState, Phase, SampleData } from "../data/types";
 import { DONE } from "../data/words";
-import { MAX_ITEMS, normalise } from "./normalise";
+import { normalise } from "./normalise";
 import { ANSWER_SHOWN_SEC } from "./playback";
 import type { ActionResult, AgentLink, DeckLayout, EngineKind, EngineStatus, Frame, LayoutTile, MediaState, PomodoroState, StatsSnapshot } from "./protocol";
+import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
 
 /**
  * From the wire protocol to what the screens show. Two pure steps, with the time handed in:
@@ -26,7 +27,8 @@ import type { ActionResult, AgentLink, DeckLayout, EngineKind, EngineStatus, Fra
  * | `deck.layout` | in | Yes: `deck.pages`. `profile` and a tile's `live` have no place. GAP: a tile does not say whether it needs a full hold, nor what its action does, so EVERY tile asks for the hold, see `deck()` |
  * | `action.run` | out | Yes: a tile that runs |
  * | `action.result` | in | Yes: the tile's `status` and `message` |
- * | `pomodoro.state` | in | In part: the lengths of the blocks and whether it runs are worked out, see `timer()`. A length that was not seen from its start is not known |
+ * | `pomodoro.state` | in | In part. GAP: the core has a fixed list of blocks and the UI a loop of two lengths with no end. The round, the lengths and whether it runs are worked out, see `timer()` |
+ * |  |  | GAP: it does not say the two lengths, how much work was done, or that the session is meant to go on. `block_done` becomes the changeover notice |
  * | `pomodoro.command` | out | In part, see `toProtocol.ts` |
  * | `notify` | in | No |
  * | `power.command` | core -> agent | Not on this link |
@@ -68,7 +70,7 @@ interface Timer {
   state: PomodoroState;
   atMs: number;
   /** What the frames have shown of each block, by its index: its kind, and its length if they showed it begin. */
-  seen: ReadonlyMap<number, { kind?: PomodoroBlock["kind"]; minutes?: number }>;
+  seen: ReadonlyMap<number, { kind?: Phase; minutes?: number }>;
 }
 interface Run {
   sentMs: number;
@@ -245,39 +247,43 @@ function media(session: Session, now: number) {
 }
 
 /**
- * The timer. The protocol says which block it is, of how many, and the time left, so the rest is
- * worked out, and is only as good as this:
- * - A block's length is known only when the UI saw it begin, or saw the first one before the session
- *   began. Any other has no length, and the screens then show its time left alone.
- * - The kinds of the blocks not seen yet take turns with the one that is known.
+ * The timer. The protocol says which block it is, of how many, and the time left. The UI has work and
+ * break by turns for as long as the person likes, so this is only as good as these guesses:
+ * - The blocks take turns and the first is work, so the round is counted from the block's index.
+ * - A length is known only when the UI saw a block of that kind begin. Otherwise it is 0, and the
+ *   screens leave it out. The core's blocks may all differ, and then "Next: Break · 10 min" can be wrong.
  * - It runs when a frame came within `SILENT_MS`, so a pause shows up to 2.5 seconds late.
- * - After a block ends the core runs the next one already. The UI shows it as waiting, because the
- *   block-done screen is up then.
+ * - After a block ends the core runs the next one already, as the UI does. `block_done` stays until the
+ *   person does something, and the notice of the UI goes after `TURN_SEC` too.
+ * - The core's session ends with its last block. The UI's does not, so it is then back at its setup.
+ * - Nothing says how long was worked, so `focusedSec` is 0 and Stop shows no summary: whoever connects
+ *   this must count in the UI, or have the protocol carry it.
  */
 function timer(session: Session, now: number) {
   if (!session.timer) return {};
   const { state, atMs, seen } = session.timer;
-  const count = Math.min(state.blocks_total, MAX_ITEMS);
-  // After the last block the first one is ready again.
-  const over = state.block_index >= state.blocks_total;
-  const current = over ? 0 : state.block_index;
-  const [anchor, anchorKind] = [...seen].flatMap(([index, { kind }]) => (kind ? [[index, kind] as const] : [])).at(-1) ?? [0, "work" as const];
-  const other = anchorKind === "work" ? "break" : "work";
-  const blocks = Array.from({ length: count }, (_, index) => {
-    const block = seen.get(index);
-    return {
-      kind: block?.kind ?? ((index - anchor) % 2 === 0 ? anchorKind : other),
-      minutes: block?.minutes,
-    };
-  });
-  const running = state.phase !== "idle" && !state.block_done && now - atMs <= SILENT_MS;
+  const last = (kind: Phase) => [...seen.values()].filter((block) => block.kind === kind && block.minutes !== undefined).at(-1)?.minutes;
+  // The first block is not called work until it runs.
+  const [workMin, breakMin] = [last("work") ?? seen.get(0)?.minutes, last("break")];
+  if (state.phase === "idle" || state.block_index >= state.blocks_total) return { state: "setup", workMin, breakMin };
+  const phase: Phase = state.phase;
+  const own = seen.get(state.block_index)?.minutes;
+  const round = Math.floor(state.block_index / 2) + 1;
+  const running = now - atMs <= SILENT_MS;
+  // Only so good that Stop asks when it should: a phase that was not seen to begin, or one before this one, counts as long.
+  const long = ASK_AFTER_SEC + 1;
+  const ranSec = own === undefined || state.block_index > 0 ? long : Math.max(0, own * 60 - state.remaining_s);
   return {
-    blocks,
-    current,
-    leftSec: over ? (blocks[0]?.minutes ?? 0) * 60 : state.remaining_s,
-    running,
+    workMin: phase === "work" ? own : workMin,
+    breakMin: phase === "break" ? own : breakMin,
+    state: running ? "running" : "paused",
+    phase,
+    round,
+    roundsDone: phase === "work" ? round - 1 : round,
+    leftSec: state.remaining_s,
+    ranSec,
     endsAt: running ? clockTime(new Date(atMs + state.remaining_s * 1000)) : "",
-    ...(state.block_done && { finished: state.block_index - 1 }),
+    ...(state.block_done && own !== undefined && own * 60 - state.remaining_s < TURN_SEC && { turned: { to: phase, round } }),
   };
 }
 

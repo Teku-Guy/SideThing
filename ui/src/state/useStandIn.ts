@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { SAMPLE } from "../data/sample";
 import type { SampleData } from "../data/types";
+import { loadLengths, saveLengths } from "../settings";
 import type { Actions } from "./actions";
 import { normalise } from "./normalise";
 import { isWaiting, play, startPlayback, type Playback } from "./playback";
@@ -9,10 +10,10 @@ import { UNDO_MS, undoAfter, type Event, type Undo } from "./standin";
 /** While a tile waits for its answer the clock ticks this often, so the answer is not late. */
 const WAITING_TICK_MS = 200;
 
-/** The stand-in's actions, without the ones App answers itself: holds need a clock, and scrubbing is about the dial. */
-export type DataActions = Omit<Actions, "holdStart" | "holdEnd" | "scrubStart"> & {
+/** The stand-in's actions, without the ones App answers itself: holds need a clock, and scrubbing and an open length are about the dial. */
+export type DataActions = Omit<Actions, "holdStart" | "holdEnd" | "scrubStart" | "openLength"> & {
   runHeldTile(id: string): void;
-  /** Puts the timer back to what it was before the last skip or reset. Does nothing once `undo` is null. */
+  /** Puts the timer back to what it was before the last skip. Does nothing once `undo` is null. */
   undoTimer(): void;
 };
 
@@ -31,11 +32,12 @@ function step({ playback, undo }: Held, event: Event): Held {
  * it, from the stand-in state.
  * `frozen` stops the clock, so a screenshot shows the same moment every time. The switches in
  * the address, such as `?scene=music`, are listed at `startPlayback`.
- * `undo` says what `actions.undoTimer()` would undo, for five seconds after a skip or a reset.
+ * `undo` says what `actions.undoTimer()` would undo, for five seconds after a skip.
+ * The two lengths of the timer are kept in the browser. Nothing about a session ever is.
  */
 export function useStandIn(frozen: boolean): { data: SampleData; actions: DataActions; undo: Undo["what"] | null } {
   const [{ playback: state, undo }, send] = useReducer(step, SAMPLE, (sample) => ({
-    playback: startPlayback(sample, new URLSearchParams(location.search), frozen ? undefined : Date.now()),
+    playback: startPlayback(sample, new URLSearchParams(location.search), frozen ? undefined : Date.now(), loadLengths()),
     undo: null,
   }));
   const undoNow = useRef(undo);
@@ -67,28 +69,49 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: DataAc
     return () => clearTimeout(timer);
   }, [frozen, undo, tick]);
 
+  // Saved only after the person set one: a scene or the story has lengths of its own.
+  const lengthSet = useRef(false);
+  const { workMin, breakMin } = state.data.pomodoro;
+  useEffect(() => {
+    if (lengthSet.current) saveLengths({ workMin, breakMin });
+    lengthSet.current = false;
+  }, [workMin, breakMin]);
+
   const actions = useMemo<DataActions>(() => {
     // What starts something catches up first, or the time since the last tick would count for it too.
     const startNow = (event: Event) => {
       if (!frozen) tick();
       send(event);
     };
+    const adjustLength: DataActions["adjustLength"] = (which, deltaMin) => {
+      lengthSet.current = true;
+      send({ type: "adjustLength", which, deltaMin });
+    };
+    const skipPhase = () => startNow({ type: "skipPhase", now: Date.now() });
+    // What counts the time that ran catches up first as well.
+    const askStop = () => startNow({ type: "askStop" });
     return {
       togglePlay: () => send({ type: "togglePlay" }),
       seekBy: (seconds) => send({ type: "seekBy", seconds }),
       nextTrack: () => send({ type: "nextTrack" }),
       previousTrack: () => send({ type: "previousTrack" }),
       volumeBy: (share) => send({ type: "volumeBy", share }),
+      startSession: () => startNow({ type: "startSession", now: Date.now() }),
       togglePomodoro: () => startNow({ type: "togglePomodoro", now: Date.now() }),
-      skipBlock: () => startNow({ type: "skipBlock", now: Date.now() }),
-      resetBlock: () => startNow({ type: "resetBlock", now: Date.now() }),
-      adjustBlockMinutes: (deltaMin) => send({ type: "adjustBlockMinutes", deltaMin }),
+      skipPhase,
+      askStop,
+      confirmStop: () => startNow({ type: "confirmStop" }),
+      cancelStop: () => send({ type: "cancelStop" }),
+      dismissTurn: () => send({ type: "dismissTurn" }),
+      dismissSummary: () => send({ type: "dismissSummary" }),
+      adjustLength,
+      skipBlock: skipPhase,
+      resetBlock: askStop,
+      adjustBlockMinutes: (deltaMin) => adjustLength("work", deltaMin),
       undoTimer: () => {
         const last = undoNow.current;
         if (last) startNow({ type: "restoreTimer", pomodoro: last.pomodoro, now: Date.now() });
       },
-      dismissBlockDone: () => send({ type: "dismissBlockDone" }),
-      stopTimer: () => send({ type: "stopTimer" }),
       runTile: (id) => startNow({ type: "runTile", id }),
       runHeldTile: (id) => startNow({ type: "runHeldTile", id }),
       showDeckPage: (index) => send({ type: "showDeckPage", index }),

@@ -459,8 +459,8 @@ function sceneOf(stage: HTMLElement, host: Element | null): string | null {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   // Some looks change their accent from screen to screen.
   const style = getComputedStyle(stage);
-  // On the block-done screen a mascot has other colours (mascots.css and styles/motion.css).
-  const done = host?.closest('[role="alertdialog"]') ? "done" : "";
+  // On the timer's full-screen notices a mascot has other colours (mascots.css).
+  const done = host?.closest('[data-moment="turn"], [data-moment="summary"]') ? "done" : "";
   return [look, mode, fx, done, ...["acc", "ink", "fg", "bk", "bad", "warn"].map((name) => style.getPropertyValue(`--st-${name}`).trim())].join("|");
 }
 

@@ -2,19 +2,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
+import { phaseOver, setupTimer } from "../state/timer";
 import type { DeckTile, SampleData } from "../data/types";
 import { reactionFor, REACTIONS } from "./reactions";
 
 const quiet: SampleData = {
   ...SAMPLE,
-  pomodoro: { ...SAMPLE.pomodoro, running: false },
+  pomodoro: setupTimer(SAMPLE.pomodoro),
   stats: { ...SAMPLE.stats, engines: [{ name: "Basalt", running: true }], gpus: SAMPLE.stats.gpus.map((gpu) => ({ ...gpu, tempC: 50 })) },
 };
 const withTile = (data: SampleData, status?: DeckTile["status"]): SampleData => ({
   ...data,
   deck: { ...data.deck, pages: data.deck.pages.map((page, p) => ({ ...page, tiles: page.tiles.map((tile, t) => (p === 0 && t === 0 ? { ...tile, status } : tile)) })) },
 });
-const running: SampleData = { ...quiet, pomodoro: { ...quiet.pomodoro, running: true } };
+const running: SampleData = { ...quiet, pomodoro: SAMPLE.pomodoro };
 const heated: SampleData = { ...quiet, stats: { ...quiet.stats, gpus: quiet.stats.gpus.map((gpu) => ({ ...gpu, tempC: 85 })) } };
 const typing: SampleData = { ...quiet, stats: { ...quiet.stats, engines: [{ name: "Basalt", running: true, tokensPerSec: 30 }] } };
 const nextTrack: SampleData = { ...quiet, media: { ...quiet.media, title: "Another one", playing: true } };
@@ -43,6 +44,13 @@ describe("reactionFor", () => {
 
   it("does not nod for tiles that were not there before", () => {
     expect(reactionFor({ ...quiet, deck: { ...quiet.deck, pages: [] } }, withTile(quiet, "ok"))).toBeNull();
+  });
+
+  it("stands up for work, whether it was started or a break ran out, and not for a break", () => {
+    const at = (pomodoro: SampleData["pomodoro"]): SampleData => ({ ...quiet, pomodoro });
+    const rest = phaseOver(SAMPLE.pomodoro);
+    expect(reactionFor(running, at(rest))).toBeNull();
+    expect(reactionFor(at(rest), at(phaseOver(rest)))).toBe("stand");
   });
 
   it("does the most pressing one when several come at once", () => {

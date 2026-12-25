@@ -18,9 +18,10 @@ const ROUND = EDGES.reduce((sum, { length }) => sum + length + CORNER, 0);
 const CAP = 2;
 
 /**
- * While a block is running and another screen is up, the edge of the screen shows how far the
- * block has got: a thin line all the way round the screen that fills clockwise from the top-left.
- * A track in the text colour, and the part that has passed in the look's frame colour. Under both
+ * While a phase is running and another screen is up, the edge of the screen shows how far the
+ * phase has got: a thin line all the way round the screen that fills clockwise from the top-left.
+ * A track in the text colour, and the part that has passed in the look's frame colour. In a break that part is dashed, so a glance tells
+ * the two apart in every look. Under both
  * lies a band of the look's shade, a pixel wider on each side, so the line reads on a painted
  * background too.
  *
@@ -32,8 +33,9 @@ const CAP = 2;
 export function TimerFrame({ pomodoro }: { pomodoro: Pomodoro }) {
   // Whole pixels: a move too small to see is then no change at all.
   let left = Math.round(spentShare(pomodoro) * ROUND);
+  const dashes = (axis: "X" | "Y") => (pomodoro.phase === "break" ? (axis === "X" ? "break-dashes" : "break-dashes-y") : "");
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-[4]">
+    <div aria-hidden data-phase={pomodoro.phase} className="pointer-events-none absolute inset-0 z-[4]">
       <svg width="800" height="480" aria-hidden="true" className="absolute inset-0">
         <rect data-underlay {...LINE} strokeWidth={5} className="stroke-shade/55" />
         <rect {...LINE} strokeWidth={3} className="stroke-fg/14" />
@@ -47,7 +49,7 @@ export function TimerFrame({ pomodoro }: { pomodoro: Pomodoro }) {
         return (
           <div key={edge} className="contents">
             {straight > 0 && (
-              <div className={`absolute overflow-hidden ${at}`}>
+              <div className={`absolute overflow-hidden ${at} ${dashes(axis)}`}>
                 <i
                   data-edge={edge}
                   className={`absolute block rounded-full bg-frame ${bar}`}

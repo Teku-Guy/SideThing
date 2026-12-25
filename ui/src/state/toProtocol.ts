@@ -1,7 +1,9 @@
+import { inSession } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
 import type { Actions } from "./actions";
 import { deckPages, mediaShown, type Session } from "./fromProtocol";
 import type { FrameOf, MediaCommand, MessageType, Payloads, PomodoroCommand } from "./protocol";
+import { ASK_AFTER_SEC } from "./timer";
 
 /** What the UI sends to the core because of something a person did. */
 type Sent = "media.command" | "pomodoro.command" | "action.run";
@@ -42,9 +44,20 @@ function toTile({ session, data }: Shown, id: string, held: boolean): Mapped {
   return { send: [{ type: "action.run", payload: { action_id: tile.action_id } }] };
 }
 
-/** `reset` always goes to the first block, so it only fits when that is the block to go to. */
-const toFirstBlock = (shown: Shown, isFirst: boolean): Mapped =>
-  isFirst ? toTimer(shown, "reset") : cannot("the protocol can only reset the whole session, not the current block");
+/** The core's `reset` ends the session and goes back to the first block, which is what Stop does. */
+const toStop = (shown: Shown): Mapped => toTimer(shown, "reset");
+
+function toSkip(shown: Shown): Mapped {
+  const { state } = shown.data.pomodoro;
+  if (!inSession({ state })) return cannot("there is no phase to skip");
+  return state === "paused" ? toTimer(shown, "skip", "start") : toTimer(shown, "skip");
+}
+
+function toAsk(shown: Shown): Mapped {
+  const { pomodoro } = shown.data;
+  if (!inSession(pomodoro)) return cannot("there is no session to stop");
+  return pomodoro.ranSec > ASK_AFTER_SEC ? LOCAL : toStop(shown);
+}
 
 /**
  * Each call and the protocol message it becomes. The type makes a forgotten action an error.
@@ -54,11 +67,14 @@ const toFirstBlock = (shown: Shown, isFirst: boolean): Mapped =>
  * | `togglePlay`, `nextTrack`, `previousTrack` | `media.command` `play_pause`, `next`, `prev` |
  * | `seekBy` | `media.command` `skip_seconds`, unless the player says it cannot seek |
  * | `volumeBy` | None: PROTOCOL.md does not say what `value` means for `volume` |
- * | `togglePomodoro` | `pomodoro.command` `start` or `pause` |
- * | `skipBlock` | `pomodoro.command` `skip`, with `pause` after it, because the UI's next block waits to be started |
- * | `resetBlock`, `stopTimer` | `pomodoro.command` `reset` when that leads to the same block (the first), otherwise none |
- * | `dismissBlockDone` | `pomodoro.command` `pause`: it puts the notice away, and stops the next block, which the core has begun |
- * | `adjustBlockMinutes` | None: no message sets a block's length |
+ * | `togglePomodoro`, `startSession` | `pomodoro.command` `start` or `pause`. GAP: the core runs its own list of blocks and stops after the last |
+ * | `skipPhase` | `pomodoro.command` `skip`, and `start` after it from a pause, because the core stays paused then. GAP: no message puts a skip back, so Back cannot undo it |
+ * | `confirmStop` | `pomodoro.command` `reset` |
+ * | `askStop` | The UI asks alone. A session of under a minute is stopped at once: `reset` |
+ * | `dismissTurn` | `pomodoro.command` `start`: it takes `block_done` away and changes nothing else in a timer that runs |
+ * | `cancelStop`, `dismissSummary`, `openLength` | The UI does these alone: the core knows no question, no summary and no highlight |
+ * | `adjustLength` | None. GAP: no message sets a length, the core reads its blocks from its config |
+ * | `skipBlock`, `resetBlock`, `adjustBlockMinutes` | As `skipPhase`, `askStop` and `adjustLength`, which they are |
  * | `runTile`, `runHeldTile` | `action.run` |
  * | `holdStart`, `holdEnd`, `scrubStart`, `showDeckPage` | The UI does these alone |
  */
@@ -72,20 +88,19 @@ export const TO_PROTOCOL: { [K in keyof Calls]: (shown: Shown, ...args: Paramete
     return toPlayer(shown, "skip_seconds", seconds);
   },
   volumeBy: () => cannot("the protocol does not say what a volume's value means"),
-  // After a block ended the core is running the next one already: `start` puts the notice away and leaves it running.
-  togglePomodoro: (shown) => toTimer(shown, shown.data.pomodoro.running ? "pause" : "start"),
-  skipBlock: (shown) => {
-    // Skipping the block on offer goes straight into the one after it, as the core does by itself.
-    if (shown.data.pomodoro.finished !== undefined) return toTimer(shown, "skip");
-    // The core does not skip in a session that has not begun, so it is begun first.
-    return shown.session.timer?.state.phase === "idle" ? toTimer(shown, "start", "skip", "pause") : toTimer(shown, "skip", "pause");
-  },
-  resetBlock: (shown) => toFirstBlock(shown, shown.data.pomodoro.current === 0),
-  // The next block has then lost the seconds the notice was up: the core cannot stop it any sooner.
-  dismissBlockDone: (shown) => (shown.data.pomodoro.finished === undefined ? cannot("no block has just ended") : toTimer(shown, "pause")),
-  // Stopping after a block ended goes to the first one, whichever it was.
-  stopTimer: (shown) => toFirstBlock(shown, shown.data.pomodoro.current === 0 || shown.data.pomodoro.finished !== undefined),
-  adjustBlockMinutes: () => cannot("the protocol cannot set a block's length"),
+  togglePomodoro: (shown) => toTimer(shown, shown.data.pomodoro.state === "running" ? "pause" : "start"),
+  startSession: (shown) => (inSession(shown.data.pomodoro) ? cannot("a session runs already") : toTimer(shown, "start")),
+  skipPhase: (shown) => toSkip(shown),
+  askStop: (shown) => toAsk(shown),
+  confirmStop: (shown) => (inSession(shown.data.pomodoro) ? toStop(shown) : cannot("there is no session to stop")),
+  cancelStop: () => LOCAL,
+  dismissTurn: (shown) => (shown.data.pomodoro.turned ? toTimer(shown, "start") : cannot("no phase has just begun")),
+  dismissSummary: () => LOCAL,
+  openLength: () => LOCAL,
+  adjustLength: () => cannot("the protocol cannot set a length"),
+  skipBlock: (shown) => toSkip(shown),
+  resetBlock: (shown) => toAsk(shown),
+  adjustBlockMinutes: () => cannot("the protocol cannot set a length"),
   runTile: (shown, id) => toTile(shown, id, false),
   runHeldTile: (shown, id) => toTile(shown, id, true),
   holdStart: () => LOCAL,

@@ -1,4 +1,5 @@
-import type { LinkReason, LinkState, SampleData } from "../data/types";
+import { inSession, type TimerNotice } from "../data/pomodoro";
+import type { LinkReason, LinkState, Phase, SampleData } from "../data/types";
 
 const LINKS: readonly LinkState[] = ["ok", "connecting", "pairing", "attention", "unreachable", "off"];
 const REASONS: readonly LinkReason[] = ["not_paired", "paired_elsewhere", "agent_unavailable", "pairing_failed", "device_storage"];
@@ -19,9 +20,10 @@ export interface UrlSwitches {
   drowsyMs: number | undefined;
   /**
    * `?focus=2` starts with the third tile or control highlighted (they count from 0), and `?scrub=1`
-   * with the track bar selected. With `?freeze=1` they stay.
+   * with the track bar selected. `?open=work` starts with that length of the timer open, before a session.
+   * With `?freeze=1` they stay.
    */
-  focus: { index: number | null; scrubbing: boolean };
+  focus: { index: number | null; scrubbing: boolean; setting: Phase | null };
   /** What the stand-in never does by itself, put over its data by `withSwitches`. */
   data: {
     /** `?link=unreachable` shows how the link stands: connecting, pairing, attention, unreachable, off or ok. */
@@ -32,6 +34,8 @@ export interface UrlSwitches {
     staleSec: number | undefined;
     /** `?volume=unknown` shows a volume that nobody reported. */
     volumeUnknown: boolean;
+    /** `?moment=done` keeps the notice of a changeover up, and `?moment=stop` the Stop question. */
+    notice: Exclude<TimerNotice, "summary"> | null;
   };
 }
 
@@ -45,7 +49,7 @@ function msOf(seconds: string | null): number | undefined {
 const oneOf = <T extends string>(all: readonly T[], value: string | null): T | undefined => all.find((one) => one === value);
 
 /** The data as the address wants it seen. Without a switch it is the same object. */
-export function withSwitches(data: SampleData, { link, linkReason, staleSec, volumeUnknown }: UrlSwitches["data"]): SampleData {
+export function withSwitches(data: SampleData, { link, linkReason, staleSec, volumeUnknown, notice }: UrlSwitches["data"]): SampleData {
   let next = data;
   if (link) next = { ...next, pcOn: link === "ok", link, linkReason: link === "attention" ? linkReason : undefined };
   if (staleSec !== undefined) {
@@ -56,26 +60,33 @@ export function withSwitches(data: SampleData, { link, linkReason, staleSec, vol
     next = { ...next, staleSec, stats: { pc, cpuThreads, ...unknown, cpuHistory: [], ramHistory: [], gpus, engines: [] } };
   }
   if (volumeUnknown) next = { ...next, media: { ...next.media, volume: 0, volumeKnown: false } };
+  const { pomodoro } = next;
+  if (notice && inSession(pomodoro)) {
+    next = { ...next, pomodoro: { ...pomodoro, ...(notice === "stop" ? { confirmStop: true } : { turned: { to: pomodoro.phase, round: pomodoro.round } }) } };
+  }
   return next;
 }
 
 export function readSwitches(search: string): UrlSwitches {
   const query = new URLSearchParams(search);
   const index = query.get("focus");
+  const open = query.get("open");
+  const moment = query.get("moment");
   const stale = msOf(query.get("stale"));
   return {
-    moment: query.get("moment"),
+    moment,
     gallery: query.get("gallery") === "mascots",
     frozen: query.get("freeze") === "1",
     settingsOpen: query.get("settings") === "1",
     idleMs: msOf(query.get("idle")),
     drowsyMs: msOf(query.get("drowsy")),
-    focus: { index: index ? Number(index) : null, scrubbing: query.get("scrub") === "1" },
+    focus: { index: index ? Number(index) : null, scrubbing: query.get("scrub") === "1", setting: open === "work" || open === "break" ? open : null },
     data: {
       link: oneOf(LINKS, query.get("link")),
       linkReason: oneOf(REASONS, query.get("reason")),
       staleSec: stale === undefined ? undefined : Math.floor(stale / 1000),
       volumeUnknown: query.get("volume") === "unknown",
+      notice: moment === "done" ? "turn" : moment === "stop" ? "stop" : null,
     },
   };
 }

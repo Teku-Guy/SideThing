@@ -15,13 +15,13 @@ describe("awayLine", () => {
   });
 });
 
-it("the timer's hint is the undo first, and otherwise how to set the length", () => {
+it("the timer's hint is the undo first, then what the dial does before a session", () => {
   const focus = { index: null, scrubbing: false };
-  expect(timerHint(undefined)).toBe("");
-  expect(timerHint(focus)).toBe("");
-  expect(timerHint({ ...focus, setting: true })).toBe("Turn to set · press to start");
-  expect(timerHint({ ...focus, setting: true, undo: "skip" })).toBe("Back to undo");
-  expect(timerHint({ ...focus, undo: "reset" })).toBe("Back to undo");
+  const setup = { state: "setup" } as const;
+  expect([timerHint(undefined), timerHint(undefined, setup), timerHint(focus), timerHint(focus, { state: "running" })]).toEqual(["", "", "", ""]);
+  expect(timerHint({ ...focus, setting: "work" }, setup)).toBe("Turn to set · press to keep");
+  expect([0, 1, 2, null].map((index) => timerHint({ ...focus, index }, setup))).toEqual(["Press to change", "Press to change", "Turn to choose · press to start", "Turn to choose · press to start"]);
+  expect(timerHint({ ...focus, undo: "skip" }, { state: "running" })).toBe("Back to undo");
 });
 
 it("a volume nobody reported is not 0", () => {

@@ -94,8 +94,8 @@ describe("a buddy left alone", () => {
   });
 });
 
-it("says its line about a block that just ended on the block-done screen", () => {
+it("says its line about work that just ended on the notice of the changeover", () => {
   open("left=1");
   wait(1200);
-  expect(screen.getByRole("alertdialog").textContent).toContain("Nice work!");
+  expect(document.querySelector('[data-moment="turn"]')!.textContent).toContain("Nice work!");
 });

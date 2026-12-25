@@ -13,6 +13,8 @@
 @keyframes st-fade { from { opacity: 0; } }
 /* The other way. What leaves is drawn at opacity 0 already, so this only says where it comes from. */
 @keyframes st-leave { from { opacity: 1; } }
+/* A thin bar thickens and fades back, like a heartbeat. */
+@keyframes st-beat { 40% { opacity: 0.35; transform: scaleY(2.5); } }
 /* One ring swells and brightens, then settles back to how it is drawn. */
 @keyframes st-ripple { 25% { opacity: 0.55; transform: scale(1.05); } 60% { opacity: 0.25; transform: none; } }
 
@@ -30,15 +32,17 @@
   [data-stage]:not([data-frozen]) :is(main, nav, [role="alertdialog"]) button { transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1); }
   [data-stage]:not([data-frozen]) :is(main, nav, [role="alertdialog"]) button:active { transform: scale(0.95); }
 
-  /* A moment (the volume, a hold, a peek, the always-on display, a block that ended) fades in over
-     the screen. The two that take all of it take a little longer. */
+  /* A moment (the volume, a hold, a peek, the always-on display, what the timer shows) fades in over
+     the screen. Those that take all of it take a little longer. */
   [data-stage]:not([data-frozen]) [data-moment] { animation: st-fade 0.12s ease-out backwards; }
-  [data-stage]:not([data-frozen]) [data-moment]:is([role="alertdialog"], [aria-label="Always-on display"]) { animation-duration: 0.2s; }
+  [data-stage]:not([data-frozen]) [data-moment]:is([data-moment="turn"], [data-moment="summary"], [aria-label="Always-on display"]) { animation-duration: 0.2s; }
   /* It leaves as it came. `moments/Fade.tsx` keeps it for as long as this takes. */
   [data-stage]:not([data-frozen]) [data-leaving] [data-moment][data-moment] { animation: st-leave 0.12s ease-in; }
 
-  /* The words of the block-done screen rise. */
+  /* The words of a full-screen notice rise. */
   [data-stage]:not([data-frozen]) [data-done-words] { animation: st-rise 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  /* The always-on display: the bar beats while a phase has just begun. */
+  [data-stage]:not([data-frozen]) [data-moment] [data-turned] { animation: st-beat 1s ease-in-out 5; }
   /* The rings ripple outward one after another, a few times, and then rest. */
   [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple] { animation: st-ripple 2.4s ease-in-out 0.3s 6; }
   [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple]:nth-child(2) { animation-delay: 0.55s; }
@@ -51,12 +55,12 @@
 /*
  * The cards that float over a screen: the volume, a hold, a peek. At the rich level a card is the
  * look's surface with what is behind it blurred. At lite nothing is blurred, so the same surface
- * lies on the look's background colour and nothing shows through it. Over the block-done screen
+ * lies on the look's background colour and nothing shows through it. Over a changeover
  * it is that solid card at both levels, with an edge in that screen's text colour.
  */
 [data-float] { background-color: rgb(var(--st-bk)); background-image: linear-gradient(var(--st-surf), var(--st-surf)); }
-[data-stage][data-fx="rich"]:not(:has([role="alertdialog"])) [data-float] { background: var(--st-surf); backdrop-filter: blur(24px); }
-[data-stage]:has([role="alertdialog"]) [data-float] { border-color: color-mix(in srgb, var(--st-done-fg, var(--st-ink)) 35%, transparent); }
+[data-stage][data-fx="rich"]:not(:has([data-moment="turn"])) [data-float] { background: var(--st-surf); backdrop-filter: blur(24px); }
+[data-stage]:has([data-moment="turn"]) [data-float] { border-color: color-mix(in srgb, var(--st-done-fg, var(--st-ink)) 35%, transparent); }
 
 /* The confetti of a cheering buddy starts as one pile. Where it cannot fly it is not drawn. */
 [data-stage][data-frozen] .cn-cheer .bit { display: none; }

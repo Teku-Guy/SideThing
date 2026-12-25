@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
 import { normalise } from "../state/normalise";
+import { setupTimer } from "../state/timer";
+import { faults } from "../state/valid";
 import { readSwitches, withSwitches } from "./urlSwitches";
 
 it("asks for nothing without switches", () => {
@@ -11,21 +13,21 @@ it("asks for nothing without switches", () => {
     settingsOpen: false,
     idleMs: undefined,
     drowsyMs: undefined,
-    focus: { index: null, scrubbing: false },
-    data: { link: undefined, linkReason: undefined, staleSec: undefined, volumeUnknown: false },
+    focus: { index: null, scrubbing: false, setting: null },
+    data: { link: undefined, linkReason: undefined, staleSec: undefined, volumeUnknown: false, notice: null },
   });
 });
 
 it("reads every switch", () => {
-  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
+  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
     moment: "vol",
     gallery: true,
     frozen: true,
     settingsOpen: true,
     idleMs: 3000,
     drowsyMs: 500,
-    focus: { index: 0, scrubbing: true },
-    data: { link: "attention", linkReason: "not_paired", staleSec: 180, volumeUnknown: true },
+    focus: { index: 0, scrubbing: true, setting: "break" },
+    data: { link: "attention", linkReason: "not_paired", staleSec: 180, volumeUnknown: true, notice: null },
   });
 });
 
@@ -60,6 +62,14 @@ describe("withSwitches", () => {
   });
 
   it("volume=unknown is not a volume of 0", () => expect(shown("?volume=unknown").media).toMatchObject({ volume: 0, volumeKnown: false }));
+
+  it("moment=done and moment=stop keep what the timer shows up, during a session", () => {
+    expect(shown("?moment=done").pomodoro.turned).toEqual({ to: "work", round: 1 });
+    expect(shown("?moment=stop").pomodoro.confirmStop).toBe(true);
+    const setup = { ...SAMPLE, pomodoro: setupTimer(SAMPLE.pomodoro) };
+    expect(withSwitches(setup, readSwitches("?moment=stop").data)).toBe(setup);
+    for (const moment of ["done", "stop"]) expect(faults(shown(`?moment=${moment}`))).toEqual([]);
+  });
 
   it("makes nothing that the one door for data would change", () => {
     const data = shown("?link=attention&reason=not_paired&stale=180&volume=unknown");

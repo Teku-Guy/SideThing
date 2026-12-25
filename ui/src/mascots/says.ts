@@ -10,6 +10,19 @@ export const SOON_SEC = 5 * 60;
 /** What a line about a new track starts with. */
 export const TRACK_SIGN = "\u266a";
 
+/**
+ * What it says about the timer, which needs no PC. A phase that began by itself has `turned`; one the
+ * person skipped to does not, and only a work phase is worth a word then.
+ */
+function sayAboutTimer({ pomodoro: before }: Heard, { pomodoro: after }: Heard): string | null {
+  if (after.state === "summary" && before.state !== "summary") return "Well done!";
+  if (after.turned && before.turned?.to !== after.turned.to) return after.turned.to === "break" ? "Nice work!" : "Break's over";
+  if (after.state !== "running") return null;
+  const same = before.state === "running" && before.phase === after.phase && before.round === after.round;
+  if (after.phase === "work" && !same) return "Let's focus";
+  return same && before.leftSec > SOON_SEC && after.leftSec <= SOON_SEC ? "5 minutes left" : null;
+}
+
 /** What the buddy says when it is tapped, one after another. Each fits the bubble whole. */
 export const PET_LINES = ["Hi there!", "That tickles", "Good to see you", "You're doing great", "Need a stretch?"] as const;
 
@@ -20,11 +33,13 @@ export const PET_LINES = ["Hi there!", "That tickles", "Good to see you", "You'r
  * the link state "off" means that. Nor is it "back" from a link that was still being made.
  */
 export function sayAbout(before: Heard, after: Heard): string | null {
-  if (!after.pcOn) return before.pcOn && linkOf(after) === "off" ? `${pcName(after.stats.pc)} went to sleep` : null;
-  if (!before.pcOn) return ["off", "unreachable"].includes(linkOf(before)) ? `${pcName(after.stats.pc)} is back` : null;
-  const kindOf = (index: number) => after.pomodoro.blocks[index]?.kind;
-  const { finished } = after.pomodoro;
-  if (finished !== undefined && before.pomodoro.finished === undefined && kindOf(finished) !== "break") return "Nice work!";
+  const timer = sayAboutTimer(before, after);
+  if (!after.pcOn) return before.pcOn && linkOf(after) === "off" ? `${pcName(after.stats.pc)} went to sleep` : timer;
+  if (!before.pcOn) return ["off", "unreachable"].includes(linkOf(before)) ? `${pcName(after.stats.pc)} is back` : timer;
+  // A changeover and the summary are up right now, so a line about them comes before the machine's.
+  if (after.pomodoro.turned || after.pomodoro.state === "summary") {
+    if (timer) return timer;
+  }
   if (anyGpuTooWarm(after.stats) && !anyGpuTooWarm(before.stats)) return "Running hot";
   if (anyGpuTooWarm(before.stats) && !anyGpuTooWarm(after.stats)) return "Cooled down";
   const were = writing(before.stats), are = writing(after.stats);
@@ -32,9 +47,7 @@ export function sayAbout(before: Heard, after: Heard): string | null {
   if (stopped) return `${stopped} is done`;
   const started = are.find((name) => !were.includes(name));
   if (started) return `${started} is on it`;
-  if (after.pomodoro.running && !before.pomodoro.running && kindOf(after.pomodoro.current) !== "break") return "Let's focus";
-  const left = after.pomodoro.leftSec;
-  if (after.pomodoro.running && before.pomodoro.current === after.pomodoro.current && before.pomodoro.leftSec > SOON_SEC && left <= SOON_SEC) return "5 minutes left";
+  if (timer) return timer;
   if (after.media.title && after.media.title !== before.media.title) return `${TRACK_SIGN} ${after.media.title}`;
   return null;
 }

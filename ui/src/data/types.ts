@@ -22,26 +22,66 @@ export interface Media {
   output: string;
 }
 
+/** The two kinds of phase, which take turns for as long as the session goes on. */
+export type Phase = "work" | "break";
+
+/**
+ * Where the timer stands:
+ * - `setup`: no session. The person sets the two lengths, or starts with the ones that are there.
+ * - `running`: a phase counts down. The next one begins by itself, round and round, until Stop.
+ * - `paused`: a phase stands still part way.
+ * - `summary`: the session was stopped, and what was done shows for a few seconds. Then `setup`.
+ */
+export type TimerState = "setup" | "running" | "paused" | "summary";
+
+/** The Pomodoro timer: work, break, work, break, with no end but Stop. The device runs it itself, so it needs no PC. */
+export interface PomodoroTimer {
+  /** How long a work phase is, in minutes. 0 when it is not known, which only a backend can cause. */
+  workMin: number;
+  /** How long a break is, in minutes. 0 when it is not known. */
+  breakMin: number;
+  state: TimerState;
+  /** The phase that counts down. "work" in `setup` and `summary`. */
+  phase: Phase;
+  /** Which round it is, counted from 1. A round is a work phase, and its break still belongs to it. */
+  round: number;
+  /** Seconds left in the phase. The whole length of a work phase in `setup` and `summary`. */
+  leftSec: number;
+  /** The rounds that count as done. A work phase left early counts when at least half of it ran. */
+  roundsDone: number;
+  /** Seconds of work in this session: only time that really ran, no pauses and no breaks. */
+  focusedSec: number;
+  /** Seconds the session ran, breaks too. Stop asks first once this is over a minute. */
+  ranSec: number;
+  /** Clock time the phase ends, already formatted, such as "3:10 PM". "" while it stands still. */
+  endsAt: string;
+  /** A phase ran out a few seconds ago and this one began by itself: which one, and its round. Unset the rest of the time. */
+  turned?: { to: Phase; round: number };
+  /** The person asked to stop, and is asked whether they mean it. The timer goes on meanwhile. */
+  confirmStop?: true;
+  /** What was done, only in `summary`. `shownSec` is how long it has been up. */
+  summary?: { rounds: number; focusedSec: number; shownSec: number };
+}
+
+/** @deprecated The timer has two lengths, `workMin` and `breakMin`, and no list. */
 export interface PomodoroBlock {
-  kind: "work" | "break";
+  kind: Phase;
   /** 0 when the length is not known. Write it with `blockLength()`, which gives "–" then. */
   minutes: number;
 }
 
-export interface Pomodoro {
-  /** Seconds left in the block that is running. */
-  leftSec: number;
-  /** Index into blocks of the one that is running. */
-  current: number;
+/**
+ * The timer as the screens get it. Everything a screen should read is in `PomodoroTimer`. The three
+ * fields here are worked out from it by `asPomodoro()`, for the looks that were drawn for a list of
+ * blocks. They go once every look's Pomodoro screen is rebuilt.
+ */
+export interface Pomodoro extends PomodoroTimer {
+  /** @deprecated Always the two of them: the work phase and the break. Use `workMin` and `breakMin`. */
   blocks: PomodoroBlock[];
+  /** @deprecated 0 in a work phase, 1 in a break. Use `phase`. */
+  current: number;
+  /** @deprecated Use `state === "running"`. */
   running: boolean;
-  /** Clock time the running block ends, already formatted, such as "3:10 PM". "" while it stands still. */
-  endsAt: string;
-  /**
-   * Set when a block has just run out: the index of the block that ended. `current` is already
-   * the next block, waiting to be started or skipped. Unset the rest of the time.
-   */
-  finished?: number;
 }
 
 /**

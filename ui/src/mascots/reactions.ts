@@ -13,7 +13,7 @@ export const REACTIONS = {
   nod: 1000,
   /** A Deck tile that failed: starts back, and shivers. */
   flinch: 900,
-  /** The timer starting: stands up straight. */
+  /** The timer starting, or a break that is over: stands up straight. */
   stand: 1500,
   /** A GPU getting hot: fans itself, looking worried. */
   fan: 1800,
@@ -49,7 +49,9 @@ export function reactionFor(before: Seen, after: Seen): Reaction | null {
     if (anyGpuTooWarm(after.stats) && !anyGpuTooWarm(before.stats)) return "fan";
     if (ended(before, after, "ok")) return "nod";
   }
-  if (after.pomodoro.running && !before.pomodoro.running) return "stand";
+  const works = ({ pomodoro }: Seen) => pomodoro.state === "running" && pomodoro.phase === "work";
+  const starts = after.pomodoro.state === "running" && before.pomodoro.state !== "running";
+  if (starts || (works(after) && !works(before))) return "stand";
   if (before.pcOn && after.pcOn) {
     const were = writing(before.stats);
     if (writing(after.stats).some((name) => !were.includes(name))) return "lean-in";

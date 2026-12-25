@@ -53,8 +53,8 @@
  *   --st-track-knob, --st-track-knob-shadow  ProgressBar's chunky knob="big" handle: its
  *                      gradient face (no class: the bar applies it), and its whole shadow
  *   --st-warn, --st-bad    warning and danger
- *   --st-done-bg, --st-done-fg   the block-done screen and its text; the accent and its ink if left out
- *   --st-frame         the line round the screen while a block runs; the accent if left out
+ *   --st-done-bg, --st-done-fg   the timer's full-screen notices and their text; the accent and its ink if left out
+ *   --st-frame         the line round the screen while a phase runs; the accent if left out
  *   --st-display-weight   the weight of the huge figures in the moments; 800 if left out
  *   --st-rad           corner radius of a panel
  *   --st-font          the look's typeface
@@ -138,6 +138,17 @@
   --color-hot: var(--st-hot);
   --radius-look: var(--st-rad);
   --font-look: var(--st-font);
+}
+
+/*
+ * The filled part of a bar in a break: dashed, where a work phase is solid. So the two are told
+ * apart without a colour of their own. `-y` is for a bar that stands upright.
+ */
+@utility break-dashes {
+  mask-image: repeating-linear-gradient(90deg, black 0 10px, transparent 10px 16px);
+}
+@utility break-dashes-y {
+  mask-image: repeating-linear-gradient(0deg, black 0 10px, transparent 10px 16px);
 }
 
 html,

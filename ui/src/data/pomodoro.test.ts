@@ -1,278 +1,111 @@
 import { describe, expect, it } from "vitest";
 import {
+  asPomodoro,
   bigTime,
-  blockCaption,
-  blockDone,
-  blockFill,
-  blockLength,
-  blockMinutes,
-  blockName,
-  blockWindow,
-  clampMinutes,
-  currentIndex,
+  clampLength,
   elapsedShare,
-  hasTimer,
-  isReady,
-  noTimerWords,
+  inSession,
+  lengthStops,
+  nextLine,
+  phaseLengthText,
+  phaseMinutes,
+  phaseName,
   primaryLabel,
-  sessionLength,
-  sessionOver,
+  roundLine,
   spentShare,
   statusLine,
-  timeLeft,
+  stepOf,
+  stopQuestion,
+  summaryLine,
+  timerCaption,
+  timerNotice,
+  turnedWords,
 } from "./pomodoro";
 import { SAMPLE } from "./sample";
-import type { Pomodoro } from "./types";
+import type { Pomodoro, PomodoroTimer } from "./types";
 
-describe("setting a block's length", () => {
-  it("clampMinutes gives the nearest multiple of 5 from 5 to 180", () => {
-    const pairs = [[25, 25], [27, 25], [28, 30], [0, 5], [-40, 5], [181, 180], [Infinity, 180], [-Infinity, 5], [NaN, 25]] as const;
-    for (const [asked, given] of pairs) expect(clampMinutes(asked)).toBe(given);
-  });
-
-  it("isReady only while a block stands still with all its time left", () => {
-    const ready: Pomodoro = { ...SAMPLE.pomodoro, running: false, leftSec: 50 * 60 };
-    expect(isReady(ready)).toBe(true);
-    expect(isReady({ ...ready, leftSec: 50 * 60 - 1 })).toBe(true);
-    expect(isReady({ ...ready, leftSec: 50 * 60 - 2 })).toBe(false);
-    expect(isReady({ ...ready, leftSec: NaN })).toBe(false);
-    expect(isReady({ ...ready, running: true })).toBe(false);
-    expect(isReady({ ...ready, current: 1, leftSec: 600, finished: 0 })).toBe(false);
-    expect(isReady({ ...ready, blocks: [] })).toBe(false);
-    expect(isReady({ ...ready, blocks: [{ kind: "work", minutes: 0 }], leftSec: 0 })).toBe(false);
-  });
-});
-
-describe("timeLeft", () => {
-  it("writes minutes and two-digit seconds", () => {
-    expect(timeLeft(0)).toBe("0:00");
-    expect(timeLeft(59)).toBe("0:59");
-    expect(timeLeft(60)).toBe("1:00");
-    expect(timeLeft(2262)).toBe("37:42");
-  });
-  it("never reads below zero", () => {
-    expect(timeLeft(-10)).toBe("0:00");
-    expect(timeLeft(Number.NaN)).toBe("0:00");
-  });
-});
-
-describe("elapsedShare", () => {
-  it("is the part of the block already spent", () => {
-    expect(elapsedShare(3000, 2262)).toBeCloseTo(0.246, 10);
-    expect(elapsedShare(3000, 3000)).toBe(0);
-    expect(elapsedShare(3000, 0)).toBe(1);
-  });
-  it("stays between 0 and 1 and survives odd input", () => {
-    expect(elapsedShare(3000, 3100)).toBe(0);
-    expect(elapsedShare(0, 10)).toBe(0);
-    expect(elapsedShare(Number.NaN, 10)).toBe(0);
-  });
-});
-
-describe("sessionLength", () => {
-  it("adds the blocks up into hours and minutes", () => {
-    const blocks = [
-      { kind: "work", minutes: 50 },
-      { kind: "break", minutes: 10 },
-      { kind: "work", minutes: 50 },
-    ] as const;
-    expect(sessionLength([...blocks])).toBe("1 h 50 min");
-  });
-  it("leaves out the part that is empty", () => {
-    expect(sessionLength([{ kind: "work", minutes: 50 }])).toBe("50 min");
-    expect(sessionLength([{ kind: "work", minutes: 60 }, { kind: "break", minutes: 60 }])).toBe("2 h");
-    expect(sessionLength([])).toBe("0 min");
-  });
-  it("is not known when one of the lengths is not", () => {
-    for (const minutes of [0, NaN, -5]) expect(sessionLength([{ kind: "work", minutes: 50 }, { kind: "break", minutes }])).toBe("\u2013");
-  });
-});
-
-describe("blockDone", () => {
-  const blocks = [
-    { kind: "work" as const, minutes: 50 },
-    { kind: "break" as const, minutes: 10 },
-    { kind: "work" as const, minutes: 50 },
-  ];
-  const base = { leftSec: 600, current: 1, blocks, running: false, endsAt: "" };
-
-  it("is nothing unless a block has just ended", () => {
-    expect(blockDone(base)).toBeNull();
-    expect(blockDone({ ...base, finished: 9 })).toBeNull();
-  });
-
-  it("says which block ended and what comes next", () => {
-    expect(blockDone({ ...base, finished: 0 })).toEqual({
-      caption: "Work block 1 of 3 done",
-      headline: "Break time",
-      length: "10 minutes",
-      start: "Start break",
-      dismiss: "End session",
-      over: false,
-    });
-    expect(blockDone({ ...base, current: 2, finished: 1 })).toEqual({
-      caption: "Break 2 of 3 done",
-      headline: "Back to work",
-      length: "50 minutes",
-      start: "Start work",
-      dismiss: "End session",
-      over: false,
-    });
-  });
-
-  it("writes one minute without the s, and survives a length that is not a number", () => {
-    const odd = [{ kind: "work" as const, minutes: 1 }, { kind: "break" as const, minutes: Number.NaN }, { kind: "work" as const, minutes: 50 }];
-    expect(blockDone({ ...base, blocks: odd, current: 0, finished: 1 })?.length).toBe("1 minute");
-    expect(blockDone({ ...base, blocks: odd, current: 1, finished: 0 })?.length).toBe("");
-    expect(blockDone({ ...base, blocks: odd, current: 0, finished: 2 })).toMatchObject({ headline: "Session done", length: "" });
-  });
-
-  it("says the session is over after the last block, wherever current went", () => {
-    const over = {
-      caption: "Work block 3 of 3 done",
-      headline: "Session done",
-      length: "1 h 50 min",
-      start: "Start again",
-      dismiss: "Close",
-      over: true,
-    };
-    expect(blockDone({ ...base, current: 0, finished: 2 })).toEqual(over);
-    expect(blockDone({ ...base, current: 3, finished: 2 })).toEqual(over);
-  });
-
-  it("survives no blocks", () => {
-    expect(blockDone({ ...base, blocks: [], finished: 0 })).toBeNull();
-    expect(blockDone({ ...base, blocks: undefined as never, finished: 0 })).toBeNull();
-  });
-});
-
+/** The sample: work of 50 minutes, 37:42 left, running, ends 3:10 PM. */
+const timer = (over: Partial<PomodoroTimer> = {}): Pomodoro => asPomodoro({ ...SAMPLE.pomodoro, ...over });
 const ODD = [Number.NaN, Number.POSITIVE_INFINITY, -5, undefined as never];
-/** The sample: block 1 of 3, 50 minutes, 37:42 left, running, ends 3:10 PM. */
-const pomodoro = (over: Partial<Pomodoro> = {}): Pomodoro => ({ ...SAMPLE.pomodoro, ...over });
-const untouched = { leftSec: 3000 };
-const none = [pomodoro({ blocks: [] }), pomodoro({ blocks: undefined as never })];
-const eight = Array.from({ length: 8 }, (_, index) => ({ kind: index % 2 ? ("break" as const) : ("work" as const), minutes: index + 1 }));
+const setup = timer({ state: "setup", workMin: 25, breakMin: 5, leftSec: 1500, endsAt: "" });
 
-describe("blockName, blockMinutes and blockLength", () => {
-  it("name a block and its length", () => {
-    expect(blockName({ kind: "work" })).toBe("Work");
-    expect(blockName({ kind: "break" })).toBe("Break");
-    expect(blockName({ kind: "nap" as never })).toBe("Work");
-    expect(blockMinutes({ minutes: 24.6 })).toBe(25);
-    expect(blockLength({ minutes: 90 })).toBe("1 h 30 min");
+describe("the two lengths", () => {
+  it("clampLength gives the nearest that can be set, by each one's own step", () => {
+    for (const [asked, given] of [[25, 25], [27, 25], [28, 30], [0, 5], [-40, 5], [181, 180], [Infinity, 180], [-Infinity, 5], [NaN, 25]] as const) expect(clampLength("work", asked)).toBe(given);
+    for (const [asked, given] of [[5, 5], [7.4, 7], [0, 1], [61, 60], [NaN, 5]] as const) expect(clampLength("break", asked)).toBe(given);
+    expect([stepOf("work"), stepOf("break")]).toEqual([5, 1]);
   });
-  it("read an odd length as not known", () => {
-    for (const minutes of ODD) {
-      expect(blockMinutes({ minutes })).toBe(0);
-      expect(blockLength({ minutes })).toBe("\u2013");
-    }
+
+  it("are written in words, and as – when nobody knows", () => {
+    expect([phaseLengthText(timer()), phaseLengthText(timer(), "break"), phaseMinutes(timer({ phase: "break" }))]).toEqual(["50 min", "10 min", 10]);
+    expect(phaseLengthText(timer({ workMin: 90 }))).toBe("1 h 30 min");
+    for (const workMin of [0, ...ODD]) expect([phaseLengthText(timer({ workMin })), phaseMinutes(timer({ workMin }))]).toEqual(["–", 0]);
+  });
+
+  it("lengthStops has all a look needs to draw them", () => {
+    expect(lengthStops(setup, { index: 0, setting: "work" })).toEqual([
+      { which: "work", index: 0, name: "Work", label: "Work length", value: "25 min", minutes: 25, step: 5, focused: true, open: true, canLess: true, canMore: true },
+      { which: "break", index: 1, name: "Break", label: "Break length", value: "5 min", minutes: 5, step: 1, focused: false, open: false, canLess: true, canMore: true },
+    ]);
+    const ends = (workMin: number, breakMin: number) => lengthStops(timer({ workMin, breakMin })).map(({ canLess, canMore }) => [canLess, canMore]);
+    expect(ends(5, 60)).toEqual([[false, true], [true, false]]);
+    expect(ends(180, 1)).toEqual([[true, false], [false, true]]);
   });
 });
 
-describe("hasTimer", () => {
-  it("is false with no blocks", () => {
-    expect(hasTimer(pomodoro())).toBe(true);
-    for (const empty of none) expect(hasTimer(empty)).toBe(false);
-    expect(noTimerWords.title).toBe("No timer set");
+describe("the words of the session", () => {
+  const paused = timer({ state: "paused", endsAt: "" });
+  const summary = timer({ state: "summary", endsAt: "", summary: { rounds: 3, focusedSec: 75 * 60, shownSec: 0 } });
+
+  it("say what it is and what it does", () => {
+    const all = [setup, timer({ round: 3 }), paused, summary].map((one) => [timerCaption(one), statusLine(one), primaryLabel(one), inSession(one)]);
+    expect(all).toEqual([
+      ["25 min work · 5 min break", "Ready", "Start", false],
+      ["Work · Round 3", "Ends 3:10 PM", "Pause", true],
+      ["Work · Round 1", "Paused", "Resume", true],
+      ["Session done", "Session done", "Start", false],
+    ]);
+    for (const endsAt of ["", "  ", undefined as never]) expect(statusLine(timer({ endsAt }))).toBe("Running");
+    expect([phaseName("work"), phaseName("break")]).toEqual(["Work", "Break"]);
+    for (const round of ODD) expect(roundLine({ round })).toBe("Round 1");
+  });
+
+  it("say what comes next, during a session only", () => {
+    expect(nextLine(timer())).toBe("Next: Break · 10 min");
+    expect(nextLine(timer({ phase: "break", state: "paused" }))).toBe("Next: Work · 50 min");
+    expect(nextLine(timer({ breakMin: 0 }))).toBe("Next: Break");
+    expect([nextLine(setup), nextLine(summary)]).toEqual(["", ""]);
+  });
+
+  it("say what has just begun", () => {
+    expect(turnedWords(timer())).toBeNull();
+    expect(turnedWords(timer({ phase: "break", turned: { to: "break", round: 3 } }))).toEqual({ caption: "Round 3 done", headline: "Break time", length: "10 min", line: "Break time · 10 min" });
+    expect(turnedWords(timer({ turned: { to: "work", round: 4 } }))).toEqual({ caption: "Round 4", headline: "Back to work", length: "50 min", line: "Back to work · 50 min" });
+    expect(turnedWords(timer({ workMin: 0, turned: { to: "work", round: 4 } }))).toMatchObject({ length: "", line: "Back to work" });
+  });
+
+  it("ask before a stop, and sum up after it", () => {
+    expect(stopQuestion(timer({ round: 3, focusedSec: 4500 }))).toEqual({ title: "Stop the session?", line: "Round 3 · 1 h 15 min focused", stop: "Stop", keep: "Keep going" });
+    expect(stopQuestion(timer({ focusedSec: 59 })).line).toBe("Round 1");
+    const sum = (rounds: number, focusedSec: number) => summaryLine({ summary: { rounds, focusedSec, shownSec: 0 } });
+    expect([summaryLine(summary), sum(1, 1500), sum(0, 12 * 60 + 59)]).toEqual(["3 rounds · 1 h 15 min focused", "1 round · 25 min focused", "12 min focused"]);
+    expect(summaryLine(timer())).toBe("");
+  });
+
+  it("timerNotice names the one that is up, the question before a changeover", () => {
+    const turned = { to: "work" as const, round: 1 };
+    expect([timer(), timer({ turned }), timer({ turned, confirmStop: true }), summary].map(timerNotice)).toEqual([null, "turn", "stop", "summary"]);
   });
 });
 
-describe("currentIndex and spentShare", () => {
-  it("point at the current block and measure it", () => {
-    expect(currentIndex(pomodoro({ current: 1 }))).toBe(1);
-    expect(spentShare(pomodoro())).toBeCloseTo(0.246, 10);
-    expect(spentShare(pomodoro(untouched))).toBe(0);
+describe("spentShare", () => {
+  it("is the part of the phase that is over, during a session", () => {
+    expect(spentShare(timer())).toBeCloseTo(0.246, 10);
+    expect(spentShare(timer({ phase: "break", leftSec: 150 }))).toBe(0.75);
+    expect([spentShare(setup), spentShare(timer({ workMin: 0 }))]).toEqual([0, 0]);
   });
-  it("stay inside the list", () => {
-    expect(currentIndex(pomodoro({ current: 3 }))).toBe(2);
-    expect(currentIndex(pomodoro({ current: 0.5 }))).toBe(0);
-    for (const current of ODD) expect(currentIndex(pomodoro({ current }))).toBe(0);
-    for (const empty of none) {
-      expect(currentIndex(empty)).toBe(-1);
-      expect(spentShare(empty)).toBe(0);
-    }
-  });
-});
-
-describe("blockCaption", () => {
-  it("says which block it is", () => {
-    expect(blockCaption(pomodoro())).toBe("Work · 1 of 3");
-    expect(blockCaption(pomodoro({ current: 1 }))).toBe("Break · 2 of 3");
-    expect(blockCaption(pomodoro({ current: 9 }))).toBe("Work · 3 of 3");
-    for (const empty of none) expect(blockCaption(empty)).toBe("No timer set");
-  });
-});
-
-describe("statusLine and primaryLabel", () => {
-  const says = (over: Partial<Pomodoro>) => [statusLine(pomodoro(over)), primaryLabel(pomodoro(over))];
-
-  it("say when it ends only while it runs", () => {
-    expect(says({})).toEqual(["Ends 3:10 PM", "Pause"]);
-    expect(says({ running: false })).toEqual(["Paused", "Resume"]);
-    expect(says({ running: false, ...untouched })).toEqual(["Ready", "Start"]);
-  });
-  it("are never empty", () => {
-    for (const endsAt of ["", "  ", undefined as never]) expect(says({ endsAt })).toEqual(["Running", "Pause"]);
-    for (const empty of none) expect([statusLine(empty), primaryLabel(empty)]).toEqual(["No timer set", "Start"]);
-  });
-  it("read an odd time as a block that has not begun", () => {
-    expect(says({ running: false, leftSec: Number.NaN })).toEqual(["Ready", "Start"]);
-    expect(says({ running: false, leftSec: 9999 })).toEqual(["Ready", "Start"]);
-  });
-  it("take a block of unknown length with time left to be part way", () => {
-    const blocks = [{ kind: "work" as const, minutes: 0 }];
-    expect(says({ blocks, running: false, leftSec: 25 * 60 })).toEqual(["Paused", "Resume"]);
-    expect(says({ blocks, running: false, leftSec: 0 })).toEqual(["Ready", "Start"]);
-    expect(says({ blocks })).toEqual(["Ends 3:10 PM", "Pause"]);
-  });
-});
-
-describe("blockWindow", () => {
-  const at = (current: number, rows: number, blocks = eight) => {
-    const { first, before, after, blocks: shown } = blockWindow(pomodoro({ blocks, current }), rows);
-    return [first, shown.length, before, after];
-  };
-
-  it("lists them all while they fit", () => {
-    expect(blockWindow(pomodoro(), 4)).toEqual({ blocks: SAMPLE.pomodoro.blocks, first: 0, before: 0, after: 0 });
-    expect(at(7, Number.POSITIVE_INFINITY)).toEqual([0, 8, 0, 0]);
-  });
-  it("moves on with the session, one block behind the current one", () => {
-    expect(at(0, 4)).toEqual([0, 4, 0, 4]);
-    expect(at(1, 4)).toEqual([0, 4, 0, 4]);
-    expect(at(3, 4)).toEqual([2, 4, 2, 2]);
-    expect(at(5, 4)).toEqual([4, 4, 4, 0]);
-    expect(at(7, 4)).toEqual([4, 4, 4, 0]);
-    expect(blockWindow(pomodoro({ blocks: eight, current: 3 }), 2).blocks).toEqual([eight[2], eight[3]]);
-  });
-  it("always has the current block in it", () => {
-    for (let rows = 1; rows <= 9; rows++) {
-      for (let current = 0; current < eight.length; current++) {
-        const { blocks, first, before, after } = blockWindow(pomodoro({ blocks: eight, current }), rows);
-        expect(blocks[current - first]).toBe(eight[current]);
-        expect(before + blocks.length + after).toBe(eight.length);
-      }
-    }
-  });
-  it("survives odd room and no blocks", () => {
-    for (const rows of [0, -2, Number.NaN]) expect(at(5, rows)).toEqual([5, 1, 5, 2]);
-    for (const empty of none) expect(blockWindow(empty, 4)).toEqual({ blocks: [], first: 0, before: 0, after: 0 });
-  });
-});
-
-describe("blockFill", () => {
-  const fills = (over: Partial<Pomodoro>) => [0, 1, 2].map((index) => blockFill(pomodoro(over), index));
-
-  it("fills what is finished and part of the current one", () => {
-    expect(fills({ current: 1, leftSec: 150 })).toEqual([1, 0.75, 0]);
-    expect(fills({ ...untouched })).toEqual([0, 0, 0]);
-  });
-  it("fills everything once the session is over", () => {
-    expect(fills({ current: 0, finished: 2, ...untouched })).toEqual([1, 1, 1]);
-  });
-  it("is 0 where there is no block", () => {
-    for (const index of [-1, 3, 0.5, Number.NaN]) expect(blockFill(pomodoro({ current: 2 }), index)).toBe(0);
-    for (const empty of none) expect(blockFill(empty, 0)).toBe(0);
+  it("elapsedShare stays between 0 and 1 and survives odd input", () => {
+    expect([elapsedShare(3000, 0), elapsedShare(3000, 3100), elapsedShare(0, 10), elapsedShare(Number.NaN, 10)]).toEqual([1, 0, 0, 0]);
   });
 });
 
@@ -296,11 +129,6 @@ describe("bigTime", () => {
   });
 });
 
-describe("sessionOver", () => {
-  it("is true only when the last block has just ended", () => {
-    expect(sessionOver(pomodoro({ finished: 2 }))).toBe(true);
-    expect(sessionOver(pomodoro({ finished: 1 }))).toBe(false);
-    expect(sessionOver(pomodoro())).toBe(false);
-    expect(sessionOver(pomodoro({ blocks: [], finished: -1 }))).toBe(false);
-  });
+it("the old fields follow the new ones", () => {
+  expect(timer({ phase: "break", state: "paused" })).toMatchObject({ blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }], current: 1, running: false });
 });

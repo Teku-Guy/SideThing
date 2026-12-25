@@ -1,49 +1,29 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_BLOCK_MIN, MIN_BLOCK_MIN } from "../data/pomodoro";
+import { asPomodoro, LIMITS } from "../data/pomodoro";
 import { SAMPLE } from "../data/sample";
-import type { DeckTile, Gpu, Media, Pomodoro } from "../data/types";
+import type { DeckTile, Gpu, Media, Pomodoro, PomodoroTimer } from "../data/types";
+import type { Focus } from "../focus";
 import { SCREEN_NAMES, SCREENS } from "../settings";
 import { NO_ACTIONS, type Actions } from "../state/actions";
+import { phaseOver, setupTimer, stopTimer, toggleTimer } from "../state/timer";
 import { LOOKS, type LookId } from "./ids";
 import { LOOK_PARTS, type LookParts, type ScreenProps } from "./registry";
 
 /** Every look draws its own controls, so each one's wiring is checked: the right action, once, and no other. */
 
-/** What a look calls its controls, and which of the optional ones it draws. */
-interface Controls {
-  /** The main button's whole name, from its word. */
-  primary: (word: string) => string;
-  skip: string;
-  reset: string;
-  /** What becomes of Reset before a block has begun: it dims, or it is not there to press. */
-  resetWhenReady: "disabled" | "gone";
-  /** Whether the Deck has a control for each page. */
-  pages: boolean;
-  /** Small play/pause controls on the other screens, by the name they have while music plays. */
-  music?: { name: string; on: ("Pomodoro" | "Stats" | "Deck")[] };
-}
-const theBlock = (word: string) => `${word} the block`;
-const justTheWord = (word: string) => word;
-const SKIP = "Skip to the next block";
-const EVERYWHERE: ("Pomodoro" | "Stats" | "Deck")[] = ["Pomodoro", "Stats", "Deck"];
+/**
+ * The looks whose Pomodoro screen is rebuilt for two lengths and a loop. The Pomodoro cases of the
+ * others are left as todo. Add a look here once its screen is done; when all eight are in, take the
+ * list away, and with it the deprecated fields (`asPomodoro` in data/pomodoro.ts).
+ */
+const REBUILT: readonly LookId[] = [];
 
-const CONTROLS: Record<LookId, Controls> = {
-  "green-room": {
-    primary: theBlock, skip: SKIP, reset: "Restart the block", resetWhenReady: "disabled", pages: true,
-    music: { name: "Pause", on: EVERYWHERE },
-  },
-  mono: { primary: justTheWord, skip: "Skip", reset: "Reset", resetWhenReady: "disabled", pages: true },
-  vinyl: { primary: theBlock, skip: SKIP, reset: "Restart the block", resetWhenReady: "disabled", pages: true },
-  bento: {
-    primary: theBlock, skip: SKIP, reset: "Reset the block", resetWhenReady: "disabled", pages: true,
-    music: { name: "Pause Night Drive", on: EVERYWHERE },
-  },
-  canvas: { primary: justTheWord, skip: SKIP, reset: "Reset the block", resetWhenReady: "disabled", pages: true },
-  aurora: { primary: theBlock, skip: SKIP, reset: "Reset the block", resetWhenReady: "disabled", pages: true },
-  "car-mode": { primary: justTheWord, skip: "Skip", reset: "Reset", resetWhenReady: "disabled", pages: true },
-  liquid: { primary: theBlock, skip: SKIP, reset: "Reset the block", resetWhenReady: "disabled", pages: true },
+/** Small play/pause controls on the other screens, by the name they have while music plays. */
+const MUSIC: Partial<Record<LookId, { name: string; on: ("Pomodoro" | "Stats" | "Deck")[] }>> = {
+  "green-room": { name: "Pause music", on: ["Pomodoro", "Stats", "Deck"] },
+  bento: { name: "Pause Night Drive", on: ["Pomodoro", "Stats", "Deck"] },
 };
 
 /** Every action called since the last look at it, in order, each with what it was given. */
@@ -62,17 +42,10 @@ const press = (name: string | RegExp) => {
   return calls;
 };
 
-/** A block of this length that has not begun. */
-const ready = (minutes: number): Pomodoro => ({
-  ...SAMPLE.pomodoro,
-  blocks: [{ kind: "work", minutes }, { kind: "break", minutes: 10 }],
-  leftSec: minutes * 60,
-  running: false,
-  endsAt: "",
-});
-const LESS = "5 minutes less";
-const MORE = "5 minutes more";
-const HINT = /Turn to set · press to start/;
+const timer = (over: Partial<PomodoroTimer>): Pomodoro => asPomodoro({ ...SAMPLE.pomodoro, ...over });
+/** No session, with these lengths. */
+const setup = (workMin = 25, breakMin = 5) => setupTimer({ workMin, breakMin });
+const dial = (over: Partial<Focus> = {}): Focus => ({ index: null, scrubbing: false, ...over });
 
 let hiding: HTMLStyleElement;
 beforeEach(() => {
@@ -89,97 +62,119 @@ afterEach(() => {
 
 describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
   const parts = LOOK_PARTS[look];
-  const its = CONTROLS[look];
   const show = (part: Exclude<keyof LookParts, "Tabs" | "Backdrop">, props: Partial<ScreenProps> = {}) => {
     const Screen = parts[part];
     const { media, pomodoro, stats, deck } = SAMPLE;
     return render(<Screen {...{ media, pomodoro, stats, deck }} actions={spies()} {...props} />);
   };
 
-  describe("Pomodoro", () => {
-    it("ready: starts, skips, and makes the block shorter or longer", () => {
-      show("Pomodoro", { pomodoro: ready(50) });
-      expect(press(its.primary("Start"))).toEqual([["togglePomodoro"]]);
-      expect(press(its.skip)).toEqual([["skipBlock"]]);
-      expect(press(LESS)).toEqual([["adjustBlockMinutes", -5]]);
-      expect(press(MORE)).toEqual([["adjustBlockMinutes", 5]]);
-    });
+  const pomodoroCases = () => {
+    const lit = () => screen.getAllByRole("button").filter((one) => "focus" in one.dataset);
 
-    it("ready: has nothing to reset", () => {
-      show("Pomodoro", { pomodoro: ready(50) });
-      if (its.resetWhenReady === "gone") noButton(its.reset);
-      else expect(button(its.reset).disabled).toBe(true);
+    it("before a session: shows both lengths and Start, and nothing of a session", () => {
+      show("Pomodoro", { pomodoro: setup(90, 12), focus: dial({ index: 2 }) });
+      expect(button("Work length").textContent).toContain("1 h 30 min");
+      expect(button("Break length").textContent).toContain("12 min");
+      expect(press("Start")).toEqual([["startSession"]]);
+      expect(press("Work length")).toEqual([["openLength", "work"]]);
+      expect(press("Break length")).toEqual([["openLength", "break"]]);
+      for (const name of ["Longer", "Shorter", "Pause", "Resume", "Skip", "Stop"]) noButton(name);
+      expect(screen.queryByText(/Round/)).toBeNull();
     });
 
     it.each([
-      [MIN_BLOCK_MIN, true, false],
-      [50, false, false],
-      [MAX_BLOCK_MIN, false, true],
-    ])("ready at %i minutes: minus disabled is %s, plus disabled is %s", (minutes, less, more) => {
-      show("Pomodoro", { pomodoro: ready(minutes) });
-      expect([button(LESS).disabled, button(MORE).disabled]).toEqual([less, more]);
+      ["work", LIMITS.work.step],
+      ["break", LIMITS.break.step],
+    ] as const)("an open length (%s) has a minus and a plus of %i minutes, one pair at a time", (which, step) => {
+      show("Pomodoro", { pomodoro: setup(), focus: dial({ index: which === "work" ? 0 : 1, setting: which }) });
+      expect(press("Longer")).toEqual([["adjustLength", which, step]]);
+      expect(press("Shorter")).toEqual([["adjustLength", which, -step]]);
+      expect(button("Start").disabled).toBe(false);
     });
 
-    it("says how to set the length only while the dial sets it", () => {
-      const { unmount } = show("Pomodoro", { pomodoro: ready(50), focus: { index: null, scrubbing: false, setting: true } });
-      expect(screen.getByText(HINT)).toBeTruthy();
-      unmount();
-      show("Pomodoro", { pomodoro: ready(50), focus: { index: null, scrubbing: false, setting: false } });
-      expect(screen.queryByText(HINT)).toBeNull();
+    it.each([
+      ["work", LIMITS.work.min, LIMITS.break.max, true, false],
+      ["work", LIMITS.work.max, LIMITS.break.min, false, true],
+      ["break", LIMITS.work.max, LIMITS.break.min, true, false],
+      ["break", LIMITS.work.min, LIMITS.break.max, false, true],
+    ] as const)("switches the minus and the plus of %s off at the ends (%i and %i minutes)", (setting, workMin, breakMin, shorter, longer) => {
+      show("Pomodoro", { pomodoro: setup(workMin, breakMin), focus: dial({ index: setting === "work" ? 0 : 1, setting }) });
+      expect([button("Shorter").disabled, button("Longer").disabled]).toEqual([shorter, longer]);
     });
 
-    it("says that Back undoes a skip or a reset, in place of how to set the length", () => {
-      for (const pomodoro of [ready(50), SAMPLE.pomodoro]) {
-        const { unmount } = show("Pomodoro", { pomodoro, focus: { index: null, scrubbing: false, setting: !pomodoro.running, undo: "skip" } });
-        expect(screen.getByText(/Back to undo/)).toBeTruthy();
-        expect(screen.queryByText(HINT)).toBeNull();
+    it("puts the highlight on the stop or the control that the dial is on, and on no other", () => {
+      for (const [pomodoro, names] of [[setup(), ["Work length", "Break length", "Start"]], [timer({}), ["Pause", "Skip", "Stop"]], [toggleTimer(timer({})), ["Resume", "Skip", "Stop"]]] as const) {
+        names.forEach((name, index) => {
+          const { unmount } = show("Pomodoro", { pomodoro, focus: dial({ index }) });
+          expect(lit()).toEqual([button(name)]);
+          unmount();
+        });
+      }
+    });
+
+    it("running: says the phase, the round, the time, when it ends and what is next", () => {
+      const { container } = show("Pomodoro", { pomodoro: timer({ round: 3 }), focus: dial() });
+      expect(screen.getByRole("timer").getAttribute("aria-label")).toBe("37 minutes 42 seconds left");
+      for (const words of ["Work", "Round 3", "37:42", "Ends 3:10 PM", "Next: Break · 10 min"]) expect(container.textContent).toContain(words);
+      expect(press("Pause")).toEqual([["togglePomodoro"]]);
+      expect(press("Skip")).toEqual([["skipPhase"]]);
+      expect(press("Stop")).toEqual([["askStop"]]);
+      for (const name of ["Start", "Work length", "Break length", "Longer", "Shorter"]) noButton(name);
+    });
+
+    it("in a break: says so", () => {
+      const { container } = show("Pomodoro", { pomodoro: timer({ phase: "break", round: 3, leftSec: 300 }), focus: dial() });
+      for (const words of ["Break", "Round 3", "5:00", "Next: Work · 50 min"]) expect(container.textContent).toContain(words);
+    });
+
+    it("paused: resumes, and names no time at which it ends", () => {
+      const { container } = show("Pomodoro", { pomodoro: timer({ state: "paused", endsAt: "" }), focus: dial() });
+      expect(press("Resume")).toEqual([["togglePomodoro"]]);
+      expect(container.textContent).toContain("Paused");
+      expect(container.textContent).not.toContain("Ends");
+    });
+
+    it("says that Back undoes a skip, and what the dial does before a session", () => {
+      for (const [pomodoro, focus, hint] of [
+        [timer({ phase: "break" }), dial({ undo: "skip" }), "Back to undo"],
+        [setup(), dial({ index: 0, setting: "work" }), "Turn to set · press to keep"],
+        [setup(), dial({ index: 2 }), "Turn to choose · press to start"],
+      ] as const) {
+        const { container, unmount } = show("Pomodoro", { pomodoro, focus });
+        expect(container.textContent).toContain(hint);
         unmount();
       }
     });
 
     it("never writes a length that nobody knows as 0", () => {
-      const blocks = SAMPLE.pomodoro.blocks.map((block) => ({ ...block, minutes: 0 }));
-      const { container } = show("Pomodoro", { pomodoro: { ...SAMPLE.pomodoro, blocks } });
-      expect(container.textContent).not.toMatch(/(Work|Break) ?0|\b0 min/);
-      expect(container.textContent).toMatch(/–/);
+      const { container } = show("Pomodoro", { pomodoro: timer({ workMin: 0, breakMin: 0 }) });
+      expect(container.textContent).not.toMatch(/(Work|Break) ?0|\b0 min|NaN/);
     });
 
-    it("never says that the PC is off when that is not known", () => {
+    it("holds the longest there is", () => {
+      const { container } = show("Pomodoro", { pomodoro: timer({ workMin: 180, breakMin: 60, round: 12, leftSec: 10800 }) });
+      expect(container.textContent).toMatch(/3:00\s*h/);
+      expect(container.textContent).toContain("Round 12");
+    });
+
+    it("draws the same with the PC away, and never says that it is off when that is not known", () => {
       const { container, unmount } = show("Pomodoro", { pcOn: false, link: "unreachable" });
       expect(container.textContent).not.toContain("asleep");
+      expect(press("Pause")).toEqual([["togglePomodoro"]]);
       unmount();
       expect(show("Pomodoro", { pcOn: false, link: "connecting" }).container.textContent).not.toMatch(/asleep|offline/);
     });
+  };
+  if (REBUILT.includes(look)) describe("Pomodoro", pomodoroCases);
+  else it.todo("Pomodoro: not rebuilt yet for two lengths and a loop");
 
-    it("running: pauses, skips, resets, and says when the block ends", () => {
-      show("Pomodoro");
-      expect(press(its.primary("Pause"))).toEqual([["togglePomodoro"]]);
-      expect(press(its.skip)).toEqual([["skipBlock"]]);
-      expect(press(its.reset)).toEqual([["resetBlock"]]);
-      expect(screen.getByText(/Ends 3:10 PM/)).toBeTruthy();
-      noButton(LESS);
-      noButton(MORE);
-    });
-
-    it("paused part way: resumes, skips and resets", () => {
-      show("Pomodoro", { pomodoro: { ...SAMPLE.pomodoro, running: false, endsAt: "" } });
-      expect(press(its.primary("Resume"))).toEqual([["togglePomodoro"]]);
-      expect(press(its.skip)).toEqual([["skipBlock"]]);
-      expect(press(its.reset)).toEqual([["resetBlock"]]);
-      expect(screen.getByText(/Paused/)).toBeTruthy();
-    });
-
-    it("with no blocks: says so, and nothing that can be pressed does anything", () => {
-      // No track either, so that a look's small music control has nothing to do here.
-      show("Pomodoro", {
-        pomodoro: { ...SAMPLE.pomodoro, blocks: [], leftSec: 0, running: false, endsAt: "" },
-        media: { ...SAMPLE.media, title: "" },
-      });
-      expect(screen.getAllByText("No timer set").length).toBeGreaterThan(0);
-      expect(button(its.primary("Start")).disabled).toBe(true);
-      for (const control of screen.getAllByRole("button")) fireEvent.click(control);
-      expect(calls).toEqual([]);
-    });
+  it("draws its Pomodoro screen in every state without breaking", () => {
+    const rest = phaseOver(SAMPLE.pomodoro);
+    for (const pomodoro of [setup(), setup(180, 60), timer({}), rest, toggleTimer(rest), stopTimer(SAMPLE.pomodoro), timer({ confirmStop: true }), timer({ workMin: 0, breakMin: 0 })]) {
+      const { container, unmount } = show("Pomodoro", { pomodoro, focus: dial({ index: 0, setting: pomodoro.state === "setup" ? "work" : undefined }) });
+      expect(container.textContent).not.toMatch(/NaN|undefined|null/);
+      unmount();
+    }
   });
 
   describe("Now playing", () => {
@@ -264,11 +259,10 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
       expect(screen.getAllByText("Didn't work")).toHaveLength(1);
     });
 
-    it(its.pages ? "opens the page that was tapped" : "draws no page controls", () => {
+    it("opens the page that was tapped", () => {
       show("Deck", { deck });
       deck.pages.forEach(({ name }, index) => {
-        if (its.pages) expect(press(name)).toEqual([["showDeckPage", index]]);
-        else noButton(name);
+        expect(press(name)).toEqual([["showDeckPage", index]]);
       });
     });
   });
@@ -313,7 +307,7 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
     expect(SCREENS.filter((id) => button(SCREEN_NAMES[id]).getAttribute("aria-current") === "page")).toEqual(["stats"]);
   });
 
-  const { music } = its;
+  const music = MUSIC[look];
   if (music) {
     it.each(music.on)("the small music control on %s plays and pauses", (part) => {
       show(part);

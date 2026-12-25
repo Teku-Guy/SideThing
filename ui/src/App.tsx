@@ -12,7 +12,7 @@ import { awayLine, volumeLabel } from "./components/lines";
 import { Stage } from "./components/Stage";
 import { useReaction } from "./mascots/useReaction";
 import { hasTrack } from "./data/media";
-import { isReady, sessionOver } from "./data/pomodoro";
+import { timerNotice } from "./data/pomodoro";
 import { linkOf } from "./data/words";
 import { useCarThingInput } from "./input";
 import type { LookId } from "./looks/ids";
@@ -20,7 +20,6 @@ import { LOOK_PARTS } from "./looks/registry";
 import { buddyFor } from "./mascots/buddy";
 import { Gallery } from "./mascots/Gallery";
 import { Mascot } from "./mascots/Mascot";
-import { BlockDoneOverlay } from "./moments/BlockDoneOverlay";
 import { BuddyHome } from "./moments/BuddyHome";
 import { CornerBuddy, LEAVE_MS } from "./moments/CornerBuddy";
 import { Glance } from "./moments/Glance";
@@ -28,7 +27,10 @@ import { HoldOverlay } from "./moments/HoldOverlay";
 import { Fade } from "./moments/Fade";
 import { alwaysOnDelayMs, dimOpacity } from "./moments/idle";
 import { Peek, PEEKABLE } from "./moments/Peek";
+import { StopQuestion } from "./moments/StopQuestion";
+import { SummaryNotice } from "./moments/SummaryNotice";
 import { TimerFrame } from "./moments/TimerFrame";
+import { TurnNotice } from "./moments/TurnNotice";
 import { useFlash } from "./moments/useFlash";
 import { useIdle } from "./moments/useIdle";
 import { VolumeOverlay } from "./moments/VolumeOverlay";
@@ -69,11 +71,11 @@ export function App() {
   const { settings, page, show, ...settingsPage } = useSettingsPage(url.settingsOpen);
   const { data: given, actions: dataActions, undo } = useStandIn(frozen);
   const data = useMemo(() => withSwitches(given, url.data), [given, url]);
-  // `?moment=done` shows the block-done screen as if the first block had just run out.
-  const pomodoro = moment === "done" ? { ...data.pomodoro, current: 1, finished: 0, running: false } : data.pomodoro;
+  const { pomodoro } = data;
+  const notice = timerNotice(pomodoro);
   // One short answer to what just happened: a track change, a tile finishing, a GPU getting hot.
   const react = useReaction(data);
-  const buddy = useBuddy({ data, pomodoro, frozen, drowsyMs: url.drowsyMs, keepSaying: moment === "says" });
+  const buddy = useBuddy({ data, frozen, drowsyMs: url.drowsyMs, keepSaying: moment === "says" });
   const [volumeTurned, showVolume] = useFlash(VOLUME_SHOWN_MS);
   const [playToggled, showPlayNote] = useFlash(PLAY_NOTE_MS);
   const [home, setHome] = useState(false);
@@ -94,27 +96,16 @@ export function App() {
     const timer = setTimeout(() => setLeaving(false), LEAVE_MS);
     return () => clearTimeout(timer);
   }, [leaving]);
-  // A block that ended in an empty room: after the always-on display's wait, the notice lets it take over.
-  const blockEnded = pomodoro.finished !== undefined;
-  const restMs = frozen ? null : (url.idleMs ?? alwaysOnDelayMs(settings.alwaysOn));
-  const [doneRested, setDoneRested] = useState(false);
-  useEffect(() => {
-    setDoneRested(false);
-    if (!blockEnded || restMs === null) return;
-    const timer = setTimeout(() => setDoneRested(true), restMs);
-    return () => clearTimeout(timer);
-  }, [blockEnded, restMs]);
-  // While a work block runs the buddy keeps its moves small.
-  const calm = pomodoro.running && pomodoro.blocks[pomodoro.current]?.kind !== "break";
+  // While a work phase runs the buddy keeps its moves small.
+  const calm = pomodoro.state === "running" && pomodoro.phase === "work";
   const up = {
     leaving,
-    doneRested,
     moment,
     pcOn: data.pcOn,
     buddies: settings.buddyShows === "on",
     settingsOpen: page !== null,
     homeWanted: home,
-    blockEnded,
+    notice,
     peeking: peekScreen !== undefined,
   };
   // While it may not sleep there is nothing to wake: the first touch is an ordinary one.
@@ -124,16 +115,10 @@ export function App() {
   const dim = frozen ? 0 : dimOpacity(page ? pageBrightness(settings.brightness) : settings.brightness);
   const frontInput: FrontInput = { ...up, idle };
   const front = frontOf(frontInput);
-  // Settings, a block that just ended and the PC going off close the home for good.
+  // Settings, the Stop question, the summary and the PC going off close the home for good.
   useEffect(() => {
     if (!front.homeFits || !data.pcOn) setHome(false);
   }, [front.homeFits, data.pcOn]);
-  // A block that ends shows over Settings, which closes and keeps what a row was changed to.
-  const { close: closeSettings } = settingsPage;
-  useEffect(() => {
-    if (up.blockEnded) closeSettings();
-    // Only as it ends: after that Settings cannot open without putting the notice away.
-  }, [up.blockEnded]);
   // What was touched last must not get the browser's ring from the key that wakes the screen.
   useEffect(() => {
     if (front.alwaysOn && document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -146,14 +131,13 @@ export function App() {
       tiles: data.deck.tiles,
       pcOn: data.pcOn,
       hasTrack: track,
-      timerReady: isReady(pomodoro),
-      blockEnded: up.blockEnded,
-      sessionOver: sessionOver(pomodoro),
+      timerSetup: pomodoro.state === "setup",
+      notice,
       undoable: undo !== null,
       covered: front.covered,
     },
     deck: data.deck,
-    front: [settings.screen, data.pcOn, up.settingsOpen, front.home, up.peeking, up.blockEnded, front.alwaysOn].join(),
+    front: [settings.screen, data.pcOn, up.settingsOpen, front.home, up.peeking, notice, front.alwaysOn].join(),
     asleep: front.alwaysOn,
     undo,
     frozen,
@@ -173,29 +157,30 @@ export function App() {
     frozen,
     hasTrack: track,
     tileCount: data.deck.tiles.length,
-    timerRunning: pomodoro.running,
+    timerRunning: pomodoro.state === "running",
     scrubbing: focus.scrubbing,
     volumeTurned,
     holding: heldTile !== undefined,
   });
 
   /**
-   * Puts the block-done screen away for something else. The next block stays ready. In the first
-   * moment the input was meant for what was there before, so the notice stays: it was not seen yet.
+   * Puts away what the timer shows, because the person goes somewhere else. The Stop question is then
+   * answered with "Keep going": nothing is ever stopped by leaving.
    */
-  const leaveBlockDone = () => {
-    if (up.blockEnded && !dial.doneTooSoon()) actions.dismissBlockDone();
+  const leaveNotice = () => {
+    if (notice === "stop") actions.cancelStop();
+    if (notice === "summary") actions.dismissSummary();
+    if (notice === "turn") actions.dismissTurn();
   };
   function openSettings() {
-    if (up.blockEnded && dial.doneTooSoon()) return;
-    leaveBlockDone();
+    leaveNotice();
     settingsPage.open();
   }
   /** A top button: whatever can be left is left for its screen. */
   const goTo = (index: number) => {
     const screen = SCREENS[index];
     if (!screen) return;
-    leaveBlockDone();
+    leaveNotice();
     settingsPage.close();
     setHome(false);
     show(screen);
@@ -205,17 +190,18 @@ export function App() {
     // With the PC off only the timer has anything to show.
     return screen !== undefined && screen !== settings.screen && PEEKABLE.includes(screen) && (data.pcOn || screen === "pomodoro");
   };
-  // The button whose hold closed the block-done screen: letting it go does nothing more.
+  // The button whose hold put the Stop question or the summary away: letting it go does nothing more.
   const spentButton = useRef<number | null>(null);
   useCarThingInput({
     onButton: goTo,
     // Holding the button of another screen peeks at it. A screen with nothing to peek at, or
     // the one already up, is treated as a tap when the button comes up. So is any held in the home.
-    // Over the block-done screen it only closes that: a peek would be behind it.
+    // Over the Stop question and the summary it only puts them away. A changeover is in nobody's way.
     onPeek: (index) => {
-      spentButton.current = up.blockEnded ? index : null;
-      if (up.blockEnded) leaveBlockDone();
-      else if (!page && !front.home && canPeek(index)) setPeeking(index);
+      const spent = notice === "stop" || notice === "summary";
+      spentButton.current = spent ? index : null;
+      leaveNotice();
+      if (!spent && !page && !front.home && canPeek(index)) setPeeking(index);
     },
     onPeekEnd: (index, dropped) => {
       if (peeking === index) setPeeking(null);
@@ -224,8 +210,10 @@ export function App() {
     },
     // While a peek is up only letting go, Settings and the other buttons do anything.
     // While Settings is open the dial belongs to it. In the Buddy home a press only leaves it.
+    // What the timer shows comes before all of them: a press is about that alone.
     // Everything else the dial does depends on the screen in front, see focus.ts.
     onTurn: (steps) => {
+      if (notice) return dial.turn(steps);
       if (page) return settingsPage.onEvent({ type: "turn", steps });
       // Nor may a highlight move behind the card of a hold.
       if (up.peeking || dial.held.id) return;
@@ -234,7 +222,9 @@ export function App() {
     },
     onPress: () => {
       if (dial.isSpent()) return;
-      if (page) settingsPage.onEvent({ type: "press" });
+      if (notice) {
+        if (!dial.isDouble()) dial.press();
+      } else if (page) settingsPage.onEvent({ type: "press" });
       else if (up.peeking || dial.isDouble()) return;
       else if (front.home) {
         setHome(false);
@@ -247,21 +237,24 @@ export function App() {
     onHold: () => {
       if (dial.isSpent()) return;
       // A slow press on a Settings row is still a press.
-      if (page) settingsPage.onEvent({ type: "hold" });
+      if (page && !notice) settingsPage.onEvent({ type: "hold" });
       else dial.longPress();
     },
     onSettingsButton: () => {
-      if (page) settingsPage.close();
-      else if (OPEN_SETTINGS_WITH.settingsButton) openSettings();
+      if (page) {
+        leaveNotice();
+        settingsPage.close();
+      } else if (OPEN_SETTINGS_WITH.settingsButton) openSettings();
     },
     onBack: () => {
-      if (page) settingsPage.onEvent({ type: "back" });
+      if (notice) dial.back();
+      else if (page) settingsPage.onEvent({ type: "back" });
       else if (front.home) setHome(false);
       else if (!up.peeking) dial.back();
     },
     // To the next screen, or back to the one before. Not while something is up over the screens.
     onSwipe: (way) => {
-      if (!page && !front.home && !up.blockEnded && !up.peeking) show(swipeTo(SCREENS, settings.screen, way));
+      if (!page && !front.home && !notice && !up.peeking) show(swipeTo(SCREENS, settings.screen, way));
     },
   });
 
@@ -296,7 +289,7 @@ export function App() {
         <Tabs current={settings.screen} onPick={show} onSettings={openSettings} dim={data.pcOn ? undefined : NEEDS_PC.filter((screen) => screen !== settings.screen)} />
       </Part>
       {/* Its row is named, so it stays there when the tabs are missing. */}
-      <main className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
+      <main inert={layers.stop} className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
         <Body kind={layers.body} settings={settings} frozen={frozen} at={moment === "off" ? FROZEN_AT : at} screen={screenGiven} />
       </main>
       {layers.buddy && (
@@ -335,13 +328,13 @@ export function App() {
       </Part>
       <Part look={look}>
         <Fade show={Boolean(layers.volume)}>
-          {/* The dial is still the volume while the block-done screen is up, so it shows above it. */}
-          <div className={layers.blockDone ? "pointer-events-none absolute inset-0 z-[31]" : "contents"}>
+          {/* The dial is still the volume while a changeover shows, so it shows above it. */}
+          <div className={layers.turn ? "pointer-events-none absolute inset-0 z-[33]" : "contents"}>
             <VolumeOverlay media={data.media} />
           </div>
         </Fade>
       </Part>
-      {playToggled && settings.screen === "stats" && !MUSIC_ON_STATS.includes(look) && layers.body === "screen" && !front.covered && !up.blockEnded && (
+      {playToggled && settings.screen === "stats" && !MUSIC_ON_STATS.includes(look) && layers.body === "screen" && !front.covered && !notice && (
         <Part look={look}>
           <PlayNote media={data.media} />
         </Part>
@@ -351,18 +344,15 @@ export function App() {
           {heldTile && <HoldOverlay label={heldTile.label} icon={heldTile.icon} pc={data.stats.pc} progress={moment === "hold" ? 1 : dial.held.progress} />}
         </Fade>
       </Part>
-      {layers.blockDone && (
-        <Part look={look} fills>
-          <div className="contents" {...dial.blockDoneGuard}>
-            <BlockDoneOverlay
-              pomodoro={pomodoro}
-              actions={actions}
-              art={up.buddies ? <Mascot kind={kind} state="cheer" size={210} still={frozen} /> : undefined}
-              says={up.buddies ? buddy.says : null}
-            />
-          </div>
-        </Part>
-      )}
+      <Part look={look}>
+        <Fade show={layers.stop}>
+          {layers.stop && (
+            <div className="contents" {...dial.noticeGuard}>
+              <StopQuestion pomodoro={pomodoro} answer={dial.answer} actions={actions} />
+            </div>
+          )}
+        </Fade>
+      </Part>
       <Part look={look} fills>
         {/* Always mounted: with no page it draws nothing, and it fades out when one closes. */}
         <SettingsPage rows={ROWS} state={page} onEvent={settingsPage.onEvent} />
@@ -374,7 +364,7 @@ export function App() {
             calm={calm}
             react={react}
             mood={buddy.mood}
-            data={{ ...data, pomodoro }}
+            data={data}
             still={frozen}
             dim={layers.home === "dimmed"}
             at={at}
@@ -386,6 +376,29 @@ export function App() {
           />
         </Part>
       )}
+      {/* Over Settings and the home, which are there again as soon as it goes. */}
+      <Part look={look} fills>
+        <Fade show={layers.turn || layers.summary}>
+          <div className="contents" {...dial.noticeGuard}>
+            {layers.turn && (
+              <TurnNotice
+                pomodoro={pomodoro}
+                onDismiss={actions.dismissTurn}
+                art={up.buddies ? <Mascot kind={kind} state={pomodoro.phase === "break" ? "cheer" : "idle"} size={210} still={frozen} /> : undefined}
+                says={up.buddies ? buddy.says : null}
+              />
+            )}
+            {layers.summary && (
+              <SummaryNotice
+                pomodoro={pomodoro}
+                onDismiss={actions.dismissSummary}
+                art={up.buddies ? <Mascot kind={kind} state="cheer" size={210} still={frozen} /> : undefined}
+                says={up.buddies ? buddy.says : null}
+              />
+            )}
+          </div>
+        </Fade>
+      </Part>
       {layers.glance && (
         <Part look={look} fills>
           <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} clock={frozen ? FROZEN_CLOCK : undefined} away={awayLine(data, data.stats.pc)} />

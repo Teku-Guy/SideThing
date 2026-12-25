@@ -35,7 +35,7 @@ function cycleTiles(data: SampleData, count: number, busy: readonly string[]): S
  * One tick of the stress scene. `before` is the data as it was drawn last, `after` the same with
  * this tick's time and drift, and `count` the number of the tick.
  */
-export function stressed(before: SampleData, after: SampleData, count: number, busy: readonly string[], now?: number): SampleData {
+export function stressed(before: SampleData, after: SampleData, count: number, busy: readonly string[]): SampleData {
   const { stats } = after;
   const cpuLoad = moved(before.stats.cpuLoad, stats.cpuLoad, 1, 100);
   const next: SampleData = {
@@ -65,7 +65,6 @@ export function stressed(before: SampleData, after: SampleData, count: number, b
       }),
     },
   };
-  // A block that ends goes straight into the next: its full screen would hide what is being measured.
-  const goingOn = next.pomodoro.finished === undefined ? next : reduce(next, { type: "togglePomodoro", now });
-  return cycleTiles(goingOn, count, busy);
+  // The next phase begins by itself, and its full-screen notice would hide what is being measured.
+  return cycleTiles(reduce(next, { type: "dismissTurn" }), count, busy);
 }

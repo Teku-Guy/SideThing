@@ -1,7 +1,8 @@
-import { clampMinutes, currentIndex, hasTimer, isReady } from "../data/pomodoro";
-import type { DeckTile, Pomodoro, SampleData } from "../data/types";
-import { DONE } from "../data/words";
 import { clockTime } from "../data/clock";
+import { inSession } from "../data/pomodoro";
+import type { DeckTile, Phase, Pomodoro, SampleData } from "../data/types";
+import { DONE } from "../data/words";
+import { adjustLength, ASK_AFTER_SEC, askStop, cancelStop, dismissSummary, dismissTurn, passTime, skipPhase, startTimer, stopTimer, toggleTimer } from "./timer";
 
 /**
  * The stand-in for the backend: made-up data that reacts to the controls, so the front end can
@@ -15,16 +16,18 @@ export type Event =
   | { type: "nextTrack" }
   | { type: "previousTrack" }
   | { type: "volumeBy"; share: number }
-  /** `now` is the time in milliseconds, to say when the block ends. Without it nobody knows. */
+  /** `now` is the time in milliseconds, to say when the phase ends. Without it nobody knows. The timer's rules are in timer.ts. */
+  | { type: "startSession"; now?: number }
   | { type: "togglePomodoro"; now?: number }
-  | { type: "skipBlock"; now?: number }
-  | { type: "resetBlock"; now?: number }
-  /** Puts away the notice that a block ended. The next block stays ready, and nothing starts. */
-  | { type: "dismissBlockDone" }
-  /** Puts the timer back to what it was before a skip or a reset (`undoAfter` keeps it). */
+  | { type: "skipPhase"; now?: number }
+  | { type: "askStop" }
+  | { type: "confirmStop" }
+  | { type: "cancelStop" }
+  | { type: "dismissTurn" }
+  | { type: "dismissSummary" }
+  | { type: "adjustLength"; which: Phase; deltaMin: number }
+  /** Puts the timer back to what it was before a skip (`undoAfter` keeps it). */
   | { type: "restoreTimer"; pomodoro: Pomodoro; now?: number }
-  | { type: "adjustBlockMinutes"; deltaMin: number }
-  | { type: "stopTimer" }
   | { type: "runTile"; id: string }
   /** A full hold on a held-only tile ended: now it runs. */
   | { type: "runHeldTile"; id: string }
@@ -48,7 +51,7 @@ export const finite = (value: number | undefined): number => (value !== undefine
 const endless = (data: SampleData) => !(data.media.durationSec > 0);
 
 /**
- * Says when the block that is running ends, or nothing while the timer stands still or the time is not known.
+ * Says when the phase that is running ends, or nothing while the timer stands still or the time is not known.
  * `clockTime` writes it, as it writes every other clock in the UI, so they all read alike: "3:10 PM".
  */
 export function withEnd(data: SampleData, now: number | undefined): SampleData {
@@ -76,32 +79,11 @@ function withTrack(data: SampleData, step: number): SampleData {
   return { ...data, media: { ...data.media, ...next, positionSec: 0 } };
 }
 
-function withBlock(data: SampleData, index: number): SampleData {
-  const { blocks } = data.pomodoro;
-  if (blocks.length === 0) return data;
-  const current = ((index % blocks.length) + blocks.length) % blocks.length;
-  const { finished: _finished, ...pomodoro } = data.pomodoro;
-  return { ...data, pomodoro: { ...pomodoro, current, leftSec: finite(blocks[current]!.minutes) * 60, endsAt: "" } };
-}
+/** The data with another timer in it, or the same data when it is the same timer. */
+const withTimer = (data: SampleData, pomodoro: Pomodoro): SampleData => (pomodoro === data.pomodoro ? data : { ...data, pomodoro });
 
-/** Lines a block up at its full length, not started. */
-function readyBlock(data: SampleData, index: number): SampleData {
-  const next = withBlock(data, index);
-  return next === data ? data : { ...next, pomodoro: { ...next.pomodoro, running: false } };
-}
-
-/** A block ran out: the next one is lined up but not started, until the person says so. */
-export function blockEnded(data: SampleData): SampleData {
-  const ended = data.pomodoro.current;
-  const next = withBlock(data, ended + 1);
-  return { ...next, pomodoro: { ...next.pomodoro, running: false, finished: ended } };
-}
-
-export function unfinished(data: SampleData): SampleData {
-  if (data.pomodoro.finished === undefined) return data;
-  const { finished: _finished, ...pomodoro } = data.pomodoro;
-  return { ...data, pomodoro };
-}
+/** The same for a change that starts the timer or stops it: says anew when the phase ends. */
+const timed = (data: SampleData, pomodoro: Pomodoro, now: number | undefined): SampleData => (pomodoro === data.pomodoro ? data : withEnd({ ...data, pomodoro }, now));
 
 export function reduce(data: SampleData, event: Event): SampleData {
   switch (event.type) {
@@ -115,13 +97,10 @@ export function reduce(data: SampleData, event: Event): SampleData {
             ? withTrack(next, 1)
             : { ...next, media: { ...next.media, positionSec: position } };
       }
-      if (data.pomodoro.running) {
-        const left = data.pomodoro.leftSec - seconds;
-        next =
-          left <= 0
-            ? blockEnded(next)
-            : { ...next, pomodoro: { ...next.pomodoro, leftSec: left } };
-      }
+      const pomodoro = passTime(data.pomodoro, seconds);
+      next = withTimer(next, pomodoro);
+      // The phase that has begun ends at another time.
+      if (pomodoro.endsAt !== data.pomodoro.endsAt) next = withEnd(next, event.now);
       return next;
     }
     case "togglePlay":
@@ -150,36 +129,26 @@ export function reduce(data: SampleData, event: Event): SampleData {
         ...data,
         media: { ...data.media, volume: clamp(Math.round((data.media.volume + finite(event.share)) * 100) / 100, 0, 1) },
       };
+    case "startSession":
+      return timed(data, startTimer(data.pomodoro), event.now);
     case "togglePomodoro":
-      return withEnd(unfinished({ ...data, pomodoro: { ...data.pomodoro, running: !data.pomodoro.running } }), event.now);
-    case "skipBlock": {
-      // Skipping the block on offer after one ended goes straight into the one after it.
-      // Any other skip leaves the next block ready, so its length can be set first.
-      if (!hasTimer(data.pomodoro)) return data;
-      // After the last one there is nothing to make ready: the session is over, as when it runs out.
-      if (currentIndex(data.pomodoro) === data.pomodoro.blocks.length - 1) return blockEnded(data);
-      const skipped = readyBlock(data, data.pomodoro.current + 1);
-      if (data.pomodoro.finished === undefined) return skipped;
-      return withEnd({ ...skipped, pomodoro: { ...skipped.pomodoro, running: true } }, event.now);
-    }
-    case "resetBlock":
-      return readyBlock(data, data.pomodoro.current);
-    case "dismissBlockDone":
-      return unfinished(data);
+      return timed(data, toggleTimer(data.pomodoro), event.now);
+    case "skipPhase":
+      return timed(data, skipPhase(data.pomodoro), event.now);
     case "restoreTimer":
-      return withEnd({ ...data, pomodoro: event.pomodoro }, event.now);
-    case "stopTimer":
-      return readyBlock(data, data.pomodoro.finished === undefined ? data.pomodoro.current : 0);
-    case "adjustBlockMinutes": {
-      const { pomodoro } = data;
-      if (!isReady(pomodoro)) return data;
-      const current = currentIndex(pomodoro);
-      const before = pomodoro.blocks[current]!.minutes;
-      const minutes = clampMinutes(before + finite(event.deltaMin));
-      if (minutes === before) return data;
-      const blocks = pomodoro.blocks.map((block, index) => (index === current ? { ...block, minutes } : block));
-      return { ...data, pomodoro: { ...pomodoro, blocks, current, leftSec: minutes * 60, endsAt: "" } };
-    }
+      return timed(data, event.pomodoro, event.now);
+    case "askStop":
+      return withTimer(data, askStop(data.pomodoro));
+    case "confirmStop":
+      return withTimer(data, stopTimer(data.pomodoro));
+    case "cancelStop":
+      return withTimer(data, cancelStop(data.pomodoro));
+    case "dismissTurn":
+      return withTimer(data, dismissTurn(data.pomodoro));
+    case "dismissSummary":
+      return withTimer(data, dismissSummary(data.pomodoro));
+    case "adjustLength":
+      return withTimer(data, adjustLength(data.pomodoro, event.which, event.deltaMin));
     case "runTile":
     case "runHeldTile": {
       const ran = data.deck.tiles.find((tile) => tile.id === event.id);
@@ -206,27 +175,28 @@ export function reduce(data: SampleData, event: Event): SampleData {
   }
 }
 
-/** For this long after a skip or a reset, Back puts the timer back. */
+/** For this long after a skip, Back puts the timer back. */
 export const UNDO_MS = 5000;
 
-/** The timer as it was before the last skip or reset. */
+/** The timer as it was before the last skip. */
 export interface Undo {
-  what: "skip" | "reset";
+  what: "skip";
   pomodoro: Pomodoro;
-  /** When it was skipped or reset, in milliseconds. */
+  /** When it was skipped, in milliseconds. */
   at: number;
 }
 
-/** What Back can undo once this event has changed the data. One step is kept, and only for `UNDO_MS`. */
+/** What Back can undo once this event has changed the data. One step is kept, for `UNDO_MS`, and no longer than the session. */
 export function undoAfter(undo: Undo | null, event: Event, before: SampleData): Undo | null {
   switch (event.type) {
-    case "skipBlock":
-    case "resetBlock":
-      // Nothing was lost, so an undo that is still open stays.
-      if (event.now === undefined || !hasTimer(before.pomodoro) || (event.type === "resetBlock" && isReady(before.pomodoro))) return undo;
-      return { what: event.type === "skipBlock" ? "skip" : "reset", pomodoro: before.pomodoro, at: event.now };
+    case "skipPhase":
+      return event.now === undefined || !inSession(before.pomodoro) ? undo : { what: "skip", pomodoro: dismissTurn(before.pomodoro), at: event.now };
     case "restoreTimer":
+    case "confirmStop":
       return null;
+    case "askStop":
+      // A session of under a minute ends there and then; a question can still be answered with "Keep going".
+      return before.pomodoro.ranSec > ASK_AFTER_SEC ? undo : null;
     case "tick":
       return undo && event.now !== undefined && event.now - undo.at >= UNDO_MS ? null : undo;
     default:

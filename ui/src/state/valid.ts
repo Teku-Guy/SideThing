@@ -1,7 +1,7 @@
 import { DECK_TILES } from "../data/deck";
-import { LONGEST_BLOCK_MIN } from "../data/pomodoro";
-import type { DeckTile, SampleData } from "../data/types";
-import { MAX_AMOUNT, MAX_HISTORY, MAX_ITEMS, MAX_TEXT } from "./normalise";
+import { inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
+import type { DeckTile, Pomodoro, SampleData } from "../data/types";
+import { MAX_AMOUNT, MAX_HISTORY, MAX_ITEMS, MAX_ROUNDS, MAX_TEXT } from "./normalise";
 
 /**
  * The contract every screen relies on, checked from the outside: what `normalise()` promises. For
@@ -25,13 +25,17 @@ const tileOk = (tile: DeckTile) =>
   [tile.message, tile.result].every((one) => one === undefined || isText(one)) &&
   [undefined, true].includes(tile.hold);
 
+const rounds = (value: unknown, low: number) => Number.isInteger(value) && within(value, low, MAX_ROUNDS);
+/** A length in minutes. 0, for not known, only while a session runs or is paused. */
+const minutes = (value: number, timer: Pomodoro) => within(value, 1, LONGEST_BLOCK_MIN) || (value === 0 && inSession(timer));
+
 /** The parts of the data that break the contract, by name. None is valid data; an empty list or text is valid too. */
 export function faults(data: SampleData): string[] {
   if (!isObject(data)) return ["data"];
   const parts = (["media", "pomodoro", "stats", "deck"] as const).filter((name) => !isObject(data[name]));
   if (parts.length > 0) return parts;
   const { media, pomodoro, stats, deck } = data;
-  const lists = { blocks: pomodoro.blocks, gpus: stats.gpus, engines: stats.engines, pages: deck.pages, tiles: deck.tiles, recent: deck.recent };
+  const lists = { gpus: stats.gpus, engines: stats.engines, pages: deck.pages, tiles: deck.tiles, recent: deck.recent };
   const missing = Object.entries(lists).filter(([, list]) => !Array.isArray(list)).map(([name]) => name);
   if (missing.length > 0) return missing;
   const checks: Record<string, boolean> = {
@@ -42,10 +46,20 @@ export function faults(data: SampleData): string[] {
     stale: data.staleSec === undefined || (Number.isInteger(data.staleSec) && measured(data.staleSec)),
     media: [media.title, media.artist, media.device, media.app, media.output].every(isText) && typeof media.playing === "boolean",
     mediaNumbers: within(media.positionSec, 0, MAX_AMOUNT) && within(media.durationSec, 0, MAX_AMOUNT) && within(media.volume, 0, 1) && [undefined, false].includes(media.volumeKnown),
-    timer: within(pomodoro.leftSec, 0, LONGEST_BLOCK_MIN * 60) && typeof pomodoro.running === "boolean" && isText(pomodoro.endsAt),
-    current: place(pomodoro.current, pomodoro.blocks.length),
-    finished: pomodoro.finished === undefined || pomodoro.blocks[pomodoro.finished] !== undefined,
-    blocks: all(pomodoro.blocks, MAX_ITEMS, (one) => isObject(one) && ["work", "break"].includes(one.kind) && (one.minutes === 0 || within(one.minutes, 1, LONGEST_BLOCK_MIN))),
+    timer:
+      ["setup", "running", "paused", "summary"].includes(pomodoro.state) && ["work", "break"].includes(pomodoro.phase) &&
+      isText(pomodoro.endsAt) && (pomodoro.endsAt === "" || pomodoro.state === "running"),
+    lengths: minutes(pomodoro.workMin, pomodoro) && minutes(pomodoro.breakMin, pomodoro),
+    timeLeft: within(pomodoro.leftSec, 0, LONGEST_BLOCK_MIN * 60) && (inSession(pomodoro) || pomodoro.leftSec === pomodoro.workMin * 60),
+    rounds: rounds(pomodoro.round, 1) && rounds(pomodoro.roundsDone, 0) && within(pomodoro.focusedSec, 0, MAX_AMOUNT) && within(pomodoro.ranSec, 0, MAX_AMOUNT),
+    turned: pomodoro.turned === undefined || (pomodoro.state === "running" && pomodoro.turned.to === pomodoro.phase && rounds(pomodoro.turned.round, 1)),
+    confirmStop: pomodoro.confirmStop === undefined || (pomodoro.confirmStop === true && inSession(pomodoro)),
+    summary:
+      (pomodoro.summary !== undefined) === (pomodoro.state === "summary") &&
+      (pomodoro.summary === undefined || (rounds(pomodoro.summary.rounds, 0) && within(pomodoro.summary.focusedSec, 0, MAX_AMOUNT) && within(pomodoro.summary.shownSec, 0, MAX_AMOUNT))),
+    oldFields:
+      pomodoro.blocks?.length === 2 && pomodoro.blocks[0]?.minutes === pomodoro.workMin && pomodoro.blocks[1]?.minutes === pomodoro.breakMin &&
+      pomodoro.current === (pomodoro.phase === "break" ? 1 : 0) && pomodoro.running === (pomodoro.state === "running"),
     cpu: isText(stats.pc) && measured(stats.cpuLoad, 100) && history(stats.cpuHistory),
     threads: stats.cpuThreads === undefined || (Number.isInteger(stats.cpuThreads) && measured(stats.cpuThreads)),
     ram: measured(stats.ramUsedGb) && measured(stats.ramTotalGb) && history(stats.ramHistory),

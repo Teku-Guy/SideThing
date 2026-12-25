@@ -20,7 +20,7 @@ export const HOLD_TO_RUN = "Hold to run";
 
 /** An engine that is stopped. */
 export const NOT_RUNNING = "Not running";
-/** An engine that is up and not writing, and a block that has not been started. */
+/** An engine that is up and not writing, and a timer with no session. */
 export const READY = "Ready";
 
 /** After the PC's name when it cannot be reached: "Desktop is asleep or off". */
@@ -29,19 +29,23 @@ export const PC_AWAY = "is asleep or off";
 /** The link to the PC has no result yet, so nobody knows whether the PC is on. */
 export const CONNECTING = "Connecting…";
 
-/** The two kinds of block. */
+/** The two kinds of phase. */
 export const WORK = "Work";
 export const BREAK = "Break";
-/** A block stopped part way. */
+/** A phase stopped part way. */
 export const PAUSED = "Paused";
-/** A block that is counting down with no end time known. */
+/** A phase that is counting down with no end time known. */
 export const RUNNING = "Running";
-/** The last block of the session has ended. */
+/** The person stopped the session. */
 export const SESSION_DONE = "Session done";
 
-/** While the dial sets the length of a block that has not begun. */
-export const TURN_TO_SET = "Turn to set · press to start";
-/** For a few seconds after a block was skipped or reset. */
+/** Before a session, with the highlight on Start. */
+export const TURN_TO_CHOOSE = "Turn to choose · press to start";
+/** Before a session, with the highlight on a length. */
+export const PRESS_TO_CHANGE = "Press to change";
+/** While the dial sets a length. */
+export const TURN_TO_SET = "Turn to set · press to keep";
+/** For a few seconds after a phase was skipped. */
 export const BACK_TO_UNDO = "Back to undo";
 /** In place of "Volume 60%" when nobody reported it. */
 export const VOLUME_UNKNOWN = "Volume not known";
@@ -50,7 +54,7 @@ export const VOLUME_UNKNOWN = "Volume not known";
 export const LIVE = "Live";
 /** No track. */
 export const NOTHING_PLAYING = "Nothing playing";
-/** No blocks. */
+/** No blocks. Only for the looks that still draw a list of them. */
 export const NO_TIMER = "No timer set";
 /** A deck, or a page of it, with nothing on it. */
 export const NO_TILES = "No tiles yet";

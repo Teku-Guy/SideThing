@@ -32,9 +32,9 @@ export interface ScreenProps {
   /**
    * What the dial has selected: the highlighted tile (Deck) or control (Pomodoro), in reading
    * order, and whether the track bar has the dial (Now playing). Left out, nothing is.
-   * `setting` is true while the dial sets the length of the current block (Pomodoro, ready).
+   * On Pomodoro `setting` is the length that is open before a session, "work" or "break". See `Focus` in focus.ts.
    */
-  focus?: Focus & { setting?: boolean };
+  focus?: Focus;
   /** False while the PC cannot be used, for whatever reason. Left out, it can. */
   pcOn?: boolean;
   /** Why the PC cannot be used, and with "attention" what a person has to do. Write it with `awayLine()` (components/lines.ts). */

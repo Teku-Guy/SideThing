@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { clockTime } from "../data/clock";
-import { blockDone } from "../data/pomodoro";
+import { turnedWords } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
 import { degrees } from "../data/words";
 import type { MascotState } from "../mascots/engine";
@@ -170,7 +170,7 @@ function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | 
  *
  * In its room a tap gets one of three answers by turns, there and then. With nothing to do for a
  * while the buddy sits down, until it is touched or something happens. `react` is what it does about
- * something that just happened (`useReaction`), and `calm` is for while a block runs (see Mascot).
+ * something that just happened (`useReaction`), and `calm` is for while a work phase runs (see Mascot).
  */
 export function BuddyHome({
   kind,
@@ -209,7 +209,7 @@ export function BuddyHome({
   const passer = usePasserBy(!still && !dim, night, ROOM_X + SIZE / 2);
   // The room goes by the real mood: the lamp stays low while a sleeper says something.
   const says = useLine(given, mood);
-  // The dimmed display comes long after the end of a block: the cheer is over by then.
+  // Nothing leaps about on the dimmed display: a changeover there is a line of words.
   const shown = useTalkingMood(dim && mood === "cheer" ? "idle" : mood, says);
   const [taps, setTaps] = useState(0);
   // The touch that opens the room gets its hop here: the small buddy that was touched is gone by then.
@@ -262,8 +262,10 @@ export function BuddyHome({
   );
 
   if (dim) {
-    // What the buddy says takes the place of the line: a bubble would be the brightest thing here.
-    const line = says ?? blockDone(data.pomodoro)?.caption ?? lineFor(props);
+    // A changeover comes first and brighter, because nothing else tells of it here. What the buddy says takes
+    // the place of the line: a bubble would be the brightest thing here.
+    const turned = turnedWords(data.pomodoro)?.line;
+    const line = turned ?? says ?? lineFor(props);
     return (
       <section data-home aria-label="Always-on display" className="absolute inset-0 z-30 overflow-hidden bg-black text-fg">
         <div data-burn-in className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
@@ -271,7 +273,7 @@ export function BuddyHome({
           <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
             <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
             {line && (
-              <div role={says ? "status" : undefined} className="mt-1 truncate text-[20px] font-medium tabular-nums text-fg/50">
+              <div role={turned || says ? "status" : undefined} className={`mt-1 truncate font-medium tabular-nums ${turned ? "text-[26px] text-fg/90" : "text-[20px] text-fg/50"}`}>
                 {line}
               </div>
             )}
@@ -347,7 +349,7 @@ export function BuddyHome({
               {timer.unit && <span className="ml-1.5 text-[18px]">{timer.unit}</span>}
             </b>
             <span className="mt-2 mb-1 block h-1.5 overflow-hidden rounded-full bg-fg/15">
-              <span className="block h-full rounded-full bg-acc" style={{ width: `${timer.share * 100}%` }} />
+              <span className={`block h-full bg-acc ${timer.phase === "break" ? "break-dashes" : "rounded-full"}`} style={{ width: `${timer.share * 100}%` }} />
             </span>
           </Card>
         )}

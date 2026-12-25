@@ -7,7 +7,7 @@ Data reaches the screens through `normalise()` in `../state/normalise.ts`, which
 Rules:
 
 - Do not write a local copy of a helper in a look, and do not wrap one in a second one.
-- A figure that is not known is "–" (`UNKNOWN` in `words.ts`), never "0". Every reading of the machine (`Reading` in `types.ts`) is `undefined` when it is not known, also after `normalise()`, so never draw one without a helper. A volume that is not known arrives as 0 with `volumeKnown: false`, and a block's length as 0: `volumeText()` and `blockLength()` write "–" for them. Only the track's times and the time left arrive as a plain 0, and nothing tells that 0 from a real one.
+- A figure that is not known is "–" (`UNKNOWN` in `words.ts`), never "0". Every reading of the machine (`Reading` in `types.ts`) is `undefined` when it is not known, also after `normalise()`, so never draw one without a helper. A volume that is not known arrives as 0 with `volumeKnown: false`, and the length of a phase as 0: `volumeText()` and `phaseLengthText()` write "–" for them. Only the track's times and the time left arrive as a plain 0, and nothing tells that 0 from a real one.
 - `more`, `before` and `after` count what is hidden. Say it on the screen with `moreOf()`, such as "+2 more GPUs", when it is not 0.
 - Busy is not hot. Colour a temperature with `tooWarm()` and a bar with `busy()`, never one with the other.
 - Adding a line that is always there changes the picture, so the compare score of that screen will move.
@@ -44,37 +44,26 @@ Rules:
 
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |
-| `hasTimer(pomodoro)`, `noTimerWords` | `false`; `{ title: "No timer set", line: "Your blocks will show here" }` | without a timer, draw these words in place of the time, the list and the bar |
-| `currentIndex(pomodoro)` | `0`, or `-1` with no blocks | the current block's place |
-| `isReady(pomodoro)` | `true` | whether the current block has not begun: standing still, nothing just ended, and all its time left (within a second). Then the dial sets its length and the minus and plus buttons show |
-| `STEP_MIN`, `MIN_BLOCK_MIN`, `MAX_BLOCK_MIN` | `5`, `5`, `180` | minutes: one step of the dial or of a button, and the shortest and longest a block can be set to. Switch minus and plus off at the ends |
-| `clampMinutes(minutes)` | `25`, `180` for 500 | the nearest length a block can be set to, a multiple of 5 in that range. `NaN` is 25. A look does not need it: `actions.adjustBlockMinutes(STEP_MIN)` applies it |
-| `spentShare(pomodoro)` | `0.246` | the bar, the dial, the buddy's walk |
-| `blockName(block)` | `"Work"`, `"Break"` | a block's name |
-| `blockMinutes(block)` | `50` | a block's length as a number, for sharing out a row |
-| `blockLength(block)` | `"50 min"` | a block's length in words |
-| `hasLength(block)` | `false` for a length of 0 | whether a block's length is known. `blockLength` writes "–" when it is not, so do not write `blockMinutes` as text |
-| `LONGEST_BLOCK_MIN` | `1440` | the longest a block can be at all, set on the core. Only `normalise()` needs it |
-| `blockCaption(pomodoro)` | `"Work · 1 of 3"` | the line above the time |
-| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing. Never `""`: always draw it, at a fixed height, so nothing jumps |
-| `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | the main button, also in its `aria-label` (`` `${primaryLabel(pomodoro)} the block` ``) |
-| `blockWindow(pomodoro, rows)` | `{ blocks, first, before, after }` | the blocks to list when there is room for `rows` |
-| `blockFill(pomodoro, index)` | `1`, `0.246`, `0` | how full to draw a block in the list |
+| `lengthStops(pomodoro, focus)` | two of `{ which, index, name, label, value: "25 min", minutes, step, focused, open, canLess, canMore }` | the two lengths before a session. Start is the third stop, index 2 |
+| `inSession(pomodoro)` | `true` while running or paused | which of the two screens to draw |
+| `phaseName(phase)` | `"Work"`, `"Break"` | the phase's name |
+| `roundLine(pomodoro)` | `"Round 3"` | the round |
+| `timerCaption(pomodoro)` | `"Work · Round 3"`, before a session `"25 min work · 5 min break"` | both on one line, for a small card |
 | `bigTime(leftSec)` | `{ text: "37:42", unit: "", spoken: "37 minutes 42 seconds left" }` | the big time, and the timer's `aria-label` |
-| `sessionLength(blocks)` | `"1 h 50 min"` | all the blocks added up |
-| `sessionOver(pomodoro)` | `true` after the last block | used by `blockFill` and `blockDone`, not by the looks |
-| `blockDone(pomodoro)` | `{ caption, headline, length, start, dismiss, over }`, or `null` when no block has just ended. `dismiss` is "End session", or "Close" after the last block | used by `BlockDoneOverlay`, not by the looks |
-| `elapsedShare(total, left)`, `timeLeft(sec)` | `0.246`, `"37:42"` | used by the moments. In a look use `spentShare` and `bigTime` |
+| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing. Never `""`: always draw it, at a fixed height, so nothing jumps |
+| `nextLine(pomodoro)` | `"Next: Break · 5 min"` | what comes after this phase. `""` outside a session |
+| `spentShare(pomodoro)` | `0.246` | the bar, the dial, the buddy's walk |
+| `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | the main button |
+| `phaseLengthText(pomodoro, which?)`, `phaseMinutes(pomodoro, which?)` | `"50 min"`, `50` | how long a phase is; left out, the one that counts down. "–" and 0 when it is not known |
+| `LIMITS`, `stepOf(which)`, `DEFAULT_MINUTES`, `clampLength(which, minutes)` | `{ min: 5, max: 180, step: 5 }`, `5`, `25` | what a length can be set to. `lengthStops` uses them already |
+| `turnedWords(pomodoro)` | `{ caption: "Round 3 done", headline: "Break time", length: "5 min", line: "Break time · 5 min" }`, or `null` | used by the notice of a changeover and the always-on display, not by the looks |
+| `stopQuestion(pomodoro)`, `summaryLine(pomodoro)` | `{ title, line, stop, keep }`, `"3 rounds · 1 h 15 min focused"` | used by the Stop question and the summary, not by the looks |
+| `timerNotice(pomodoro)` | `"stop"`, `"summary"`, `"turn"` or `null` | which of those is up. Used by the app |
+| `elapsedShare(total, left)` | `0.246` | used by `spentShare` |
 
-In a windowed list, the place of a row among all the blocks is `first + row`:
+The quiet hint for the dial ("Back to undo", "Turn to choose · press to start") is `timerHint(focus, pomodoro)` in `../components/lines.ts`.
 
-```tsx
-const { blocks, first, before, after } = blockWindow(pomodoro, 4);
-blocks.map((block, row) => {
-  const index = first + row; // number it index + 1, fill it with blockFill(pomodoro, index)
-  const isCurrent = index === currentIndex(pomodoro);
-});
-```
+What is marked `@deprecated` at the end of the file (`hasTimer`, `isReady`, `blockWindow`, `blockFill`, `STEP_MIN` and so on) is there for the looks that still draw a list of blocks, and goes with the last of them. Do not use it in new code.
 
 `bigTime` turns to hours and minutes at 100 minutes: `{ text: "3:00", unit: "h" }`. Draw `unit` small beside the time when it is not empty, or three hours reads as three minutes. `text.split(":")` still gives two pieces.
 
@@ -115,7 +104,7 @@ const title = titleSize(media.title, { oneLine: "text-[48px] truncate", twoLine:
 
 ## `words.ts`
 
-Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`, `NO_TIMER`. The helpers already use most of them, so a look rarely needs one. `LIVE` is one it does: no helper writes it. Do not type these words into a look.
+Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `TURN_TO_CHOOSE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`, `NO_TIMER`. The helpers already use most of them, so a look rarely needs one. `LIVE` is one it does: no helper writes it. Do not type these words into a look.
 
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |

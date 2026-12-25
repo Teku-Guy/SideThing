@@ -3,6 +3,7 @@ import type { SampleData } from "../data/types";
 import { NO_ACTIONS } from "./actions";
 import { NOTHING_YET, receive, toSampleData, type Session } from "./fromProtocol";
 import { readFrame, type Frame, type MediaState, type PomodoroState } from "./protocol";
+import { phaseOver } from "./timer";
 import { TO_PROTOCOL, toFrame, type Shown } from "./toProtocol";
 
 const NOW = 1_766_140_000_000;
@@ -19,13 +20,14 @@ const known = (media: Partial<MediaState> = {}, timer: Partial<PomodoroState> = 
 const shown = (session = known(), change: (data: SampleData) => SampleData = (data) => data): Shown => ({ session, data: change(toSampleData(session, NOW)) });
 const player = (command: string, value?: number) => ({ send: [{ type: "media.command", payload: { source: "spotify", command, ...(value !== undefined && { value }) } }] });
 const timer = (...commands: string[]) => ({ send: commands.map((command) => ({ type: "pomodoro.command", payload: { command } })) });
+const paused = (data: SampleData): SampleData => ({ ...data, pomodoro: { ...data.pomodoro, state: "paused" } });
 const why = { cannot: expect.any(String) };
 
 describe("to the protocol", () => {
   it("has an answer for every action, also when nothing is known yet", () => {
     expect(Object.keys(TO_PROTOCOL).sort()).toEqual([...Object.keys(NO_ACTIONS), "runHeldTile"].sort());
     const none = shown(NOTHING_YET);
-    for (const call of [TO_PROTOCOL.togglePlay, TO_PROTOCOL.nextTrack, TO_PROTOCOL.togglePomodoro, TO_PROTOCOL.skipBlock, TO_PROTOCOL.resetBlock]) expect(call(none)).toEqual(why);
+    for (const call of [TO_PROTOCOL.togglePlay, TO_PROTOCOL.nextTrack, TO_PROTOCOL.togglePomodoro, TO_PROTOCOL.startSession, TO_PROTOCOL.skipPhase, TO_PROTOCOL.askStop, TO_PROTOCOL.confirmStop]) expect(call(none)).toEqual(why);
     expect(TO_PROTOCOL.runTile(none, "t1")).toEqual(why);
   });
 
@@ -41,24 +43,27 @@ describe("to the protocol", () => {
   it("starts, pauses and skips", () => {
     expect(TO_PROTOCOL.togglePomodoro(shown())).toEqual(timer("pause"));
     expect(TO_PROTOCOL.togglePomodoro(shown(known({}, { phase: "idle" })))).toEqual(timer("start"));
-    expect(TO_PROTOCOL.skipBlock(shown())).toEqual(timer("skip", "pause"));
-    expect(TO_PROTOCOL.skipBlock(shown(known({}, { phase: "idle" })))).toEqual(timer("start", "skip", "pause"));
-    const ended = shown(known({}, { block_index: 1, phase: "break", block_done: true }));
-    expect(TO_PROTOCOL.togglePomodoro(ended)).toEqual(timer("start"));
-    expect(TO_PROTOCOL.skipBlock(ended)).toEqual(timer("skip"));
-    expect(TO_PROTOCOL.dismissBlockDone(ended)).toEqual(timer("pause"));
-    expect(TO_PROTOCOL.dismissBlockDone(shown())).toEqual(why);
+    expect(TO_PROTOCOL.startSession(shown(known({}, { phase: "idle" })))).toEqual(timer("start"));
+    expect(TO_PROTOCOL.startSession(shown())).toEqual(why);
+    expect(TO_PROTOCOL.skipPhase(shown())).toEqual(timer("skip"));
+    // The core stays paused over a skip, and the UI never does.
+    expect(TO_PROTOCOL.skipPhase(shown(known(), paused))).toEqual(timer("skip", "start"));
+    expect(TO_PROTOCOL.skipPhase(shown(known({}, { phase: "idle" })))).toEqual(why);
   });
 
-  it("resets only when the first block is the one to go to", () => {
-    const second = { block_index: 1, phase: "break" } as const;
-    for (const call of [TO_PROTOCOL.resetBlock, TO_PROTOCOL.stopTimer]) {
-      expect(call(shown())).toEqual(timer("reset"));
-      expect(call(shown(known({}, second)))).toEqual(why);
-    }
-    const ended = shown(known({}, { ...second, block_done: true }));
-    expect(TO_PROTOCOL.stopTimer(ended)).toEqual(timer("reset"));
-    expect(TO_PROTOCOL.resetBlock(ended)).toEqual(why);
+  it("puts a changeover away without touching the timer", () => {
+    const turned = shown(known(), (data) => ({ ...data, pomodoro: phaseOver(data.pomodoro) }));
+    expect(TO_PROTOCOL.dismissTurn(turned)).toEqual(timer("start"));
+    expect(TO_PROTOCOL.dismissTurn(shown())).toEqual(why);
+  });
+
+  it("stops with a reset, and asks by itself", () => {
+    expect(TO_PROTOCOL.confirmStop(shown())).toEqual(timer("reset"));
+    // Nobody saw this block begin, so it counts as a long one, which is asked about.
+    expect(TO_PROTOCOL.askStop(shown())).toEqual({ local: true });
+    const young = receive(receive(NOTHING_YET, frame("pomodoro.state", { ...block, phase: "idle", remaining_s: 1500 }), NOW), frame("pomodoro.state", { ...block, remaining_s: 1450 }), NOW);
+    expect(TO_PROTOCOL.askStop(shown(young))).toEqual(timer("reset"));
+    for (const call of [TO_PROTOCOL.askStop, TO_PROTOCOL.confirmStop]) expect(call(shown(known({}, { phase: "idle" })))).toEqual(why);
   });
 
   it("runs a tile of the open page by its action", () => {
@@ -88,14 +93,14 @@ describe("to the protocol", () => {
 
   it("says what the protocol has no message for, and what the UI does alone", () => {
     expect(TO_PROTOCOL.volumeBy(shown(), 0.05)).toEqual(why);
-    expect(TO_PROTOCOL.adjustBlockMinutes(shown(), 5)).toEqual(why);
-    const local = [TO_PROTOCOL.holdStart(shown(), "t1"), TO_PROTOCOL.holdEnd(shown()), TO_PROTOCOL.scrubStart(shown()), TO_PROTOCOL.showDeckPage(shown(), 1)];
-    expect(local).toEqual(Array(4).fill({ local: true }));
+    expect(TO_PROTOCOL.adjustLength(shown(), "work", 5)).toEqual(why);
+    const local = [TO_PROTOCOL.cancelStop(shown()), TO_PROTOCOL.dismissSummary(shown()), TO_PROTOCOL.openLength(shown(), "work"), TO_PROTOCOL.holdStart(shown(), "t1"), TO_PROTOCOL.holdEnd(shown()), TO_PROTOCOL.scrubStart(shown()), TO_PROTOCOL.showDeckPage(shown(), 1)];
+    expect(local).toEqual(Array(7).fill({ local: true }));
   });
 
   it("makes frames that the protocol takes", () => {
     const sent = [
-      TO_PROTOCOL.togglePlay(shown()), TO_PROTOCOL.seekBy(shown(), 10), TO_PROTOCOL.skipBlock(shown()), TO_PROTOCOL.resetBlock(shown()), TO_PROTOCOL.runHeldTile(shown(), "t1"),
+      TO_PROTOCOL.togglePlay(shown()), TO_PROTOCOL.seekBy(shown(), 10), TO_PROTOCOL.skipPhase(shown(known(), paused)), TO_PROTOCOL.confirmStop(shown()), TO_PROTOCOL.runHeldTile(shown(), "t1"),
     ].flatMap((one) => ("send" in one ? one.send : []));
     expect(sent).toHaveLength(6);
     for (const { type, payload } of sent) {

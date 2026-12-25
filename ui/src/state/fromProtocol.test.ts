@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clockTime } from "../data/clock";
-import { bigTime, blockDone, blockLength, isReady, primaryLabel, statusLine } from "../data/pomodoro";
+import { bigTime, nextLine, phaseLengthText, primaryLabel, statusLine, turnedWords } from "../data/pomodoro";
 import { greetingAt, linkShown, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, STALE_MS, toSampleData, type Session } from "./fromProtocol";
 import { ANSWER_SHOWN_SEC } from "./playback";
 import { readFrame, type AgentLink, type Frame, type MediaState, type MessageType, type Payloads, type PomodoroState } from "./protocol";
@@ -28,12 +28,12 @@ describe("from the protocol", () => {
     for (const order of [all, [...all].reverse()]) expect(faults(toSampleData(after(...order), NOW + 5000))).toEqual([]);
   });
 
-  it("knows nothing before the first frame: no zeroes, no PC, no timer", () => {
+  it("knows nothing before the first frame: no zeroes, no PC, and a timer that has not started", () => {
     const data = toSampleData(NOTHING_YET, NOW);
     expect(data.pcOn).toBe(false);
     expect(data.media.title).toBe("");
     expect(data.stats).toMatchObject({ pc: "", cpuLoad: undefined, ramUsedGb: undefined, gpus: [], engines: [] });
-    expect(data.pomodoro.blocks).toEqual([]);
+    expect(data.pomodoro).toMatchObject({ state: "setup", workMin: 25, breakMin: 5 });
     expect(data.deck.pages).toEqual([]);
   });
 
@@ -165,51 +165,55 @@ describe("from the protocol", () => {
 describe("the timer from the protocol", () => {
   const show = (session: Session, laterMs = 0) => toSampleData(session, NOW + laterMs).pomodoro;
 
-  it("is ready before the session, runs while the frames come, and is paused when they stop", () => {
+  it("is at its setup before the session, runs while the frames come, and is paused when they stop", () => {
     const ready = after(timer({ phase: "idle" }));
-    expect(isReady(show(ready))).toBe(true);
-    expect(show(ready).blocks[0]).toEqual({ kind: "work", minutes: 50 });
+    expect(show(ready)).toMatchObject({ state: "setup", workMin: 50 });
     const running = receive(ready, timer({ remaining_s: 2990 }), NOW);
-    expect(show(running, 1000)).toMatchObject({ running: true, current: 0, leftSec: 2990, endsAt: clockTime(new Date(NOW + 2_990_000)) });
+    expect(show(running, 1000)).toMatchObject({ state: "running", phase: "work", round: 1, leftSec: 2990, endsAt: clockTime(new Date(NOW + 2_990_000)) });
     expect(statusLine(show(running, SILENT_MS + 1))).toBe("Paused");
   });
 
-  it("learns each block as it comes, and leaves the length of the others open", () => {
-    const session = after(timer({ phase: "idle" }), timer({}), timer({ block_index: 1, phase: "break", remaining_s: 600 }), timer({ block_index: 1, phase: "break", remaining_s: 300 }));
-    expect(show(session)).toMatchObject({ current: 1, leftSec: 300, blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }, { kind: "work", minutes: 0 }] });
+  it("learns the two lengths as the blocks come, and counts the rounds", () => {
+    const work = after(timer({ phase: "idle" }), timer({}));
+    expect(nextLine(show(work))).toBe("Next: Break");
+    const session = [timer({ block_index: 1, phase: "break", remaining_s: 600 }), timer({ block_index: 1, phase: "break", remaining_s: 300 })].reduce((all, one) => receive(all, one, NOW), work);
+    expect(show(session)).toMatchObject({ phase: "break", round: 1, roundsDone: 1, leftSec: 300, workMin: 50, breakMin: 10 });
+    expect(show(receive(session, timer({ block_index: 2 }), NOW))).toMatchObject({ phase: "work", round: 2, roundsDone: 1, breakMin: 10 });
     // Another number of blocks is another session.
-    expect(show(receive(session, timer({ blocks_total: 1 }), NOW)).blocks).toEqual([{ kind: "work", minutes: 0 }]);
+    expect(show(receive(session, timer({ blocks_total: 1 }), NOW))).toMatchObject({ workMin: 0, breakMin: 0 });
   });
 
   it("invents no length for a block it did not see begin", () => {
     const joined = after(timer({ remaining_s: 24 * 60 + 50 }));
-    expect(show(joined)).toMatchObject({ running: true, leftSec: 1490 });
-    expect(blockLength(show(joined).blocks[0]!)).toBe("\u2013");
-    // Paused with a whole number of minutes left is still paused, not a block of that length that is ready.
+    expect(show(joined)).toMatchObject({ state: "running", leftSec: 1490 });
+    expect(phaseLengthText(show(joined))).toBe("\u2013");
+    // Paused with a whole number of minutes left is still paused, not a timer that has not started.
     const paused = show(after(timer({ remaining_s: 25 * 60 })), SILENT_MS + 1);
-    expect([isReady(paused), statusLine(paused), primaryLabel(paused)]).toEqual([false, "Paused", "Resume"]);
+    expect([paused.state, statusLine(paused), primaryLabel(paused)]).toEqual(["paused", "Paused", "Resume"]);
     // A block that began while the UI was not listening is not taken for a shorter one.
-    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 432 }))).blocks[1]!.minutes).toBe(0);
+    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 432 }))).breakMin).toBe(0);
     // One that began a second ago is.
-    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 599 }))).blocks[1]!.minutes).toBe(10);
+    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 599 }))).breakMin).toBe(10);
   });
 
   it("shows a block of four hours and of a day whole", () => {
     for (const [hours, text] of [[4, "4:00"], [24, "24:00"]] as const) {
       const ready = show(after(timer({ phase: "idle", remaining_s: hours * 3600 })));
-      expect([ready.blocks[0]!.minutes, isReady(ready)]).toEqual([hours * 60, true]);
+      expect([ready.workMin, ready.state]).toEqual([hours * 60, "setup"]);
       expect(bigTime(ready.leftSec)).toMatchObject({ text, unit: "h" });
     }
   });
 
-  it("says which block ended, also when it was the last", () => {
-    const ended = show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 600, block_done: true })));
-    expect(ended).toMatchObject({ finished: 0, current: 1, running: false, endsAt: "" });
-    expect(blockDone(ended)).toMatchObject({ headline: "Break time", length: "10 minutes" });
-    const over = after(timer({ phase: "idle" }), timer({ block_index: 3, phase: "idle", remaining_s: 0, block_done: true }));
-    expect(show(over)).toMatchObject({ finished: 2, current: 0, leftSec: 3000 });
-    expect(blockDone(show(over))!.over).toBe(true);
-    expect(isReady(show(receive(over, timer({ block_index: 3, phase: "idle", remaining_s: 0 }), NOW)))).toBe(true);
+  it("shows that a block has just begun, for a few seconds of it, and goes on running", () => {
+    const begun = after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 600, block_done: true }));
+    expect(show(begun)).toMatchObject({ state: "running", phase: "break", turned: { to: "break", round: 1 } });
+    expect(turnedWords(show(begun))).toMatchObject({ line: "Break time · 10 min" });
+    // The core keeps saying so until somebody touches the device.
+    expect(show(receive(begun, timer({ block_index: 1, phase: "break", remaining_s: 595, block_done: true }), NOW))).not.toHaveProperty("turned");
+  });
+
+  it("is back at its setup after the core's last block", () => {
+    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 3, phase: "idle", remaining_s: 0, block_done: true })))).toMatchObject({ state: "setup", workMin: 50 });
   });
 
   it("survives counts that make no sense", () => {

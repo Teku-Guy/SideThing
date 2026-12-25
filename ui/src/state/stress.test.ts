@@ -38,14 +38,14 @@ describe("the stress scene", () => {
     expect(Object.keys(end.runs)).toEqual([]);
   });
 
-  it("never stops at the end of a block, and never gets hot", () => {
-    const seen = new Set<number>();
+  it("goes from phase to phase with no notice, and never gets hot", () => {
+    const seen = new Set<string>();
     ticks(start("scene=stress"), 8000, (_before, { data }) => {
-      seen.add(data.pomodoro.current);
-      expect(data.pomodoro.running && data.pomodoro.finished === undefined).toBe(true);
+      seen.add(`${data.pomodoro.phase} ${data.pomodoro.round}`);
+      expect(data.pomodoro.state === "running" && data.pomodoro.turned === undefined).toBe(true);
       expect(moodOf(data)).toBe("typing");
     });
-    expect(seen.size).toBe(3);
+    expect([...seen]).toEqual(["work 1", "break 1", "work 2", "break 2", "work 3"]);
   });
 
   it("goes through every tile that needs no hold, and leaves the others and the person's own alone", () => {
@@ -75,9 +75,10 @@ describe("the stress scene", () => {
 /** Everything a person and the clock can do, one after another. */
 const EVENTS: Event[] = [
   { type: "tick", seconds: 1, now: NOW }, { type: "togglePlay" }, { type: "seekBy", seconds: 30 }, { type: "nextTrack" }, { type: "previousTrack" },
-  { type: "volumeBy", share: 0.05 }, { type: "togglePomodoro", now: NOW }, { type: "resetBlock" }, { type: "adjustBlockMinutes", deltaMin: 5 },
+  { type: "volumeBy", share: 0.05 }, { type: "togglePomodoro", now: NOW }, { type: "askStop" }, { type: "cancelStop" },
   { type: "togglePomodoro", now: NOW }, { type: "runTile", id: "terminal" }, { type: "tick", seconds: 0.7, now: NOW }, { type: "runHeldTile", id: "sleep" },
-  { type: "showDeckPage", index: 1 }, { type: "tick", seconds: 4000, now: NOW }, { type: "skipBlock", now: NOW }, { type: "stopTimer" }, { type: "tick", seconds: 9, now: NOW },
+  { type: "showDeckPage", index: 1 }, { type: "tick", seconds: 4000, now: NOW }, { type: "dismissTurn" }, { type: "skipPhase", now: NOW }, { type: "confirmStop" }, { type: "dismissSummary" },
+  { type: "adjustLength", which: "work", deltaMin: 5 }, { type: "adjustLength", which: "break", deltaMin: -1 }, { type: "startSession", now: NOW }, { type: "tick", seconds: 9, now: NOW },
 ];
 
 describe("the stand-in is honest", () => {

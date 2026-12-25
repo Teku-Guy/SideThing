@@ -1,6 +1,6 @@
-import { bigTime, blockCaption, elapsedShare } from "../data/pomodoro";
+import { bigTime, spentShare, timerCaption } from "../data/pomodoro";
 import { amount, isWriting } from "../data/stats";
-import type { SampleData } from "../data/types";
+import type { Phase, SampleData } from "../data/types";
 import { CONNECTING, linkLine, linkOf } from "../data/words";
 import type { MascotState } from "./engine";
 
@@ -10,8 +10,8 @@ export interface HomeProps {
   laptop: { engine: string; rate: string } | null;
   /** A speaker, and what is playing. */
   speaker: { title: string; artist: string } | null;
-  /** The running block: the time left with its unit, if it has one, "Work · 1 of 3", and the share gone, 0 to 1. */
-  timer: { left: string; unit: "" | "h"; caption: string; share: number } | null;
+  /** The phase that runs: the time left with its unit, if it has one, "Work · Round 3", and the share gone, 0 to 1. */
+  timer: { left: string; unit: "" | "h"; caption: string; share: number; phase: Phase } | null;
   /** The hottest GPU, in whole degrees Celsius. */
   heat: { tempC: number } | null;
   /** A lamp turned low, and the window shade down. */
@@ -31,18 +31,18 @@ export function propsFor(mood: MascotState, data: Pick<SampleData, "media" | "po
   const away = link === "connecting" ? CONNECTING : linkLine(link, stats.pc, data.linkReason);
   const writing = stats.engines.find(isWriting);
   const temps = stats.gpus.flatMap((gpu) => (Number.isFinite(gpu.tempC) ? [gpu.tempC as number] : []));
-  const block = pomodoro.blocks[pomodoro.current];
   const big = bigTime(pomodoro.leftSec);
   return {
     laptop: pcOn && mood === "typing" && writing ? { engine: writing.name, rate: amount(writing.tokensPerSec) } : null,
     speaker: pcOn && mood === "music" ? { title: media.title, artist: media.artist } : null,
     timer:
-      pomodoro.running && block
+      pomodoro.state === "running"
         ? {
             left: big.text,
             unit: big.unit,
-            caption: blockCaption(pomodoro),
-            share: elapsedShare(block.minutes * 60, pomodoro.leftSec),
+            caption: timerCaption(pomodoro),
+            share: spentShare(pomodoro),
+            phase: pomodoro.phase,
           }
         : null,
     heat: pcOn && mood === "hot" && temps.length > 0 ? { tempC: Math.round(Math.max(...temps)) } : null,

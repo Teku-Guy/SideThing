@@ -1,5 +1,5 @@
 import { hasTrack } from "../data/media";
-import { bigTime, blockCaption, hasTimer, statusLine } from "../data/pomodoro";
+import { bigTime, statusLine, timerCaption } from "../data/pomodoro";
 import { busy, engineLine, loadShare, percent, ramPercent, shortGpuName } from "../data/stats";
 import type { SampleData } from "../data/types";
 import { NOTHING_PLAYING, pcName } from "../data/words";
@@ -52,8 +52,8 @@ export function Peek({ screen, button, data }: { screen: ScreenId; button: numbe
             <div className="mb-1 truncate text-[14px] font-bold uppercase tracking-[1.6px] text-acc">Pomodoro</div>
             <div className="text-[40px] leading-none font-extrabold tabular-nums">{time.text}{time.unit && <span className="ml-1 text-[24px]">{time.unit}</span>}</div>
             <div className="text-[15px] font-medium text-fg/68">
-              {blockCaption(pomodoro)}
-              {hasTimer(pomodoro) && !pomodoro.running && `, ${statusLine(pomodoro).toLowerCase()}`}
+              {timerCaption(pomodoro)}
+              {pomodoro.state === "paused" && `, ${statusLine(pomodoro).toLowerCase()}`}
             </div>
           </>
         )}

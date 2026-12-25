@@ -1,163 +1,142 @@
 import { trackClock } from "./media";
 import { known, listOf, placesOf, textOf } from "./odd";
-import type { Pomodoro, PomodoroBlock } from "./types";
+import type { Phase, Pomodoro, PomodoroBlock, PomodoroTimer } from "./types";
 import { blockLengthText, BREAK, NO_TIMER, PAUSED, READY, RUNNING, SESSION_DONE, UNKNOWN, WORK } from "./words";
 
-/**
- * The big time left on a block, as the Pomodoro screen writes it: "37:42".
- * A block's time reads exactly like a track position, so this is the shared clock.
- */
-export function timeLeft(sec: number): string {
-  return trackClock(sec);
-}
+/* ---------- The two lengths ---------- */
 
-/** How far through the running block we are, 0 to 1, for the bar under the time. */
-export function elapsedShare(totalSec: number, leftSec: number): number {
-  const known = Number.isFinite(totalSec) && totalSec > 0 && Number.isFinite(leftSec);
-  return known ? Math.max(0, Math.min(1, (totalSec - leftSec) / totalSec)) : 0;
-}
-
-/** All the blocks added up, as one readable length: "1 h 50 min", "50 min", "2 h". "–" when the length of any of them is not known. */
-export function sessionLength(blocks: PomodoroBlock[]): string {
-  if (blocks.length === 0) return "0 min";
-  return blocks.every(hasLength) ? blockLengthText(blocks.reduce((sum, block) => sum + block.minutes, 0)) : UNKNOWN;
-}
-
-/** What a block is called: "Work" or "Break". A kind it does not know is "Work". */
-export function blockName(block: Pick<PomodoroBlock, "kind">): string {
-  return block.kind === "break" ? BREAK : WORK;
-}
-
-/** A block's length in whole minutes, for sharing a row out. One that is not known is 0. */
-export function blockMinutes(block: Pick<PomodoroBlock, "minutes">): number {
-  return Math.round(known(block.minutes) ?? 0);
-}
-
-/** True when a block's length is known. */
-export function hasLength(block: Pick<PomodoroBlock, "minutes">): boolean {
-  return blockMinutes(block) > 0;
-}
-
-/** A block's length in words: "50 min", "1 h 30 min". One that is not known is "–". */
-export function blockLength(block: Pick<PomodoroBlock, "minutes">): string {
-  return blockLengthText(blockMinutes(block));
-}
-
-/** False when there are no blocks. Then draw `noTimerWords` in place of the time and the list. */
-export function hasTimer(pomodoro: Pick<Pomodoro, "blocks">): boolean {
-  return listOf(pomodoro.blocks).length > 0;
-}
-
-/** What every look says when there are no blocks: a title, and a quiet line under it. */
-export const noTimerWords = { title: NO_TIMER, line: "Your blocks will show here" } as const;
-
-/**
- * The place of the current block, counted from 0. A place that is missing or not a whole number is
- * the first block, one past the end is the last, and with no blocks it is -1.
- */
-export function currentIndex(pomodoro: Pick<Pomodoro, "blocks" | "current">): number {
-  const last = listOf(pomodoro.blocks).length - 1;
-  const asked = Number.isInteger(pomodoro.current) ? pomodoro.current : 0;
-  return Math.min(Math.max(0, asked), last);
-}
-
-/** One step of the dial changes a block's length by this many minutes. */
-export const STEP_MIN = 5;
-/** The shortest a block can be set to, in minutes. */
-export const MIN_BLOCK_MIN = 5;
-/** The longest a block can be set to, in minutes. */
-export const MAX_BLOCK_MIN = 180;
-/** The longest a block can be at all, in minutes: a day, as in the core's config. Longer than the dial can set. */
+/** What a length can be set to, in minutes, and how far one step of the dial or one tap goes. */
+export const LIMITS: Readonly<Record<Phase, { min: number; max: number; step: number }>> = {
+  work: { min: 5, max: 180, step: 5 },
+  break: { min: 1, max: 60, step: 1 },
+};
+/** What the lengths are until the person sets them, in minutes. */
+export const DEFAULT_MINUTES: Readonly<Record<Phase, number>> = { work: 25, break: 5 };
+/** The longest a phase can be at all, in minutes: a day, as in the core's config. Longer than the dial can set. */
 export const LONGEST_BLOCK_MIN = 1440;
 
-/** The nearest length a block can be set to: a multiple of 5 from 5 to 180. NaN is 25. */
-export function clampMinutes(minutes: number): number {
-  if (Number.isNaN(minutes)) return 25;
-  const inRange = Math.max(MIN_BLOCK_MIN, Math.min(MAX_BLOCK_MIN, minutes));
-  return Math.round(inRange / STEP_MIN) * STEP_MIN;
+/** One step of the dial, in minutes: 5 for work, 1 for a break. */
+export const stepOf = (which: Phase): number => LIMITS[which].step;
+
+/** The nearest length that can be set. What is not a number gives the length a new device starts with. */
+export function clampLength(which: Phase, minutes: number): number {
+  if (typeof minutes !== "number" || Number.isNaN(minutes)) return DEFAULT_MINUTES[which];
+  const { min, max, step } = LIMITS[which];
+  return Math.max(min, Math.min(max, Math.round(Math.max(min, Math.min(max, minutes)) / step) * step));
+}
+
+type Lengths = Pick<PomodoroTimer, "workMin" | "breakMin">;
+
+/** How long a phase is, in whole minutes. Left out, `which` is the phase that counts down. 0 when it is not known. */
+export function phaseMinutes(pomodoro: Lengths & Pick<PomodoroTimer, "phase">, which: Phase = pomodoro.phase): number {
+  return Math.round(known(which === "break" ? pomodoro.breakMin : pomodoro.workMin) ?? 0);
+}
+
+/** How long a phase is, in words: "25 min", "1 h 30 min". "–" when it is not known. */
+export function phaseLengthText(pomodoro: Lengths & Pick<PomodoroTimer, "phase">, which: Phase = pomodoro.phase): string {
+  return blockLengthText(phaseMinutes(pomodoro, which));
+}
+
+/** One of the two lengths on the setup screen, with all that a look needs to draw it. */
+export interface LengthStop {
+  which: Phase;
+  /** Its place for the dial, to hold against `focus.index`: 0 for work, 1 for the break. Start is 2. */
+  index: number;
+  /** "Work" or "Break". */
+  name: string;
+  /** For the button's aria-label: "Work length". */
+  label: string;
+  /** "25 min". */
+  value: string;
+  /** The figure alone, for a look that sets it large: 25. */
+  minutes: number;
+  /** The highlight is on it. */
+  focused: boolean;
+  /** It is open: the dial changes it, and the minus and the plus show. */
+  open: boolean;
+  /** False at that end of the range: switch the button off. */
+  canLess: boolean;
+  canMore: boolean;
+  /** Minutes one step changes it by. */
+  step: number;
+}
+
+/** The two lengths of the setup screen in the order of the dial: work, then the break. Start comes after them, at index 2. */
+export function lengthStops(pomodoro: PomodoroTimer, focus?: { index: number | null; setting?: Phase | boolean }): [LengthStop, LengthStop] {
+  const stop = (which: Phase, index: number): LengthStop => {
+    const minutes = phaseMinutes(pomodoro, which);
+    const { min, max, step } = LIMITS[which];
+    const name = phaseName(which);
+    return {
+      which, index, name, label: `${name} length`, value: phaseLengthText(pomodoro, which), minutes, step,
+      focused: focus?.index === index, open: focus?.setting === which, canLess: minutes > min, canMore: minutes < max,
+    };
+  };
+  return [stop("work", 0), stop("break", 1)];
+}
+
+/* ---------- The session ---------- */
+
+/** "Work" or "Break". */
+export const phaseName = (phase: Phase): string => (phase === "break" ? BREAK : WORK);
+
+/** True while there is a session, running or paused. */
+export const inSession = ({ state }: Pick<PomodoroTimer, "state">): boolean => state === "running" || state === "paused";
+
+/** "Round 3". */
+export const roundLine = ({ round }: Pick<PomodoroTimer, "round">): string => `Round ${Math.max(1, Math.floor(known(round) ?? 1))}`;
+
+/** What the timer is, on one line: "Work · Round 3", before a session "25 min work · 5 min break", after it "Session done". */
+export function timerCaption(pomodoro: PomodoroTimer): string {
+  if (pomodoro.state === "summary") return SESSION_DONE;
+  if (pomodoro.state === "setup") return `${phaseLengthText(pomodoro, "work")} work · ${phaseLengthText(pomodoro, "break")} break`;
+  return `${phaseName(pomodoro.phase)} · ${roundLine(pomodoro)}`;
 }
 
 /**
- * True when the current block has not begun: the timer stands still, no block has just ended, and
- * all of the block's time is left (within a second). In this state the dial sets its length. A block
- * whose length is not known is never ready, because nobody can tell.
+ * What the timer is doing: "Ends 3:10 PM" while it runs ("Running" when nobody knows when it ends),
+ * "Paused", "Ready" before a session and "Session done" after it. An end time is never written
+ * while the timer stands still, because it would be wrong. Never "", so draw it at a fixed height.
  */
-export function isReady(pomodoro: Pick<Pomodoro, "blocks" | "current" | "leftSec" | "running" | "finished">): boolean {
-  const block = listOf(pomodoro.blocks)[currentIndex(pomodoro)];
-  if (!block || !hasLength(block) || pomodoro.running || pomodoro.finished !== undefined) return false;
-  return Math.abs(pomodoro.leftSec - block.minutes * 60) <= 1;
+export function statusLine(pomodoro: Pick<PomodoroTimer, "state" | "endsAt">): string {
+  switch (pomodoro.state) {
+    case "running": {
+      const ends = textOf(pomodoro.endsAt);
+      return ends ? `Ends ${ends}` : RUNNING;
+    }
+    case "paused":
+      return PAUSED;
+    case "summary":
+      return SESSION_DONE;
+    default:
+      return READY;
+  }
 }
 
-/** How much of the current block has gone by, 0 to 1. With no blocks, or odd times, it is 0. */
-export function spentShare(pomodoro: Pick<Pomodoro, "blocks" | "current" | "leftSec">): number {
-  const block = listOf(pomodoro.blocks)[currentIndex(pomodoro)];
-  return block ? elapsedShare(block.minutes * 60, pomodoro.leftSec) : 0;
+/** What the main button does: "Start" before a session, then "Pause" or "Resume". */
+export function primaryLabel({ state }: Pick<PomodoroTimer, "state">): "Pause" | "Resume" | "Start" {
+  return state === "running" ? "Pause" : state === "paused" ? "Resume" : "Start";
 }
 
-/** True part way through a block. With a length that is not known, any time left at all counts as part way. */
-function isPartWay(pomodoro: Pick<Pomodoro, "blocks" | "current" | "leftSec">): boolean {
-  const block = listOf(pomodoro.blocks)[currentIndex(pomodoro)];
-  return block !== undefined && !hasLength(block) ? (known(pomodoro.leftSec) ?? 0) > 0 : spentShare(pomodoro) > 0;
+/** What comes after this phase: "Next: Break · 5 min". Without the length when that is not known, and "" outside a session. */
+export function nextLine(pomodoro: PomodoroTimer): string {
+  if (!inSession(pomodoro)) return "";
+  const next = otherPhase(pomodoro.phase);
+  const length = phaseLengthText(pomodoro, next);
+  return `Next: ${phaseName(next)}${length === UNKNOWN ? "" : ` · ${length}`}`;
 }
 
-/** Which block it is: "Work · 1 of 3". With no blocks it is "No timer set". */
-export function blockCaption(pomodoro: Pick<Pomodoro, "blocks" | "current">): string {
-  const blocks = listOf(pomodoro.blocks);
-  const index = currentIndex(pomodoro);
-  const block = blocks[index];
-  return block ? `${blockName(block)} · ${index + 1} of ${blocks.length}` : NO_TIMER;
+export const otherPhase = (phase: Phase): Phase => (phase === "work" ? "break" : "work");
+
+/** How far through a stretch of time we are, 0 to 1. 0 when either time makes no sense. */
+export function elapsedShare(totalSec: number, leftSec: number): number {
+  const makesSense = Number.isFinite(totalSec) && totalSec > 0 && Number.isFinite(leftSec);
+  return makesSense ? Math.max(0, Math.min(1, (totalSec - leftSec) / totalSec)) : 0;
 }
 
-/**
- * What the timer is doing: "Ends 3:10 PM" while it runs, "Running" while it runs and nobody knows
- * when it ends, "Paused" part way through a block, "Ready" before a block has begun, and "No timer
- * set" with no blocks. An end time is never written while the timer stands still, because it would
- * be wrong. This is never "", so every look always draws this line, at a fixed height: then
- * nothing jumps when the timer starts or stops.
- */
-export function statusLine(pomodoro: Pomodoro): string {
-  if (!hasTimer(pomodoro)) return NO_TIMER;
-  if (!pomodoro.running) return isReady(pomodoro) || !isPartWay(pomodoro) ? READY : PAUSED;
-  const ends = textOf(pomodoro.endsAt);
-  return ends ? `Ends ${ends}` : RUNNING;
-}
-
-/** What the main button does: "Pause" while the timer runs, "Resume" part way through a block, otherwise "Start". */
-export function primaryLabel(pomodoro: Pomodoro): "Pause" | "Resume" | "Start" {
-  if (!hasTimer(pomodoro)) return "Start";
-  if (pomodoro.running) return "Pause";
-  return isReady(pomodoro) || !isPartWay(pomodoro) ? "Start" : "Resume";
-}
-
-/**
- * The blocks to list when there is room for `rows` of them. The current block is always among
- * them, with the one before it above and the ones to come below, so the list moves on with the
- * session. `first` is the place of the first one listed: number the rows from it, and give
- * `blockFill()` `first` plus the row. `before` and `after` are how many are hidden on each side.
- * An odd `rows` counts as 1, and no blocks give an empty list.
- */
-export function blockWindow(
-  pomodoro: Pick<Pomodoro, "blocks" | "current">,
-  rows: number,
-): { blocks: PomodoroBlock[]; first: number; before: number; after: number } {
-  const all = listOf(pomodoro.blocks);
-  const room = Math.max(1, placesOf(rows));
-  const lead = room > 1 ? 1 : 0;
-  const first = Math.max(0, Math.min(currentIndex(pomodoro) - lead, all.length - room));
-  const blocks = all.slice(first, first + room);
-  return { blocks, first, before: first, after: all.length - first - blocks.length };
-}
-
-/**
- * How full to draw the block at `index` (its place among all the blocks), 0 to 1: finished ones
- * are full, the current one is as full as it has gone, later ones are empty. When the whole
- * session has just ended they are all full. A place with no block is 0.
- */
-export function blockFill(pomodoro: Pomodoro, index: number): number {
-  if (!listOf(pomodoro.blocks)[index]) return 0;
-  const current = currentIndex(pomodoro);
-  if (index < current || sessionOver(pomodoro)) return 1;
-  return index === current ? spentShare(pomodoro) : 0;
+/** How much of the phase has gone by, 0 to 1. 0 outside a session, and when its length is not known. */
+export function spentShare(pomodoro: PomodoroTimer): number {
+  return inSession(pomodoro) ? elapsedShare(phaseMinutes(pomodoro) * 60, pomodoro.leftSec) : 0;
 }
 
 /** "1 minute", "37 minutes". */
@@ -186,50 +165,117 @@ export function bigTime(leftSec: number): { text: string; unit: "" | "h"; spoken
   };
 }
 
-/** True when the block that has just ended was the last one. False while no block has just ended. */
-export function sessionOver(pomodoro: Pick<Pomodoro, "blocks" | "finished">): boolean {
-  return hasTimer(pomodoro) && pomodoro.finished === listOf(pomodoro.blocks).length - 1;
+/* ---------- What shows over the screens ---------- */
+
+/** What the timer has to say over whatever is up: the Stop question, the summary, or a phase that has just begun. */
+export type TimerNotice = "stop" | "summary" | "turn";
+
+/** Which of them is up. The question comes before a changeover: it needs an answer, and the changeover does not. */
+export function timerNotice(pomodoro: Pick<PomodoroTimer, "state" | "confirmStop" | "turned">): TimerNotice | null {
+  if (pomodoro.state === "summary") return "summary";
+  if (pomodoro.confirmStop) return "stop";
+  return pomodoro.turned ? "turn" : null;
 }
 
-/** The words of the block-done screen. */
-export interface BlockDoneWords {
-  /** Which block ended: "Work block 1 of 3 done". */
+/** The words of a changeover. */
+export interface TurnedWords {
+  /** What ended, or what begins: "Round 3 done" when the break starts, "Round 4" when work does. */
   caption: string;
+  /** "Break time", "Back to work". */
   headline: string;
-  /** How long the next block is, or how long the whole session was once it is over. "" when that is not known. */
+  /** How long the new phase is: "5 min". "" when that is not known. */
   length: string;
-  /** The first button: starts the next block, or the session again. */
-  start: string;
-  /** The second button: "End session", or "Close" once the session is over. */
-  dismiss: string;
-  /** True when that was the last block, so nothing comes next. */
-  over: boolean;
+  /** Both on one line: "Break time · 5 min". */
+  line: string;
 }
 
-/**
- * What to say when a block has just ended: which one it was (counted among all the blocks, as
- * the Pomodoro screens count them), what comes next and for how long. After the last block nothing
- * comes next: it says "Session done" and how long the session was, with "Start again" and "Close".
- * Null when no block has just ended.
- */
-export function blockDone(pomodoro: Pomodoro): BlockDoneWords | null {
-  const { finished } = pomodoro;
-  const blocks = [...listOf(pomodoro.blocks)];
-  const ended = finished === undefined ? undefined : blocks[finished];
-  if (finished === undefined || !ended) return null;
-  const caption = `${ended.kind === "break" ? BREAK : `${WORK} block`} ${finished + 1} of ${blocks.length} done`;
-  if (sessionOver(pomodoro)) {
-    return { caption, headline: SESSION_DONE, length: blocks.every(hasLength) ? sessionLength(blocks) : "", start: "Start again", dismiss: "Close", over: true };
-  }
-  const next = blocks[pomodoro.current];
-  if (!next) return null;
-  const onBreak = next.kind === "break";
+/** What to say when a phase has just begun by itself, or null when none has. */
+export function turnedWords(pomodoro: PomodoroTimer): TurnedWords | null {
+  const { turned } = pomodoro;
+  if (!turned) return null;
+  const onBreak = turned.to === "break";
+  const headline = onBreak ? "Break time" : "Back to work";
+  const text = phaseLengthText(pomodoro, turned.to);
+  const length = text === UNKNOWN ? "" : text;
+  return { caption: `${roundLine(turned)}${onBreak ? " done" : ""}`, headline, length, line: [headline, length].filter(Boolean).join(" · ") };
+}
+
+/** Time spent on work, in whole minutes: "1 h 15 min focused". "" under a minute. */
+function focusedText(focusedSec: number): string {
+  const minutes = Math.floor((known(focusedSec) ?? 0) / 60);
+  return minutes > 0 ? `${blockLengthText(minutes)} focused` : "";
+}
+
+/** The words of the Stop question. `line` says what the session has come to: "Round 3 · 1 h 15 min focused". */
+export function stopQuestion(pomodoro: PomodoroTimer): { title: string; line: string; stop: string; keep: string } {
   return {
-    caption,
-    headline: onBreak ? "Break time" : "Back to work",
-    length: hasLength(next) ? counted(blockMinutes(next), "minute") : "",
-    start: onBreak ? "Start break" : "Start work",
-    dismiss: "End session",
-    over: false,
+    title: "Stop the session?",
+    line: [roundLine(pomodoro), focusedText(pomodoro.focusedSec)].filter(Boolean).join(" · "),
+    stop: "Stop",
+    keep: "Keep going",
   };
+}
+
+/** What the session came to: "3 rounds · 1 h 15 min focused", "12 min focused" when no round counted. "" without a summary. */
+export function summaryLine({ summary }: Pick<PomodoroTimer, "summary">): string {
+  if (!summary) return "";
+  return [summary.rounds > 0 && counted(summary.rounds, "round"), focusedText(summary.focusedSec)].filter(Boolean).join(" · ");
+}
+
+/* ---------- For the looks that still draw a list of blocks. All of it goes once they are rebuilt ---------- */
+
+/** The timer with the old fields worked out from it. The one place that makes them. */
+export function asPomodoro(timer: PomodoroTimer): Pomodoro {
+  return {
+    ...timer,
+    blocks: [{ kind: "work", minutes: timer.workMin }, { kind: "break", minutes: timer.breakMin }],
+    current: timer.phase === "break" ? 1 : 0,
+    running: timer.state === "running",
+  };
+}
+
+/** @deprecated `LIMITS.work`. */
+export const STEP_MIN = LIMITS.work.step;
+/** @deprecated `LIMITS.work`. */
+export const MIN_BLOCK_MIN = LIMITS.work.min;
+/** @deprecated `LIMITS.work`. */
+export const MAX_BLOCK_MIN = LIMITS.work.max;
+
+/** @deprecated `state === "setup"`. */
+export const isReady = ({ state }: Pick<Pomodoro, "state">): boolean => state === "setup";
+/** @deprecated There is always a timer. */
+export const hasTimer = (pomodoro: Pick<Pomodoro, "blocks">): boolean => listOf(pomodoro.blocks).length > 0;
+/** @deprecated There is always a timer. */
+export const noTimerWords = { title: NO_TIMER, line: "Your blocks will show here" } as const;
+/** @deprecated `timerCaption`. */
+export const blockCaption = timerCaption;
+/** @deprecated `phase`. */
+export const currentIndex = ({ current }: Pick<Pomodoro, "blocks" | "current">): number => current;
+/** @deprecated `phaseName`. */
+export const blockName = (block: Pick<PomodoroBlock, "kind">): string => phaseName(block.kind);
+/** @deprecated `phaseMinutes`. */
+export const blockMinutes = (block: Pick<PomodoroBlock, "minutes">): number => Math.round(known(block.minutes) ?? 0);
+/** @deprecated `phaseLengthText`. */
+export const blockLength = (block: Pick<PomodoroBlock, "minutes">): string => blockLengthText(blockMinutes(block));
+
+/** @deprecated A session has no end of its own. */
+export const sessionOver = (_pomodoro: Pomodoro): boolean => false;
+
+/** @deprecated There is no session of a fixed length. */
+export function sessionLength(blocks: PomodoroBlock[]): string {
+  return blocks.every((block) => blockMinutes(block) > 0) ? blockLengthText(blocks.reduce((sum, block) => sum + blockMinutes(block), 0)) : UNKNOWN;
+}
+
+/** @deprecated There is no list. */
+export function blockWindow(pomodoro: Pick<Pomodoro, "blocks" | "current">, rows: number): { blocks: PomodoroBlock[]; first: number; before: number; after: number } {
+  const all = listOf(pomodoro.blocks);
+  const room = Math.max(1, placesOf(rows));
+  const first = Math.max(0, Math.min(currentIndex(pomodoro) - (room > 1 ? 1 : 0), all.length - room));
+  const blocks = all.slice(first, first + room);
+  return { blocks, first, before: first, after: all.length - first - blocks.length };
+}
+
+/** @deprecated `spentShare`. */
+export function blockFill(pomodoro: Pomodoro, index: number): number {
+  return index === pomodoro.current ? spentShare(pomodoro) : index < pomodoro.current ? 1 : 0;
 }

@@ -2,73 +2,84 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE } from "../data/sample";
-import type { Pomodoro } from "../data/types";
+import { asPomodoro } from "../data/pomodoro";
+import type { Pomodoro, PomodoroTimer } from "../data/types";
+import { phaseOver, setupTimer, stopTimer } from "../state/timer";
 import { HOLD_CARD, holdCardPlace, overlaps } from "./aboveOverlay";
-import { BlockDoneOverlay } from "./BlockDoneOverlay";
 import { Empty } from "./Empty";
 import { Fade, LEAVE_MS } from "./Fade";
 import { Glance } from "./Glance";
 import { HoldOverlay } from "./HoldOverlay";
 import { PcOff } from "./PcOff";
 import { Peek } from "./Peek";
+import { StopQuestion } from "./StopQuestion";
+import { SummaryNotice } from "./SummaryNotice";
 import { TimerFrame } from "./TimerFrame";
+import { TurnNotice } from "./TurnNotice";
 import { VolumeOverlay } from "./VolumeOverlay";
 
 afterEach(cleanup);
 
-/** Work 50, break 10, work 50, with the first block part way through. */
-const timer: Pomodoro = {
-  blocks: [
-    { kind: "work", minutes: 50 },
-    { kind: "break", minutes: 10 },
-    { kind: "work", minutes: 50 },
-  ],
-  current: 0,
-  leftSec: 1200,
-  running: true,
-  endsAt: "3:10 PM",
-};
+/** Work of 50 minutes with 20 left, and breaks of 10. */
+const timer = asPomodoro({ workMin: 50, breakMin: 10, state: "running", phase: "work", round: 3, leftSec: 1200, roundsDone: 2, focusedSec: 7800, ranSec: 9000, endsAt: "3:10 PM" });
+const with_ = (over: Partial<PomodoroTimer>): Pomodoro => asPomodoro({ ...timer, ...over });
 const words = (container: HTMLElement) => container.textContent ?? "";
 
-describe("BlockDoneOverlay", () => {
+describe("TurnNotice", () => {
+  const rest = phaseOver(timer);
   it.each([
-    ["work ended mid-session", { finished: 0, current: 1 }, "Break time", "Start break", "Press the dial to start the break"],
-    ["a break ended", { finished: 1, current: 2 }, "Back to work", "Start work", "Press the dial to start work"],
-  ])("when %s, the first button and the dial go on and the second ends the session", (_case, state, headline, start, hint) => {
-    const actions = { togglePomodoro: vi.fn(), stopTimer: vi.fn() };
-    render(<BlockDoneOverlay pomodoro={{ ...timer, running: false, ...state }} actions={actions} />);
-    screen.getByText(headline);
-    screen.getByText(hint);
-    const [first, second, ...rest] = screen.getAllByRole("button");
-    expect([first?.textContent, rest.length]).toEqual([start, 0]);
-    fireEvent.click(first!);
-    expect([actions.togglePomodoro.mock.calls.length, actions.stopTimer.mock.calls.length]).toEqual([1, 0]);
-    fireEvent.click(second!);
-    expect([actions.togglePomodoro.mock.calls.length, actions.stopTimer.mock.calls.length]).toEqual([1, 1]);
+    ["the break begins", rest, "Round 3 done", "Break time", "10 min · 10:00 left", "Round 3 done. Break time · 10 min"],
+    ["work begins", phaseOver(rest), "Round 4", "Back to work", "50 min · 50:00 left", "Round 4. Back to work · 50 min"],
+  ])("when %s, says so with the round, and that the time runs", (_case, pomodoro, caption, headline, time, all) => {
+    render(<TurnNotice pomodoro={pomodoro} onDismiss={() => {}} />);
+    for (const line of [caption, headline, time]) screen.getByText(line);
+    // Read out once and whole, and not again with every second.
+    expect(screen.getByRole("status").textContent).toBe(all);
+    expect(screen.queryAllByRole("button")).toEqual([]);
   });
 
-  it("after the last block the first button and the dial close it, and the second starts again", () => {
-    const actions = { togglePomodoro: vi.fn(), stopTimer: vi.fn() };
-    render(<BlockDoneOverlay pomodoro={{ ...timer, running: false, finished: 2, current: 0 }} actions={actions} />);
-    screen.getByText("Session done");
-    screen.getByText("Press the dial to close");
-    const [first, second] = screen.getAllByRole("button");
-    expect([first?.textContent, second?.textContent]).toEqual(["Close", "Start again"]);
-    fireEvent.click(first!);
-    expect([actions.togglePomodoro.mock.calls.length, actions.stopTimer.mock.calls.length]).toEqual([0, 1]);
-    fireEvent.click(second!);
-    expect([actions.togglePomodoro.mock.calls.length, actions.stopTimer.mock.calls.length]).toEqual([1, 1]);
-  });
-
-  it("the buddy's line needs the buddy, and nothing is drawn while no block has ended", () => {
-    const actions = { togglePomodoro() {}, stopTimer() {} };
-    const ended = { ...timer, running: false, finished: 0, current: 1 };
-    const { container, rerender } = render(<BlockDoneOverlay pomodoro={ended} actions={actions} art={<i />} says="Nice work!" />);
-    screen.getByText("Nice work!");
-    rerender(<BlockDoneOverlay pomodoro={ended} actions={actions} says="Nice work!" />);
-    expect(screen.queryByText("Nice work!")).toBeNull();
-    rerender(<BlockDoneOverlay pomodoro={timer} actions={actions} art={<i />} says="Nice work!" />);
+  it("goes away on a tap anywhere, and is not there without a changeover", () => {
+    const onDismiss = vi.fn();
+    const { container, rerender } = render(<TurnNotice pomodoro={rest} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByText("Break time"));
+    fireEvent.click(container.firstElementChild!);
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    rerender(<TurnNotice pomodoro={timer} onDismiss={onDismiss} />);
     expect(container.innerHTML).toBe("");
+  });
+
+  it("has the buddy's line only with the buddy", () => {
+    const { rerender } = render(<TurnNotice pomodoro={rest} onDismiss={() => {}} art={<i />} says="Nice work!" />);
+    screen.getByText("Nice work!");
+    rerender(<TurnNotice pomodoro={rest} onDismiss={() => {}} says="Nice work!" />);
+    expect(screen.queryByText("Nice work!")).toBeNull();
+  });
+});
+
+it("the summary says what the session came to, and closes on a tap", () => {
+  const onDismiss = vi.fn();
+  render(<SummaryNotice pomodoro={stopTimer(timer)} onDismiss={onDismiss} />);
+  screen.getByText("3 rounds · 2 h 10 min focused");
+  expect(screen.getByRole("status").textContent).toBe("Session done. 3 rounds · 2 h 10 min focused");
+  fireEvent.click(screen.getByText("Session done"));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+});
+
+describe("StopQuestion", () => {
+  it("has two answers, marks the one the dial is on, and a tap beside the card keeps going", () => {
+    const actions = { confirmStop: vi.fn(), cancelStop: vi.fn() };
+    const { container, rerender } = render(<StopQuestion pomodoro={with_({ confirmStop: true })} answer="stop" actions={actions} />);
+    expect(screen.getByRole("alertdialog").getAttribute("aria-label")).toBe("Stop the session? Round 3 · 2 h 10 min focused");
+    const lit = () => screen.getAllByRole("button").filter((button) => "focus" in button.dataset).map((button) => button.textContent);
+    expect(lit()).toEqual(["Stop"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(screen.getByText("Stop the session?"));
+    expect([actions.confirmStop.mock.calls.length, actions.cancelStop.mock.calls.length]).toEqual([1, 0]);
+    fireEvent.click(screen.getByRole("button", { name: "Keep going" }));
+    fireEvent.click(container.firstElementChild!);
+    expect([actions.confirmStop.mock.calls.length, actions.cancelStop.mock.calls.length]).toEqual([1, 2]);
+    rerender(<StopQuestion pomodoro={with_({ confirmStop: true })} answer="keep" actions={actions} />);
+    expect(lit()).toEqual(["Keep going"]);
   });
 });
 
@@ -80,6 +91,21 @@ describe("Glance", () => {
     screen.getByText("Night Drive · Lumen Fields");
     rerender(<Glance media={{ ...media, artist: "" }} pomodoro={timer} clock="2:32 PM" />);
     screen.getByText("Night Drive");
+  });
+
+  it("says which phase runs, and makes a changeover stand out", () => {
+    const { container, rerender } = render(<Glance media={media} pomodoro={timer} clock="2:32 PM" />);
+    screen.getByText("Work · Round 3");
+    expect(container.querySelector("[data-turned]")).toBeNull();
+    rerender(<Glance media={media} pomodoro={phaseOver(timer)} clock="2:32 PM" />);
+    screen.getByText("Break time · 10 min");
+    expect(container.querySelector("[data-turned]")).not.toBeNull();
+    rerender(<Glance media={media} pomodoro={with_({ phase: "break", leftSec: 500 })} clock="2:32 PM" />);
+    screen.getByText("Break · Round 3");
+    // With nothing counting, the clock is the big figure.
+    rerender(<Glance media={media} pomodoro={setupTimer(timer)} clock="2:32 PM" />);
+    expect(words(container)).toContain("2:32 PM");
+    expect(words(container)).not.toMatch(/Work|Break/);
   });
 
   it("says when the PC is away, and only then", () => {
@@ -106,11 +132,11 @@ describe("PcOff", () => {
   const at = new Date(2026, 0, 5, 14, 32);
 
   it.each([
-    ["running", {}, "Work · 1 of 3", "Press the dial to pause the timer"],
-    ["paused", { running: false }, "Work · 1 of 3, paused", "Press the dial to resume the timer"],
-    ["ready", { running: false, leftSec: 3000 }, "Work · 1 of 3, ready", "Press the dial to start the timer"],
+    ["running", {}, "Work · Round 3", "Press the dial to pause the timer"],
+    ["paused", { state: "paused" as const }, "Work · Round 3, paused", "Press the dial to resume the timer"],
+    ["ready", { state: "setup" as const, leftSec: 3000 }, "50 min work · 10 min break", "Press the dial to start the timer"],
   ])("says what a %s timer does", (_case, state, caption, hint) => {
-    const { container } = render(<PcOff pc="Desktop" pomodoro={{ ...timer, ...state }} at={at} />);
+    const { container } = render(<PcOff pc="Desktop" pomodoro={with_(state)} at={at} />);
     screen.getByText(caption);
     screen.getByText(hint);
     screen.getByText("Desktop is asleep or off");
@@ -143,10 +169,6 @@ describe("PcOff", () => {
     screen.getByText("Last seen 3 min ago");
   });
 
-  it("does not speak of the dial when there is no timer", () => {
-    const { container } = render(<PcOff pc="Desktop" pomodoro={{ ...timer, blocks: [], running: false }} at={at} />);
-    expect(words(container)).not.toContain("dial");
-  });
 });
 
 describe("the hold card", () => {
@@ -207,7 +229,7 @@ it("the volume stays within 0 to 100, both ends look like ends, and an unknown o
 });
 
 it("a long time left is written in hours in every moment, as on the looks", () => {
-  const long = { ...timer, blocks: [{ kind: "work" as const, minutes: 180 }], leftSec: 180 * 60 };
+  const long = with_({ workMin: 180, leftSec: 180 * 60 });
   for (const moment of [
     <Glance media={SAMPLE.media} pomodoro={long} />,
     <PcOff pc="Desktop" pomodoro={long} />,
@@ -243,7 +265,7 @@ it("a moment that leaves stays while it fades, out of reach, and is then gone", 
 describe("TimerFrame", () => {
   /** What of the line has filled: each edge with how far its bar still has to slide, and each corner with its share. */
   const filled = (leftSec: number) => {
-    const { container, unmount } = render(<TimerFrame pomodoro={{ ...timer, leftSec }} />);
+    const { container, unmount } = render(<TimerFrame pomodoro={with_({ leftSec })} />);
     const edges = [...container.querySelectorAll<HTMLElement>("[data-edge]")].map((bar) => `${bar.dataset.edge} ${bar.style.transform}`);
     const corners = [...container.querySelectorAll<SVGElement>("[data-corner]")].map((bend) => `${bend.dataset.corner} ${bend.getAttribute("stroke-dasharray")}`);
     expect(container.querySelectorAll("rect")).toHaveLength(2);
@@ -264,14 +286,23 @@ describe("TimerFrame", () => {
     // Three quarters: the bottom one comes in from the right.
     expect(filled(750)).toEqual({ edges: [...full.slice(0, 2), "bottom translateX(141px)"], corners: ["top 23 23", "right 23 23"] });
   });
-  it("is whole when the block is over", () => {
+  it("is dashed in a break", () => {
+    const dashes = (phase: "work" | "break") => {
+      const { container, unmount } = render(<TimerFrame pomodoro={with_({ phase, leftSec: 60 })} />);
+      const count = container.querySelectorAll('[class*="break-dashes"]').length;
+      unmount();
+      return count;
+    };
+    expect([dashes("work"), dashes("break")]).toEqual([0, 4]);
+  });
+  it("is whole when the phase is over", () => {
     expect(filled(0)).toEqual({ edges: full, corners: ["top 23 23", "right 23 23", "bottom 23 23", "left 23 23"] });
   });
   it("moves one bar a tick and leaves the rest of the page alone", async () => {
-    const { container, rerender } = render(<TimerFrame pomodoro={{ ...timer, leftSec: 1200 }} />);
+    const { container, rerender } = render(<TimerFrame pomodoro={with_({ leftSec: 1200 })} />);
     const watch = new MutationObserver(() => {});
     watch.observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
-    rerender(<TimerFrame pomodoro={{ ...timer, leftSec: 1190 }} />);
+    rerender(<TimerFrame pomodoro={with_({ leftSec: 1190 })} />);
     expect(watch.takeRecords().map(({ target }) => (target as HTMLElement).dataset.edge)).toEqual(["bottom"]);
     watch.disconnect();
   });

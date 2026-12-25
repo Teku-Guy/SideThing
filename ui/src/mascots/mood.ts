@@ -10,18 +10,20 @@ export const anyGpuTooWarm = (stats: Pick<SampleData["stats"], "gpus">): boolean
 export const writing = (stats: Pick<SampleData["stats"], "engines">): string[] => stats.engines.filter(isWriting).map((engine) => engine.name);
 
 /**
- * What the buddy is doing, from what the PC is doing. The loudest thing wins: a block that
- * just ended, then a hot GPU, then a model writing, then music. With only the timer running it
+ * What the buddy is doing, from what the PC is doing. The loudest thing wins: a work phase
+ * that just ended or a session that was wound up, then a hot GPU, then a model writing, then music. With only the timer running it
  * sits and watches, and with nothing at all going on it naps.
  */
 export function moodOf(data: Pick<SampleData, "media" | "pomodoro" | "stats"> & { pcOn?: boolean }): MascotState {
-  if (data.pomodoro.finished !== undefined) return "cheer";
+  const { state, turned } = data.pomodoro;
+  if (state === "summary" || turned?.to === "break") return "cheer";
+  const running = state === "running";
   // With the PC off there is nothing to hear or watch but the timer.
-  if (data.pcOn === false) return data.pomodoro.running ? "idle" : "nap";
+  if (data.pcOn === false) return running ? "idle" : "nap";
   if (anyGpuTooWarm(data.stats)) return "hot";
   if (writing(data.stats).length > 0) return "typing";
   if (data.media.playing) return "music";
-  return data.pomodoro.running ? "idle" : "nap";
+  return running ? "idle" : "nap";
 }
 
 /** Left alone this long, a buddy with nothing louder going on falls asleep. */

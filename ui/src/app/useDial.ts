@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Deck } from "../data/types";
-import { isSetting, pressMoved, restMs, startFocus, stepFocus, type Focus, type FocusEvent, type Surface } from "../focus";
+import type { TimerNotice } from "../data/pomodoro";
+import type { Deck, Phase } from "../data/types";
+import { inSetup, pressMoved, restMs, START_INDEX, startFocus, stepFocus, type Focus, type FocusEvent, type Surface } from "../focus";
 import { HOLD_MS } from "../input";
 import { useFlash } from "../moments/useFlash";
 import { useHold } from "../moments/useHold";
@@ -8,10 +9,11 @@ import type { Actions } from "../state/actions";
 import type { DataActions } from "../state/useStandIn";
 
 /**
- * For this long after the block-done screen comes up, a press or touch was meant for what was there
- * before it. It is judged by when the press began, so a slow one does not slip through.
+ * For this long after the timer shows something over the screens, a press or touch was meant for what
+ * was there before it. It is judged by when the press began, so a slow one does not slip through. A
+ * changeover comes unasked and gets longer than what a press has just brought up.
  */
-export const BLOCK_DONE_GRACE_MS = 800;
+export const NOTICE_GRACE_MS: Readonly<Record<TimerNotice, number>> = { turn: 800, stop: 400, summary: 400 };
 /** A press this soon after one that changed what a press means is the second half of a double press, and does nothing. */
 export const DOUBLE_PRESS_MS = 400;
 /** For this long after a short press on a tile that needs a hold, the screen can say so. */
@@ -20,7 +22,7 @@ const TOO_SHORT_MS = 1000;
 /**
  * The dial and what it does to the screen in front. What each input means is decided in focus.ts.
  * This keeps the state, carries out the answers, and runs the clocks: the wait before a highlight
- * goes, the hold on a tile, and the pause before the block-done screen listens.
+ * goes, the hold on a tile, and the pause before what the timer shows over the screens listens.
  */
 export function useDial(on: {
   surface: Surface;
@@ -30,10 +32,10 @@ export function useDial(on: {
   /** The always-on display is up, so no tile can be held. */
   asleep: boolean;
   /** What Back would undo, if anything. */
-  undo: "skip" | "reset" | null;
+  undo: "skip" | null;
   frozen: boolean;
   /** What the address asks to start with. */
-  start: { index: number | null; scrubbing: boolean };
+  start: { index: number | null; scrubbing: boolean; setting: Phase | null };
   dataActions: DataActions;
   onVolume: () => void;
   /** The dial played or paused the music. */
@@ -46,27 +48,39 @@ export function useDial(on: {
   // front with nothing over it and the tile is where it was. The hold ends when this answer changes.
   const frontFor = (id: string) => {
     const place = deck.tiles.findIndex((tile) => tile.id === id && tile.hold);
-    const deckInFront = surface.screen === "deck" && surface.pcOn && !surface.covered && !surface.blockEnded && !on.asleep;
+    const deckInFront = surface.screen === "deck" && surface.pcOn && !surface.covered && !surface.notice && !on.asleep;
     return deckInFront && place >= 0 ? `page ${deck.page}, tile ${place}` : null;
   };
   const hold = useHold((id) => dataActions.runHeldTile(id), frontFor);
   // What the dial does with an input is worked out just below.
   const dialNow = useRef<(event: FocusEvent) => void>(() => {});
-  // When a press last changed what a press means, and when a block was last skipped or reset.
+  // When a press last changed what a press means, and when a phase was last skipped.
   const movedAt = useRef(-Infinity);
-  const lostAt = useRef(-Infinity);
+  const skippedAt = useRef(-Infinity);
+  // When something the timer showed was last put away.
+  const closedAt = useRef(-Infinity);
   const actions = useMemo<Actions>(() => {
-    // By touch and by the dial: the second tap of a double tap must not skip another block.
-    const once = (act: () => void) => () => {
+    // By touch and by the dial: the second tap of a double tap must not skip another phase.
+    const skipPhase = () => {
       const now = Date.now();
-      if (now - lostAt.current < DOUBLE_PRESS_MS) return;
-      lostAt.current = movedAt.current = now;
+      if (now - skippedAt.current < DOUBLE_PRESS_MS) return;
+      skippedAt.current = movedAt.current = now;
+      dataActions.skipPhase();
+    };
+    // The second tap of a double tap would fall on whatever was behind it, see below.
+    const closes = (act: () => void) => () => {
+      closedAt.current = movedAt.current = Date.now();
       act();
     };
     return {
       ...dataActions,
-      skipBlock: once(dataActions.skipBlock),
-      resetBlock: once(dataActions.resetBlock),
+      dismissTurn: closes(dataActions.dismissTurn),
+      dismissSummary: closes(dataActions.dismissSummary),
+      confirmStop: closes(dataActions.confirmStop),
+      cancelStop: closes(dataActions.cancelStop),
+      skipPhase,
+      skipBlock: skipPhase,
+      openLength: (which) => dialNow.current({ type: "tapLength", which }),
       holdStart: hold.startByPointer,
       holdEnd: hold.end,
       scrubStart: () => dialNow.current({ type: "tapBar" }),
@@ -99,17 +113,29 @@ export function useDial(on: {
       case "togglePomodoro":
         actions.togglePomodoro();
         break;
-      case "dismissBlockDone":
-        actions.dismissBlockDone();
+      case "startSession":
+        actions.startSession();
+        break;
+      case "dismissTurn":
+        actions.dismissTurn();
+        break;
+      case "dismissSummary":
+        actions.dismissSummary();
+        break;
+      case "confirmStop":
+        actions.confirmStop();
+        break;
+      case "cancelStop":
+        actions.cancelStop();
         break;
       case "undoTimer":
         dataActions.undoTimer();
         break;
-      case "adjustMinutes":
-        actions.adjustBlockMinutes(result.deltaMin);
+      case "adjustLength":
+        actions.adjustLength(result.which, result.deltaMin);
         break;
       case "activate":
-        ({ toggle: actions.togglePomodoro, skip: actions.skipBlock, reset: actions.resetBlock })[result.control]();
+        ({ toggle: actions.togglePomodoro, skip: actions.skipPhase, stop: actions.askStop })[result.control]();
         break;
       case "runTile": {
         const tile = deck.tiles[result.index];
@@ -141,13 +167,13 @@ export function useDial(on: {
   // A highlight, or scrubbing, goes when the dial is left alone. Each dial input makes a new state,
   // so each starts the wait again. A frozen page keeps what it was asked to show.
   useEffect(() => {
-    const rest = frozen ? null : restMs(focus);
+    const rest = frozen ? null : restMs(focus, surface.notice);
     if (rest === null) return;
     const timer = setTimeout(() => dialNow.current({ type: "timeout" }), rest);
     return () => clearTimeout(timer);
-  }, [focus, frozen]);
+  }, [focus, frozen, surface.notice]);
 
-  const front = [surface.screen, deck.page, surface.pcOn, surface.hasTrack, surface.blockEnded, surface.covered, isSetting(surface)].join();
+  const front = [surface.screen, deck.page, surface.pcOn, surface.hasTrack, surface.notice, surface.covered, inSetup(surface)].join();
   const inFront = useRef({ front, count: surface.tiles.length });
   useEffect(() => {
     const before = inFront.current;
@@ -166,12 +192,23 @@ export function useDial(on: {
     return () => removeEventListener("pointerdown", onDown, { capture: true });
   }, []);
 
-  // When the block-done screen came up, or null while it is not showing.
-  const doneSince = useRef<number | null>(null);
+  // Before the page's own answer to a click: one that follows too soon on what was put away does nothing.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (Date.now() - closedAt.current >= DOUBLE_PRESS_MS) return;
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    addEventListener("click", onClick, { capture: true });
+    return () => removeEventListener("click", onClick, { capture: true });
+  }, []);
+
+  // When what the timer shows over the screens came up, or null while there is nothing.
+  const noticeSince = useRef<number | null>(null);
   useLayoutEffect(() => {
-    doneSince.current = surface.blockEnded ? Date.now() : null;
-  }, [surface.blockEnded]);
-  const tooSoon = (began: number) => doneSince.current !== null && began - doneSince.current < BLOCK_DONE_GRACE_MS;
+    noticeSince.current = surface.notice ? Date.now() : null;
+  }, [surface.notice]);
+  const tooSoon = (began: number) => surface.notice !== null && noticeSince.current !== null && began - noticeSince.current < NOTICE_GRACE_MS[surface.notice];
   const dialDownAt = useRef(0);
   const touchDownAt = useRef<number | null>(null);
   // What was in front when the dial went down.
@@ -181,11 +218,15 @@ export function useDial(on: {
   return {
     focus: {
       ...focus,
-      setting: isSetting(surface),
+      // At once, also in the first draw after the screen or the session changed.
+      index: inSetup(surface) ? (focus.index ?? START_INDEX) : focus.index,
+      setting: focus.setting ?? undefined,
       tooShort: tooShort && focus.index !== null && surface.tiles[focus.index]?.hold === true && surface.screen === "deck",
       undo: on.undo ?? undefined,
-    } satisfies Focus & { setting: boolean },
+    } satisfies Focus,
     actions,
+    /** The answer that is highlighted while the Stop question is up. */
+    answer: focus.answer,
     /** The tile whose hold has run long enough to show, and how far it has got. */
     held: { id: hold.holding, progress: hold.progress },
     turn: (steps: number) => dial({ type: "turn", steps }),
@@ -211,8 +252,6 @@ export function useDial(on: {
     pressMoved: () => {
       movedAt.current = Date.now();
     },
-    /** True while the block-done screen has only just come up. */
-    doneTooSoon: () => tooSoon(Date.now()),
     press: () => {
       if (!tooSoon(dialDownAt.current)) dial({ type: "press" });
     },
@@ -222,8 +261,8 @@ export function useDial(on: {
     back: () => {
       if (!tooSoon(Date.now())) dial({ type: "back" });
     },
-    /** Goes round the block-done screen, so that a tap that came too soon presses nothing. */
-    blockDoneGuard: {
+    /** Goes round what the timer shows over the screens, so that a tap that came too soon presses nothing. */
+    noticeGuard: {
       onPointerDownCapture: () => {
         touchDownAt.current = Date.now();
       },

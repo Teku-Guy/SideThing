@@ -7,6 +7,7 @@ import { moodOf } from "../mascots/mood";
 import { randoms } from "./drift";
 import { MAX_HISTORY, MAX_ITEMS, MAX_TEXT, normalise } from "./normalise";
 import { SCENES } from "./scenes";
+import { askStop, phaseOver, setupTimer, stopTimer, toggleTimer } from "./timer";
 import { faults, isValidSampleData } from "./valid";
 
 type Path = (string | number)[];
@@ -40,8 +41,12 @@ const ODD: [string, unknown][] = [
 describe("normalise", () => {
   it("leaves valid data exactly as it is", () => {
     expect(normalise(SAMPLE)).toStrictEqual(SAMPLE);
-    const ended = { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, finished: 1 } };
+    const ended = { ...SAMPLE, pomodoro: phaseOver(SAMPLE.pomodoro) };
     expect(normalise(ended)).toStrictEqual(ended);
+    for (const timer of [setupTimer(SAMPLE.pomodoro), toggleTimer(SAMPLE.pomodoro), askStop(SAMPLE.pomodoro), stopTimer(SAMPLE.pomodoro)]) {
+      const data = { ...SAMPLE, pomodoro: { ...timer, endsAt: "" } };
+      expect(normalise(data)).toStrictEqual(data);
+    }
   });
 
   it.each(ODD)("makes valid data out of nothing but %s", (_name, value) => {
@@ -51,11 +56,11 @@ describe("normalise", () => {
     expect(() => moodOf(data)).not.toThrow();
   });
 
-  const paths = pathsOf({ ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, finished: 0 } });
+  const paths = [SAMPLE.pomodoro, askStop(phaseOver(SAMPLE.pomodoro)), stopTimer(SAMPLE.pomodoro)].flatMap((pomodoro) => pathsOf({ ...SAMPLE, pomodoro }).map((path) => ({ path, pomodoro })));
   it.each(ODD)("makes valid data when any one field is %s", (_name, value) => {
     expect(paths.length).toBeGreaterThan(200);
-    for (const path of paths) {
-      const data = normalise(withField({ ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, finished: 0 } }, path, value));
+    for (const { path, pomodoro } of paths) {
+      const data = normalise(withField({ ...SAMPLE, pomodoro }, path, value));
       expect([path.join("."), faults(data)]).toEqual([path.join("."), []]);
       expect(() => moodOf(data)).not.toThrow();
     }
@@ -69,8 +74,8 @@ describe("normalise", () => {
     for (const odd of [NaN, null, "71", -4]) expect(field("stats.gpus.0.tempC", odd).stats.gpus[0]).not.toHaveProperty("tempC");
     for (const odd of [NaN, null, -1]) expect(field("stats.engines.0.tokensPerSec", odd).stats.engines[0]).not.toHaveProperty("tokensPerSec");
     expect(field("stats.cpuHistory", [5, NaN, null, 300, -1]).stats.cpuHistory).toEqual([5, 100]);
-    expect(field("pomodoro.current", 99).pomodoro.current).toBe(2);
-    expect(field("pomodoro.finished", 99).pomodoro).not.toHaveProperty("finished");
+    expect(field("pomodoro.round", 2.7).pomodoro.round).toBe(2);
+    expect(field("pomodoro.round", -3).pomodoro.round).toBe(1);
     expect(field("deck.page", 99).deck.page).toBe(2);
   });
 
@@ -84,10 +89,23 @@ describe("normalise", () => {
     expect(percent(normalise({}).stats.cpuLoad)).toBe("–");
   });
 
-  it("keeps a block's own length, inside the limits", () => {
-    const minutes = [52, 1, 999, NaN].map((one) => field("pomodoro.blocks.0.minutes", one).pomodoro.blocks[0]!.minutes);
-    expect(minutes).toEqual([52, 1, 999, 0]);
-    expect(field("pomodoro.blocks.0.minutes", 5000).pomodoro.blocks[0]!.minutes).toBe(1440);
+  it("keeps a phase's own length, inside the limits", () => {
+    const minutes = [52, 1, 999, NaN, 5000].map((one) => field("pomodoro.workMin", one).pomodoro.workMin);
+    expect(minutes).toEqual([52, 1, 999, 0, 1440]);
+  });
+
+  it("has a timer that can be started when nothing is known of it", () => {
+    for (const odd of [undefined, null, 7, {}, { state: "asleep" }, { state: "summary" }]) {
+      expect(normalise({ ...SAMPLE, pomodoro: odd }).pomodoro).toEqual(setupTimer({ workMin: 25, breakMin: 5 }));
+    }
+  });
+
+  it("drops a notice that does not fit the state, and works the old fields out again", () => {
+    const paused = { ...phaseOver(SAMPLE.pomodoro), state: "paused" };
+    expect(normalise({ ...SAMPLE, pomodoro: paused }).pomodoro).not.toHaveProperty("turned");
+    expect(field("pomodoro.turned", { to: "break", round: 1 }).pomodoro).not.toHaveProperty("turned");
+    expect(normalise({ ...SAMPLE, pomodoro: { ...setupTimer(SAMPLE.pomodoro), confirmStop: true } }).pomodoro).not.toHaveProperty("confirmStop");
+    expect(field("pomodoro.blocks", []).pomodoro.blocks).toEqual(SAMPLE.pomodoro.blocks);
   });
 
   it("keeps a time left of four hours and of a day", () => {
@@ -207,7 +225,8 @@ describe("isValidSampleData", () => {
     expect(wrong("stats.gpus.1.load", NaN)).toEqual(["gpus"]);
     expect(wrong("stats.gpus.1", null)).toEqual(["gpus"]);
     expect(wrong("deck.page", 3)).toEqual(["page"]);
-    expect(wrong("pomodoro.finished", 3)).toEqual(["finished"]);
+    expect(wrong("pomodoro.turned", { to: "break", round: 1 })).toEqual(["turned"]);
+    expect(wrong("pomodoro.running", false)).toEqual(["oldFields"]);
     expect(wrong("stats.cpuHistory", new Array(3))).toEqual(["cpu"]);
   });
 });

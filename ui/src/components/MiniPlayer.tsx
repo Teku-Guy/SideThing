@@ -89,7 +89,7 @@ export function MiniPlayer({
       {actions && <VolumeControl media={media} actions={actions} />}
       <button
         type="button"
-        aria-label={media.playing ? "Pause" : "Play"}
+        aria-label={media.playing ? "Pause music" : "Play music"}
         onClick={onToggle}
         data-press="tint"
         className="-m-3 box-content grid size-6 flex-none place-items-center p-3 text-[24px]"

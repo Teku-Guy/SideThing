@@ -457,12 +457,11 @@
 [data-look="liquid"] .cn-k-drop:not(.cn-k-dropB):not(.cn-k-dropC) { --c1: rgba(255,255,255,.42); --c2: rgba(255,255,255,.16); --cs: rgba(255,255,255,.95); --csw: 4px; }
 [data-look="liquid"][data-mode="light"] .cn-k-drop:not(.cn-k-dropB):not(.cn-k-dropC) { --c1: rgba(255,255,255,.72); --c2: rgba(255,255,255,.4); --cs: rgba(20,34,74,.6); --csw: 3px; }
 /*
- * The block-done screen (role="alertdialog") is dark on Liquid and Aurora in light mode too, so the
+ * The timer's full-screen notices (data-moment="turn" and "summary") are dark on Liquid and Aurora in light mode too, so the
  * glass characters keep their white faces there. styles/motion.css sees to the cards' fourth key.
  */
-[data-look="liquid"][data-mode="light"] [role="alertdialog"] .cn.cn-k-drop, [data-look="aurora"][data-mode="light"] [role="alertdialog"] .cn.cn-k-wisp,
-[data-look="liquid"][data-mode="light"] [role="alertdialog"] .cn.cn-k-wisp, [data-look="aurora"][data-mode="light"] [role="alertdialog"] .cn.cn-k-drop { --c1: rgba(255,255,255,.42); --c2: rgba(255,255,255,.12); --cs: rgba(255,255,255,.95); --cf: #fff; --carm: #fff; }
-/* One of the four cards is the accent, which on some looks is the block-done screen itself. */
-[role="alertdialog"] .cn.cn-k-cube { --acc: var(--st-done-fg, var(--st-ink)); --ink: var(--st-done-bg, var(--st-acc)); }
+:is([data-look="liquid"], [data-look="aurora"])[data-mode="light"] :is([data-moment="turn"], [data-moment="summary"]) :is(.cn.cn-k-drop, .cn.cn-k-wisp) { --c1: rgba(255,255,255,.42); --c2: rgba(255,255,255,.12); --cs: rgba(255,255,255,.95); --cf: #fff; --carm: #fff; }
+/* One of the four cards is the accent, which on some looks is the notice itself. */
+:is([data-moment="turn"], [data-moment="summary"]) .cn.cn-k-cube { --acc: var(--st-done-fg, var(--st-ink)); --ink: var(--st-done-bg, var(--st-acc)); }
 /* styles/motion.css leaves the confetti out of a page held still. On the plain grey it stays, as in the prototype's drawing. */
 [data-stage][data-frozen] [data-plain] .cn-cheer .bit { display: inline; }

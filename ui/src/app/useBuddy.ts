@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Pomodoro, SampleData } from "../data/types";
+import type { SampleData } from "../data/types";
 import type { MascotState } from "../mascots/engine";
 import { AWAKE_MS, moodOf, restlessness } from "../mascots/mood";
 import { PET_LINES, sayAbout } from "../mascots/says";
@@ -62,8 +62,6 @@ function useRest(mood: MascotState, awakeMs: number, frozen: boolean, onWake: ()
 /** The buddy, wherever it is drawn: its mood, whether it sleeps, its hops, how it leans and what it says. */
 export function useBuddy(on: {
   data: SampleData;
-  /** The timer as it is shown, which `?moment=done` changes. */
-  pomodoro: Pomodoro;
   frozen: boolean;
   /** How long it stays awake after a touch, in place of the usual few minutes. */
   drowsyMs: number | undefined;
@@ -74,7 +72,7 @@ export function useBuddy(on: {
   // A count, not a yes or no: a second wake or pat during a hop makes it hop again.
   const [hops, setHops] = useState(0);
   const hop = useCallback(() => setHops((count) => count + 1), []);
-  const feeling = moodOf({ ...data, pomodoro: on.pomodoro });
+  const feeling = moodOf(data);
   const rest = useRest(feeling, on.drowsyMs ?? AWAKE_MS, frozen, hop);
   // With nothing going on the mood itself is a nap, and then it is the rest that says when.
   // A frozen page shows the mood as it is.

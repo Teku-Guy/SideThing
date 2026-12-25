@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, readSettings } from "./settings";
+import { DEFAULTS, readLengths, readSettings } from "./settings";
 
 describe("readSettings", () => {
   it("gives the defaults with nothing set", () => {
@@ -35,5 +35,17 @@ describe("readSettings", () => {
 
   it("never takes the screen from storage", () => {
     expect(readSettings("", JSON.stringify({ screen: "deck" })).screen).toBe("now");
+  });
+});
+
+describe("readLengths", () => {
+  it("gives 25 and 5 with nothing saved, or with something that is none", () => {
+    for (const saved of [null, "", "{not json", "[1]", "null", "7", '{"workMin":"40","breakMin":null}']) expect(readLengths(saved)).toEqual({ workMin: 25, breakMin: 5 });
+  });
+
+  it("gives back what was saved, inside what can be set", () => {
+    expect(readLengths('{"workMin":90,"breakMin":12}')).toEqual({ workMin: 90, breakMin: 12 });
+    expect(readLengths('{"workMin":999,"breakMin":0}')).toEqual({ workMin: 180, breakMin: 1 });
+    expect(readLengths('{"workMin":40}')).toEqual({ workMin: 40, breakMin: 5 });
   });
 });

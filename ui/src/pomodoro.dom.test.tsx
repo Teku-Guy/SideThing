@@ -1,28 +1,83 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { bigTime, lengthStops, nextLine, primaryLabel, roundLine } from "./data/pomodoro";
 import * as mono from "./looks/mono";
 import type { ScreenProps } from "./looks/registry";
+import { loadLengths } from "./settings";
 
-/** A bare screen in place of the look's own, so this checks the app's wiring and not a layout. */
+/**
+ * The timer from the dial and the finger to the screen, through the whole app. A bare screen stands in
+ * for the look's own, so this checks the rules and the wiring and not a layout. It draws what every
+ * look must, with the names every look must use.
+ */
 vi.mock("./looks/mono", async (original) => ({
   ...(await original<typeof mono>()),
   Backdrop: undefined,
-  Pomodoro: ({ pomodoro, focus }: ScreenProps) => (
-    <output data-testid="timer">{JSON.stringify([pomodoro.leftSec, pomodoro.running, focus?.index, focus?.setting])}</output>
+  Pomodoro: ({ pomodoro, focus, actions }: ScreenProps) => (
+    <div>
+      <output data-testid="timer">{JSON.stringify([pomodoro.state, pomodoro.phase, pomodoro.leftSec, focus?.index, focus?.setting ?? null])}</output>
+      <p>{`${roundLine(pomodoro)}, ${nextLine(pomodoro)}, ${bigTime(pomodoro.leftSec).text}`}</p>
+      {pomodoro.state === "setup" ? (
+        <>
+          {lengthStops(pomodoro, focus).map((stop) => (
+            <div key={stop.which}>
+              <button aria-label={stop.label} onClick={() => actions.openLength(stop.which)}>{stop.value}</button>
+              {stop.open && <button disabled={!stop.canLess} onClick={() => actions.adjustLength(stop.which, -stop.step)}>Shorter</button>}
+              {stop.open && <button disabled={!stop.canMore} onClick={() => actions.adjustLength(stop.which, stop.step)}>Longer</button>}
+            </div>
+          ))}
+          <button onClick={() => actions.startSession()}>Start</button>
+        </>
+      ) : (
+        <>
+          <button onClick={() => actions.togglePomodoro()}>{primaryLabel(pomodoro)}</button>
+          <button onClick={() => actions.skipPhase()}>Skip</button>
+          <button onClick={() => actions.askStop()}>Stop</button>
+        </>
+      )}
+    </div>
   ),
   Deck: ({ focus }: ScreenProps) => <output data-testid="deck">{String(focus?.tooShort)}</output>,
 }));
 
-const key = (name: string) => {
-  fireEvent.keyDown(window, { key: name });
-  fireEvent.keyUp(window, { key: name });
+const open = (query = "", on = "pomodoro", buddies = "off") => {
+  history.replaceState(null, "", `/?${query}&look=mono&screen=${on}&buddyShows=${buddies}`);
+  render(<App />);
 };
+const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const key = (name: string, times = 1) => {
+  for (let i = 0; i < times; i++) {
+    fireEvent.keyDown(window, { key: name });
+    fireEvent.keyUp(window, { key: name });
+  }
+};
+/** A press of the dial, and long enough after it that the next one is not the second half of a double press. */
+const press = () => {
+  key("Enter");
+  wait(450);
+};
+const tap = (name: string) => {
+  const button = screen.getByRole("button", { name });
+  fireEvent.pointerDown(button, { pointerId: 5, isPrimary: true });
+  fireEvent.pointerUp(button, { pointerId: 5, isPrimary: true });
+  fireEvent.click(button);
+};
+const tapOn = (element: Element) => {
+  fireEvent.pointerDown(element, { pointerId: 5, isPrimary: true });
+  fireEvent.click(element);
+};
+/** The state, the phase, the seconds left rounded, the highlight and the open length. */
 const shown = () => {
-  const [left, ...rest] = JSON.parse(screen.getByTestId("timer").textContent!) as [number, boolean, number | null, boolean];
-  return [Math.round(left), ...rest];
+  const [state, phase, left, ...dial] = JSON.parse(screen.getByTestId("timer").textContent!) as [string, string, number, number | null, string | null];
+  return [state, phase, Math.round(left), ...dial];
 };
+const moment = (name: "turn" | "stop" | "summary") => {
+  const found = document.querySelector(`[data-moment="${name}"]`);
+  return found?.closest("[data-leaving]") ? null : found;
+};
+const stageScreen = () => document.querySelector("[data-stage]")!.getAttribute("data-screen");
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -35,54 +90,321 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("a double press on Skip skips once and starts nothing, and Back within five seconds undoes it", () => {
-  history.replaceState(null, "", "/?look=mono&screen=pomodoro&buddyShows=off&focus=1");
-  render(<App />);
-  key("Enter");
-  act(() => vi.advanceTimersByTime(150));
-  key("Enter");
-  expect(shown()).toEqual([600, false, null, true]);
-  act(() => vi.advanceTimersByTime(3000));
-  key("Escape");
-  // Exactly what was left when it was skipped, and running again.
-  expect(shown().slice(0, 2)).toEqual([2262, true]);
+describe("before a session", () => {
+  it("one press starts, with 25 and 5 minutes on a new device", () => {
+    open();
+    expect(shown()).toEqual(["setup", "work", 1500, 2, null]);
+    press();
+    expect(shown().slice(0, 2)).toEqual(["running", "work"]);
+    wait(10_000);
+    expect(shown()).toEqual(["running", "work", 1490, null, null]);
+  });
+
+  it("the dial sets work to 30 and the break to 10, and they are there again next time", () => {
+    open();
+    key("ArrowRight");
+    press();
+    expect(shown()).toEqual(["setup", "work", 1500, 0, "work"]);
+    key("ArrowRight");
+    press();
+    expect(shown()).toEqual(["setup", "work", 1800, 1, null]);
+    press();
+    key("ArrowRight", 5);
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("10 min");
+    press();
+    expect(shown()).toEqual(["setup", "work", 1800, 2, null]);
+    expect(loadLengths()).toEqual({ workMin: 30, breakMin: 10 });
+    cleanup();
+    open();
+    expect(screen.getByRole("button", { name: "Work length" }).textContent).toBe("30 min");
+    press();
+    expect(document.body.textContent).toContain("Next: Break · 10 min");
+  });
+
+  it("a finger opens a length, steps it, and starts", () => {
+    open();
+    expect(screen.queryByRole("button", { name: "Longer" })).toBeNull();
+    tap("Break length");
+    tap("Longer");
+    tap("Longer");
+    tap("Shorter");
+    expect(screen.getByRole("button", { name: "Break length" }).textContent).toBe("6 min");
+    tap("Work length");
+    // The dial has the length that the finger opened.
+    key("ArrowLeft");
+    expect(screen.getByRole("button", { name: "Work length" }).textContent).toBe("20 min");
+    tap("Work length");
+    expect(screen.queryByRole("button", { name: "Longer" })).toBeNull();
+    tap("Start");
+    expect(shown().slice(0, 3)).toEqual(["running", "work", 1200]);
+  });
+
+  it("Back closes a length and keeps it, and one left alone closes itself", () => {
+    open("open=work");
+    key("ArrowRight");
+    key("Escape");
+    expect(shown()).toEqual(["setup", "work", 1800, 0, null]);
+    press();
+    expect(shown().at(-1)).toBe("work");
+    wait(15_000);
+    expect(shown()).toEqual(["setup", "work", 1800, 2, null]);
+  });
+
+  it("keeps nothing of a session", () => {
+    open();
+    press();
+    wait(100_000);
+    tap("Stop");
+    wait(500);
+    press();
+    expect(moment("summary")).not.toBeNull();
+    const kept = JSON.stringify(Object.fromEntries(Object.keys(localStorage).map((name) => [name, localStorage.getItem(name)])));
+    expect(kept).not.toMatch(/focused|round|session|summary/i);
+  });
+});
+
+describe("a changeover", () => {
+  /** Opens a page where work has just run out, and waits this long after that. */
+  const turn = (ms: number, on = "pomodoro", query = "") => {
+    open(`left=1&${query}`, on);
+    wait(1200);
+    expect(moment("turn")).not.toBeNull();
+    wait(ms);
+  };
+
+  it("begins the break by itself and says so for a few seconds, while the timer counts behind it", () => {
+    turn(0);
+    expect(moment("turn")!.textContent).toContain("Break time");
+    expect(moment("turn")!.textContent).toContain("10:00 left");
+    wait(3000);
+    expect(moment("turn")!.textContent).toContain("9:57 left");
+    wait(3000);
+    expect(moment("turn")).toBeNull();
+    expect(shown()).toEqual(["running", "break", 594, null, null]);
+  });
+
+  it("goes round and round with nobody there", () => {
+    open("pomo=work&work=5&break=1&idle=99999");
+    // An hour.
+    const seen = new Set<string>();
+    for (let i = 0; i < 3600; i += 5) {
+      wait(5000);
+      seen.add(document.body.textContent!.match(/Round \d+, Next: \w+/)?.[0] ?? "covered");
+    }
+    expect(seen.has("Round 9, Next: Work")).toBe(true);
+    expect(seen.has("Round 10, Next: Break")).toBe(true);
+  });
+
+  it.each<[string, () => void]>([
+    ["a dial press", () => key("Enter")],
+    ["a tap", () => tapOn(moment("turn")!)],
+    ["Back", () => key("Escape")],
+  ])("%s closes only the notice, but not in the moment it comes up", (_what, act) => {
+    turn(300);
+    act();
+    expect(moment("turn")).not.toBeNull();
+    wait(700);
+    act();
+    expect(moment("turn")).toBeNull();
+    expect(shown().slice(0, 2)).toEqual(["running", "break"]);
+    // The second half of a double press does nothing either.
+    key("Enter");
+    expect(shown()[0]).toBe("running");
+  });
+
+  it("a press that began before it does nothing, however late the dial comes up", () => {
+    open("left=1");
+    wait(700);
+    fireEvent.keyDown(window, { key: "Enter" });
+    wait(500);
+    fireEvent.keyUp(window, { key: "Enter" });
+    expect(moment("turn")).not.toBeNull();
+    wait(6000);
+    expect(shown()[0]).toBe("running");
+  });
+
+  it("a double tap on it presses nothing behind it", () => {
+    turn(1000);
+    tapOn(moment("turn")!);
+    wait(150);
+    tap("Pause");
+    expect(shown()[0]).toBe("running");
+    wait(500);
+    tap("Pause");
+    expect(shown()[0]).toBe("paused");
+  });
+
+  it("is in nobody's way: a top button goes to its screen, a held one peeks, and the settings button opens Settings", () => {
+    turn(300, "now");
+    key("3");
+    expect([moment("turn"), stageScreen()]).toEqual([null, "stats"]);
+    cleanup();
+    turn(300, "now");
+    fireEvent.keyDown(window, { key: "3" });
+    wait(400);
+    expect(moment("turn")).toBeNull();
+    expect(screen.queryByRole("status", { name: /^Peek at/ })).not.toBeNull();
+    fireEvent.keyUp(window, { key: "3" });
+    cleanup();
+    turn(300, "now");
+    key("m");
+    expect(moment("turn")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeNull();
+  });
+
+  it("shows over Settings, takes the press, and leaves Settings as it was", () => {
+    open("left=1&settings=1&mode=dark", "now");
+    wait(1200);
+    wait(1000);
+    expect(moment("turn")).not.toBeNull();
+    key("Enter");
+    expect(moment("turn")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeNull();
+    expect(document.querySelector("[data-stage]")!.getAttribute("data-mode")).toBe("dark");
+  });
+
+  it("a turn changes the volume, which shows above it", () => {
+    turn(300);
+    key("ArrowRight");
+    expect(document.querySelector("[data-volume]")!.closest(".z-\\[33\\]")).not.toBeNull();
+    expect(moment("turn")!.className).toContain("z-[32]");
+  });
+});
+
+describe("during a session", () => {
+  it("the dial goes through Pause, Skip and Stop, and with nothing highlighted a press pauses", () => {
+    open("pomo=work");
+    press();
+    expect(shown().slice(0, 2)).toEqual(["paused", "work"]);
+    press();
+    expect(shown()[0]).toBe("running");
+    key("ArrowRight");
+    expect(shown()[3]).toBe(0);
+    key("ArrowRight");
+    press();
+    expect(shown()).toEqual(["running", "break", 600, 1, null]);
+    // The person skipped, so nothing has to tell them.
+    expect(moment("turn")).toBeNull();
+  });
+
+  it("a double press on Skip skips once, and Back within five seconds undoes it", () => {
+    open("pomo=work&focus=1");
+    key("Enter");
+    wait(150);
+    key("Enter");
+    expect(shown().slice(0, 3)).toEqual(["running", "break", 600]);
+    wait(3000);
+    key("Escape");
+    // Exactly what was left when it was skipped, and running again.
+    expect(shown()).toEqual(["running", "work", 2262, null, null]);
+    tap("Skip");
+    wait(5000);
+    key("Escape");
+    expect(shown().slice(0, 2)).toEqual(["running", "break"]);
+  });
+
+  it("Stop asks first, the timer goes on, and keeping going changes nothing", () => {
+    open("pomo=work&focus=2");
+    press();
+    expect(moment("stop")!.textContent).toContain("Stop the session?");
+    wait(5000);
+    expect(shown().slice(0, 3)).toEqual(["running", "work", 2257]);
+    for (const no of [() => { key("ArrowRight"); press(); }, () => key("Escape"), () => tap("Keep going"), () => tapOn(moment("stop")!), () => wait(15_000), () => key("1")]) {
+      if (!moment("stop")) tap("Stop");
+      wait(500);
+      expect(moment("stop")).not.toBeNull();
+      no();
+      expect(moment("stop")).toBeNull();
+      if (stageScreen() !== "pomodoro") key("2");
+      wait(500);
+      expect(shown().slice(0, 2)).toEqual(["running", "work"]);
+    }
+  });
+
+  it("a second press confirms, the summary shows for a few seconds, and the lengths are back", () => {
+    open("pomo=work&round=3&focus=2");
+    press();
+    press();
+    expect(moment("stop")).toBeNull();
+    expect(moment("summary")!.textContent).toContain("2 rounds · 1 h 52 min focused");
+    wait(7000);
+    expect(moment("summary")).toBeNull();
+    expect(shown()).toEqual(["setup", "work", 3000, 2, null]);
+  });
+
+  it("a press or a tap closes the summary and starts nothing, and a double press on Stop stops nothing", () => {
+    for (const close of [press, () => tapOn(moment("summary")!), () => key("Escape")]) {
+      open("pomo=work&focus=2");
+      key("Enter");
+      wait(150);
+      key("Enter");
+      expect(moment("stop")).not.toBeNull();
+      wait(500);
+      const answers = screen.getAllByRole("button", { name: "Stop" });
+      tapOn(answers.at(-1)!);
+      expect(moment("summary")).not.toBeNull();
+      wait(500);
+      close();
+      expect(moment("summary")).toBeNull();
+      expect(shown()[0]).toBe("setup");
+      cleanup();
+    }
+  });
+
+  it("stops without a word in the first minute", () => {
+    open();
+    press();
+    wait(20_000);
+    tap("Stop");
+    expect([moment("stop"), moment("summary"), shown()[0]]).toEqual([null, null, "setup"]);
+  });
+
+  it("leaving the summary by a top button shows that screen", () => {
+    open("pomo=summary");
+    // Not a frozen page, so the summary goes by itself. The person is quicker.
+    key("3");
+    expect([moment("summary"), stageScreen()]).toEqual([null, "stats"]);
+  });
+});
+
+describe("with the PC off", () => {
+  it("everything is the same", () => {
+    open("pc=off&idle=99999");
+    key("ArrowRight");
+    press();
+    key("ArrowLeft", 4);
+    press();
+    press();
+    key("ArrowLeft", 4);
+    press();
+    press();
+    expect(shown().slice(0, 3)).toEqual(["running", "work", 300]);
+    // In two parts: the page is drawn again only between them.
+    wait(298_000);
+    wait(2000);
+    expect(moment("turn")!.textContent).toContain("Break time");
+    wait(6000);
+    expect(shown().slice(0, 2)).toEqual(["running", "break"]);
+    key("ArrowLeft");
+    press();
+    press();
+    expect(moment("summary")!.textContent).toContain("1 round · 5 min focused");
+  });
+
+  it("a press on any screen starts and pauses it", () => {
+    open("pc=off", "now");
+    expect(document.body.textContent).toContain("Press the dial to start the timer");
+    press();
+    expect(document.body.textContent).toContain("Press the dial to pause the timer");
+  });
 });
 
 it("a short press on a tile that needs a hold is told to the screen for a second", () => {
-  history.replaceState(null, "", "/?look=mono&screen=deck&buddyShows=off&focus=7");
-  render(<App />);
+  open("focus=7", "deck");
   const said = () => screen.getByTestId("deck").textContent;
   expect(said()).toBe("false");
   key("Enter");
   expect(said()).toBe("true");
-  act(() => vi.advanceTimersByTime(1000));
+  wait(1000);
   expect(said()).toBe("false");
-});
-
-it("five seconds after a reset Back undoes nothing", () => {
-  history.replaceState(null, "", "/?look=mono&screen=pomodoro&buddyShows=off&focus=2");
-  render(<App />);
-  key("Enter");
-  act(() => vi.advanceTimersByTime(4900));
-  expect(shown()).toEqual([3000, false, null, true]);
-  act(() => vi.advanceTimersByTime(100));
-  key("Escape");
-  expect(shown()).toEqual([3000, false, null, true]);
-});
-
-it("the dial sets the length, starts, selects Reset, and sets the length again", () => {
-  history.replaceState(null, "", "/?look=mono&screen=pomodoro&buddyShows=off");
-  render(<App />);
-  key("ArrowLeft");
-  expect(shown()).toEqual([2262, true, 2, false]);
-  key("Enter");
-  expect(shown()).toEqual([3000, false, null, true]);
-  act(() => vi.advanceTimersByTime(1000));
-  for (let i = 0; i < 3; i++) key("ArrowRight");
-  expect(shown()).toEqual([3900, false, null, true]);
-  key("Enter");
-  act(() => vi.advanceTimersByTime(5000));
-  expect(shown()).toEqual([3895, true, null, false]);
-  key("ArrowRight");
-  expect(shown()).toEqual([3895, true, 0, false]);
 });

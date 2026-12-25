@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SAMPLE } from "../data/sample";
+import { phaseOver } from "../state/timer";
 import { BuddyHome } from "./BuddyHome";
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -65,8 +66,8 @@ it("does not wander about while it sits", () => {
   }
 });
 
-it("says on the dimmed display that a block has ended, without the cheer", () => {
-  render(home({ dim: true, mood: "cheer", data: { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, current: 1, finished: 0, running: false } } }));
+it("says on the dimmed display that a phase has begun, without the cheer", () => {
+  render(home({ dim: true, mood: "cheer", says: "Nice work!", data: { ...SAMPLE, pomodoro: phaseOver(SAMPLE.pomodoro) } }));
   expect(mascot().state).toBe("idle");
-  expect(document.body.textContent).toContain("Work block 1 of 3 done");
+  expect(document.body.textContent).toContain("Break time · 10 min");
 });

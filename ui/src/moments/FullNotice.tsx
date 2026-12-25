@@ -1,0 +1,74 @@
+import type { ReactNode } from "react";
+
+/** The three rings, from the inside out. */
+const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
+
+/**
+ * The full-screen notice of the timer, drawn for a glance from across the room: `TurnNotice` and
+ * `SummaryNotice` fill it. A tap anywhere closes it, and so do the dial and Back (focus.ts).
+ * A look colours it with `--st-done-bg` and `--st-done-fg`; left alone they are its accent.
+ * `art` is a large buddy, about 210 px, drawn in the middle of the rings. With it the headline
+ * takes two lines, so that neither the buddy nor a ring crosses the words. Without it the rings
+ * sit further off the right edge and the headline has one line.
+ * `says` is what the buddy says about it, in a bubble over its head. Without `art` it is not drawn.
+ * `calm` leaves the rings still. How it arrives and the rings' ripple (`data-ripple`) are in styles/motion.css.
+ * `moment` marks the root (`data-moment`), for the colours a buddy takes on this screen (mascots.css).
+ */
+export function FullNotice({
+  moment,
+  label,
+  caption,
+  headline,
+  children,
+  hint,
+  onDismiss,
+  art,
+  says,
+  calm = false,
+}: {
+  moment: "turn" | "summary";
+  /** All of it in one sentence, for a screen reader. */
+  label: string;
+  caption: string;
+  headline: string;
+  /** The lines under the headline. */
+  children: ReactNode;
+  hint: string;
+  onDismiss: () => void;
+  art?: ReactNode;
+  says?: string | null;
+  calm?: boolean;
+}) {
+  // On one line the longer headlines are set smaller, to end before the outermost ring.
+  const size = art
+    ? "max-w-[370px] text-[92px] leading-[0.98]"
+    : `leading-[1.05] whitespace-nowrap ${headline.length > 10 ? "text-[84px]" : "text-[98px]"}`;
+  return (
+    <div data-moment={moment} onClick={onDismiss} className="absolute inset-0 z-[32] overflow-hidden bg-done-bg text-done-fg">
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      {/* A point the rings and the buddy are centred on. */}
+      <div aria-hidden="true" className={`pointer-events-none absolute top-1/2 ${art ? "left-[685px]" : "left-[860px]"}`}>
+        {RINGS.map((ring) => (
+          <i key={ring} data-ripple={calm ? undefined : true} className={`absolute top-0 left-0 ${ring} -translate-1/2 rounded-full border-[3px] border-done-fg opacity-25`} />
+        ))}
+        {art && <div className="absolute top-0 left-0 grid size-[210px] -translate-1/2 place-items-center">{art}</div>}
+        {/* No wider than the buddy, so it stays on the screen and off the headline. */}
+        {art && says && (
+          <div data-done-says className="absolute bottom-[108px] left-0 -translate-x-1/2">
+            <i className="absolute -bottom-1.5 left-1/2 size-4 -translate-x-1/2 rotate-45 bg-done-fg" />
+            <div className="relative w-max max-w-[210px] truncate rounded-[18px] bg-done-fg px-4 py-2 text-[20px] leading-[1.2] font-bold text-done-bg">{says}</div>
+          </div>
+        )}
+      </div>
+      {/* `leading-[normal]`: with the page's 1.5 the column would grow and its ends drift. */}
+      <div aria-hidden="true" data-done-words className="absolute top-1/2 left-11 -translate-y-1/2 leading-[normal]">
+        <div className="text-[18px] font-bold tracking-[1.6px] uppercase">{caption}</div>
+        <div className={`font-display tracking-[-4px] ${size}`}>{headline}</div>
+        {children}
+        <div className="mt-6 text-[16px] font-semibold">{hint}</div>
+      </div>
+    </div>
+  );
+}

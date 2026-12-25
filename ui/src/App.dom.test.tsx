@@ -57,9 +57,9 @@ describe("holding Shut down", () => {
     ["button 1", "", () => key("1"), () => key("4")],
     ["Settings", "", () => key("m"), () => key("m")],
     ["Back", "", () => key("Escape"), () => {}],
-    // The page's own tick ends the block, with no input at all.
+    // The page's own tick ends the phase, with no input at all.
     // The screen is not drawn under a cover, so each cover is put away before the tile is looked at.
-    ["a block that ends", "left=1", () => wait(600), () => key("Escape")],
+    ["a phase that ends", "left=1", () => wait(600), () => { wait(1000); key("Escape"); }],
     ["the always-on display", "idle=1", () => wait(600), () => key("4")],
   ])("%s ends a hold by touch and one by the dial", (_what, query, happen, back) => {
     for (const start of [press, () => fireEvent.keyDown(window, { key: "Enter" })]) {
@@ -102,149 +102,24 @@ describe("the always-on display", () => {
     expect(tile(/^Terminal/).textContent).toMatch(/Working|Done/);
   });
 
-  it("is not up over the block-done screen, so the first touch there counts", () => {
-    // The block ends after 1 s and the display would sleep after 2 s: the notice keeps it awake,
-    // until it has itself been left alone for as long as the display waits.
-    open("idle=2000&left=1");
-    // Two waits: the screen redraws only between them.
-    wait(1500);
-    wait(1000);
-    const start = screen.getByRole("button", { name: /^Start/ });
-    fireEvent.pointerDown(start, finger);
-    fireEvent.pointerUp(start, finger);
-    fireEvent.click(start);
-    expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+  it("stays up over a changeover, and says it itself", () => {
+    open("idle=1&left=3", "now");
+    wait(1600);
+    const display = () => screen.getByLabelText("Always-on display").textContent;
+    expect(display()).toContain("Work · Round 1");
+    wait(1600);
+    expect(display()).toContain("Break time · 10 min");
+    expect(document.querySelector('[data-moment="turn"]')).toBeNull();
+    wait(6000);
+    expect(display()).toContain("Break · Round 1");
   });
 });
 
 /** What the stage says of itself, and whether something with this text is up. */
 const stage = () => document.querySelector("[data-stage]")!;
-const blockDone = () => screen.queryByRole("alertdialog");
 const peek = () => screen.queryByRole("status", { name: /^Peek at/ });
 const settingsPage = () => screen.queryByRole("dialog", { name: "Settings" });
 const playing = () => screen.queryByRole("button", { name: /^Pause/ }) !== null;
-
-describe("the block-done screen", () => {
-  /** Opens it over the Deck and waits this long after it came up. */
-  const end = (ms: number) => {
-    open("left=1");
-    wait(1200);
-    expect(blockDone()).not.toBeNull();
-    wait(ms);
-  };
-  const tapStart = () => {
-    const start = screen.getByRole("button", { name: /^Start/ });
-    fireEvent.pointerDown(start, finger);
-    fireEvent.pointerUp(start, { ...finger, buttons: 0 });
-    fireEvent.click(start);
-  };
-
-  it.each<[string, () => void]>([
-    ["a dial press", () => key("Enter")],
-    ["a tap", tapStart],
-    ["Back", () => key("Escape")],
-  ])("%s does nothing at first, and answers it after 800 ms", (_what, act) => {
-    end(300);
-    act();
-    expect(blockDone()).not.toBeNull();
-    wait(600);
-    act();
-    expect(blockDone()).toBeNull();
-  });
-
-  it("a press that began too soon does nothing, however late the dial comes up", () => {
-    end(500);
-    fireEvent.keyDown(window, { key: "Enter" });
-    wait(400);
-    fireEvent.keyUp(window, { key: "Enter" });
-    expect(blockDone()).not.toBeNull();
-  });
-
-  it("a dial press starts the next block, and Back leaves it ready at its place", () => {
-    end(900);
-    key("Enter");
-    key("2");
-    expect(screen.queryByRole("button", { name: /^Pause the block/ })).not.toBeNull();
-    cleanup();
-    end(900);
-    key("Escape");
-    key("2");
-    expect(screen.queryByRole("button", { name: /^Start the block/ })).not.toBeNull();
-    expect(document.querySelector("main")!.textContent).toContain("10:00");
-  });
-
-  it("the button that ends the session goes back to the first block", () => {
-    end(900);
-    fireEvent.click(screen.getAllByRole("button").filter((button) => blockDone()!.contains(button))[1]!);
-    expect(blockDone()).toBeNull();
-    key("2");
-    expect(document.querySelector("main")!.textContent).toContain("50:00");
-  });
-
-  it("a top button closes it and shows its screen, but not in the first moment", () => {
-    end(300);
-    key("1");
-    expect(blockDone()).not.toBeNull();
-    wait(600);
-    key("3");
-    expect(blockDone()).toBeNull();
-    expect(stage().getAttribute("data-screen")).toBe("stats");
-  });
-
-  it("a held top button only closes it, with no peek and no other screen", () => {
-    end(900);
-    fireEvent.keyDown(window, { key: "3" });
-    wait(400);
-    expect(blockDone()).toBeNull();
-    expect(peek()).toBeNull();
-    fireEvent.keyUp(window, { key: "3" });
-    expect(stage().getAttribute("data-screen")).toBe("deck");
-  });
-
-  it("a press after the last block closes it and starts nothing", () => {
-    open("", "pomodoro");
-    for (let block = 0; block < 2; block++) {
-      fireEvent.click(tile(/^Skip/));
-      wait(500);
-    }
-    fireEvent.click(tile(/^Skip/));
-    expect(blockDone()!.textContent).toContain("Session done");
-    wait(900);
-    key("Enter");
-    expect(blockDone()).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Start the block/ })).not.toBeNull();
-    expect(document.querySelector("main")!.textContent).toContain("50:00");
-  });
-
-  it("shows over Settings, which closes and keeps what a row was changed to", () => {
-    open("left=1&settings=1&mode=dark", "now");
-    key("ArrowRight");
-    key("Enter");
-    wait(1200);
-    expect(blockDone()).not.toBeNull();
-    expect(settingsPage()).toBeNull();
-    expect(stage().getAttribute("data-mode")).toBe("light");
-  });
-
-  it("gives way to Settings, and is not behind it afterwards", () => {
-    end(300);
-    key("m");
-    expect(settingsPage()).toBeNull();
-    wait(600);
-    key("m");
-    expect(settingsPage()).not.toBeNull();
-    key("m");
-    expect(blockDone()).toBeNull();
-  });
-
-  it("a turn changes the volume, which shows above it", () => {
-    end(300);
-    key("ArrowRight");
-    const volume = document.querySelector("[data-volume]")!;
-    expect(volume.closest(".z-\\[31\\]")).not.toBeNull();
-    expect(blockDone()!.className).toContain("z-30");
-  });
-});
 
 describe("the dial and a finger", () => {
   const lit = () => document.querySelectorAll("[data-focus]").length;
@@ -363,15 +238,15 @@ describe("a press of the dial", () => {
   });
 });
 
-it("a double tap on Skip skips one block", () => {
-  open("", "pomodoro");
+it("a double tap on Skip skips one phase", () => {
+  open("pomo=work", "pomodoro");
   fireEvent.click(tile(/^Skip/));
   wait(150);
   fireEvent.click(tile(/^Skip/));
-  expect(document.querySelector("main")!.textContent).toContain("2 of 3");
+  expect(document.querySelector("main")!.textContent).toContain("Break · Round 1");
   wait(500);
   fireEvent.click(tile(/^Skip/));
-  expect(document.querySelector("main")!.textContent).toContain("3 of 3");
+  expect(document.querySelector("main")!.textContent).toContain("Work · Round 1");
 });
 
 it("a tap on the small buddy opens its home", () => {
@@ -436,7 +311,7 @@ describe("how the link stands", () => {
   });
 
   it("before there is a result says Connecting, and the timer goes on", () => {
-    open("link=connecting", "now");
+    open("link=connecting&pomo=work", "now");
     expect(main()).toContain("Connecting…");
     expect(main()).not.toMatch(/asleep|offline/);
     key("2");
@@ -459,7 +334,7 @@ describe("how the link stands", () => {
 });
 
 it("a skip says for five seconds that Back undoes it", () => {
-  open("", "pomodoro");
+  open("pomo=work", "pomodoro");
   fireEvent.click(tile(/^Skip/));
   expect(screen.queryByText("Back to undo")).not.toBeNull();
   wait(5100);
@@ -508,7 +383,7 @@ describe("what the dial and a finger reach", () => {
     expect(volume()).toBe(before + 5);
   });
 
-  it("a swipe goes to the next screen, but not under the block-done screen or the Buddy home", () => {
+  it("a swipe goes to the next screen, but not under a changeover or the Buddy home", () => {
     open("", "now");
     const first = current();
     swipeLeft();

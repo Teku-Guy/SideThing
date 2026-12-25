@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
+import type { Pomodoro } from "../data/types";
+import { dismissTurn, passTime, phaseOver, setupTimer, skipPhase, startTimer, stopTimer, toggleTimer } from "../state/timer";
 import { PET_LINES, sayAbout, SOON_SEC } from "./says";
 
 describe("PET_LINES", () => {
@@ -22,12 +24,12 @@ describe("sayAbout", () => {
     expect(sayAbout(cool, { ...cool, media: { ...cool.media, title: "" } })).toBeNull();
   });
 
-  it("mentions five minutes left once, as the block crosses it", () => {
+  it("mentions five minutes left once, as the phase crosses it", () => {
     const at = (leftSec: number) => ({ ...cool, pomodoro: { ...cool.pomodoro, leftSec } });
     expect(sayAbout(at(SOON_SEC + 1), at(SOON_SEC))).toBe("5 minutes left");
     expect(sayAbout(at(SOON_SEC), at(SOON_SEC - 1))).toBeNull();
-    // A new block that starts under five minutes long is not a block running out.
-    expect(sayAbout(at(SOON_SEC + 1), { ...at(120), pomodoro: { ...at(120).pomodoro, current: 1 } })).toBeNull();
+    // A new phase that starts under five minutes long is not one running out.
+    expect(sayAbout(at(SOON_SEC + 1), { ...at(120), pomodoro: { ...at(120).pomodoro, phase: "break" } })).toBeNull();
   });
 
   it("says when a GPU gets hot and when it cools, and when a model stops writing", () => {
@@ -53,15 +55,23 @@ describe("sayAbout", () => {
     expect(sayAbout(away("unreachable"), { ...cool, link: "ok" })).toBe("Desktop is back");
   });
 
-  it("cheers on a block that starts and one that ends, but not a break", () => {
-    const timer = (change: Partial<typeof cool.pomodoro>) => ({ ...cool, pomodoro: { ...cool.pomodoro, blocks: [{ kind: "work" as const, minutes: 25 }, { kind: "break" as const, minutes: 5 }], current: 0, finished: undefined, running: false, ...change } });
-    expect(sayAbout(timer({}), timer({ running: true }))).toBe("Let's focus");
-    expect(sayAbout(timer({ running: true }), timer({ running: true }))).toBeNull();
-    expect(sayAbout(timer({ current: 1 }), timer({ current: 1, running: true }))).toBeNull();
-    const ended = timer({ current: 1, finished: 0 });
-    expect(sayAbout(timer({ running: true }), ended)).toBe("Nice work!");
-    expect(sayAbout(ended, ended)).toBeNull();
-    expect(sayAbout(timer({ current: 1, running: true }), timer({ finished: 1 }))).toBeNull();
+  it("speaks of the timer as a session goes round, also while the PC is off", () => {
+    const setup = setupTimer({ workMin: 25, breakMin: 5 });
+    const work = startTimer(setup);
+    const rest = phaseOver(work);
+    const again = phaseOver(rest);
+    const says = (before: Pomodoro, after: Pomodoro) => [true, false].map((pcOn) => sayAbout({ ...cool, pcOn, pomodoro: before }, { ...cool, pcOn, pomodoro: after }));
+    const both = (line: string | null) => [line, line];
+    expect(says(setup, work)).toEqual(both("Let's focus"));
+    expect(says(work, work)).toEqual(both(null));
+    expect(says(work, rest)).toEqual(both("Nice work!"));
+    expect(says(rest, dismissTurn(rest))).toEqual(both(null));
+    expect(says(rest, again)).toEqual(both("Break's over"));
+    expect(says(toggleTimer(work), work)).toEqual(both("Let's focus"));
+    expect(says(work, stopTimer(passTime(work, 100)))).toEqual(both("Well done!"));
+    // A skip is the person's own doing: no praise for it, and a break begins without a word.
+    expect(says(work, skipPhase(work))).toEqual(both(null));
+    expect(says(dismissTurn(rest), skipPhase(rest))).toEqual(both("Let's focus"));
   });
 
   it("says when a model starts to write", () => {

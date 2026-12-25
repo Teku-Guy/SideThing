@@ -1,3 +1,4 @@
+import { clampLength, DEFAULT_MINUTES } from "./data/pomodoro";
 import { DEFAULT_LOOK, isLook, type LookId } from "./looks/ids";
 import { FAMILIES } from "./mascots/families";
 
@@ -111,5 +112,45 @@ export function saveSettings(settings: Settings): void {
     localStorage.setItem(STORE_KEY, JSON.stringify({ look, mode, effects, alwaysOn, brightness, buddy, buddyVersion, buddyShows }));
   } catch {
     // Storage can be off or full. The choice then lasts until the page closes.
+  }
+}
+
+const LENGTHS_KEY = "sidething.pomodoro";
+
+/** The timer's two lengths, in minutes: how the person likes to work. */
+export interface TimerLengths {
+  workMin: number;
+  breakMin: number;
+}
+
+/** The lengths as they were saved. One that is missing or cannot be set is what a new device starts with. */
+export function readLengths(saved: string | null): TimerLengths {
+  let stored: { workMin?: unknown; breakMin?: unknown } = {};
+  try {
+    stored = Object(saved ? JSON.parse(saved) : {}) as typeof stored;
+  } catch {
+    stored = {};
+  }
+  const { workMin, breakMin } = stored;
+  return {
+    workMin: typeof workMin === "number" ? clampLength("work", workMin) : DEFAULT_MINUTES.work,
+    breakMin: typeof breakMin === "number" ? clampLength("break", breakMin) : DEFAULT_MINUTES.break,
+  };
+}
+
+export function loadLengths(): TimerLengths {
+  try {
+    return readLengths(localStorage.getItem(LENGTHS_KEY));
+  } catch {
+    return readLengths(null);
+  }
+}
+
+/** Only the two lengths are ever kept. Nothing about a session is. */
+export function saveLengths({ workMin, breakMin }: TimerLengths): void {
+  try {
+    localStorage.setItem(LENGTHS_KEY, JSON.stringify({ workMin, breakMin }));
+  } catch {
+    // Storage can be off or full. The lengths then last until the page closes.
   }
 }

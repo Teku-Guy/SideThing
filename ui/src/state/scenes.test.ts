@@ -11,7 +11,7 @@ describe("the scenes", () => {
     const quiet = SCENES.quiet(SAMPLE);
     expect(moodOf(quiet)).toBe("nap");
     expect(quiet.media).toEqual({ ...SAMPLE.media, playing: false });
-    expect(quiet.pomodoro.running).toBe(false);
+    expect(quiet.pomodoro.state).toBe("setup");
   });
 
   it("focus: only the timer runs", () => {
@@ -36,10 +36,10 @@ describe("the scenes", () => {
     expect(hot.stats.gpus[1]).toEqual(SAMPLE.stats.gpus[1]);
   });
 
-  it("done: a block has just ended and the next one waits", () => {
+  it("done: work has just ended and the break runs", () => {
     const done = SCENES.done(SAMPLE);
     expect(moodOf(done)).toBe("cheer");
-    expect(done.pomodoro).toMatchObject({ finished: 0, current: 1, running: false });
+    expect(done.pomodoro).toMatchObject({ phase: "break", state: "running", leftSec: 600, turned: { to: "break", round: 1 } });
   });
 
   it("live: a stream with no length keeps playing", () => {
@@ -56,7 +56,7 @@ describe("the scenes", () => {
   it("many: more of everything than fits, and all of it valid", () => {
     const many = SCENES.many(SAMPLE);
     expect(many.stats.gpus.filter((gpu) => gpu.tempC! >= HOT_C)).toHaveLength(2);
-    expect([many.stats.gpus.length, many.stats.engines.length, many.pomodoro.blocks.length, many.pomodoro.current]).toEqual([4, 5, 8, 5]);
+    expect([many.stats.gpus.length, many.stats.engines.length, many.pomodoro.round, many.pomodoro.workMin]).toEqual([4, 5, 12, 180]);
     expect(many.deck.pages.map((page) => [page.name, page.tiles.length])).toEqual([["Everyday", 8], ["Everyday 2", 8], ["Everyday 3", 4], ["Models", 6], ["Streaming", 7]]);
     expect(many.deck.pages[0]!.tiles).toEqual(many.deck.tiles);
   });
@@ -93,12 +93,12 @@ describe("the story", () => {
       ["a GPU gets hot", "hot", "Running hot"],
       ["it cools", "music", "Cooled down"],
       ["five minutes left", "music", "5 minutes left"],
-      ["the block ends", "cheer", "Nice work!"],
+      ["the break begins", "cheer", "Nice work!"],
       ["the PC sleeps", "nap", "Desktop went to sleep"],
       ["the PC wakes", "nap", "Desktop is back"],
       ["quiet", "nap", null],
     ]);
-    expect(data.pomodoro).toEqual({ ...SAMPLE.pomodoro, running: false });
+    expect(data.pomodoro).toMatchObject({ state: "setup", workMin: 50, breakMin: 10 });
   });
 
   it("has its steps in order, far enough apart to read a line, inside the loop", () => {

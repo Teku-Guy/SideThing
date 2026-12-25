@@ -4,6 +4,7 @@ import { moodOf } from "../mascots/mood";
 import { sayAbout } from "../mascots/says";
 import { normalise } from "./normalise";
 import { ANSWER_SEC, ANSWER_SHOWN_SEC, isWaiting, play, startPlayback, type Playback } from "./playback";
+import { faults } from "./valid";
 import { STORY_SEC } from "./scenes";
 import { reduce } from "./standin";
 
@@ -32,6 +33,41 @@ describe("starting from the address", () => {
     expect(start("scene=story&speed=4").speed).toBe(4);
     expect(start("scene=story&speed=9999").speed).toBe(20);
     for (const speed of ["0", "-2", "x", "Infinity"]) expect(start(`scene=story&speed=${speed}`).speed).toBe(1);
+  });
+});
+
+describe("the timer from the address", () => {
+  const lengths = { workMin: 30, breakMin: 7 };
+  const timer = (query: string, now?: number) => startPlayback(SAMPLE, new URLSearchParams(query), now, lengths).data.pomodoro;
+  const NOW = new Date(2026, 11, 23, 9, 0).getTime();
+
+  it("begins without a session at the person's own lengths, but not on a frozen page or in a scene", () => {
+    expect(timer("", NOW)).toMatchObject({ state: "setup", workMin: 30, breakMin: 7, leftSec: 1800 });
+    expect(timer("")).toEqual(SAMPLE.pomodoro);
+    for (const query of ["scene=music", "left=60", "moment=frame", "scene=stress"]) expect(timer(query, NOW).state).toBe("running");
+    expect(timer("scene=quiet", NOW)).toMatchObject({ state: "setup", workMin: 50 });
+  });
+
+  it("takes any state, round and lengths", () => {
+    expect(timer("pomo=setup")).toMatchObject({ state: "setup", workMin: 50, leftSec: 3000 });
+    // As the sample, which is a quarter into its work.
+    expect(timer("pomo=work")).toEqual({ ...SAMPLE.pomodoro, endsAt: "3:10 PM" });
+    expect(timer("pomo=work&round=3")).toMatchObject({ round: 3, roundsDone: 2, focusedSec: 2 * 3000 + 738 });
+    expect(timer("pomo=break&round=2")).toMatchObject({ state: "running", phase: "break", round: 2, roundsDone: 2, leftSec: 452, endsAt: "2:39 PM" });
+    expect(timer("pomo=paused")).toMatchObject({ state: "paused", leftSec: 2262, endsAt: "" });
+    expect(timer("pomo=summary&round=4&work=25")).toMatchObject({ state: "summary", summary: { rounds: 4, focusedSec: 6000 } });
+    expect(timer("pomo=setup&work=180&break=60")).toMatchObject({ workMin: 180, breakMin: 60 });
+    expect(timer("pomo=work&left=5").leftSec).toBe(5);
+    expect(timer("moment=done")).toMatchObject({ phase: "break", leftSec: 599 });
+    expect(timer("moment=done&pomo=work&round=4")).toMatchObject({ phase: "work", round: 4, leftSec: 2999 });
+    expect(timer("pomo=nope&round=x&work=-3")).toEqual(SAMPLE.pomodoro);
+  });
+
+  it("is always valid", () => {
+    for (const pomo of ["setup", "work", "break", "paused", "summary"]) for (const more of ["", "&round=99999", "&work=1&break=9999&left=3"]) {
+      const { data } = startPlayback(SAMPLE, new URLSearchParams(`pomo=${pomo}${more}`));
+      expect([pomo, more, faults(data)]).toEqual([pomo, more, []]);
+    }
   });
 });
 
@@ -65,7 +101,7 @@ describe("playing", () => {
       return { state, moods, lines };
     };
     const first = loop(start("scene=story&speed=4"), STORY_SEC);
-    expect(first.moods).toEqual(["nap", "idle", "music", "typing", "music", "hot", "music", "cheer", "nap"]);
+    expect(first.moods).toEqual(["nap", "idle", "music", "typing", "music", "hot", "music", "cheer", "music", "nap"]);
     expect(first.lines).toEqual(["Let's focus", "♪ Paper Lanterns", "♪ Low Tide Radio", "Basalt is on it", "Basalt is done", "Running hot", "Cooled down", "5 minutes left", "Nice work!", "Desktop went to sleep", "Desktop is back"]);
     const second = loop(first.state, STORY_SEC);
     expect(second.moods).toEqual(first.moods);
@@ -143,9 +179,14 @@ describe("the end time", () => {
     expect(at("scene=quiet", NOW).data.pomodoro.endsAt).toBe("");
   });
 
+  it("is worked out again when a phase begins by itself", () => {
+    const begun = play(at("left=5", NOW), { type: "tick", seconds: 6, now: NOW + 6000 });
+    expect(begun.data.pomodoro).toMatchObject({ phase: "break", leftSec: 599, endsAt: "2:42 PM" });
+  });
+
   it("follows the story", () => {
     const started = play(at("scene=story", NOW), { type: "tick", seconds: 6, now: NOW + 3_600_000 });
-    expect(started.data.pomodoro).toMatchObject({ running: true, endsAt: "4:10 PM" });
+    expect(started.data.pomodoro).toMatchObject({ state: "running", endsAt: "4:22 PM" });
   });
 });
 
@@ -157,11 +198,19 @@ it("a frozen page gets the sample as it always was, with only the new fields add
     pcOn: true,
     media: { title: "Night Drive", artist: "Lumen Fields", device: "Desktop", app: "Spotify", positionSec: 108, durationSec: 252, playing: true, volume: 0.6, output: "Desktop speakers" },
     pomodoro: {
+      workMin: 50,
+      breakMin: 10,
+      state: "running",
+      phase: "work",
+      round: 1,
       leftSec: 2262,
-      current: 0,
-      blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }, { kind: "work", minutes: 50 }],
-      running: true,
+      roundsDone: 0,
+      focusedSec: 738,
+      ranSec: 738,
       endsAt: "3:10 PM",
+      blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }],
+      current: 0,
+      running: true,
     },
     stats: {
       pc: "Desktop",
