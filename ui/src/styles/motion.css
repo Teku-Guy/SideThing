@@ -11,6 +11,11 @@
 @keyframes st-rise { from { opacity: 0; transform: translateY(10px); } }
 
 @keyframes st-fade { from { opacity: 0; } }
+/* A screen that a swipe brought slides in from the side the finger came from. Each has two names, so one swipe after another runs it again. */
+@keyframes st-slide-left-0 { from { transform: translateX(64px); } }
+@keyframes st-slide-left-1 { from { transform: translateX(64px); } }
+@keyframes st-slide-right-0 { from { transform: translateX(-64px); } }
+@keyframes st-slide-right-1 { from { transform: translateX(-64px); } }
 /* The other way. What leaves is drawn at opacity 0 already, so this only says where it comes from. */
 @keyframes st-leave { from { opacity: 1; } }
 /* A thin bar thickens and fades back, like a heartbeat. */
@@ -19,14 +24,19 @@
 @keyframes st-ripple { 25% { opacity: 0.55; transform: scale(1.05); } 60% { opacity: 0.25; transform: none; } }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* A swipe: the whole screen slides in at once, and its parts do not rise as well. Only the transform moves, which costs the least. Not on Liquid, as below. */
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="left-0"] { animation: st-slide-left-0 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="left-1"] { animation: st-slide-left-1 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="right-0"] { animation: st-slide-right-0 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main[data-slide="right-1"] { animation: st-slide-right-1 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
   /* A screen arrives: its parts rise in one after another. */
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > * {
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main:not([data-slide]) > * > * {
     animation: st-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(2) { animation-delay: 0.05s; }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(3) { animation-delay: 0.1s; }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(4) { animation-delay: 0.15s; }
-  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main > * > :nth-child(n + 5) { animation-delay: 0.2s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main:not([data-slide]) > * > :nth-child(2) { animation-delay: 0.05s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main:not([data-slide]) > * > :nth-child(3) { animation-delay: 0.1s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main:not([data-slide]) > * > :nth-child(4) { animation-delay: 0.15s; }
+  [data-stage][data-fx="rich"]:not([data-frozen]):not([data-look="liquid"]) main:not([data-slide]) > * > :nth-child(n + 5) { animation-delay: 0.2s; }
 
   /* A press is felt: the button gives a little under the finger. */
   [data-stage]:not([data-frozen]) :is(main, nav, [role="alertdialog"]) button { transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1); }

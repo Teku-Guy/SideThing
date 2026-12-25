@@ -383,6 +383,24 @@ describe("what the dial and a finger reach", () => {
     expect(volume()).toBe(before + 5);
   });
 
+  it("a screen that a swipe brought slides in, and one that a button brought does not", () => {
+    open("", "now");
+    const slide = () => document.querySelector("main")?.getAttribute("data-slide");
+    expect(slide()).toBeNull();
+    swipeLeft();
+    expect(slide()).toBe("left-1");
+    // The next swipe has another name, so the slide runs again.
+    swipeLeft();
+    expect(slide()).toBe("left-0");
+    fireEvent.keyDown(window, { key: "1" });
+    fireEvent.keyUp(window, { key: "1" });
+    expect(slide()).toBeNull();
+    // Coming back by a button to the screen the swipe led to does not slide either.
+    fireEvent.keyDown(window, { key: "3" });
+    fireEvent.keyUp(window, { key: "3" });
+    expect(slide()).toBeNull();
+  });
+
   it("a swipe goes to the next screen, but not under a changeover or the Buddy home", () => {
     open("", "now");
     const first = current();

@@ -87,6 +87,12 @@ export function App() {
   const [volumeTurned, showVolume] = useFlash(VOLUME_SHOWN_MS);
   const [playToggled, showPlayNote] = useFlash(PLAY_NOTE_MS);
   const [home, setHome] = useState(false);
+  // The last swipe: the screen it led to slides in from that side (motion.css). A button changes the screen at once.
+  const [slid, setSlid] = useState<{ way: "left" | "right" | null; to: ScreenId | null; turn: number }>({ way: null, to: null, turn: 0 });
+  // Leaving that screen any other way forgets the swipe, or coming back by a button would slide too.
+  useEffect(() => {
+    if (slid.way && slid.to !== settings.screen) setSlid((last) => ({ ...last, way: null, to: null }));
+  }, [slid, settings.screen]);
   const [peeking, setPeeking] = useState<number | null>(null);
   const peekIndex = peeking ?? (moment === "peek" ? SCREENS.indexOf("stats") : null);
   const peekScreen = peekIndex === null ? undefined : SCREENS[peekIndex];
@@ -295,7 +301,10 @@ export function App() {
     },
     // To the next screen, or back to the one before. Not while something is up over the screens.
     onSwipe: (way) => {
-      if (!page && !front.home && !notice && !up.peeking && !pairUp) show(swipeTo(SCREENS, settings.screen, way));
+      if (page || front.home || notice || up.peeking || pairUp) return;
+      const to = swipeTo(SCREENS, settings.screen, way);
+      setSlid((last) => ({ way, to, turn: last.turn + 1 }));
+      show(to);
     },
   });
 
@@ -329,7 +338,8 @@ export function App() {
         <Tabs current={settings.screen} onPick={show} onSettings={openSettings} dim={data.pcOn ? undefined : NEEDS_PC.filter((screen) => screen !== settings.screen)} />
       </Part>
       {/* Its row is named, so it stays there when the tabs are missing. */}
-      <main inert={layers.stop} className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
+      {/* Two names for the same slide, by turns, so that it runs again for each swipe. */}
+      <main inert={layers.stop} data-slide={slid.way && slid.to === settings.screen ? `${slid.way}-${slid.turn % 2}` : undefined} className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
         <Body kind={layers.body} settings={settings} frozen={frozen} now={moment === "off" && url.clock === undefined ? FROZEN_NOW : now} screen={screenGiven} />
       </main>
       {layers.buddy && (
