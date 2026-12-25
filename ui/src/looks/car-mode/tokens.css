@@ -24,7 +24,7 @@
   /* The outline of a quiet pill, and the hairline under a row. */
   --st-control: #4d4d4d;
   --st-rule: #1c1c1c;
-  /* Pomodoro: the empty part of a block's bar. */
+  /* Pomodoro: the empty part of the phase's bar. */
   --st-track: #2a2a2a;
   /* Stats: the dot of an engine that is not running. */
   --st-off: #535353;

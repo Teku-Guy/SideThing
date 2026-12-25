@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { asPomodoro } from "../../data/pomodoro";
 import { SAMPLE } from "../../data/sample";
-import type { Gpu } from "../../data/types";
+import type { Gpu, PomodoroTimer } from "../../data/types";
 import { NO_ACTIONS } from "../../state/actions";
 import { Deck } from "./Deck";
 import { GpuCard, MusicCard, TimerCard } from "./MiniCard";
@@ -33,6 +34,24 @@ describe("the small GPU card", () => {
     cleanup();
     shown({ load: 5, tempC: 84 }, cool);
     expect(screen.getByText("84°").className).toContain("text-warn");
+  });
+});
+
+describe("the small timer card", () => {
+  const shown = (over: Partial<PomodoroTimer>) => render(<TimerCard pomodoro={asPomodoro({ ...SAMPLE.pomodoro, ...over })} />).container;
+  it("names the phase that runs, and cuts the bar into dashes only in a break", () => {
+    const work = shown({});
+    expect(work.textContent).toBe("Work37:42");
+    expect(work.innerHTML).not.toContain("break-dashes");
+    cleanup();
+    const rest = shown({ phase: "break", leftSec: 300 });
+    expect(rest.textContent).toBe("Break5:00");
+    expect(rest.innerHTML).toContain("break-dashes");
+  });
+  it("says when it stands still", () => {
+    expect(shown({ state: "paused", endsAt: "" }).textContent).toBe("Paused37:42");
+    cleanup();
+    expect(shown({ state: "setup", leftSec: 10800 }).textContent).toBe("Ready3:00h");
   });
 });
 

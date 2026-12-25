@@ -59,6 +59,11 @@
     transparent 6deg
   );
   --st-dial-sweep-mask: radial-gradient(circle, transparent 0 146px, #000 147px);
+  /* The face of that dial in a break, the other side of the record: warm, with grooves near the rim,
+     outside the words. */
+  --st-dial-rest:
+    radial-gradient(circle, #2b1b13 0 119px, transparent 120px),
+    repeating-radial-gradient(circle, #2b1b13 0 5px, #4a2c1c 5px 6px);
   /* The cover: the same sunset the prototype draws, unchanged in light mode. */
   --st-cover:
     radial-gradient(circle at 68% 36%, rgb(255 243 214) 0, rgb(255 243 214) 10.5%, rgb(255 226 170 / 0.42) 11.5%,
@@ -97,6 +102,9 @@
   --st-knob-ok-shadow:
     0 8px 20px rgb(120 80 40 / 0.16),
     inset 0 1px 0 #fff;
+  --st-dial-rest:
+    radial-gradient(circle, #ffeadb 0 119px, transparent 120px),
+    repeating-radial-gradient(circle, #ffeadb 0 5px, #efc7ab 5px 6px);
   /* The dial's ticks sit darker on the paper background. */
   --st-dial-ticks: repeating-conic-gradient(
     from -0.6deg,

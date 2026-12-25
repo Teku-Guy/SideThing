@@ -243,10 +243,10 @@ it("a double tap on Skip skips one phase", () => {
   fireEvent.click(tile(/^Skip/));
   wait(150);
   fireEvent.click(tile(/^Skip/));
-  expect(document.querySelector("main")!.textContent).toContain("Break · Round 1");
+  expect(document.querySelector("main")!.textContent).toMatch(/Break[\s\S]*Round 1/);
   wait(500);
   fireEvent.click(tile(/^Skip/));
-  expect(document.querySelector("main")!.textContent).toContain("Work · Round 1");
+  expect(document.querySelector("main")!.textContent).toMatch(/Work[\s\S]*Round 1/);
 });
 
 it("a tap on the small buddy opens its home", () => {
@@ -315,7 +315,7 @@ describe("how the link stands", () => {
     expect(main()).toContain("Connecting…");
     expect(main()).not.toMatch(/asleep|offline/);
     key("2");
-    expect(screen.queryByRole("button", { name: /^Pause the block/ })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeNull();
   });
 
   it("the always-on display says it too", () => {

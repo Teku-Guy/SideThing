@@ -39,8 +39,8 @@
   --st-gauge-sweep-hot: #ffc163;
   /* The round white buttons' lift. Always navy: --st-shade is white in light mode. */
   --st-lift: 0 4px 14px rgb(12 20 70 / 0.25);
-  /* Pomodoro: how far the current block has gone, inside its white row (navy in light). */
-  --st-block-fill: #b7c7ff;
+  /* Pomodoro: the sea-green tint of the glass during a break, as "r g b" (glass.css, `lg-rest`). */
+  --st-rest-glass: 0 102 122;
   /* The line round the screen while a block runs: mint, so it does not read as a second white
      rim beside the tab bar's. */
   --st-frame: #7dffbd;
@@ -93,7 +93,7 @@
   --st-shade: 255 255 255;
   --st-acc: #14224a;
   --st-ink: #fff;
-  --st-block-fill: #3c55a6;
+  --st-rest-glass: 142 232 214;
   --st-frame: #0f8a4a;
   --st-surf: rgb(255 255 255 / 0.7);
   --st-line: rgb(255 255 255 / 0.95);

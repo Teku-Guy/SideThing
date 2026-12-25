@@ -20,6 +20,9 @@
 
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) [data-record] { transition: translate 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
 
+  /* The mark of a Pomodoro knob turns to the length that was set. */
+  [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) [data-knob-mark] { transition: rotate 0.18s cubic-bezier(0.16, 1, 0.3, 1); }
+
   /* An element marked data-parts stands still and its children land in its place, in turn. The
      fill is "backwards", as in the shared motion.css, so nothing stays applied afterwards. */
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) main [data-parts] > * { animation: vinyl-land 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
@@ -32,7 +35,7 @@
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) main [data-parts] > :nth-child(n + 8) { animation-delay: 0.28s; }
   /* What follows a row of parts comes after it: the transport, the engines, the count of more tiles. */
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) main [data-parts] + :nth-child(n + 2):not([data-parts]) { animation-delay: 0.16s; }
-  /* The Pomodoro's list and controls, beside the dial. */
+  /* The Pomodoro's phase and controls, beside the dial. */
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) main [data-parts] > * + [data-parts] > * { animation-delay: 0.06s; }
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) main [data-parts] > * + [data-parts] > :nth-child(n + 2) { animation-delay: 0.12s; }
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) main [data-parts][data-parts] { animation: none; }

@@ -1,204 +1,242 @@
 import { awayLine, timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import {
-  MAX_BLOCK_MIN,
-  MIN_BLOCK_MIN,
-  STEP_MIN,
   bigTime,
-  blockCaption,
-  blockFill,
-  blockLength,
-  blockMinutes,
-  blockName,
-  blockWindow,
-  currentIndex,
-  hasTimer,
-  isReady,
-  noTimerWords,
+  inSession,
+  LIMITS,
+  lengthStops,
+  nextLine,
+  phaseName,
   primaryLabel,
+  roundLine,
   spentShare,
   statusLine,
+  timerCaption,
+  type LengthStop,
 } from "../../data/pomodoro";
-import { DONE, moreOf } from "../../data/words";
+import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
-
-/** Rows of blocks the dial's height has room for; the rest would push past the record. */
-const VISIBLE_BLOCKS = 4;
 
 /** The dial's highlight: a ring in the text colour, so it also shows round the accent button. */
 const RING = "outline-offset-4 outline-fg data-focus:outline-4";
-/** A round outlined control: filled with the accent while it is pressed. */
-const ROUND =
-  "grid flex-none place-items-center rounded-full border-[1.5px] border-fg/35 active:border-acc active:bg-acc active:text-ink disabled:pointer-events-none disabled:opacity-35";
+/** An outlined control: filled with the accent while it is pressed. */
+const OUTLINED =
+  "flex flex-none items-center justify-center rounded-full border-[1.5px] active:border-acc active:bg-acc active:text-ink disabled:pointer-events-none disabled:opacity-35";
+/** The main button, a disc or a pill of the accent. */
+const MAIN = "flex flex-none items-center justify-center rounded-full bg-acc font-bold text-ink active:bg-fg active:text-bk";
+
+/** The end of the plan. The lengths before it come from `timerCaption`. */
+const REPEATS = "repeats until you stop";
+
+/** A round scale: `count` ticks, 6 degrees apart, the first at `from` degrees. Those before `lit` are in the accent. */
+function Ticks({ size, length, count, from, lit, only }: { size: number; length: number; count: number; from: number; lit: number; only?: "lit" }) {
+  const middle = size / 2;
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 size-full">
+      {Array.from({ length: only ? lit : count }, (_, index) => (
+        <line
+          key={index}
+          x1={middle}
+          x2={middle}
+          y1={0}
+          y2={length}
+          transform={`rotate(${from + index * 6} ${middle} ${middle})`}
+          className={index < lit ? "stroke-acc" : "stroke-fg/30"}
+          strokeWidth={index < lit ? 5 : 2.5}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/** A knob turns from here to as far on the other side of the top, in degrees, past this many ticks. */
+const KNOB_FROM = -132;
+const KNOB_TICKS = 45;
 
 /**
- * Vinyl's Pomodoro screen: the time left inside a dial of ticks with the gone part swept in the
- * accent, and beside it the list of blocks over the three controls. Before a block has begun
- * the dial also holds a minus and a plus, to set how long it will run.
+ * One of the two lengths, as a knob of the amplifier: its mark points at the length on the scale
+ * round it. Open, the scale lights up to the mark, the ring round the knob takes the accent, and a
+ * minus and a plus stand at the two ends of the scale, where nothing is otherwise.
  */
-export function Pomodoro({ pomodoro, stats, actions, focus, pcOn, link, linkReason }: ScreenProps) {
-  const away = awayLine({ pcOn, link, linkReason }, stats.pc);
-  const hint = timerHint(focus);
-  const timer = hasTimer(pomodoro);
-  const ready = isReady(pomodoro);
-  const setting = ready && focus?.setting === true;
-  const current = currentIndex(pomodoro);
-  const block = pomodoro.blocks?.[current];
-  const minutes = block ? blockMinutes(block) : 0;
+function Knob({ stop, actions }: { stop: LengthStop; actions: Actions }) {
+  const { min, max } = LIMITS[stop.which];
+  const share = Math.max(0, Math.min(1, (stop.minutes - min) / (max - min)));
+  const parts = stop.value.split(" ");
+  const stepper = `${OUTLINED} absolute bottom-0 size-[52px] border-fg/45 text-[28px] leading-none font-semibold`;
+  return (
+    <div className="relative h-[232px] w-64 flex-none">
+      <button
+        type="button"
+        aria-label={stop.label}
+        onClick={() => actions.openLength(stop.which)}
+        data-focus={stop.focused || undefined}
+        className={`absolute top-0 left-6 size-52 rounded-full outline-offset-3 ${stop.open ? "outline-4 outline-acc" : "outline-fg data-focus:outline-4"}`}
+      >
+        <Ticks size={208} length={11} count={KNOB_TICKS} from={KNOB_FROM} lit={stop.open ? Math.round(share * (KNOB_TICKS - 1)) + 1 : 0} />
+        <span className="absolute inset-[18px] flex flex-col items-center justify-center rounded-full shadow-knob" style={{ backgroundImage: "var(--st-knob-face)" }}>
+          <span aria-hidden="true" data-knob-mark className="absolute inset-0" style={{ rotate: `${KNOB_FROM + share * -2 * KNOB_FROM}deg` }}>
+            <i className="absolute top-1 left-1/2 -ml-[3px] h-3 w-1.5 rounded-full bg-acc" />
+          </span>
+          <span className="text-[18px] leading-6 font-bold text-fg">{stop.name}</span>
+          {/* One height for every length, so nothing moves from "25 min" to "2 h 55 min". */}
+          <span className="h-[60px] text-[18px] leading-[60px] font-bold whitespace-nowrap text-fg tabular-nums">
+            {parts.map((part, index) => (
+              <span key={index}>
+                {index > 0 && " "}
+                <span className={index % 2 > 0 ? "" : `font-extrabold ${parts.length > 2 ? "text-[34px]" : "text-[56px]"} ${stop.open ? "text-acc" : ""}`}>{part}</span>
+              </span>
+            ))}
+          </span>
+          <span className="h-3" />
+        </span>
+      </button>
+      {stop.open && (
+        <>
+          <button type="button" aria-label="Shorter" disabled={!stop.canLess} onClick={() => actions.adjustLength(stop.which, -stop.step)} className={`${stepper} left-0`}>
+            −
+          </button>
+          <button type="button" aria-label="Longer" disabled={!stop.canMore} onClick={() => actions.adjustLength(stop.which, stop.step)} className={`${stepper} right-0`}>
+            +
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Before a session: the front of an amplifier, with a knob for each length and Start beside them. */
+function Setup({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "pomodoro" | "actions" | "focus"> & { hint: string; away: string }) {
+  return (
+    <div data-parts className="grid grid-cols-[528px_1fr] gap-y-6">
+      <div className="flex justify-between">
+        {lengthStops(pomodoro, focus).map((stop) => (
+          <Knob key={stop.which} stop={stop} actions={actions} />
+        ))}
+      </div>
+      {/* As high as the knobs, so its middle is level with theirs. */}
+      <div className="flex h-52 items-center justify-end pr-3">
+        <button type="button" onClick={() => actions.startSession()} data-focus={focus?.index === 2 || undefined} className={`${MAIN} ${RING} size-40 flex-col gap-1.5 text-[24px]`}>
+          <Icon name="play" className="text-[40px]" />
+          {primaryLabel(pomodoro)}
+        </button>
+      </div>
+      <div className="min-w-0 text-center">
+        <div className="truncate text-[19px] leading-7 font-semibold tabular-nums">
+          {timerCaption(pomodoro)} · {REPEATS}
+        </div>
+        <div className="mt-1 h-[22px] text-[16px] leading-[22px] font-medium text-sub">{hint}</div>
+        <div className="h-[22px] truncate text-[15px] leading-[22px] font-medium text-sub">{away}</div>
+      </div>
+      {/* Under Start, where no word or control ever is. */}
+      <div data-buddy-spot data-buddy-at="bottom-right" className="h-[76px]" />
+    </div>
+  );
+}
+
+/**
+ * During a session: the time left in a dial of ticks, and beside it the phase, what comes next and
+ * the three controls. The two phases are the two sides of a record. Work is the plain dial with the
+ * time gone swept round its rim. A break is the other side: warm, with grooves, and the ticks light
+ * up one by one.
+ */
+function Session({ pomodoro, actions, focus, hint, away }: Pick<ScreenProps, "pomodoro" | "actions" | "focus"> & { hint: string; away: string }) {
   const spent = spentShare(pomodoro);
   // The dial is a clock: the share gone is the share of the circle swept in the accent.
   const sweep = `${Math.round(spent * 360 * 100) / 100}deg`;
   const time = bigTime(pomodoro.leftSec);
-  const label = primaryLabel(pomodoro);
-  const list = blockWindow(pomodoro, VISIBLE_BLOCKS);
-  const currentRow = current - list.first;
-  // The blocks there is no room for. The ones before are over, so they never count as "more".
-  const hidden = [
-    list.before > 0 ? `${list.before} ${list.before === 1 ? "block" : "blocks"} ${DONE.toLowerCase()}` : "",
-    list.after > 0 ? moreOf(list.after, "block") : "",
-  ].filter(Boolean);
-
+  const onBreak = pomodoro.phase === "break";
+  const paused = pomodoro.state === "paused";
   return (
-    <div className="flex h-full flex-col justify-center px-9 pt-2">
-      <div data-parts className="grid grid-cols-[316px_1fr] items-center gap-10">
-        <div className="relative size-[316px] flex-none rounded-full" style={{ backgroundImage: "var(--st-dial-ticks)" }}>
-          <div
-            className="absolute inset-0 rounded-full"
-            // The sweep is built here, not kept as a token: a token is worked out where the look
-            // declares it, so an angle set on this element would never reach it.
-            style={{
-              backgroundImage: `conic-gradient(var(--st-acc) 0 ${sweep}, transparent ${sweep})`,
-              maskImage: "var(--st-dial-sweep-mask)",
-              WebkitMaskImage: "var(--st-dial-sweep-mask)",
-            }}
-          />
-          <div className="absolute inset-[14px] flex flex-col items-center justify-center rounded-full bg-bk text-center">
-            {timer ? (
-              <>
-                <div className="max-w-full truncate text-[14px] font-bold tracking-[1.6px] text-acc uppercase">{blockCaption(pomodoro)}</div>
-                <div
-                  role="timer"
-                  aria-label={time.spoken}
-                  className={`relative max-w-full text-[84px] leading-[1.08] font-extrabold tracking-normal whitespace-nowrap tabular-nums ${
-                    // The dial is setting this number: it takes the accent. No line under it, which
-                    // would read as a full progress bar beside the ones in the list.
-                    setting ? "text-acc" : pomodoro.running || ready ? "" : "text-sub"
-                  }`}
-                >
-                  {time.text}
-                  {time.unit && <span className="ml-1 text-[32px] tracking-normal">{time.unit}</span>}
-                </div>
-                {/* Always there and always this high, so nothing moves when its words change. */}
-                <div className="h-[23px] max-w-full truncate text-[15px] leading-[23px] font-medium text-sub">{statusLine(pomodoro)}</div>
-                {ready && (
-                  <div className="absolute inset-x-0 bottom-3 flex justify-center gap-4">
-                    <button
-                      type="button"
-                      aria-label={`${STEP_MIN} minutes less`}
-                      disabled={minutes <= MIN_BLOCK_MIN}
-                      onClick={() => actions.adjustBlockMinutes(-STEP_MIN)}
-                      className={`${ROUND} size-[50px] text-[28px] leading-none font-semibold`}
-                    >
-                      −
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`${STEP_MIN} minutes more`}
-                      disabled={minutes >= MAX_BLOCK_MIN}
-                      onClick={() => actions.adjustBlockMinutes(STEP_MIN)}
-                      className={`${ROUND} size-[50px] text-[28px] leading-none font-semibold`}
-                    >
-                      +
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="text-[30px] leading-tight font-extrabold">{noTimerWords.title}</div>
-                <div className="mt-2 text-[15px] font-medium text-sub">{noTimerWords.line}</div>
-              </>
-            )}
-          </div>
+    <div data-parts className="grid grid-cols-[316px_1fr] items-center gap-10">
+      <div className="relative size-[316px] flex-none rounded-full" style={{ backgroundImage: "var(--st-dial-ticks)" }}>
+        <div className={`absolute inset-0 ${paused ? "opacity-45" : ""}`}>
+          {onBreak ? (
+            <Ticks size={316} length={14} count={60} from={0} lit={Math.ceil(spent * 60)} only="lit" />
+          ) : (
+            <div
+              className="absolute inset-0 rounded-full"
+              // The sweep is built here, not kept as a token: a token is worked out where the look
+              // declares it, so an angle set on this element would never reach it.
+              style={{
+                backgroundImage: `conic-gradient(var(--st-acc) 0 ${sweep}, transparent ${sweep})`,
+                maskImage: "var(--st-dial-sweep-mask)",
+                WebkitMaskImage: "var(--st-dial-sweep-mask)",
+              }}
+            />
+          )}
         </div>
-        <div data-parts className="relative min-w-0">
-          {/* The buddy goes with the block that is running and walks along as it goes by: over the list
-              while that is the first row, and on the row itself further down. */}
-          <ul data-buddy-spot={currentRow <= 0 || undefined} data-buddy-at="above" data-buddy-shift={spent}>
-            {list.blocks.map((item, row) => {
-              const index = list.first + row;
-              const isCurrent = index === current;
-              const fill = blockFill(pomodoro, index);
-              return (
-                <li
-                  key={index}
-                  aria-current={isCurrent ? "step" : undefined}
-                  className={`relative flex h-12 min-w-0 items-center justify-between border-b border-rule text-[17px] ${
-                    isCurrent ? "font-bold text-fg" : "font-medium text-sub"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <i aria-hidden="true" className={`size-2 flex-none rounded-full ${isCurrent || fill >= 1 ? "bg-acc" : "bg-line"}`} />
-                    <span className="min-w-0 truncate">{blockName(item)}</span>
-                  </span>
-                  <span className="tabular-nums">{blockLength(item)}</span>
-                  {/* The rule under a row fills as its block goes by. */}
-                  <i aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 bg-acc" style={{ width: `${fill * 100}%` }} />
-                  {/* The stretch where the buddy can stand clear of the name and the length of this row and the one above. */}
-                  {isCurrent && row > 0 && (
-                    <i aria-hidden="true" data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className="absolute right-[124px] -bottom-px left-[144px] h-0" />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="mt-[26px] flex items-center gap-3.5">
-            <button
-              type="button"
-              aria-label={`${label} the block`}
-              disabled={!timer}
-              onClick={() => actions.togglePomodoro()}
-              data-focus={focus?.index === 0 || undefined}
-              className={`flex h-16 w-[148px] flex-none items-center justify-center gap-2.5 rounded-full bg-acc text-[19px] font-bold text-ink active:bg-fg active:text-bk disabled:opacity-35 ${RING}`}
-            >
-              <Icon name={pomodoro.running && timer ? "pause" : "play"} />
-              {label}
-            </button>
-            <button
-              type="button"
-              aria-label="Skip to the next block"
-              disabled={!timer}
-              onClick={() => actions.skipBlock()}
-              data-focus={focus?.index === 1 || undefined}
-              className={`${ROUND} ${RING} size-[62px] text-[22px]`}
-            >
-              <Icon name="skip" />
-            </button>
-            <button
-              type="button"
-              aria-label="Restart the block"
-              disabled={!timer || ready}
-              onClick={() => actions.resetBlock()}
-              data-focus={focus?.index === 2 || undefined}
-              className={`${ROUND} ${RING} size-[62px] text-[22px]`}
-            >
-              <Icon name="reset" />
-            </button>
+        <div
+          className="absolute inset-[14px] flex flex-col items-center justify-center rounded-full bg-bk text-center"
+          style={onBreak ? { backgroundImage: "var(--st-dial-rest)" } : undefined}
+        >
+          <div className="text-[17px] leading-6 font-bold tracking-[1.6px] text-acc uppercase">{roundLine(pomodoro)}</div>
+          <div
+            role="timer"
+            aria-label={time.spoken}
+            className={`max-w-full text-[84px] leading-[1.08] font-extrabold tracking-normal whitespace-nowrap tabular-nums ${paused ? "text-sub" : ""}`}
+          >
+            {time.text}
+            {time.unit && <span className="ml-1 text-[32px] tracking-normal">{time.unit}</span>}
           </div>
-          {/* Hung under the controls, so it takes no room and nothing moves when it comes or goes. */}
-          <div className="absolute inset-x-0 top-full mt-3 flex justify-between gap-3 text-[15px] leading-5 font-semibold whitespace-nowrap text-sub">
-            <div className="min-w-0">
-              {hint && <div>{hint}</div>}
-              {away && <div className="truncate">{away}</div>}
-            </div>
-            <div className="flex-none text-right">
-              {hidden.map((words) => (
-                <div key={words}>{words}</div>
-              ))}
-            </div>
+          {/* Always this high, so nothing moves when its words change. */}
+          <div className="h-8">
+            <span className={`inline-block rounded-full px-4 text-[17px] leading-8 ${paused ? "bg-fg font-bold text-bk" : "font-medium text-sub"}`}>{statusLine(pomodoro)}</span>
           </div>
         </div>
       </div>
+      <div data-parts className="relative min-w-0">
+        <div className="relative border-b border-rule pb-3">
+          <div className="text-[64px] leading-[72px] font-extrabold tracking-[-1px]">{phaseName(pomodoro.phase)}</div>
+          {/* The buddy stands on the line beside the name, and walks along as the phase goes by. */}
+          <i aria-hidden="true" data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className="absolute right-0 -bottom-px left-[204px] h-0" />
+        </div>
+        <div className="mt-3 truncate text-[19px] leading-7 font-semibold text-sub tabular-nums">{nextLine(pomodoro)}</div>
+        <div className="mt-[26px] flex items-center">
+          <button
+            type="button"
+            onClick={() => actions.togglePomodoro()}
+            data-focus={focus?.index === 0 || undefined}
+            className={`${MAIN} ${RING} h-16 w-[148px] gap-2.5 text-[19px]`}
+          >
+            <Icon name={paused ? "play" : "pause"} />
+            {primaryLabel(pomodoro)}
+          </button>
+          <button
+            type="button"
+            onClick={() => actions.skipPhase()}
+            data-focus={focus?.index === 1 || undefined}
+            className={`${OUTLINED} ${RING} ml-3.5 h-[60px] w-[104px] gap-2 border-fg/35 text-[17px] font-semibold`}
+          >
+            <Icon name="skip" className="text-[20px]" />
+            Skip
+          </button>
+          {/* Apart from the others and quieter: nobody should end a session by a near miss. */}
+          <button
+            type="button"
+            onClick={() => actions.askStop()}
+            data-focus={focus?.index === 2 || undefined}
+            className={`${OUTLINED} ${RING} ml-auto h-[60px] w-20 border-fg/15 text-[17px] font-semibold text-sub`}
+          >
+            Stop
+          </button>
+        </div>
+        {/* Hung under the controls, so it takes no room and nothing moves when it comes or goes. */}
+        <div className="absolute inset-x-0 top-full mt-4 text-[16px] leading-[22px] font-semibold text-sub">
+          <div className="h-[22px]">{hint}</div>
+          <div className="truncate">{away}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Vinyl's Pomodoro screen: two knobs and Start before a session, and a dial of ticks during one. */
+export function Pomodoro({ pomodoro, stats, actions, focus, pcOn, link, linkReason }: ScreenProps) {
+  const words = { hint: timerHint(focus, pomodoro), away: awayLine({ pcOn, link, linkReason }, stats.pc) };
+  const Layout = inSession(pomodoro) ? Session : Setup;
+  return (
+    <div className="flex h-full flex-col justify-center px-9 pt-2">
+      <Layout pomodoro={pomodoro} actions={actions} focus={focus} {...words} />
     </div>
   );
 }

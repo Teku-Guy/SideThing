@@ -15,7 +15,7 @@ const SKIP = "box-content -m-4 flex-none p-4";
  * Car Mode's Now playing: the cover on the right, very large type, and the transport below. The
  * words start level with the cover's top and the transport ends level with its foot, so neither
  * moves when a long title takes two lines, or in a live stream, which has no track bar.
- * The track bar runs the full width of the screen along its bottom edge. While a block runs the
+ * The track bar runs the full width of the screen along its bottom edge. While a phase runs the
  * timer frame is there, so the bar is lifted off the edge and stands between the margins.
  */
 export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
@@ -105,7 +105,7 @@ export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
       {/* The room is kept in every state, so nothing else moves when the bar does, or when there is none. */}
       <div className="h-1.5">
         {!live && (
-          <div className={pomodoro.running ? "" : "absolute inset-x-0 bottom-0"}>
+          <div className={pomodoro.state === "running" ? "" : "absolute inset-x-0 bottom-0"}>
             <ProgressBar
               value={playedShare(media)}
               label="Track position"

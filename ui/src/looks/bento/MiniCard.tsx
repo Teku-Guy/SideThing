@@ -3,10 +3,10 @@ import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { hasTrack } from "../../data/media";
-import { bigTime, blockName, currentIndex, hasTimer, spentShare, statusLine } from "../../data/pomodoro";
+import { bigTime, phaseName, spentShare, statusLine } from "../../data/pomodoro";
 import { gpusToShow, loadShare, percent, shortGpuName, temperature, tooWarm } from "../../data/stats";
 import type { Gpu, Media, Pomodoro, Stats } from "../../data/types";
-import { NO_TIMER, NOTHING_PLAYING, UNKNOWN } from "../../data/words";
+import { NOTHING_PLAYING } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -75,23 +75,23 @@ export function MusicCard({ media, actions, open }: { media: Media; actions: Pic
   );
 }
 
-/** A little of Pomodoro: which block runs, or that it does not, the time left, and how far in it is. */
+/**
+ * A little of Pomodoro: the phase that runs, or that it is paused or not begun, the time left, and how
+ * far in it is. The bar is cut into dashes in a break, as on the screen itself.
+ */
 export function TimerCard({ pomodoro, open }: { pomodoro: Pomodoro; open?: Open }) {
-  const timer = hasTimer(pomodoro);
-  const block = pomodoro.blocks[currentIndex(pomodoro)];
+  const running = pomodoro.state === "running";
   const time = bigTime(pomodoro.leftSec);
   return (
     <LinkCard onOpen={open && (() => open("pomodoro"))} to="Pomodoro">
-      <div className={`${LABEL} text-sub`}>
-        {!timer || !block ? NO_TIMER : pomodoro.running ? blockName(block) : statusLine(pomodoro)}
-      </div>
-      <div className={`${FIGURE} ${pomodoro.running && timer ? "" : "text-sub"}`}>
+      <div className={`${LABEL} text-sub`}>{running ? phaseName(pomodoro.phase) : statusLine(pomodoro)}</div>
+      <div className={`${FIGURE} ${running ? "" : "text-sub"}`}>
         <span>
-          {timer ? time.text : UNKNOWN}
-          {timer && time.unit && <span className="ml-1 text-[16px]">{time.unit}</span>}
+          {time.text}
+          {time.unit && <span className="ml-1 text-[16px]">{time.unit}</span>}
         </span>
       </div>
-      <ProgressBar value={spentShare(pomodoro)} label="Block progress" fill="acc" className="mt-2" />
+      <ProgressBar value={spentShare(pomodoro)} label="Phase progress" fill="acc" className={`mt-2 ${pomodoro.phase === "break" ? "[&>div]:break-dashes" : ""}`} />
     </LinkCard>
   );
 }

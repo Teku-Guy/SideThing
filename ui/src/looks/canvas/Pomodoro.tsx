@@ -1,192 +1,169 @@
-import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
+import { timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
 import {
   bigTime,
-  blockCaption,
-  blockFill,
-  blockLength,
-  blockMinutes,
-  blockName,
-  blockWindow,
-  currentIndex,
-  hasTimer,
-  isReady,
-  MAX_BLOCK_MIN,
-  MIN_BLOCK_MIN,
-  noTimerWords,
+  inSession,
+  lengthStops,
+  nextLine,
+  phaseName,
   primaryLabel,
+  roundLine,
   spentShare,
   statusLine,
-  STEP_MIN,
+  timerCaption,
+  type LengthStop,
 } from "../../data/pomodoro";
-import { moreOf } from "../../data/words";
-import { barWidths } from "../barWidths";
-import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
-/** How many blocks the strip has room for, and how many once it also says that some are hidden. */
-const ROOM = 6;
-const ROOM_WITH_MORE = 5;
-/** The strip's width, the gap between two bars, and the room the count of hidden blocks takes at either end, in px. */
-const STRIP = 736;
-const GAP = 6;
-const MORE = 36;
-/** No bar is narrower than this, so that "Break 10 min" under it is never cut. */
-const MIN_BAR = 96;
-
-/** Every control here is 62 px high. The dial's ring stands clear of it, so it shows on white too. */
-const CONTROL =
-  "flex h-[62px] flex-none items-center justify-center rounded-[31px] text-[17px] font-bold outline-offset-3 outline-acc data-focus:outline-4 disabled:opacity-40";
-const FROSTED = `${CONTROL} border border-frost-line bg-frost backdrop-blur-[20px] enabled:active:bg-fg/35`;
+/** The dial's ring stands clear of what it is on, so it shows round the accent's own fill too. */
+const RING = "outline-offset-3 outline-acc data-focus:outline-4";
+const PILL = `flex items-center justify-center gap-2.5 rounded-full font-bold whitespace-nowrap ${RING}`;
+const MAIN = `${PILL} bg-acc text-ink active:bg-acc/70`;
+const FROSTED = "border border-frost-line bg-frost backdrop-blur-[20px]";
 
 /**
- * Canvas's Pomodoro screen: the time left painted straight onto the picture, the frosted
- * controls beside it, and one bar per block along the bottom with its name under it. Before a
- * block has begun there are two more pills, which make it shorter or longer, and the time is
- * ringed while the dial sets it.
+ * Canvas's Pomodoro screen, painted straight onto the picture. Before a session: what will happen in
+ * big words on the sky, the two lengths as frosted panels on the hills, and Start. During one: the
+ * phase, the time left, its bar, and the controls. The picture says the phase as well: work is a
+ * night with a high moon, a break is a dawn (tokens.css, by `data-canvas-scene`).
  */
-export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
-  const timer = hasTimer(pomodoro);
-  const ready = isReady(pomodoro);
-  const setting = ready && focus?.setting === true;
-  const paused = timer && !ready && !pomodoro.running;
-  const time = bigTime(pomodoro.leftSec);
-  const label = primaryLabel(pomodoro);
-  const hint = timerHint(focus);
+export function Pomodoro(props: ScreenProps) {
+  return inSession(props.pomodoro) ? <Session {...props} /> : <Setup {...props} />;
+}
 
-  const room = pomodoro.blocks.length > ROOM ? ROOM_WITH_MORE : ROOM;
-  const { blocks, first, before, after } = blockWindow(pomodoro, room);
-  const current = currentIndex(pomodoro);
-  const running = pomodoro.blocks[current];
-  const minutes = running ? blockMinutes(running) : 0;
-  // The bars run right under the big time, so the buddy walks over the hills above this row
-  // instead, level with the end of the fill.
-  const start = before > 0 ? MORE + GAP : 0;
-  const width = STRIP - start - (after > 0 ? MORE + GAP : 0);
-  // A bar is as long as its block, but never too short for its name under it.
-  const lengths = barWidths(blocks.map(blockMinutes), width - GAP * (blocks.length - 1), MIN_BAR);
-  const walked = timer ? (start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP })) / STRIP : 0.5;
-
+function Setup({ pomodoro, actions, focus }: ScreenProps) {
+  const [work, rest] = lengthStops(pomodoro, focus);
   return (
-    <div className="relative flex h-full flex-col justify-end px-8 leading-[normal]">
-      {/* The space at the top is the buddy's clearance: it stands on this edge. */}
-      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={walked} className="flex items-end justify-between pt-2.5">
-        {timer ? (
-          <div className="min-w-0">
-            <div className="truncate text-[14px] font-bold tracking-[1.8px] text-sub uppercase">{blockCaption(pomodoro)}</div>
-            <div className="mt-0.5 h-6 text-[18px] leading-6 font-semibold whitespace-nowrap">
-              {statusLine(pomodoro)}
-              {hint && <span className="text-sub">{` · ${hint}`}</span>}
-            </div>
-            <div className="relative -ml-[5px] w-fit text-[144px] leading-[1.02] font-extrabold tracking-normal whitespace-nowrap text-shadow-num tabular-nums">
-              {setting && <span aria-hidden="true" className="absolute -right-3 -left-1.5 top-[7px] bottom-[7px] rounded-look border-3 border-acc bg-frost" />}
-              <span role="timer" aria-label={time.spoken} className={`relative ${paused ? "text-fg/55" : ""}`}>
-                {time.text}
-                {time.unit && <span className="ml-2 text-[56px] tracking-normal">{time.unit}</span>}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="min-w-0 pb-[18px]">
-            <div className="text-[52px] leading-[1.15] font-extrabold tracking-[-1px] text-shadow-num">{noTimerWords.title}</div>
-            <div className="text-[18px] leading-6 font-semibold text-sub">{noTimerWords.line}</div>
-          </div>
-        )}
-        <div className="flex flex-none flex-col gap-2.5 pb-[18px]">
-          {ready && (
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                aria-label={`${STEP_MIN} minutes less`}
-                disabled={minutes <= MIN_BLOCK_MIN}
-                onClick={() => actions.adjustBlockMinutes(-STEP_MIN)}
-                className={`${FROSTED} w-[142px] gap-2`}
-              >
-                <span className="text-[30px] leading-none">−</span>
-                {STEP_MIN} min
-              </button>
-              <button
-                type="button"
-                aria-label={`${STEP_MIN} minutes more`}
-                disabled={minutes >= MAX_BLOCK_MIN}
-                onClick={() => actions.adjustBlockMinutes(STEP_MIN)}
-                className={`${FROSTED} w-[142px] gap-2`}
-              >
-                <span className="text-[30px] leading-none">+</span>
-                {STEP_MIN} min
-              </button>
-            </div>
-          )}
-          <div className="flex gap-2.5">
-            <button
-              type="button"
-              disabled={!timer}
-              onClick={() => actions.togglePomodoro()}
-              data-focus={focus?.index === 0 || undefined}
-              className={`${CONTROL} w-[150px] gap-2.5 bg-acc text-ink enabled:active:bg-acc/70`}
-            >
-              <Icon name={pomodoro.running && timer ? "pause" : "play"} />
-              {label}
-            </button>
-            <button
-              type="button"
-              aria-label="Skip to the next block"
-              disabled={!timer}
-              onClick={() => actions.skipBlock()}
-              data-focus={focus?.index === 1 || undefined}
-              className={`${FROSTED} w-[62px]`}
-            >
-              <Icon name="skip" className="text-[26px]" />
-            </button>
-            {/* A block that has not begun has nothing to reset. The button keeps its place. */}
-            <button
-              type="button"
-              aria-label="Reset the block"
-              disabled={!timer || ready}
-              onClick={() => actions.resetBlock()}
-              data-focus={focus?.index === 2 || undefined}
-              className={`${FROSTED} w-[62px]`}
-            >
-              <Icon name="reset" className="text-[26px]" />
-            </button>
-          </div>
-        </div>
+    <div className="flex h-full flex-col justify-end px-8 pb-5 leading-[normal]">
+      <div className="mb-3.5">
+        <div className="text-[30px] leading-[1.2] font-extrabold tracking-[-0.4px] whitespace-nowrap text-shadow-title tabular-nums">{timerCaption(pomodoro)}</div>
+        <div className="mt-1 text-[18px] leading-6 font-semibold text-sub">Repeats until you stop</div>
       </div>
-      <div className="mt-3.5 flex h-[41px] gap-1.5 text-[14px] font-semibold text-sub">
-        {before > 0 && <More count={before} word="done" said={`${before} done`} />}
-        {blocks.map((block, row) => {
-          const index = first + row;
-          return (
-            // A block's share of the strip comes from its minutes, so it is set in the style:
-            // a Tailwind class cannot carry a number the data only knows when the screen draws.
-            <div
-              key={`${block.kind}-${index}`}
-              aria-current={index === current ? "step" : undefined}
-              className="min-w-0 aria-[current]:text-fg"
-              style={{ flex: lengths[row] }}
-            >
-              <ProgressBar value={blockFill(pomodoro, index)} label={`${blockName(block)} ${index + 1} progress`} className="h-[5px] rounded-[3px]" />
-              <div className={`truncate pt-[7px] ${index === current ? "font-extrabold" : ""}`}>{`${blockName(block)} ${blockLength(block)}`}</div>
-            </div>
-          );
-        })}
-        {after > 0 && <More count={after} word="more" said={moreOf(after, "block")} />}
+      {/* The buddy stands over the far end of the panels, clear of the words and of the moon. The space above them keeps it off the dial's ring. */}
+      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.95} className="flex gap-4 pt-3">
+        <Length stop={work} actions={actions} />
+        <Length stop={rest} actions={actions} />
+      </div>
+      <div className="mt-5 flex h-[72px] items-center justify-between">
+        <div className="text-[18px] font-semibold text-sub">{timerHint(focus, pomodoro)}</div>
+        <button type="button" onClick={() => actions.startSession()} data-focus={focus?.index === 2 || undefined} className={`${MAIN} h-[72px] w-[360px] text-[24px]`}>
+          <Icon name="play" />
+          {primaryLabel(pomodoro)}
+        </button>
       </div>
     </div>
   );
 }
 
-/** How many blocks are hidden at this end of the strip: the ones before are done, the ones after are to come. */
-function More({ count, word, said }: { count: number; word: "done" | "more"; said: string }) {
+/**
+ * One of the two lengths. A tap or a press opens it: the panel brightens, its ring closes round it,
+ * and a minus and a plus appear in the room that is always kept for them.
+ */
+function Length({ stop, actions }: { stop: LengthStop; actions: ScreenProps["actions"] }) {
+  const step =
+    "absolute top-1/2 -mt-8 grid size-16 place-items-center rounded-full bg-acc text-[40px] leading-none font-semibold text-ink active:bg-acc/70 disabled:opacity-35";
   return (
-    <div className={`-mt-[5px] w-9 flex-none leading-[17px] ${word === "more" ? "text-right" : ""}`}>
-      <span className="sr-only">{said}</span>
-      <span aria-hidden="true">
-        {word === "more" ? `+${count}` : count}
-        <br />
-        {word}
+    <div className="relative h-[124px] flex-1">
+      <button
+        type="button"
+        aria-label={stop.label}
+        aria-expanded={stop.open}
+        onClick={() => actions.openLength(stop.which)}
+        data-focus={stop.focused || undefined}
+        className={`size-full rounded-look border backdrop-blur-[20px] ${
+          stop.open ? "border-acc bg-(--st-frost-open) outline-acc outline-4 -outline-offset-1" : `border-frost-line bg-frost active:bg-(--st-frost-open) ${RING}`
+        }`}
+      >
+        <span className="block text-[18px] leading-6 font-bold">{stop.name}</span>
+        <span className="mt-0.5 block text-[54px] leading-[64px] font-extrabold tracking-[-1px] whitespace-nowrap tabular-nums">
+          <Figures text={stop.value} />
+        </span>
+      </button>
+      {stop.open && (
+        <>
+          <button type="button" aria-label="Shorter" disabled={!stop.canLess} onClick={() => actions.adjustLength(stop.which, -stop.step)} className={`${step} left-4`}>
+            −
+          </button>
+          <button type="button" aria-label="Longer" disabled={!stop.canMore} onClick={() => actions.adjustLength(stop.which, stop.step)} className={`${step} right-4`}>
+            +
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** "2 h 55 min" with its figures large and its units small, so that every length fits at one size. */
+function Figures({ text }: { text: string }) {
+  return text.split(/([a-z]+)/).map((part, at) =>
+    at % 2 ? (
+      <span key={at} className="text-[22px] font-bold tracking-normal">
+        {part}
       </span>
+    ) : (
+      // Half of each space round a unit is enough at this size.
+      <span key={at} className="[word-spacing:-0.1em]">
+        {part}
+      </span>
+    ),
+  );
+}
+
+function Session({ pomodoro, actions, focus }: ScreenProps) {
+  const time = bigTime(pomodoro.leftSec);
+  const paused = pomodoro.state === "paused";
+  const spent = spentShare(pomodoro);
+  return (
+    <div data-canvas-scene={pomodoro.phase} data-canvas-paused={paused || undefined} className="flex h-full flex-col justify-end px-8 pb-4 leading-[normal]">
+      <div className="flex items-end justify-between">
+        <div>
+          <div className="flex h-[52px] items-center gap-4 whitespace-nowrap">
+            <div className="text-[46px] leading-none font-extrabold tracking-[-1px] text-shadow-title">{phaseName(pomodoro.phase)}</div>
+            <div className="text-[18px] leading-[23px] font-semibold tabular-nums">
+              <div className="text-sub">{roundLine(pomodoro)}</div>
+              <div className="font-bold">{statusLine(pomodoro)}</div>
+            </div>
+          </div>
+          <div
+            role="timer"
+            aria-label={time.spoken}
+            className={`-ml-[5px] w-fit text-[144px] leading-[1.02] font-extrabold tracking-normal whitespace-nowrap text-shadow-num tabular-nums ${paused ? "text-fg/55" : ""}`}
+          >
+            {time.text}
+            {time.unit && <span className="ml-2 text-[56px] tracking-normal">{time.unit}</span>}
+          </div>
+        </div>
+        {/* The buddy walks along the top of the controls as the phase goes by. The space above them keeps it off the dial's ring. */}
+        <div data-buddy-spot data-buddy-at="above" data-buddy-shift={spent} className="w-[290px] pt-3 pb-4">
+          <button type="button" onClick={() => actions.togglePomodoro()} data-focus={focus?.index === 0 || undefined} className={`${MAIN} h-[68px] w-full text-[22px]`}>
+            <Icon name={paused ? "play" : "pause"} />
+            {primaryLabel(pomodoro)}
+          </button>
+          <div className="mt-3.5 flex gap-3.5">
+            <button type="button" onClick={() => actions.skipPhase()} data-focus={focus?.index === 1 || undefined} className={`${PILL} ${FROSTED} h-14 flex-1 text-[18px] active:bg-fg/35`}>
+              <Icon name="skip" className="text-[22px]" />
+              Skip
+            </button>
+            {/* Quieter than the others: an outline with nothing in it. */}
+            <button type="button" onClick={() => actions.askStop()} data-focus={focus?.index === 2 || undefined} className={`${PILL} h-14 flex-1 border border-fg/35 text-[18px] active:bg-fg/35`}>
+              <i aria-hidden="true" className="size-3.5 rounded-[3px] bg-current" />
+              Stop
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="mt-2">
+        <ProgressBar
+          value={spent}
+          label={`${phaseName(pomodoro.phase)} progress`}
+          className={`h-2 rounded-full ${pomodoro.phase === "break" ? "[&>div]:break-dashes" : ""} ${paused ? "[&>div]:opacity-55" : ""}`}
+        />
+        <div className="mt-2.5 flex h-6 items-center justify-between text-[18px] font-semibold whitespace-nowrap tabular-nums">
+          <div>{timerHint(focus, pomodoro)}</div>
+          <div className="text-sub">{nextLine(pomodoro)}</div>
+        </div>
+      </div>
     </div>
   );
 }

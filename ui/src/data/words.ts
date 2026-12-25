@@ -150,3 +150,6 @@ export function lastSeen(staleSec: number | undefined): string {
   if (sec === undefined) return "";
   return `Last seen ${sec < 60 ? `${Math.floor(sec)} s` : blockLengthText(Math.floor(sec / 60))} ago`;
 }
+
+/** Under the two lengths in the timer's setup: what Start will do. */
+export const REPEATS = "Repeats until you stop";

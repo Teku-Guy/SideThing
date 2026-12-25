@@ -53,6 +53,11 @@
   --lg-blue: 4 54 200;
   --lg-tint: 0.76;
 }
+/* The timer in a break: sea-green glass in place of the blue, calmer than the lit pane of work. */
+[data-look="liquid"][data-fx] .lg.lg-rest {
+  --lg-blue: var(--st-rest-glass);
+  --lg-tint: 0.84;
+}
 [data-look="liquid"][data-fx="rich"] .lg {
   -webkit-backdrop-filter: blur(12px) saturate(180%);
   backdrop-filter: blur(12px) saturate(180%);
@@ -155,20 +160,13 @@
 [data-look="liquid"][data-mode="light"][data-fx="lite"] .lg.lg-blur {
   background: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.12) 60%, rgb(255 255 255 / 0.3)), rgb(186 208 255 / 0.62);
 }
+[data-look="liquid"][data-mode="light"][data-fx] .lg.lg-rest.lg-rest {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.12) 60%, rgb(255 255 255 / 0.3)), rgb(var(--st-rest-glass) / 0.8);
+}
 [data-look="liquid"][data-mode="light"] .lg.on,
 [data-look="liquid"][data-mode="light"] .lg > .lg-drop {
   background: rgb(20 34 74);
   color: rgb(255 255 255);
-}
-
-/* How far a block of the timer has gone, inside its row of glass and clear of the rim. It clips
-   its own fill, because the glass itself may not clip. */
-[data-look="liquid"] .lg > .lg-fill {
-  position: absolute;
-  z-index: 0;
-  inset: 2px;
-  overflow: hidden;
-  border-radius: inherit;
 }
 
 /* A press lights the glass under the finger; what is already white dims instead. */
@@ -205,10 +203,7 @@
   [data-stage][data-look="liquid"][data-fx="rich"]:not([data-frozen]) .lg > .lg-drop {
     transition: translate 0.45s cubic-bezier(0.3, 1.4, 0.5, 1);
   }
-  [data-stage][data-look="liquid"][data-fx="rich"]:not([data-frozen]) .lg-shift {
-    transition: translate 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  [data-stage][data-look="liquid"][data-fx="rich"]:not([data-frozen]) main .lg > :not(.lg-fill) {
+  [data-stage][data-look="liquid"][data-fx="rich"]:not([data-frozen]) main .lg > * {
     animation: st-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
   [data-stage][data-look="liquid"][data-fx="rich"]:not([data-frozen]) main .lg:nth-child(2) > * { animation-delay: 0.05s; }

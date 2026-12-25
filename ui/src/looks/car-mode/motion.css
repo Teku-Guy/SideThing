@@ -14,7 +14,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* The time's colon ticks like a clock's, and only while the block runs: the screen marks the
+  /* The time's colon ticks like a clock's, and only while a phase runs: the screen marks the
    * colon with data-tick for that moment alone. */
   [data-stage][data-look="car-mode"][data-fx="rich"]:not([data-frozen]) [data-tick] {
     animation: car-mode-tick 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;

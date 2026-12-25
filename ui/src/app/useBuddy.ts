@@ -82,12 +82,20 @@ export function useBuddy(on: {
   const [saying, say] = useFlash(SAY_MS);
   const [line, setLine] = useState<string | null>(null);
   const heard = useRef(data);
+  const spokenWhile = useRef("");
   useEffect(() => {
     const next = sayAbout(heard.current, data);
     heard.current = data;
+    // What the timer is doing. A line said before it changed was about something that is over:
+    // "Let's focus" must not hang over a break the person skipped to.
+    const doing = `${data.pomodoro.state} ${data.pomodoro.phase}`;
     if (next) {
       setLine(next);
+      spokenWhile.current = doing;
       say();
+    } else if (spokenWhile.current !== doing) {
+      spokenWhile.current = doing;
+      setLine(null);
     }
   }, [data, say]);
 

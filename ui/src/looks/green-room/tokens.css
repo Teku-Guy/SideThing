@@ -94,3 +94,13 @@
   --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 150 80 / 0.35), transparent 70%),
     linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
 }
+
+/* A break on the Pomodoro screen: a soft green glow behind it all, tabs too, so that a break looks
+   different from work from across the room. A still picture, so it costs nothing while time runs. */
+[data-look="green-room"][data-screen="pomodoro"]:has([data-resting]) {
+  --st-wash: radial-gradient(620px 420px at 24% 42%, rgb(30 215 96 / 0.2), transparent 72%);
+}
+
+[data-look="green-room"][data-mode="light"][data-screen="pomodoro"]:has([data-resting]) {
+  --st-wash: radial-gradient(620px 420px at 24% 42%, rgb(20 160 80 / 0.22), transparent 72%);
+}

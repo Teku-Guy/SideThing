@@ -19,6 +19,10 @@
   /* A frosted panel over the picture, and its edge. */
   --st-frost: rgb(255 255 255 / 0.12);
   --st-frost-line: rgb(255 255 255 / 0.16);
+  /* Pomodoro: the panel of the length that is open. */
+  --st-frost-open: rgb(255 255 255 / 0.26);
+  /* How bright the moon or the sun over Pomodoro is: 1, and less while the timer is paused. */
+  --st-disc-light: 1;
   /* Stats: the mint of the wide sparkline across the picture, and of the dot of an engine that
      is running. Light has a deep green of its own: mint cannot be seen on a pale picture. */
   --st-spark: #7dffbd;
@@ -60,6 +64,7 @@
   --st-ok: #12a150;
   --st-frost: rgb(255 255 255 / 0.58);
   --st-frost-line: rgb(22 22 26 / 0.2);
+  --st-frost-open: rgb(255 255 255 / 0.92);
   --st-spark: #0b8f5a;
   --st-hot-bar: #c9780c;
   --st-done-bg: #c9c2f2;
@@ -107,7 +112,7 @@
 /* With the PC off every screen that needs it shows this night too, and in light the same lilac hills. */
 [data-look="canvas"][data-screen="pomodoro"],
 [data-look="canvas"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
-  --st-disc: radial-gradient(circle at 76% 28%, #dfe6ff 0 5%, rgb(180 190 255 / 0.3) 5.6% 10%, transparent 22%);
+  --st-disc: radial-gradient(circle at 76% 28%, rgb(223 230 255 / var(--st-disc-light)) 0 5%, rgb(180 190 255 / calc(0.3 * var(--st-disc-light))) 5.6% 10%, transparent 22%);
   --st-wash: var(--st-scrim),
     var(--st-disc),
     linear-gradient(172deg, transparent 0 60%, #0b0f2a 60.3%), linear-gradient(186deg, transparent 0 66%, #161c4a 66.3%),
@@ -122,7 +127,7 @@
 }
 [data-look="canvas"][data-mode="light"][data-screen="pomodoro"],
 [data-look="canvas"][data-mode="light"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
-  --st-disc: radial-gradient(circle at 76% 28%, #fff7dc 0 5%, rgb(255 236 170 / 0.5) 5.6% 11%, transparent 24%);
+  --st-disc: radial-gradient(circle at 76% 28%, rgb(255 247 220 / var(--st-disc-light)) 0 5%, rgb(255 236 170 / calc(0.5 * var(--st-disc-light))) 5.6% 11%, transparent 24%);
   --st-wash: var(--st-scrim),
     var(--st-disc),
     linear-gradient(172deg, transparent 0 60%, #c9c2f2 60.3%), linear-gradient(186deg, transparent 0 66%, #b3a8ea 66.3%),
@@ -134,6 +139,33 @@
 [data-look="canvas"][data-mode="light"][data-screen="deck"] {
   --st-wash: linear-gradient(0deg, rgb(var(--st-bk) / 0.6), rgb(var(--st-bk) / 0.25)),
     radial-gradient(600px 400px at 85% 10%, #ffb3d4, transparent 70%), linear-gradient(180deg, #f1dcff, #fdeef6);
+}
+
+/* A break on Pomodoro is a dawn: the same hills in a warm light, and a big sun coming up behind
+   them where the moon was. The sun is laid under the hills here, so they cover its foot. The shade
+   is thinner round the sun, and there is one from the left as well, for the words there. */
+[data-look="canvas"][data-screen="pomodoro"]:has(main [data-canvas-scene="break"]) {
+  --st-glow: #ffcf9a;
+  --st-glow-at: 608px 226px;
+  --st-disc: radial-gradient(circle at 76% 47%, rgb(255 240 212 / var(--st-disc-light)) 0 7.4%, rgb(255 200 150 / calc(0.45 * var(--st-disc-light))) 8% 13%, transparent 30%);
+  --st-wash: linear-gradient(90deg, rgb(var(--st-bk) / 0.42), transparent 58%),
+    linear-gradient(0deg, rgb(var(--st-bk) / 0.9) 0, rgb(var(--st-bk) / 0.55) 36%, rgb(var(--st-bk) / 0.12) 52%, rgb(var(--st-bk) / 0.1) 72%, rgb(var(--st-bk) / 0.6) 100%),
+    linear-gradient(172deg, transparent 0 60%, #2b1030 60.3%), linear-gradient(186deg, transparent 0 66%, #4d1f45 66.3%),
+    var(--st-disc),
+    linear-gradient(180deg, #3d2a78, #8a417f 30%, #d4627c 48%, #f2926f 62%);
+}
+[data-look="canvas"][data-mode="light"][data-screen="pomodoro"]:has(main [data-canvas-scene="break"]) {
+  --st-glow: #ffe08a;
+  --st-disc: radial-gradient(circle at 76% 47%, rgb(255 244 196 / var(--st-disc-light)) 0 7.4%, rgb(255 226 140 / calc(0.55 * var(--st-disc-light))) 8% 13%, transparent 30%);
+  --st-wash: var(--st-scrim),
+    linear-gradient(172deg, transparent 0 60%, #f7bfae 60.3%), linear-gradient(186deg, transparent 0 66%, #efa79b 66.3%),
+    var(--st-disc),
+    linear-gradient(180deg, #ffd9d0, #ffc3a8 40%, #ffdca6);
+}
+/* Paused: the light goes behind a cloud, and does not drift. */
+[data-look="canvas"][data-mode][data-screen="pomodoro"]:has(main [data-canvas-paused][data-canvas-scene]) {
+  --st-disc-light: 0.3;
+  --st-glow: transparent;
 }
 
 /* A card in the middle of the picture (the PC is off, nothing is playing) would lie over the sun or

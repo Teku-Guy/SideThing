@@ -21,6 +21,9 @@
      Its hairline edge is the text colour at 6%: `border border-fg/6`. */
   --st-card: #1c1c21;
   --st-card-shadow: 0 0 0 rgb(0 0 0 / 0);
+  /* A card with a wash of the accent: a Pomodoro length while it is open, and the time in a break.
+     No class: Pomodoro.tsx reads it. It follows the accent and the card, so light needs no own value. */
+  --st-card-wash: color-mix(in srgb, var(--st-acc) 14%, var(--st-card));
   /* Text a step brighter than secondary, such as the artist under a title. */
   --st-soft: #a7a7ad;
   /* The card under the current tab, and its whole shadow. */

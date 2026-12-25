@@ -18,7 +18,7 @@ import { LOOK_PARTS, type LookParts, type ScreenProps } from "./registry";
  * others are left as todo. Add a look here once its screen is done; when all eight are in, take the
  * list away, and with it the deprecated fields (`asPomodoro` in data/pomodoro.ts).
  */
-const REBUILT: readonly LookId[] = [];
+const REBUILT: readonly LookId[] = ["green-room", "mono", "vinyl", "bento", "canvas", "aurora", "car-mode", "liquid"];
 
 /** Small play/pause controls on the other screens, by the name they have while music plays. */
 const MUSIC: Partial<Record<LookId, { name: string; on: ("Pomodoro" | "Stats" | "Deck")[] }>> = {
