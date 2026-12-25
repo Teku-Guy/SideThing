@@ -82,44 +82,68 @@ describe("StopQuestion", () => {
   });
 });
 
+/** 2:32 PM on Monday, January 5. */
+const NOW = { year: 2026, month: 0, day: 5, weekday: 1, hours: 14, minutes: 32 };
+
 describe("Glance", () => {
   const media = { ...SAMPLE.media, title: "Night Drive", artist: "Lumen Fields" };
 
   it("joins the title and the artist, and leaves no separator without an artist", () => {
-    const { rerender } = render(<Glance media={media} pomodoro={timer} clock="2:32 PM" />);
+    const { rerender } = render(<Glance media={media} pomodoro={timer} now={NOW} />);
     screen.getByText("Night Drive · Lumen Fields");
-    rerender(<Glance media={{ ...media, artist: "" }} pomodoro={timer} clock="2:32 PM" />);
+    rerender(<Glance media={{ ...media, artist: "" }} pomodoro={timer} now={NOW} />);
     screen.getByText("Night Drive");
   });
 
   it("says which phase runs, and makes a changeover stand out", () => {
-    const { container, rerender } = render(<Glance media={media} pomodoro={timer} clock="2:32 PM" />);
+    const { container, rerender } = render(<Glance media={media} pomodoro={timer} now={NOW} />);
     screen.getByText("Work · Round 3");
     expect(container.querySelector("[data-turned]")).toBeNull();
-    rerender(<Glance media={media} pomodoro={phaseOver(timer)} clock="2:32 PM" />);
+    rerender(<Glance media={media} pomodoro={phaseOver(timer)} now={NOW} />);
     screen.getByText("Break time · 10 min");
     expect(container.querySelector("[data-turned]")).not.toBeNull();
-    rerender(<Glance media={media} pomodoro={with_({ phase: "break", leftSec: 500 })} clock="2:32 PM" />);
+    rerender(<Glance media={media} pomodoro={with_({ phase: "break", leftSec: 500 })} now={NOW} />);
     screen.getByText("Break · Round 3");
     // With nothing counting, the clock is the big figure.
-    rerender(<Glance media={media} pomodoro={setupTimer(timer)} clock="2:32 PM" />);
+    rerender(<Glance media={media} pomodoro={setupTimer(timer)} now={NOW} />);
     expect(words(container)).toContain("2:32 PM");
     expect(words(container)).not.toMatch(/Work|Break/);
   });
 
   it("says when the PC is away, and only then", () => {
-    const { container, rerender } = render(<Glance media={media} pomodoro={timer} clock="2:32 PM" />);
+    const { container, rerender } = render(<Glance media={media} pomodoro={timer} now={NOW} />);
     expect(words(container)).not.toContain("asleep");
-    rerender(<Glance media={media} pomodoro={timer} clock="2:32 PM" away="Desktop is offline" />);
+    rerender(<Glance media={media} pomodoro={timer} now={NOW} away="Desktop is offline" />);
     screen.getByText("Desktop is offline");
-    rerender(<Glance media={media} pomodoro={timer} clock="2:32 PM" away="" />);
+    rerender(<Glance media={media} pomodoro={timer} now={NOW} away="" />);
     expect(screen.queryByText(/offline|asleep/)).toBeNull();
+  });
+
+  it("with the time not known draws no clock, and gives its place to the timer, the track or the PC's line", () => {
+    const { container, rerender } = render(<Glance media={media} pomodoro={timer} />);
+    const clock = () => container.querySelector("[data-clock]");
+    expect(words(container)).toBe("Work · Round 320:00Night Drive · Lumen Fields");
+    // A pause is the big figure too, and says that it is one. The bar is for a phase that runs.
+    rerender(<Glance media={media} pomodoro={with_({ state: "paused" })} />);
+    expect(words(container)).toBe("Work · Round 3, paused20:00Night Drive · Lumen Fields");
+    expect(container.querySelector("[data-turned], .bg-acc\\/70")).toBeNull();
+    rerender(<Glance media={media} pomodoro={setupTimer(timer)} />);
+    expect(words(container)).toBe("Night DriveLumen Fields");
+    rerender(<Glance media={{ ...media, title: "" }} pomodoro={setupTimer(timer)} away="Desktop is offline" />);
+    expect(words(container)).toBe("Desktop is offline");
+    rerender(<Glance media={{ ...media, title: "" }} pomodoro={setupTimer(timer)} />);
+    expect(words(container)).toBe("");
+    expect(clock()).toBeNull();
+    // With a clock, a pause leaves the big figure to it, as it always did.
+    rerender(<Glance media={media} pomodoro={with_({ state: "paused" })} now={NOW} />);
+    expect(words(container)).toBe("2:32 PMNight Drive · Lumen Fields");
+    expect(clock()?.textContent).toBe("2:32 PM");
   });
 
   it("takes the dark colours of the look it is in, also in light mode", () => {
     render(
       <div data-look="bento" data-mode="light">
-        <Glance media={media} pomodoro={timer} clock="2:32 PM" />
+        <Glance media={media} pomodoro={timer} now={NOW} />
       </div>,
     );
     const { look, mode } = screen.getByRole("status").dataset;
@@ -128,14 +152,12 @@ describe("Glance", () => {
 });
 
 describe("PcOff", () => {
-  const at = new Date(2026, 0, 5, 14, 32);
-
   it.each([
     ["running", {}, "Work · Round 3", "Press the dial to pause the timer"],
     ["paused", { state: "paused" as const }, "Work · Round 3, paused", "Press the dial to resume the timer"],
     ["ready", { state: "setup" as const, leftSec: 3000 }, "50 min work · 10 min break", "Press the dial to start the timer"],
   ])("says what a %s timer does", (_case, state, caption, hint) => {
-    const { container } = render(<PcOff pc="Desktop" pomodoro={with_(state)} at={at} />);
+    const { container } = render(<PcOff pc="Desktop" pomodoro={with_(state)} now={NOW} />);
     screen.getByText(caption);
     screen.getByText(hint);
     screen.getByText("Desktop is asleep or off");
@@ -143,13 +165,13 @@ describe("PcOff", () => {
   });
 
   it("calls a PC with no name Your PC", () => {
-    render(<PcOff pc="" pomodoro={timer} at={at} />);
+    render(<PcOff pc="" pomodoro={timer} now={NOW} />);
     screen.getByText("Your PC is asleep or off");
   });
 
   it("says that the PC is off only when it is, and otherwise how the link stands and what to do", () => {
     const shown = (props: Partial<Parameters<typeof PcOff>[0]>) => {
-      const { container, unmount } = render(<PcOff pc="Desktop" pomodoro={timer} at={at} {...props} />);
+      const { container, unmount } = render(<PcOff pc="Desktop" pomodoro={timer} now={NOW} {...props} />);
       const text = words(container);
       unmount();
       return text;
@@ -161,10 +183,20 @@ describe("PcOff", () => {
     for (const link of ["connecting", "pairing", "attention", "unreachable"] as const) expect(shown({ link })).not.toMatch(/asleep|wakes/);
   });
 
+  it("with the time not known has no date and no clock: the timer stands in their place, once", () => {
+    const { container, rerender } = render(<PcOff pc="Desktop" pomodoro={timer} staleSec={180} />);
+    expect(words(container)).toBe("Work · Round 3Last seen 3 min ago20:00Desktop is asleep or offMusic, stats and the Deck return when it wakesPress the dial to pause the timer");
+    expect(container.querySelector("[data-clock], [data-date]")).toBeNull();
+    rerender(<PcOff pc="Desktop" pomodoro={with_({ state: "paused" })} />);
+    expect(words(container)).toContain("Work · Round 3, paused20:00Desktop");
+    rerender(<PcOff pc="Desktop" pomodoro={timer} now={NOW} />);
+    expect(words(container)).toBe("Monday, January 52:32PM20:00Work · Round 3Desktop is asleep or offMusic, stats and the Deck return when it wakesPress the dial to pause the timer");
+  });
+
   it("says when the PC was last heard, once that is a while ago", () => {
-    const { container, rerender } = render(<PcOff pc="Desktop" pomodoro={timer} at={at} />);
+    const { container, rerender } = render(<PcOff pc="Desktop" pomodoro={timer} now={NOW} />);
     expect(words(container)).not.toContain("Last seen");
-    rerender(<PcOff pc="Desktop" pomodoro={timer} at={at} staleSec={180} />);
+    rerender(<PcOff pc="Desktop" pomodoro={timer} now={NOW} staleSec={180} />);
     screen.getByText("Last seen 3 min ago");
   });
 

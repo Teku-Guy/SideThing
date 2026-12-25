@@ -105,10 +105,3 @@ export function dimOpacity(brightness: Brightness): number {
   const share = Math.max(0, Math.min(1, (100 - brightness) / 90));
   return Math.round(share * 75) / 100;
 }
-
-/** A date as the PC-off screen writes it: "Wednesday, December 23". */
-export function dateLine(date: Date): string {
-  const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][date.getDay()];
-  const month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][date.getMonth()];
-  return day && month ? `${day}, ${month} ${date.getDate()}` : "";
-}

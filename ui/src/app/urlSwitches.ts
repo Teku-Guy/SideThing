@@ -1,5 +1,6 @@
 import { inSession, type TimerNotice } from "../data/pomodoro";
 import type { LinkReason, LinkState, Phase, SampleData } from "../data/types";
+import type { ClockSwitch } from "../state/standinClock";
 
 const LINKS: readonly LinkState[] = ["ok", "connecting", "pairing", "attention", "unreachable", "off"];
 const REASONS: readonly LinkReason[] = ["not_paired", "paired_elsewhere", "agent_unavailable", "pairing_failed", "device_storage"];
@@ -27,6 +28,12 @@ export interface UrlSwitches {
   focus: { index: number | null; scrubbing: boolean; setting: Phase | null; preset: number | null };
   /** `?undo=skip` keeps the hint "Back to undo" on the timer's screen during a session. Only the hint: with nothing skipped, Back undoes nothing. */
   undo: "skip" | null;
+  /**
+   * `?clock=unknown` shows the page as it is when nobody knows the time of day, as on the device before
+   * a PC has said it: no clock, no date, no end time. `?clock=09:15` makes it that time, on a 24-hour
+   * clock, on the day of the frozen page. Left out, the stand-in takes the browser's clock if it can be believed.
+   */
+  clock: ClockSwitch;
   /** What the stand-in never does by itself, put over its data by `withSwitches`. */
   data: {
     /** `?link=unreachable` shows how the link stands: connecting, pairing, attention, unreachable, off or ok. */
@@ -70,6 +77,14 @@ export function withSwitches(data: SampleData, { link, linkReason, staleSec, vol
   return next;
 }
 
+/** `unknown`, or a time of day as `H:MM` or `HH:MM` on a 24-hour clock. Anything else asks for nothing. */
+function clockOf(value: string | null): ClockSwitch {
+  if (value === "unknown") return "unknown";
+  const [, hours, minutes] = /^(\d{1,2}):(\d{2})$/.exec(value ?? "") ?? [];
+  if (hours === undefined || minutes === undefined || Number(hours) > 23 || Number(minutes) > 59) return undefined;
+  return { hours: Number(hours), minutes: Number(minutes) };
+}
+
 export function readSwitches(search: string): UrlSwitches {
   const query = new URLSearchParams(search);
   const index = query.get("focus");
@@ -91,6 +106,7 @@ export function readSwitches(search: string): UrlSwitches {
       preset: preset ? Number(preset) : null,
     },
     undo: query.get("undo") === "skip" ? "skip" : null,
+    clock: clockOf(query.get("clock")),
     data: {
       link: oneOf(LINKS, query.get("link")),
       linkReason: oneOf(REASONS, query.get("reason")),

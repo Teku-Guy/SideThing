@@ -98,21 +98,33 @@ describe("the stand-in state", () => {
   });
 
   it("says when a phase ends as it starts, and takes it back when it stops", () => {
-    const now = new Date(2026, 11, 23, 23, 50).getTime();
-    const paused = reduce(SAMPLE, { type: "togglePomodoro", now });
+    const clock = { epochMs: Date.UTC(2026, 11, 23, 23, 50), utcOffsetMin: 0 };
+    const paused = reduce(SAMPLE, { type: "togglePomodoro", clock });
     expect(paused.pomodoro.endsAt).toBe("");
-    expect(reduce(paused, { type: "togglePomodoro", now }).pomodoro.endsAt).toBe("12:27 AM");
+    expect(reduce(paused, { type: "togglePomodoro", clock }).pomodoro.endsAt).toBe("12:27 AM");
+    // With no time of day there is no end time, whatever the system's clock says.
     expect(reduce(paused, { type: "togglePomodoro" }).pomodoro.endsAt).toBe("");
-    expect(reduce(SAMPLE, { type: "skipPhase", now }).pomodoro.endsAt).toBe("12:00 AM");
+    expect(reduce(paused, { type: "togglePomodoro", now: Date.UTC(2026, 11, 23, 23, 50) }).pomodoro.endsAt).toBe("");
+    expect(reduce(SAMPLE, { type: "skipPhase", clock }).pomodoro.endsAt).toBe("12:00 AM");
     const stopped = reduce(SAMPLE, { type: "confirmStop" });
     expect(stopped.pomodoro).toMatchObject({ state: "summary", endsAt: "" });
-    expect(reduce(reduce(stopped, { type: "dismissSummary" }), { type: "startSession", now }).pomodoro.endsAt).toBe("12:40 AM");
+    expect(reduce(reduce(stopped, { type: "dismissSummary" }), { type: "startSession", clock }).pomodoro.endsAt).toBe("12:40 AM");
+  });
+
+  it("says the end anew when the clock was set, and takes it back when the time is not known any more", () => {
+    const clock = { epochMs: Date.UTC(2026, 11, 23, 9, 0), utcOffsetMin: 0 };
+    expect(reduce(SAMPLE, { type: "clockSet", clock }).pomodoro).toEqual({ ...SAMPLE.pomodoro, endsAt: "9:37 AM" });
+    expect(reduce(SAMPLE, { type: "clockSet", clock: { ...clock, utcOffsetMin: 60 } }).pomodoro.endsAt).toBe("10:37 AM");
+    expect(reduce(SAMPLE, { type: "clockSet" }).pomodoro.endsAt).toBe("");
+    const paused = reduce(SAMPLE, { type: "togglePomodoro" });
+    expect(reduce(paused, { type: "clockSet", clock })).toBe(paused);
   });
 
   it("says when the phase ends that a tick has begun", () => {
-    const now = new Date(2026, 11, 23, 15, 10, 1).getTime();
-    expect(reduce(SAMPLE, { type: "tick", seconds: 2263, now }).pomodoro.endsAt).toBe("3:20 PM");
-    expect(reduce(SAMPLE, { type: "tick", seconds: 1, now }).pomodoro.endsAt).toBe(SAMPLE.pomodoro.endsAt);
+    const clock = { epochMs: Date.UTC(2026, 11, 23, 15, 10, 1), utcOffsetMin: 0 };
+    expect(reduce(SAMPLE, { type: "tick", seconds: 2263, clock }).pomodoro.endsAt).toBe("3:20 PM");
+    expect(reduce(SAMPLE, { type: "tick", seconds: 2263 }).pomodoro.endsAt).toBe("");
+    expect(reduce(SAMPLE, { type: "tick", seconds: 1, clock }).pomodoro.endsAt).toBe(SAMPLE.pomodoro.endsAt);
   });
 
   it("never changes the data it was given", () => {
@@ -143,12 +155,13 @@ describe("undoing a skip", () => {
   const play = (from: typeof SAMPLE, ...events: Event[]) =>
     events.reduce(({ data, undo }, event) => ({ data: reduce(data, event), undo: undoAfter(undo, event, data) }), { data: from, undo: null as ReturnType<typeof undoAfter> });
   const now = new Date(2026, 11, 23, 14, 32).getTime();
+  const clock = { epochMs: Date.UTC(2026, 11, 23, 14, 32), utcOffsetMin: 0 };
   const paused = reduce(SAMPLE, { type: "togglePomodoro" });
 
   it.each([["running", SAMPLE], ["paused", paused]])("puts a timer that was %s back to exactly what it was", (_what, before) => {
     const { data, undo } = play(before, { type: "skipPhase", now }, { type: "tick", seconds: 3, now: now + 3000 });
     expect(data.pomodoro.phase).toBe("break");
-    const back = play(data, { type: "restoreTimer", pomodoro: undo!.pomodoro, now }).data.pomodoro;
+    const back = play(data, { type: "restoreTimer", pomodoro: undo!.pomodoro, now, clock }).data.pomodoro;
     expect({ ...back, endsAt: "" }).toEqual({ ...before.pomodoro, endsAt: "" });
     // The end is worked out again: the phase now ends as much later as the undo took.
     expect(back.endsAt === "").toBe(before === paused);

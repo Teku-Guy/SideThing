@@ -10,6 +10,7 @@ The new front end, built on the branch `feat/frontend-ui`. It will replace `devi
 | [What it must not do](#what-it-must-not-do) | The hard rules: licence, network, data, sizes, movement |
 | [Layout](#layout) | Which file holds what |
 | [Data and controls](#data-and-controls) | How data and actions reach a screen, what "not known" looks like, the stand-in, the Pomodoro timer's model and its three presets |
+| [The time of day](#the-time-of-day) | Where every clock, date, greeting and end time comes from, and what shows when nobody knows the time |
 | [The link to the PC](#the-link-to-the-pc) | What shows when the PC is off, not reached, not paired or silent |
 | [Switches in the address](#switches-in-the-address) | Every `?switch=` of the page |
 | [The dial and the buttons](#the-dial-and-the-buttons) | What each control does on each screen, highlights, and the timer: its presets, its two lengths, Skip, Stop, undo |
@@ -144,6 +145,29 @@ What the protocol cannot carry yet, as the tables in `state/toProtocol.ts` and `
 
 Not built, by decision: presets of one's own, saved or named, a longer break every fourth round, making a phase that runs longer, and a sound at a changeover. The device has no speaker yet. `moments/TurnNotice.tsx` is the place for the sound when it can make one.
 
+### The time of day
+
+The Car Thing has no battery for its clock and no network, so after every power-up its own clock starts at a date years ago (guess: seen on the device, not measured by this app). The UI therefore never reads the system clock for a time of day. The time comes with the data, and it can be not known.
+
+- `data.clock` is `{ epochMs, utcOffsetMin }` (`ClockReading` in `data/types.ts`): the moment the PC said it was when the data arrived, and its zone. `normalise()` leaves it out unless both parts can be a time. Left out means not known.
+- `useNow(data.clock)` in `app/useNow.ts` is the one answer to "what time is it". `App` calls it once and hands the result (`WallClock`, or `undefined`) to the always-on display, the Buddy home and the PC-off screen. It counts on from the moment the reading arrived with `performance.now()`, which only measures and cannot be set, and gives a new value on each minute. A new reading, with another moment or zone, takes over when it arrives. That `performance.now()` keeps time over days on the Car Thing has not been tried (guess: it does, the device does not sleep).
+- The helpers are in `data/clock.ts`, and no look or moment decides anything: `wallClock()`, `clockTime()`, `dateLine()`, `greetingAt()`, `isNightAt()`, `endTime()`. `atTimeOfDay(data, now)` gives the data as it may be shown: the Deck's greeting for this hour, and no `pomodoro.endsAt` when the time is not known. `App` does that once, before any screen gets the data.
+- With the time not known, nothing shows a wrong one:
+
+| Where | With the time not known |
+| --- | --- |
+| Always-on display, Buddies off | No clock. A phase that runs or stands paused is the big figure, as before with its caption (", paused" after it). With no session the track's title is the big line, with the artist under it, or else the line saying why the PC is away. With none of them the display is black |
+| Always-on display, Buddies on | No clock. The one line stands alone beside the buddy, larger, on up to two lines |
+| Buddy home | No clock in the corner, and the cards begin where it was. The window shows day |
+| PC off, PC not reached | No date and no clock. The timer takes the clock's place, large, with its caption where the date was. "Last seen" stays |
+| Green Room's Deck | "Hello" in place of "Good afternoon" |
+| The timer's status line | "Running" in place of "Ends 3:10 PM". The countdown goes on: it needs no time of day |
+
+- The stand-in has no PC, so it puts the browser's clock into `data.clock`, but only when that clock can be believed (`state/standinClock.ts`): one that reads earlier than the moment the build was made is certainly wrong. Vite writes that moment into the build as `__BUILD_TIME__` (`vite.config.ts`, typed in `src/build.d.ts`); a test has none and sets its own. So on a desktop every clock shows, and on the device today none does. The stand-in reads the browser's clock again when it has been set, has changed zone, or has slept.
+- A frozen page (`freeze=1`) is always 2:32 PM on Wednesday, December 23 (`FROZEN_READING`), whatever the machine's clock says, and keeps the sample's "Ends 3:10 PM".
+- What only measures how long something took still uses the system clock or `performance.now()`: the stand-in's tick (`performance.now()`), the five seconds of an undo, the dial's and the hold's timing, idle and drowsy timers, animation. A wrong date does them no harm. A system clock that is set while the page is open does look to the ones on `Date.now()` like a long wait: the always-on display may come up once, and an undo is over.
+- The backend must send the time: see the gap at the top of `state/fromProtocol.ts`. `toSampleData()` takes it as a third argument, and nothing gives it one yet.
+
 ### The link to the PC
 
 `pcOn` false means that the PC cannot be used, not that it is off. Why is in `link`, one of the states below, and `linkOf()` in `data/words.ts` fills it in when the data says only `pcOn`: `ok` or `off`. `normalise()` drops a `link` that disagrees with `pcOn`.
@@ -198,6 +222,7 @@ Every switch the page reads. They are for development and screenshots, can be co
 | `reason` | `not_paired`, `paired_elsewhere`, `agent_unavailable`, `pairing_failed`, `device_storage` | With `link=attention`: what a person has to do |
 | `stale` | seconds, more than 0 | Shows readings that stopped coming that long ago |
 | `volume` | `unknown` | A volume that nobody reported |
+| `clock` | `unknown`, or a time as `09:15` (24-hour) | `unknown`: the page as it is when nobody knows the time of day, with no clock, date, greeting by the hour or end time. A time: the page at that time, on the frozen page's day, in place of the browser's clock. Both work with `freeze=1` too. See The time of day |
 | `empty` | `now`, `deck`, `all` | Starts with nothing playing, with no tiles, or both |
 | `fail` | a tile's id, such as `record` | That tile fails each time it is run |
 | `idle` | seconds, more than 0 | The wait before the always-on display, in place of the setting |

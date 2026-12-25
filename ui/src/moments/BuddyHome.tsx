@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { clockTime } from "../data/clock";
+import { clockTime, isNightAt, type WallClock } from "../data/clock";
 import { turnedWords } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
 import { degrees } from "../data/words";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
-import { DRIFT_EVERY_MS, isNight, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
+import { DRIFT_EVERY_MS, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
 import { Keepsake, Sky } from "../mascots/HomeArt";
 import { Mascot } from "../mascots/Mascot";
 import type { Cue } from "../mascots/reactions";
@@ -159,11 +159,12 @@ function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | 
 /**
  * The Buddy home: the buddy, large, in a small room of its own, over the whole stage. What
  * stands in the room comes from `propsFor`. Now and then something small goes by and the buddy
- * watches it. `at` fixes the moment shown, for screenshots. Token classes only, so every look and
+ * watches it. `now` is the time of day (`useNow`): with none known there is no clock, the cards take its
+ * place, and the window shows day. Token classes only, so every look and
  * both modes draw it.
  *
  * `dim` is the always-on display: the room falls away to black, and only the buddy, the clock and
- * one line are left, at low strength. The app sets the stage to dark mode while it is up, because a
+ * one line are left, at low strength. With no time known the line stands alone, larger. The app sets the stage to dark mode while it is up, because a
  * light mode's dark words and dark outlines would be lost on black. Nothing moves in it but the
  * clock's time: every few minutes all of it goes a little to one side, so nothing burns into the
  * screen.
@@ -178,7 +179,7 @@ export function BuddyHome({
   data,
   still,
   dim = false,
-  at,
+  now,
   says: given,
   hop = false,
   lean,
@@ -191,7 +192,7 @@ export function BuddyHome({
   data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">;
   still: boolean;
   dim?: boolean;
-  at?: Date;
+  now?: WallClock;
   says?: string | null;
   hop?: boolean | number;
   lean?: "left" | "right";
@@ -199,13 +200,8 @@ export function BuddyHome({
   calm?: boolean;
   onPet?: () => void;
 }) {
-  const [now, setNow] = useState(() => at ?? new Date());
-  useEffect(() => {
-    if (at) return;
-    const timer = setInterval(() => setNow(new Date()), 10_000);
-    return () => clearInterval(timer);
-  }, [at]);
-  const night = isNight(now.getHours());
+  const time = clockTime(now);
+  const night = isNightAt(now);
   const passer = usePasserBy(!still && !dim, night, ROOM_X + SIZE / 2);
   // The room goes by the real mood: the lamp stays low while a sleeper says something.
   const says = useLine(given, mood);
@@ -271,9 +267,10 @@ export function BuddyHome({
         <div data-burn-in className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
           {buddy}
           <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
-            <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
+            {time && <div data-clock className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{time}</div>}
             {line && (
-              <div role={turned || says ? "status" : undefined} className={`mt-1 truncate font-medium tabular-nums ${turned ? "text-[26px] text-fg/90" : "text-[20px] text-fg/50"}`}>
+              // Without a clock the line is all there is to read, so it is set larger and may take two lines.
+              <div role={turned || says ? "status" : undefined} className={`font-medium tabular-nums ${time ? "mt-1 truncate" : "line-clamp-2 leading-[1.2] break-words"} ${turned ? `${time ? "text-[26px]" : "text-[34px]"} text-fg/90` : `${time ? "text-[20px] text-fg/50" : "text-[30px] text-fg/60"}`}`}>
                 {line}
               </div>
             )}
@@ -307,8 +304,9 @@ export function BuddyHome({
         </div>
       )}
 
-      <div className="absolute top-6 right-8 text-[18px] font-semibold tabular-nums text-fg/70">{clockTime(now)}</div>
-      <div className="absolute top-[72px] right-8 grid w-[264px] grid-cols-[minmax(0,1fr)] gap-3">
+      {time && <div data-clock className="absolute top-6 right-8 text-[18px] font-semibold tabular-nums text-fg/70">{time}</div>}
+      {/* With no clock above them the cards begin where it would be. */}
+      <div className={`absolute ${time ? "top-[72px]" : "top-6"} right-8 grid w-[264px] grid-cols-[minmax(0,1fr)] gap-3`}>
         {asleep && (
           <Card>
             <b className="block truncate text-[17px]">{asleep}</b>

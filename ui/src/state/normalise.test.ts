@@ -133,6 +133,16 @@ describe("normalise", () => {
     for (const odd of [{ pcOn: true, link: "off" }, { pcOn: false, link: "ok" }, { link: "constructor" }, { staleSec: -1 }]) expect(link(odd)).toEqual([undefined, undefined, undefined]);
   });
 
+  it("keeps the time of day only when it is a moment and a zone, and never makes one up", () => {
+    const clock = (value: unknown) => normalise({ ...SAMPLE, clock: value }).clock;
+    const said = { epochMs: Date.UTC(2026, 11, 23, 14, 32), utcOffsetMin: -480 };
+    expect(clock(said)).toEqual(said);
+    expect(normalise(SAMPLE)).not.toHaveProperty("clock");
+    for (const odd of [null, 5, "2:32 PM", {}, { epochMs: said.epochMs }, { utcOffsetMin: 60 }, { ...said, epochMs: Number.NaN }, { ...said, epochMs: -5 }, { ...said, utcOffsetMin: 2000 }, { ...said, utcOffsetMin: "60" }]) {
+      expect(normalise({ ...SAMPLE, clock: odd })).not.toHaveProperty("clock");
+    }
+  });
+
   it("keeps a sane number of things, the newest readings, and no endless text", () => {
     const many = Array.from({ length: 1000 }, (_, i) => i % 100);
     expect(normalise({ deck: { pages: many.map(() => ({ name: "A", tiles: many })) } }).deck.pages).toHaveLength(MAX_ITEMS);
@@ -226,6 +236,8 @@ describe("isValidSampleData", () => {
     expect(wrong("deck.page", 3)).toEqual(["page"]);
     expect(wrong("pomodoro.turned", { to: "break", round: 1 })).toEqual(["turned"]);
     expect(wrong("stats.cpuHistory", new Array(3))).toEqual(["cpu"]);
+    expect(wrong("clock", { epochMs: 5 })).toEqual(["clock"]);
+    expect(wrong("clock", { epochMs: Date.UTC(2026, 0, 1), utcOffsetMin: 60 })).toEqual([]);
   });
 });
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clockTime } from "../data/clock";
 import { bigTime, nextLine, phaseLengthText, primaryLabel, statusLine, turnedWords } from "../data/pomodoro";
-import { greetingAt, linkShown, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, STALE_MS, toSampleData, type Session } from "./fromProtocol";
+import { linkShown, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, STALE_MS, toSampleData, type Session } from "./fromProtocol";
 import { ANSWER_SHOWN_SEC } from "./playback";
 import { readFrame, type AgentLink, type Frame, type MediaState, type MessageType, type Payloads, type PomodoroState } from "./protocol";
 import { faults } from "./valid";
@@ -169,7 +168,11 @@ describe("the timer from the protocol", () => {
     const ready = after(timer({ phase: "idle" }));
     expect(show(ready)).toMatchObject({ state: "setup", workMin: 50 });
     const running = receive(ready, timer({ remaining_s: 2990 }), NOW);
-    expect(show(running, 1000)).toMatchObject({ state: "running", phase: "work", round: 1, leftSec: 2990, endsAt: clockTime(new Date(NOW + 2_990_000)) });
+    expect(show(running, 1000)).toMatchObject({ state: "running", phase: "work", round: 1, leftSec: 2990, endsAt: "" });
+    // With the time of day handed in, it says when the phase ends: the frame is a second old by then.
+    const clock = { epochMs: Date.UTC(2026, 11, 23, 23, 30, 1), utcOffsetMin: 60 };
+    expect(toSampleData(running, NOW + 1000, clock)).toMatchObject({ clock, pomodoro: { state: "running", endsAt: "1:19 AM" } });
+    expect(toSampleData(running, NOW + 1000)).not.toHaveProperty("clock");
     expect(statusLine(show(running, SILENT_MS + 1))).toBe("Paused");
   });
 
@@ -267,8 +270,7 @@ describe("the deck from the protocol", () => {
     expect(tiles(run, NO_ANSWER_MS + ANSWER_SHOWN_SEC * 1000)[0]).not.toHaveProperty("status");
   });
 
-  it("greets by the time of day", () => {
-    const at = (hour: number) => greetingAt(new Date(2026, 11, 23, hour));
-    expect([4, 5, 11, 12, 17, 18].map(at)).toEqual(["Good evening", "Good morning", "Good morning", "Good afternoon", "Good afternoon", "Good evening"]);
+  it("leaves the greeting to the app, which knows the time of day or knows that nobody does", () => {
+    expect(toSampleData(session, NOW).deck.greeting).toBe("");
   });
 });

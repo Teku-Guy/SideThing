@@ -1,6 +1,6 @@
-import { clockTime } from "../data/clock";
+import { endTime } from "../data/clock";
 import { inSession, PRESETS, type PresetId } from "../data/pomodoro";
-import type { DeckTile, Phase, PomodoroTimer, SampleData } from "../data/types";
+import type { ClockReading, DeckTile, Phase, PomodoroTimer, SampleData } from "../data/types";
 import { DONE } from "../data/words";
 import { adjustLength, ASK_AFTER_SEC, askStop, cancelStop, dismissSummary, dismissTurn, passTime, setLengths, skipPhase, startTimer, stopTimer, toggleTimer } from "./timer";
 
@@ -10,16 +10,19 @@ import { adjustLength, ASK_AFTER_SEC, askStop, cancelStop, dismissSummary, dismi
  * data to the new, which is what makes it testable and what the real connection will replace.
  */
 export type Event =
-  | { type: "tick"; seconds: number; now?: number }
+  | { type: "tick"; seconds: number; now?: number; clock?: ClockReading }
   | { type: "togglePlay" }
   | { type: "seekBy"; seconds: number }
   | { type: "nextTrack" }
   | { type: "previousTrack" }
   | { type: "volumeBy"; share: number }
-  /** `now` is the time in milliseconds, to say when the phase ends. Without it nobody knows. The timer's rules are in timer.ts. */
-  | { type: "startSession"; now?: number }
-  | { type: "togglePomodoro"; now?: number }
-  | { type: "skipPhase"; now?: number }
+  /**
+   * `clock` is the time of day at this moment, to say when the phase ends. Without it nobody knows.
+   * `now` is the system's milliseconds and only measures: how long ago a skip was. The timer's rules are in timer.ts.
+   */
+  | { type: "startSession"; now?: number; clock?: ClockReading }
+  | { type: "togglePomodoro"; now?: number; clock?: ClockReading }
+  | { type: "skipPhase"; now?: number; clock?: ClockReading }
   | { type: "askStop" }
   | { type: "confirmStop" }
   | { type: "cancelStop" }
@@ -28,7 +31,9 @@ export type Event =
   | { type: "adjustLength"; which: Phase; deltaMin: number }
   | { type: "usePreset"; id: PresetId }
   /** Puts the timer back to what it was before a skip (`undoAfter` keeps it). */
-  | { type: "restoreTimer"; pomodoro: PomodoroTimer; now?: number }
+  | { type: "restoreTimer"; pomodoro: PomodoroTimer; now?: number; clock?: ClockReading }
+  /** The time of day is another than was thought: the clock was set, changed its zone, or is not known any more. */
+  | { type: "clockSet"; clock?: ClockReading }
   | { type: "runTile"; id: string }
   /** A full hold on a held-only tile ended: now it runs. */
   | { type: "runHeldTile"; id: string }
@@ -52,12 +57,12 @@ export const finite = (value: number | undefined): number => (value !== undefine
 const endless = (data: SampleData) => !(data.media.durationSec > 0);
 
 /**
- * Says when the phase that is running ends, or nothing while the timer stands still or the time is not known.
- * `clockTime` writes it, as it writes every other clock in the UI, so they all read alike: "3:10 PM".
+ * Says when the phase that is running ends, or nothing while the timer stands still or the time of day is
+ * not known. `clock` is the time of day now. `endTime` writes it as every other clock in the UI is written: "3:10 PM".
  */
-export function withEnd(data: SampleData, now: number | undefined): SampleData {
+export function withEnd(data: SampleData, clock: ClockReading | undefined): SampleData {
   const { pomodoro } = data;
-  const endsAt = pomodoro.state === "running" && now !== undefined ? clockTime(new Date(now + finite(pomodoro.leftSec) * 1000)) : "";
+  const endsAt = pomodoro.state === "running" ? endTime(clock, finite(pomodoro.leftSec)) : "";
   return endsAt === pomodoro.endsAt ? data : { ...data, pomodoro: { ...pomodoro, endsAt } };
 }
 
@@ -84,7 +89,7 @@ function withTrack(data: SampleData, step: number): SampleData {
 const withTimer = (data: SampleData, pomodoro: PomodoroTimer): SampleData => (pomodoro === data.pomodoro ? data : { ...data, pomodoro });
 
 /** The same for a change that starts the timer or stops it: says anew when the phase ends. */
-const timed = (data: SampleData, pomodoro: PomodoroTimer, now: number | undefined): SampleData => (pomodoro === data.pomodoro ? data : withEnd({ ...data, pomodoro }, now));
+const timed = (data: SampleData, pomodoro: PomodoroTimer, now: ClockReading | undefined): SampleData => (pomodoro === data.pomodoro ? data : withEnd({ ...data, pomodoro }, now));
 
 export function reduce(data: SampleData, event: Event): SampleData {
   switch (event.type) {
@@ -101,7 +106,7 @@ export function reduce(data: SampleData, event: Event): SampleData {
       const pomodoro = passTime(data.pomodoro, seconds);
       next = withTimer(next, pomodoro);
       // The phase that has begun ends at another time.
-      if (pomodoro.endsAt !== data.pomodoro.endsAt) next = withEnd(next, event.now);
+      if (pomodoro.endsAt !== data.pomodoro.endsAt) next = withEnd(next, event.clock);
       return next;
     }
     case "togglePlay":
@@ -131,13 +136,16 @@ export function reduce(data: SampleData, event: Event): SampleData {
         media: { ...data.media, volume: clamp(Math.round((data.media.volume + finite(event.share)) * 100) / 100, 0, 1) },
       };
     case "startSession":
-      return timed(data, startTimer(data.pomodoro), event.now);
+      return timed(data, startTimer(data.pomodoro), event.clock);
     case "togglePomodoro":
-      return timed(data, toggleTimer(data.pomodoro), event.now);
+      return timed(data, toggleTimer(data.pomodoro), event.clock);
     case "skipPhase":
-      return timed(data, skipPhase(data.pomodoro), event.now);
+      return timed(data, skipPhase(data.pomodoro), event.clock);
     case "restoreTimer":
-      return timed(data, event.pomodoro, event.now);
+      return timed(data, event.pomodoro, event.clock);
+    case "clockSet":
+      // The phase ends when it did, but at another time of day.
+      return withEnd(data, event.clock);
     case "askStop":
       return withTimer(data, askStop(data.pomodoro));
     case "confirmStop":

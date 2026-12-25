@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import type { WallClock } from "../data/clock";
 import { CONNECTING, NO_TILES, NOTHING_PLAYING, pcName } from "../data/words";
 import { LOOK_PARTS, type ScreenProps } from "../looks/registry";
 import { buddyFor } from "../mascots/buddy";
@@ -63,14 +64,14 @@ export function Body({
   kind,
   settings,
   frozen,
-  at,
+  now,
   screen,
 }: {
   kind: Layers["body"];
   settings: Settings;
   frozen: boolean;
-  /** Fixes the time the PC-off screen shows, for screenshots. */
-  at?: Date;
+  /** The time of day the PC-off screen shows. Undefined when it is not known. */
+  now: WallClock | undefined;
   /** What the look's screen is handed. */
   screen: ScreenProps;
 }) {
@@ -89,7 +90,7 @@ export function Body({
   const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={frozen} />;
   return (
     <ErrorBoundary resetKey={which}>
-      {shown === "pcOff" && <PcOff pc={stats.pc} pomodoro={pomodoro} link={link} linkReason={linkReason} staleSec={staleSec} at={at} />}
+      {shown === "pcOff" && <PcOff pc={stats.pc} pomodoro={pomodoro} link={link} linkReason={linkReason} staleSec={staleSec} now={now} />}
       {shown === "connecting" && (
         <Empty
           title={CONNECTING}

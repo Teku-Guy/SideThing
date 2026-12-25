@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { SAMPLE } from "../data/sample";
 import type { SampleData } from "../data/types";
 import { loadLengths, saveLengths } from "../settings";
 import type { Actions } from "./actions";
 import { normalise } from "./normalise";
 import { isWaiting, play, startPlayback, type Playback } from "./playback";
-import { UNDO_MS, undoAfter, type Event, type Undo } from "./standin";
+import { UNDO_MS, undoAfter, withEnd, type Event, type Undo } from "./standin";
+import { browserReading, firstReading, inStep, readingNow, type ClockSwitch, type Stamped } from "./standinClock";
 
 /** While a tile waits for its answer the clock ticks this often, so the answer is not late. */
 const WAITING_TICK_MS = 200;
@@ -34,27 +35,53 @@ function step({ playback, undo }: Held, event: Event): Held {
  * the address, such as `?scene=music`, are listed at `startPlayback`.
  * `undo` says what `actions.undoTimer()` would undo, for five seconds after a skip.
  * The two lengths of the timer are kept in the browser. Nothing about a session ever is.
+ *
+ * The time of day comes with the data, as `data.clock`, the way a PC will send it: here it is the
+ * browser's clock when that can be believed, and left out when it cannot (`standinClock.ts`).
+ * `clock` is what `?clock=` asks for in its place. The ticks are measured with `performance.now()`, and
+ * the five seconds of an undo with the system clock, which is good enough for how long something took.
  */
-export function useStandIn(frozen: boolean): { data: SampleData; actions: DataActions; undo: Undo["what"] | null } {
-  const [{ playback: state, undo }, send] = useReducer(step, SAMPLE, (sample) => ({
-    playback: startPlayback(sample, new URLSearchParams(location.search), frozen ? undefined : Date.now(), loadLengths()),
-    undo: null,
-  }));
+export function useStandIn(frozen: boolean, clock?: ClockSwitch): { data: SampleData; actions: DataActions; undo: Undo["what"] | null } {
+  // The browser's clock is followed only when nothing else was asked for.
+  const follows = !frozen && clock === undefined;
+  const [stamped, setStamped] = useState<Stamped>(() => ({ reading: firstReading(clock, frozen, browserReading(new Date())), at: performance.now() }));
+  const stampedNow = useRef(stamped);
+  /** The time of day at this moment, for saying when a phase ends. */
+  const clockNow = useCallback(() => (frozen ? stampedNow.current.reading : readingNow(stampedNow.current, performance.now())), [frozen]);
+  const [{ playback: state, undo }, send] = useReducer(step, SAMPLE, (sample) => {
+    const { reading } = stamped;
+    // A frozen page keeps the sample's end time and has no lengths of the person's, unless the address asks for a time.
+    const playback = startPlayback(sample, new URLSearchParams(location.search), frozen && clock === undefined ? undefined : reading, frozen ? undefined : loadLengths());
+    // With no time known, the end time in the sample is not kept either.
+    return { playback: reading ? playback : { ...playback, data: withEnd(playback.data, undefined) }, undo: null };
+  });
   const undoNow = useRef(undo);
   undoNow.current = undo;
   const { speed } = state;
   // The one door for data: whatever the source, the screens get it through here.
-  const data = useMemo(() => normalise(state.data), [state.data]);
+  const data = useMemo(() => normalise(stamped.reading ? { ...state.data, clock: stamped.reading } : state.data), [state.data, stamped.reading]);
   // A faster story ticks more often, so no two of its steps land in one tick.
   const tickMs = isWaiting(state) ? Math.min(WAITING_TICK_MS, 1000 / speed) : 1000 / speed;
-  const lastTick = useRef(Date.now());
+  const lastTick = useRef(performance.now());
 
-  /** The time that really passed, not a fixed second: a tab in the background ticks late. */
+  /**
+   * The time that really passed, not a fixed second: a tab in the background ticks late. It is measured
+   * with the clock that cannot be set, so a system clock that jumps (the device's, when it is set) moves nothing.
+   */
   const tick = useCallback(() => {
-    const now = Date.now();
-    send({ type: "tick", seconds: (now - lastTick.current) / 1000, now });
-    lastTick.current = now;
-  }, []);
+    const monotonic = performance.now();
+    if (follows) {
+      // Set, moved to another zone, or asleep for a while: the browser's clock is read anew.
+      const browser = browserReading(new Date());
+      if (!inStep(stampedNow.current, browser, monotonic)) {
+        stampedNow.current = { reading: browser, at: monotonic };
+        setStamped(stampedNow.current);
+        send({ type: "clockSet", clock: browser });
+      }
+    }
+    send({ type: "tick", seconds: (monotonic - lastTick.current) / 1000, now: Date.now(), clock: clockNow() });
+    lastTick.current = monotonic;
+  }, [follows, clockNow]);
 
   useEffect(() => {
     if (frozen) return;
@@ -89,9 +116,9 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: DataAc
       nextTrack: () => send({ type: "nextTrack" }),
       previousTrack: () => send({ type: "previousTrack" }),
       volumeBy: (share) => send({ type: "volumeBy", share }),
-      startSession: () => startNow({ type: "startSession", now: Date.now() }),
-      togglePomodoro: () => startNow({ type: "togglePomodoro", now: Date.now() }),
-      skipPhase: () => startNow({ type: "skipPhase", now: Date.now() }),
+      startSession: () => startNow({ type: "startSession", now: Date.now(), clock: clockNow() }),
+      togglePomodoro: () => startNow({ type: "togglePomodoro", now: Date.now(), clock: clockNow() }),
+      skipPhase: () => startNow({ type: "skipPhase", now: Date.now(), clock: clockNow() }),
       // What counts the time that ran catches up first as well.
       askStop: () => startNow({ type: "askStop" }),
       confirmStop: () => startNow({ type: "confirmStop" }),
@@ -108,13 +135,13 @@ export function useStandIn(frozen: boolean): { data: SampleData; actions: DataAc
       },
       undoTimer: () => {
         const last = undoNow.current;
-        if (last) startNow({ type: "restoreTimer", pomodoro: last.pomodoro, now: Date.now() });
+        if (last) startNow({ type: "restoreTimer", pomodoro: last.pomodoro, now: Date.now(), clock: clockNow() });
       },
       runTile: (id) => startNow({ type: "runTile", id }),
       runHeldTile: (id) => startNow({ type: "runHeldTile", id }),
       showDeckPage: (index) => send({ type: "showDeckPage", index }),
     };
-  }, [frozen, tick]);
+  }, [frozen, tick, clockNow]);
 
   return { data, actions, undo: undo?.what ?? null };
 }

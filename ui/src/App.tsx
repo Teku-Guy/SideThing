@@ -6,11 +6,13 @@ import { PlayNote } from "./app/PlayNote";
 import { readSwitches, withSwitches } from "./app/urlSwitches";
 import { useBuddy } from "./app/useBuddy";
 import { useDial } from "./app/useDial";
+import { useNow } from "./app/useNow";
 import { useSettingsPage } from "./app/useSettingsPage";
 import { KeyProbe } from "./components/KeyProbe";
 import { awayLine, volumeLabel } from "./components/lines";
 import { Stage } from "./components/Stage";
 import { useReaction } from "./mascots/useReaction";
+import { atTimeOfDay, wallClock } from "./data/clock";
 import { hasTrack } from "./data/media";
 import { inSession, timerNotice } from "./data/pomodoro";
 import { linkOf } from "./data/words";
@@ -37,6 +39,7 @@ import { VolumeOverlay } from "./moments/VolumeOverlay";
 import { SCREENS, type ScreenId } from "./settings";
 import { pageBrightness, ROWS } from "./settings-page/rows";
 import { SettingsPage } from "./settings-page/SettingsPage";
+import { FROZEN_READING } from "./state/standinClock";
 import { useStandIn } from "./state/useStandIn";
 import { swipeTo } from "./swipe";
 
@@ -56,10 +59,8 @@ const PLAY_NOTE_MS = 1200;
 /** These looks show the music on their Stats anyway, so there it needs no saying. */
 const MUSIC_ON_STATS: readonly LookId[] = ["green-room", "mono", "bento"];
 
-/** The clock the always-on display shows on a frozen page, as in the prototype. */
-const FROZEN_CLOCK = "2:32 PM";
-/** The same moment as a date, for the PC-off screen and the Buddy home on a frozen page. */
-const FROZEN_AT = new Date(2026, 11, 23, 14, 32);
+/** The time of the frozen page, which `?moment=off` shows on the PC-off screen whether the page is frozen or not. */
+const FROZEN_NOW = wallClock(FROZEN_READING);
 
 /**
  * Puts the app together: the data, the inputs, and what is drawn over what. The decisions are in
@@ -69,8 +70,11 @@ export function App() {
   const [url] = useState(() => readSwitches(location.search));
   const { moment, frozen } = url;
   const { settings, page, show, ...settingsPage } = useSettingsPage(url.settingsOpen);
-  const { data: given, actions: dataActions, undo } = useStandIn(frozen);
-  const data = useMemo(() => withSwitches(given, url.data), [given, url]);
+  const { data: given, actions: dataActions, undo } = useStandIn(frozen, url.clock);
+  const switched = useMemo(() => withSwitches(given, url.data), [given, url]);
+  // The one answer to "what time is it", for every clock, date, greeting and end time. Undefined when the data says no time.
+  const now = useNow(switched.clock, frozen);
+  const data = useMemo(() => atTimeOfDay(switched, now), [switched, now]);
   const { pomodoro } = data;
   const notice = timerNotice(pomodoro);
   // One short answer to what just happened: a track change, a tile finishing, a GPU getting hot.
@@ -261,7 +265,6 @@ export function App() {
 
   const { Backdrop, Tabs } = LOOK_PARTS[settings.look];
   const kind = buddyFor(settings);
-  const at = frozen ? FROZEN_AT : undefined;
   const { look } = settings;
   // The parts that can be missing are always named: Body compares what a screen has read by its name.
   const screenGiven = { ...data, link: data.link, linkReason: data.linkReason, staleSec: data.staleSec, open: show, actions, focus };
@@ -291,7 +294,7 @@ export function App() {
       </Part>
       {/* Its row is named, so it stays there when the tabs are missing. */}
       <main inert={layers.stop} className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
-        <Body kind={layers.body} settings={settings} frozen={frozen} at={moment === "off" ? FROZEN_AT : at} screen={screenGiven} />
+        <Body kind={layers.body} settings={settings} frozen={frozen} now={moment === "off" && url.clock === undefined ? FROZEN_NOW : now} screen={screenGiven} />
       </main>
       {layers.buddy && (
         <Part look={look}>
@@ -368,7 +371,7 @@ export function App() {
             data={data}
             still={frozen}
             dim={layers.home === "dimmed"}
-            at={at}
+            now={now}
             // The volume is said here, in place of the overlay.
             says={volumeTurned ? volumeLabel(data.media) : buddy.says}
             hop={buddy.hops}
@@ -402,7 +405,7 @@ export function App() {
       </Part>
       {layers.glance && (
         <Part look={look} fills>
-          <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} clock={frozen ? FROZEN_CLOCK : undefined} away={awayLine(data, data.stats.pc)} />
+          <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} now={now} away={awayLine(data, data.stats.pc)} />
         </Part>
       )}
       {/* Not over the always-on display, which is dim as it is: darker still, it could not be read. */}

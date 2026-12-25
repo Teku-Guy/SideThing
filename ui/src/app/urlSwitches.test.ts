@@ -15,12 +15,13 @@ it("asks for nothing without switches", () => {
     drowsyMs: undefined,
     focus: { index: null, scrubbing: false, setting: null, preset: null },
     undo: null,
+    clock: undefined,
     data: { link: undefined, linkReason: undefined, staleSec: undefined, volumeUnknown: false, notice: null },
   });
 });
 
 it("reads every switch", () => {
-  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&preset=2&undo=skip&link=attention&reason=not_paired&stale=180&volume=unknown")).toEqual({
+  expect(readSwitches("?moment=vol&gallery=mascots&freeze=1&settings=1&idle=3&drowsy=0.5&focus=0&scrub=1&open=break&preset=2&undo=skip&link=attention&reason=not_paired&stale=180&volume=unknown&clock=unknown")).toEqual({
     moment: "vol",
     gallery: true,
     frozen: true,
@@ -29,6 +30,7 @@ it("reads every switch", () => {
     drowsyMs: 500,
     focus: { index: 0, scrubbing: true, setting: "break", preset: 2 },
     undo: "skip",
+    clock: "unknown",
     data: { link: "attention", linkReason: "not_paired", staleSec: 180, volumeUnknown: true, notice: null },
   });
 });
@@ -39,6 +41,12 @@ it.each(["0", "-2", "soon", "", "Infinity"])("takes no wait from %j", (value) =>
 });
 
 it("knows no undo but that of a skip", () => expect(["?undo=1", "?undo=", "?undo=stop"].map((search) => readSwitches(search).undo)).toEqual([null, null, null]));
+
+it("reads a time of day on a 24-hour clock, and asks for nothing with anything else", () => {
+  const clock = (value: string) => readSwitches(`?clock=${value}`).clock;
+  expect([clock("09:15"), clock("9:15"), clock("0:00"), clock("23:59")]).toEqual([{ hours: 9, minutes: 15 }, { hours: 9, minutes: 15 }, { hours: 0, minutes: 0 }, { hours: 23, minutes: 59 }]);
+  for (const odd of ["", "24:00", "12:60", "9", "9:5", "9:15 PM", "now", "known", "-1:00", "1e1:00", "09:15:30"]) expect([odd, clock(odd)]).toEqual([odd, undefined]);
+});
 
 describe("withSwitches", () => {
   const shown = (search: string) => withSwitches(SAMPLE, readSwitches(search).data);

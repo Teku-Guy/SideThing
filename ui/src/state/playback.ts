@@ -1,9 +1,10 @@
 import { clampLength, inSession } from "../data/pomodoro";
-import type { Phase, PomodoroTimer, SampleData, Stats } from "../data/types";
+import type { ClockReading, Phase, PomodoroTimer, SampleData, Stats } from "../data/types";
 import { drift } from "./drift";
 import { dueSteps, isScene, SCENES, STORY } from "./scenes";
 import { stressed } from "./stress";
 import { clamp, finite, reduce, withEnd, type Event } from "./standin";
+import { FROZEN_READING } from "./standinClock";
 import { setupTimer, type Lengths } from "./timer";
 
 /** The PC "answers" this long after a tile was run. */
@@ -57,9 +58,6 @@ function answered(state: Playback, seconds: number): Playback {
   }
   return { ...state, data, runs };
 }
-
-/** The time on a frozen page, 2:32 PM, for a picture of the timer that the sample does not have. */
-const FROZEN_NOW = new Date(2026, 11, 23, 14, 32, 18).getTime();
 
 const POSES = ["setup", "work", "break", "paused", "summary"] as const;
 
@@ -116,10 +114,11 @@ function posed(timer: PomodoroTimer, query: URLSearchParams): PomodoroTimer | nu
  * Asked for nothing about the timer, a page that is not frozen begins without a session, at the
  * person's own `lengths`. A frozen page has the sample's, which runs, as the comparisons need it.
  *
- * `now` is the time in milliseconds, to say when the phase ends. A frozen page gives none, and keeps
- * the time in the sample.
+ * `clock` is the time of day, to say when the phase ends. A frozen page gives none, and keeps the end
+ * time in the sample; a posed timer's is then worked out from the frozen page's time (`FROZEN_READING`).
+ * `lengths` are the person's own, which a frozen page does not give either.
  */
-export function startPlayback(sample: SampleData, query: URLSearchParams, now?: number, lengths?: Lengths): Playback {
+export function startPlayback(sample: SampleData, query: URLSearchParams, clock?: ClockReading, lengths?: Lengths): Playback {
   const scene = query.get("scene");
   const story = scene === "story";
   const stress = scene === "stress";
@@ -127,13 +126,13 @@ export function startPlayback(sample: SampleData, query: URLSearchParams, now?: 
 
   const poses = posed(data.pomodoro, query);
   if (poses) data = { ...data, pomodoro: poses };
-  else if (lengths && now !== undefined && !story && !stress && !isScene(scene) && !query.has("left") && !query.has("moment")) {
+  else if (lengths && !story && !stress && !isScene(scene) && !query.has("left") && !query.has("moment")) {
     data = { ...data, pomodoro: setupTimer(lengths) };
   }
 
   const left = Number(query.get("left") ?? "");
   if (Number.isFinite(left) && left > 0 && inSession(data.pomodoro)) data = { ...data, pomodoro: { ...data.pomodoro, leftSec: left } };
-  if (poses) data = withEnd(data, FROZEN_NOW);
+  if (poses) data = withEnd(data, FROZEN_READING);
   if (query.get("pc") === "off" || query.get("moment") === "off") data = { ...data, pcOn: false };
   const empty = query.get("empty");
   if (empty === "now" || empty === "all") {
@@ -142,7 +141,7 @@ export function startPlayback(sample: SampleData, query: URLSearchParams, now?: 
   if (empty === "deck" || empty === "all") {
     data = { ...data, deck: { ...data.deck, tiles: [], pages: data.deck.pages.map((page) => ({ ...page, tiles: [] })) } };
   }
-  if (now !== undefined) data = withEnd(data, now);
+  if (clock !== undefined) data = withEnd(data, clock);
 
   const fail = query.get("fail");
   const speed = Number(query.get("speed") ?? "");
@@ -171,7 +170,7 @@ export function play(state: Playback, event: Event): Playback {
   // The PC answers in real time, however fast the story runs.
   const after = answered(state, Math.max(0, finite(event.seconds)));
   let { data, storySec, level, drifted } = after;
-  data = reduce(data, { type: "tick", seconds, now: event.now });
+  data = reduce(data, { type: "tick", seconds, now: event.now, clock: event.clock });
   if (level) {
     data = { ...data, stats: drift(data.stats, level, drifted) };
     drifted += 1;
@@ -184,7 +183,7 @@ export function play(state: Playback, event: Event): Playback {
       // The level takes the same step from where it was, not from where the stats wandered to.
       if (level) level = step.apply({ ...data, stats: level }).stats;
     }
-    if (due.length > 0) data = withEnd(data, event.now);
+    if (due.length > 0) data = withEnd(data, event.clock);
     storySec = until;
   }
   if (state.stress) data = stressed(state.data, data, drifted, Object.keys(after.runs));

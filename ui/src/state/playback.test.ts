@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE, wander } from "../data/sample";
+import type { ClockReading } from "../data/types";
 import { moodOf } from "../mascots/mood";
 import { sayAbout } from "../mascots/says";
 import { normalise } from "./normalise";
@@ -38,14 +39,17 @@ describe("starting from the address", () => {
 
 describe("the timer from the address", () => {
   const lengths = { workMin: 30, breakMin: 7 };
-  const timer = (query: string, now?: number) => startPlayback(SAMPLE, new URLSearchParams(query), now, lengths).data.pomodoro;
-  const NOW = new Date(2026, 11, 23, 9, 0).getTime();
+  // A frozen page hands in neither the time of day nor the person's lengths.
+  const timer = (query: string, now?: ClockReading) => startPlayback(SAMPLE, new URLSearchParams(query), now, now && lengths).data.pomodoro;
+  const NOW = { epochMs: Date.UTC(2026, 11, 23, 9, 0), utcOffsetMin: 0 };
 
   it("begins without a session at the person's own lengths, but not on a frozen page or in a scene", () => {
     expect(timer("", NOW)).toMatchObject({ state: "setup", workMin: 30, breakMin: 7, leftSec: 1800 });
     expect(timer("")).toEqual(SAMPLE.pomodoro);
     for (const query of ["scene=music", "left=60", "moment=frame", "scene=stress"]) expect(timer(query, NOW).state).toBe("running");
     expect(timer("scene=quiet", NOW)).toMatchObject({ state: "setup", workMin: 50 });
+    // The lengths are the person's own also when nobody knows the time of day.
+    expect(startPlayback(SAMPLE, new URLSearchParams(""), undefined, lengths).data.pomodoro).toMatchObject({ state: "setup", workMin: 30, breakMin: 7 });
   });
 
   it("takes any state, round and lengths", () => {
@@ -171,8 +175,9 @@ describe("running a tile", () => {
 });
 
 describe("the end time", () => {
-  const NOW = new Date(2026, 11, 23, 14, 32, 18).getTime();
-  const at = (query: string, now?: number) => startPlayback(SAMPLE, new URLSearchParams(query), now);
+  const NOW = { epochMs: Date.UTC(2026, 11, 23, 14, 32, 18), utcOffsetMin: 0 };
+  const later = (ms: number) => ({ ...NOW, epochMs: NOW.epochMs + ms });
+  const at = (query: string, now?: ClockReading) => startPlayback(SAMPLE, new URLSearchParams(query), now);
 
   it("is worked out from the start, except on a frozen page", () => {
     expect(at("").data.pomodoro.endsAt).toBe("3:10 PM");
@@ -182,12 +187,12 @@ describe("the end time", () => {
   });
 
   it("is worked out again when a phase begins by itself", () => {
-    const begun = play(at("left=5", NOW), { type: "tick", seconds: 6, now: NOW + 6000 });
+    const begun = play(at("left=5", NOW), { type: "tick", seconds: 6, clock: later(6000) });
     expect(begun.data.pomodoro).toMatchObject({ phase: "break", leftSec: 599, endsAt: "2:42 PM" });
   });
 
   it("follows the story", () => {
-    const started = play(at("scene=story", NOW), { type: "tick", seconds: 6, now: NOW + 3_600_000 });
+    const started = play(at("scene=story", NOW), { type: "tick", seconds: 6, clock: later(3_600_000) });
     expect(started.data.pomodoro).toMatchObject({ state: "running", endsAt: "4:22 PM" });
   });
 });

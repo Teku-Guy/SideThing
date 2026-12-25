@@ -52,7 +52,7 @@ Rules:
 | `roundLine(pomodoro)` | `"Round 3"` | the round |
 | `timerCaption(pomodoro)` | `"Work · Round 3"`, before a session `"25 min work · 5 min break"` | both on one line, for a small card |
 | `bigTime(leftSec)` | `{ text: "37:42", unit: "", spoken: "37 minutes 42 seconds left" }` | the big time, and the timer's `aria-label` |
-| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing, `"Session done"` at the summary. Never `""`: always draw it, at a fixed height, so nothing jumps |
+| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"` (also when nobody knows the time of day), `"Paused"`, `"Ready"` | what the timer is doing, `"Session done"` at the summary. Never `""`: always draw it, at a fixed height, so nothing jumps |
 | `nextLine(pomodoro)` | `"Next: Break · 5 min"` | what comes after this phase. `""` outside a session |
 | `spentShare(pomodoro)` | `0.246` | the bar, the dial, the buddy's walk |
 | `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | the main button |
@@ -106,7 +106,7 @@ const title = titleSize(media.title, { oneLine: "text-[48px] truncate", twoLine:
 
 ## `words.ts`
 
-Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `CLASSIC`, `LONG_FOCUS`, `SHORT` (the names of the timer's three presets, which `presetStops()` gives), `REPEATS` ("Repeats until you stop", under the two lengths), `TURN_TO_CHOOSE`, `PRESS_TO_USE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`. The helpers already use most of them, so a look rarely needs one. `LIVE` and `REPEATS` are two it does: no helper writes them. Do not type these words into a look.
+Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `HELLO` (the greeting when nobody knows the time of day), `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `CLASSIC`, `LONG_FOCUS`, `SHORT` (the names of the timer's three presets, which `presetStops()` gives), `REPEATS` ("Repeats until you stop", under the two lengths), `TURN_TO_CHOOSE`, `PRESS_TO_USE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`. The helpers already use most of them, so a look rarely needs one. `LIVE` and `REPEATS` are two it does: no helper writes them. Do not type these words into a look.
 
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |
@@ -123,8 +123,17 @@ Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `
 
 ## `clock.ts`
 
+The time of day is not always known: the device's own clock cannot be believed, so the time comes with the data (`data.clock`, a `ClockReading`), and `useNow()` in `../app/useNow.ts` counts on from it. `now` below is what that hook gives, a `WallClock` or `undefined` for not known. Every helper takes `undefined` and gives something that is not a wrong time. Nothing here reads the system clock, and a look never asks for the time: `App` hands `now` to the moments that draw a clock, and puts the greeting and the end time into the data with `atTimeOfDay()`. See "The time of day" in `../../SPEC.md`.
+
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |
-| `clockTime(date)` | `"2:32 PM"` | every time of day |
+| `wallClock(reading, laterMs?)` | `{ year: 2026, month: 11, day: 23, weekday: 3, hours: 14, minutes: 32 }`, or `undefined` | what the clock on the wall shows `laterMs` after a reading, in the zone the reading names. The zone of this machine plays no part |
+| `clockTime(now)` | `"2:32 PM"`, `""` when not known | every time of day. Draw no clock for `""` |
+| `dateLine(now)` | `"Wednesday, December 23"`, `""` | the date on the PC-off screen |
+| `greetingAt(now)` | `"Good afternoon"`, `"Hello"` when not known | the Deck's greeting. `atTimeOfDay` puts it in `deck.greeting` |
+| `isNightAt(now)` | `true` from 7 PM to 6 AM, `false` when not known | the window of the Buddy home |
+| `endTime(reading, leftSec)` | `"3:10 PM"`, `""` | when a phase ends, for whoever fills `pomodoro.endsAt` |
+| `atTimeOfDay(data, now)` | the data, with the greeting for this hour, and with no `endsAt` when the time is not known | used by the app, once, before any screen gets the data |
+| `readingOf(value)`, `movedOn(reading, laterMs)`, `msToNextMinute(reading, laterMs)` | a `ClockReading` or `undefined`; the reading that much later; milliseconds | used by `normalise()`, the stand-in and `useNow()` |
 
 `odd.ts` is what the helpers above use to judge odd input. A look does not need it.

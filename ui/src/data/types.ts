@@ -149,6 +149,18 @@ export type LinkState = "ok" | "connecting" | "pairing" | "attention" | "unreach
 /** Why the link needs a person. */
 export type LinkReason = "not_paired" | "paired_elsewhere" | "agent_unavailable" | "pairing_failed" | "device_storage";
 
+/**
+ * What the PC said the time was when this data arrived: the moment, and the zone it is in there.
+ * The device's own clock is not to be believed, so this is the only time of day there is. Read it
+ * with `wallClock()` in `clock.ts`, which also takes the time that has passed since.
+ */
+export interface ClockReading {
+  /** The moment, in milliseconds since 1970 UTC. */
+  epochMs: number;
+  /** Minutes the local time is ahead of UTC at that moment, negative west of it. */
+  utcOffsetMin: number;
+}
+
 export interface SampleData {
   /** False while the PC cannot be used, for whatever reason: no music, stats or deck, only what the device does itself. */
   pcOn: boolean;
@@ -158,6 +170,8 @@ export interface SampleData {
   linkReason?: LinkReason;
   /** Whole seconds since the PC last sent its stats, once that is too long ago for them to count. Left out while they are fresh, and when none ever came. */
   staleSec?: number;
+  /** The time of day, when anybody who can be believed said it. Left out when it is not known: then no screen shows a clock, a date or an end time. */
+  clock?: ClockReading;
   media: Media;
   pomodoro: PomodoroTimer;
   stats: Stats;

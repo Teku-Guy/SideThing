@@ -1,4 +1,5 @@
 import type { IconName } from "../components/Icon";
+import { readingOf } from "../data/clock";
 import { DECK_TILES, splitPages } from "../data/deck";
 import { known, listOf } from "../data/odd";
 import { DEFAULT_MINUTES, inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
@@ -196,7 +197,7 @@ function deck(value: unknown): Deck {
  * undefined when it is missing, negative or not a number, never a false 0; a temperature or a token
  * rate is then left out. The volume is 0 with `volumeKnown: false`, the length of a phase that runs is 0, and the
  * track's times and the time left have no way to say so, and are 0. A deck page with more tiles than
- * a screen shows becomes several. Data that is already valid comes out equal to what went in.
+ * a screen shows becomes several. The time of day (`clock`) is left out unless it is a moment and a zone that can be. Data that is already valid comes out equal to what went in.
  */
 export function normalise(input: unknown): SampleData {
   const from = fields(input);
@@ -207,11 +208,14 @@ export function normalise(input: unknown): SampleData {
   const link = said !== undefined && (said === "ok") === pcOn ? said : undefined;
   const linkReason = link === "attention" ? oneOf(REASONS, from.linkReason) : undefined;
   const staleSec = measured(from.staleSec);
+  // A time with a part missing or out of range is no time: better none than a wrong one.
+  const clock = readingOf(from.clock);
   return {
     pcOn,
     ...(link && { link }),
     ...(linkReason && { linkReason }),
     ...(staleSec !== undefined && { staleSec: Math.floor(staleSec) }),
+    ...(clock && { clock }),
     media: media(from.media),
     pomodoro: pomodoro(from.pomodoro),
     stats: stats(from.stats),

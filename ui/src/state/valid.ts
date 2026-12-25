@@ -1,3 +1,4 @@
+import { readingOf } from "../data/clock";
 import { DECK_TILES } from "../data/deck";
 import { inSession, LONGEST_BLOCK_MIN } from "../data/pomodoro";
 import type { DeckTile, PomodoroTimer, SampleData } from "../data/types";
@@ -44,6 +45,7 @@ export function faults(data: SampleData): string[] {
       (data.link === undefined || (["ok", "connecting", "pairing", "attention", "unreachable", "off"].includes(data.link) && (data.link === "ok") === data.pcOn)) &&
       (data.linkReason === undefined || (data.link === "attention" && isText(data.linkReason))),
     stale: data.staleSec === undefined || (Number.isInteger(data.staleSec) && measured(data.staleSec)),
+    clock: data.clock === undefined || readingOf(data.clock) !== undefined,
     media: [media.title, media.artist, media.device, media.app, media.output].every(isText) && typeof media.playing === "boolean",
     mediaNumbers: within(media.positionSec, 0, MAX_AMOUNT) && within(media.durationSec, 0, MAX_AMOUNT) && within(media.volume, 0, 1) && [undefined, false].includes(media.volumeKnown),
     timer:

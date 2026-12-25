@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE } from "../data/sample";
+import { clockTime, wallClock } from "../data/clock";
 import { moodOf } from "../mascots/mood";
-import { clockTime } from "../data/clock";
 import { play, startPlayback, type Playback } from "./playback";
 import type { Event } from "./standin";
 import { faults } from "./valid";
 
-const NOW = new Date(2026, 11, 23, 14, 32, 18).getTime();
+const NOW = { epochMs: Date.UTC(2026, 11, 23, 14, 32, 18), utcOffsetMin: 0 };
 const start = (query: string) => startPlayback(SAMPLE, new URLSearchParams(query), NOW);
 const ticks = (from: Playback, count: number, each?: (before: Playback, after: Playback) => void): Playback => {
   let state = from;
   for (let i = 1; i <= count; i++) {
-    const next = play(state, { type: "tick", seconds: 1, now: NOW + i * 1000 });
+    const next = play(state, { type: "tick", seconds: 1, clock: { ...NOW, epochMs: NOW.epochMs + i * 1000 } });
     each?.(state, next);
     state = next;
   }
@@ -74,11 +74,11 @@ describe("the stress scene", () => {
 
 /** Everything a person and the clock can do, one after another. */
 const EVENTS: Event[] = [
-  { type: "tick", seconds: 1, now: NOW }, { type: "togglePlay" }, { type: "seekBy", seconds: 30 }, { type: "nextTrack" }, { type: "previousTrack" },
-  { type: "volumeBy", share: 0.05 }, { type: "togglePomodoro", now: NOW }, { type: "askStop" }, { type: "cancelStop" },
-  { type: "togglePomodoro", now: NOW }, { type: "runTile", id: "terminal" }, { type: "tick", seconds: 0.7, now: NOW }, { type: "runHeldTile", id: "sleep" },
-  { type: "showDeckPage", index: 1 }, { type: "tick", seconds: 4000, now: NOW }, { type: "dismissTurn" }, { type: "skipPhase", now: NOW }, { type: "confirmStop" }, { type: "dismissSummary" },
-  { type: "adjustLength", which: "work", deltaMin: 5 }, { type: "adjustLength", which: "break", deltaMin: -1 }, { type: "usePreset", id: "short" }, { type: "startSession", now: NOW }, { type: "tick", seconds: 9, now: NOW },
+  { type: "tick", seconds: 1, clock: NOW }, { type: "togglePlay" }, { type: "seekBy", seconds: 30 }, { type: "nextTrack" }, { type: "previousTrack" },
+  { type: "volumeBy", share: 0.05 }, { type: "togglePomodoro", clock: NOW }, { type: "askStop" }, { type: "cancelStop" },
+  { type: "togglePomodoro", clock: NOW }, { type: "runTile", id: "terminal" }, { type: "tick", seconds: 0.7, clock: NOW }, { type: "runHeldTile", id: "sleep" },
+  { type: "showDeckPage", index: 1 }, { type: "tick", seconds: 4000, clock: NOW }, { type: "dismissTurn" }, { type: "skipPhase", clock: NOW }, { type: "confirmStop" }, { type: "dismissSummary" },
+  { type: "adjustLength", which: "work", deltaMin: 5 }, { type: "adjustLength", which: "break", deltaMin: -1 }, { type: "usePreset", id: "short" }, { type: "startSession", clock: NOW }, { type: "tick", seconds: 9, clock: NOW },
 ];
 
 describe("the stand-in is honest", () => {
@@ -107,9 +107,9 @@ describe("the stand-in is honest", () => {
 
   it("writes the end time as every other clock in the UI is written", () => {
     for (let hour = 0; hour < 24; hour++) {
-      const now = new Date(2026, 11, 23, hour, 7).getTime();
+      const now = { epochMs: Date.UTC(2026, 11, 23, hour, 7), utcOffsetMin: 0 };
       const { endsAt } = startPlayback(SAMPLE, new URLSearchParams("left=60"), now).data.pomodoro;
-      expect(endsAt).toBe(clockTime(new Date(now + 60_000)));
+      expect(endsAt).toBe(clockTime(wallClock(now, 60_000)));
       expect(endsAt).toMatch(/^(1[0-2]|[1-9]):08 [AP]M$/);
     }
   });

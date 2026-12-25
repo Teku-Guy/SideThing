@@ -1,6 +1,6 @@
-import { clockTime } from "../data/clock";
+import { endTime } from "../data/clock";
 import { splitPages } from "../data/deck";
-import type { DeckTile, LinkReason, LinkState, Phase, SampleData } from "../data/types";
+import type { ClockReading, DeckTile, LinkReason, LinkState, Phase, SampleData } from "../data/types";
 import { DONE } from "../data/words";
 import { normalise } from "./normalise";
 import { ANSWER_SHOWN_SEC } from "./playback";
@@ -40,6 +40,23 @@ import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
  *
  * GAP: the protocol does not say how often `stats.snapshot`, `engine.status` and `media.state` come,
  * or when one of them is too old. The UI's own rule is `STALE_MS`.
+ *
+ * GAP: nothing on the UI link says what time it is. The device has no clock that keeps the time
+ * while it is off, so its own reads a date years ago until something sets it, and the UI must not
+ * show that. The PC's `hello` to the core already carries `time_ms` and `utc_offset_min`, but only
+ * on the core <-> agent link, once for each link. The UI needs, from the core:
+ * - the PC's wall-clock time and its zone, as `time_ms` (Unix milliseconds) and `utc_offset_min`
+ *   (minutes ahead of UTC, negative west of it), both in one frame, and never the device's own
+ *   clock from before a PC set it. With no PC heard since power-up the core sends none, and the
+ *   screens show no clock;
+ * - as soon as a link is trusted, and right after the UI's own `hello`, so a page that opens late has it;
+ * - again at least once a minute while the link is up, and at once when the PC's clock or its zone
+ *   changes (daylight saving, travel, the clock being set). Today the offset is stale until the next link;
+ * - how old it is, if the core passes on a time it took earlier: or let the core count on and send
+ *   the time as it is at the moment of sending.
+ * The UI counts on from the last one by itself (`app/useNow.ts`), so it needs none more often, and
+ * keeps showing the time while the PC is off. Until the protocol has this, `toSampleData()` is handed
+ * no `clock`, gives none, and says no end time for the timer and no greeting by the time of day.
  */
 
 /** How many readings a sparkline keeps. */
@@ -219,13 +236,6 @@ const rigName = (rig: string | undefined): string => (rig ? rig.charAt(0).toUppe
 const ENGINE_NAMES: Record<EngineKind, string> = { basalt: "Basalt", "llama.cpp": "llama.cpp", strata: "Strata" };
 const gb = (mb: number) => mb / 1024;
 
-/** What the Deck greets with at this time of day. */
-export function greetingAt(date: Date): string {
-  const hour = date.getHours();
-  if (hour >= 5 && hour < 12) return "Good morning";
-  return hour >= 12 && hour < 18 ? "Good afternoon" : "Good evening";
-}
-
 function media(session: Session, now: number) {
   const shown = mediaShown(session);
   if (!shown) return {};
@@ -259,7 +269,7 @@ function media(session: Session, now: number) {
  * - Nothing says how long was worked, so `focusedSec` is 0 and Stop shows no summary: whoever connects
  *   this must count in the UI, or have the protocol carry it.
  */
-function timer(session: Session, now: number) {
+function timer(session: Session, now: number, clock: ClockReading | undefined) {
   if (!session.timer) return {};
   const { state, atMs, seen } = session.timer;
   const last = (kind: Phase) => [...seen.values()].filter((block) => block.kind === kind && block.minutes !== undefined).at(-1)?.minutes;
@@ -282,7 +292,8 @@ function timer(session: Session, now: number) {
     roundsDone: phase === "work" ? round - 1 : round,
     leftSec: state.remaining_s,
     ranSec,
-    endsAt: running ? clockTime(new Date(atMs + state.remaining_s * 1000)) : "",
+    // From the time of day now, not from the device's clock: the frame is `now - atMs` old.
+    endsAt: running ? endTime(clock, state.remaining_s - (now - atMs) / 1000) : "",
     ...(state.block_done && own !== undefined && own * 60 - state.remaining_s < TURN_SEC && { turned: { to: phase, round } }),
   };
 }
@@ -349,15 +360,19 @@ function deck(session: Session, now: number) {
     name: page.name,
     tiles: page.tiles.map(({ id, label, icon, action_id }) => ({ id, label, icon, hold: true, ...runOf(session.runs.get(action_id), now) })),
   }));
-  return { greeting: greetingAt(new Date(now)), pages, page: session.page, recent: session.recent };
+  // The greeting goes by the time of day, which the app puts in (`atTimeOfDay()` in data/clock.ts).
+  return { greeting: "", pages, page: session.page, recent: session.recent };
 }
 
 /**
  * What the screens show at the time `now`, in milliseconds. Call it on every frame and about once a
  * second: the track moves on between frames, an answer on a tile goes away again, and old readings
- * stop counting.
+ * stop counting. `now` only measures how old a frame is, so the device's own clock will do for it.
+ *
+ * `clock` is the time of day at this moment, as the PC said it and counted on since. Nothing in the
+ * protocol gives it yet (see the gap above), so nobody passes it, and the data then has no time of day.
  */
-export function toSampleData(session: Session, now: number): SampleData {
+export function toSampleData(session: Session, now: number, clock?: ClockReading): SampleData {
   const rig = rigShown(session);
   const link = linkShown(session, rig);
   const statsMs = rig === undefined ? undefined : session.stats.get(rig)?.atMs;
@@ -365,8 +380,9 @@ export function toSampleData(session: Session, now: number): SampleData {
     pcOn: link.link === "ok",
     ...link,
     ...(statsMs !== undefined && isStale(statsMs, now) && { staleSec: (now - statsMs) / 1000 }),
+    ...(clock && { clock }),
     media: media(session, now),
-    pomodoro: timer(session, now),
+    pomodoro: timer(session, now, clock),
     stats: stats(session, rig, now),
     deck: deck(session, now),
   });

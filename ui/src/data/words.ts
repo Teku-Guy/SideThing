@@ -36,6 +36,8 @@ export const BREAK = "Break";
 export const PAUSED = "Paused";
 /** A phase that is counting down with no end time known. */
 export const RUNNING = "Running";
+/** What the Deck greets with when nobody knows the time of day. `greetingAt()` in `clock.ts` writes it. */
+export const HELLO = "Hello";
 /** The person stopped the session. */
 export const SESSION_DONE = "Session done";
 
