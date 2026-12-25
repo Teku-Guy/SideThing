@@ -1,6 +1,6 @@
 import { known, listOf, placesOf, textOf } from "./odd";
 import type { Engine, Gpu, Stats } from "./types";
-import { NOT_RUNNING, READY, UNKNOWN } from "./words";
+import { degrees, NOT_RUNNING, READY, UNKNOWN } from "./words";
 
 /** A GPU loaded this much, in percent, is working hard enough for the warning colour. */
 export const HOT_LOAD = 85;
@@ -13,8 +13,6 @@ export const ENGINES_SHOWN = 2;
 
 /** No amount on these screens has more digits than this, so a broken one cannot fill a card. */
 const AMOUNT_MAX = 9999;
-/** The top of a temperature's range. */
-const TEMP_MAX = 150;
 
 /**
  * True when a GPU should be drawn in the warning colour: its load or its temperature is high.
@@ -60,8 +58,7 @@ export function amount(value: number | undefined, max?: number): string {
 
 /** A GPU's temperature: "71°". "" when the machine reports none, or one that makes no sense. */
 export function temperature(gpu: Pick<Gpu, "tempC">): string {
-  const value = known(gpu.tempC, TEMP_MAX);
-  return value === undefined ? "" : `${Math.round(value)}°`;
+  return degrees(gpu.tempC);
 }
 
 /**
@@ -129,8 +126,8 @@ export function gpusToShow(stats: Pick<Stats, "gpus">, max: number = GPUS_SHOWN)
   );
 }
 
-/** The engine is up and has a rate that does not round to 0. */
-function isWriting(engine: Engine): boolean {
+/** True when an engine is writing: it is up and has a rate that does not round to 0. The one meaning of "is writing". */
+export function isWriting(engine: Pick<Engine, "running" | "tokensPerSec">): boolean {
   return engine.running && Number(amount(engine.tokensPerSec)) > 0;
 }
 
@@ -176,4 +173,14 @@ export function shortGpuName(name: string | undefined): string {
 export function engineLine(engine: Engine): string {
   if (!engine.running) return NOT_RUNNING;
   return isWriting(engine) ? `${amount(engine.tokensPerSec)} tok/s` : READY;
+}
+
+/** True when a temperature is at or over the limit. Colour the temperature itself with this, and nothing else. */
+export function tooWarm(tempC: number | undefined): boolean {
+  return typeof tempC === "number" && Number.isFinite(tempC) && tempC >= HOT_C;
+}
+
+/** True when a load is at or over the busy limit. A busy bar may take the warning colour; busy is not hot. */
+export function busy(load: number | undefined): boolean {
+  return typeof load === "number" && Number.isFinite(load) && load >= HOT_LOAD;
 }

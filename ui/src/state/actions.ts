@@ -13,12 +13,14 @@ export interface Actions {
   volumeBy(share: number): void;
   /** Pause the running block, or carry on with it. */
   togglePomodoro(): void;
-  /** Move on to the next block. It waits, ready, until it is started. */
+  /** Move on to the next block. It waits, ready, until it is started. After the last one the session is over. */
   skipBlock(): void;
   /** Stop, and put the current block back to its full length, ready to set or start again. */
   resetBlock(): void;
   /** Make the current block this many minutes longer or shorter. Only while it is ready (`isReady`). */
   adjustBlockMinutes(deltaMin: number): void;
+  /** Put away the notice that a block ended. The next block stays ready: nothing starts and nothing is lost. */
+  dismissBlockDone(): void;
   /** Stop: the current block is ready again. If a block had just ended, the first block is. */
   stopTimer(): void;
   /** Run a tile of the open deck page by its id; its `status` says how it goes. A tile that needs a hold does not run this way. */
@@ -47,6 +49,7 @@ export const NO_ACTIONS: Actions = {
   skipBlock() {},
   resetBlock() {},
   adjustBlockMinutes() {},
+  dismissBlockDone() {},
   stopTimer() {},
   runTile() {},
   holdStart() {},

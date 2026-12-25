@@ -1,13 +1,14 @@
 import { useEffect, useState, type RefObject } from "react";
 import { type MascotState } from "./engine";
 import { drawAs } from "./drawAs";
-import { cellOf, clipOf, nextSteps, padOf, playlist, stripSvg, type Drawing, type Gaze, type Variant } from "./flipbook";
+import { cellOf, clipOf, FACE_FRAMES, FACE_SOURCES, FACES, facesSvg, nextSteps, padOf, playlist, stripSvg, type Drawing, type Face, type Gaze, type Variant } from "./flipbook";
 import type { MascotId } from "./registry";
 
 /** A strip as text, from which its pixels are drawn when it is shown. */
 interface Strip {
   url: string;
-  state: MascotState;
+  /** Left out for a strip of faces, which has no clip. */
+  state?: MascotState;
   frames: number;
   /** How long the whole clip takes. */
   ms: number;
@@ -22,6 +23,10 @@ export interface Flipbook {
   stop: () => void;
   /** Keeps its eyes to one side from now on, or lets go again. Only for a state that can (`playlist`). */
   look: (gaze: Gaze | undefined) => void;
+  /** Holds a face, from a strip of them, in place of the clip. The faces join the clip on its canvas. */
+  face: (strip: Strip, face: Face) => Promise<void>;
+  /** Goes back to the clip, and gives the faces' memory back if no other is asked for in a while. */
+  unface: () => void;
   pad: number;
   cell: number;
 }
@@ -29,8 +34,14 @@ export interface Flipbook {
 /** Strips kept at once, shown or not. One not on show is only its text, about 100 KB. */
 const KEEP = 6;
 
+/** The pixels of the faces go this long after the last one was shown. */
+const FACES_KEPT_MS = 30_000;
+
 /** `?flipbook=1` uses the flipbook at the rich effects level too, `?flipbook=frame0` holds it on that frame. */
-const asked = () => new URLSearchParams(location.search).get("flipbook");
+const asked = () => {
+  const value = new URLSearchParams(location.search).get("flipbook");
+  return value === "0" ? null : value;
+};
 
 /* ---------- Freeing a drawing from the page ---------- */
 
@@ -61,22 +72,50 @@ const brighten = (value: string, by: number) =>
 const NS = / xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g;
 
 /**
- * Draws the mascot out of sight on the stage, held still, so the look's colours reach it, and
- * writes what each element ended up looking like into classes of the strip's own.
+ * Tells the parts of a face apart for the held faces, whose clips move them one by one: `brow`,
+ * `eye` with `eyeL` or `eyeR`, and `mouth`. The drawings themselves only have a group of eyes, with
+ * the brows in it or right after it, and then the mouth.
  */
-function freeDrawing(stage: HTMLElement, kind: MascotId, state: MascotState, size: number, variant?: Variant): Drawing | undefined {
+function markFace(root: Element): void {
+  const groups = [...root.querySelectorAll(".eyes")];
+  const middleOf = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return box.left + box.width / 2;
+  };
+  const isBrow = (element: Element) => element.matches("path.fs");
+  const hot = root.classList.contains("cn-worried");
+  const eyes = groups.flatMap((group) => [...group.children].filter((child) => !(hot && isBrow(child))));
+  const brows = hot ? groups.flatMap((group) => [...group.children, ...(group.nextElementSibling ? [group.nextElementSibling] : [])].filter(isBrow)) : [];
+  const middle = eyes.reduce((sum, eye) => sum + middleOf(eye), 0) / (eyes.length || 1);
+  for (const eye of eyes) eye.classList.add("eye", middleOf(eye) < middle ? "eyeL" : "eyeR");
+  for (const brow of brows) brow.classList.add("brow", middleOf(brow) < middle ? "browL" : "browR");
+  const last = groups[groups.length - 1];
+  if (!last) return;
+  for (const part of root.querySelectorAll(".fs, .fc")) {
+    const after = last.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING;
+    if (after && !part.closest(".eyes") && !part.classList.contains("brow")) part.classList.add("mouth");
+  }
+}
+
+/**
+ * Draws the mascot out of sight in `place`, held still, so the look's colours reach it, and
+ * writes what each element ended up looking like into classes of the strip's own. `id` starts
+ * the names in it, so that several drawings can share one strip.
+ */
+function freeDrawing(place: Element, kind: MascotId, state: MascotState, size: number, variant?: Variant, id = "s", faces = false): Drawing | undefined {
   const host = document.createElement("div");
   host.dataset.still = "";
   host.setAttribute("aria-hidden", "true");
   host.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0";
-  host.innerHTML = drawAs(kind, state, size, "s", variant);
-  stage.append(host);
+  host.innerHTML = drawAs(kind, state, size, id, variant);
+  place.append(host);
   try {
     const root = host.querySelector<SVGSVGElement>("svg.cn");
     if (!root) return undefined;
+    if (faces) markFace(root);
     const classes = new Map<string, string>();
     const nameFor = (css: string) => {
-      const name = classes.get(css) ?? `s${classes.size}`;
+      const name = classes.get(css) ?? `${id}${classes.size}`;
       classes.set(css, name);
       return name;
     };
@@ -176,7 +215,10 @@ const kept = new Map<string, Kept>();
 /** Waits for a quiet moment, so building never holds up a press or a turn. */
 const quiet = () => new Promise<void>((done) => ("requestIdleCallback" in window ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 60)));
 
-async function build(entry: Kept, key: string, stage: HTMLElement, kind: MascotId, state: MascotState, size: number, variant?: Variant): Promise<Strip | undefined> {
+/** What a strip is made of. */
+type Drawn = { svg: string } & Pick<Strip, "state" | "frames" | "ms">;
+
+async function build(entry: Kept, key: string, name: string, size: number, draw: () => Drawn | undefined): Promise<Strip | undefined> {
   await document.fonts.ready;
   await quiet();
   // The mascot changed its mood again before this one was started.
@@ -185,18 +227,34 @@ async function build(entry: Kept, key: string, stage: HTMLElement, kind: MascotI
     return undefined;
   }
   const start = performance.now();
-  const drawing = freeDrawing(stage, kind, state, size, variant);
-  if (!drawing) return undefined;
-  const clip = clipOf(state, variant);
-  const svg = stripSvg(drawing, clip, size);
+  const drawn = draw();
+  if (!drawn) return undefined;
+  const { svg, ...rest } = drawn;
   entry.url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-  const written = performance.now();
-  if (asked()) performance.measure(`flipbook ${kind} ${state} ${size}`, { start, end: written, detail: { chars: svg.length } });
-  return { url: entry.url, state, frames: clip.frames, ms: (clip.frames / clip.fps) * 1000, pad: padOf(size), cell: cellOf(size) };
+  if (asked()) performance.measure(`flipbook ${name} ${size}`, { start, end: performance.now(), detail: { chars: svg.length } });
+  return { ...rest, url: entry.url, pad: padOf(size), cell: cellOf(size) };
 }
 
+/** A clip, drawn where the mascot stands, so that it has the colours it has there. */
+const drawClip = (place: Element, kind: MascotId, state: MascotState, size: number, variant?: Variant) => (): Drawn | undefined => {
+  const drawing = freeDrawing(place, kind, state, size, variant);
+  const clip = clipOf(state, variant);
+  return drawing && { svg: stripSvg(drawing, clip, size), state, frames: clip.frames, ms: (clip.frames / clip.fps) * 1000 };
+};
+
+/** The held faces, each made from the drawing of the state that comes nearest to it. */
+const drawFaces = (place: Element, kind: MascotId, size: number) => (): Drawn | undefined => {
+  const drawings: Partial<Record<keyof typeof FACE_SOURCES, Drawing>> = {};
+  for (const [name, { state, variant }] of Object.entries(FACE_SOURCES) as [keyof typeof FACE_SOURCES, { state: MascotState; variant?: Variant }][]) {
+    const drawing = freeDrawing(place, kind, state, size, variant, `s${name}`, true);
+    if (!drawing) return undefined;
+    drawings[name] = drawing;
+  }
+  return { svg: facesSvg(drawings as Record<keyof typeof FACE_SOURCES, Drawing>, size), frames: FACE_FRAMES, ms: 0 };
+};
+
 /** Takes a strip from those kept, or starts one. Undefined when `KEEP` are all on show already. */
-function take(key: string, stage: HTMLElement, kind: MascotId, state: MascotState, size: number, variant?: Variant): Kept | undefined {
+function take(key: string, name: string, size: number, draw: () => Drawn | undefined): Kept | undefined {
   let entry = kept.get(key);
   if (!entry) {
     for (const [old, { users, url }] of kept) {
@@ -207,7 +265,7 @@ function take(key: string, stage: HTMLElement, kind: MascotId, state: MascotStat
     }
     if (kept.size >= KEEP) return undefined;
     const made: Kept = { users: 0, strip: Promise.resolve(undefined) };
-    made.strip = build(made, key, stage, kind, state, size, variant).catch(() => undefined);
+    made.strip = build(made, key, name, size, draw).catch(() => undefined);
     entry = made;
   }
   entry.users += 1;
@@ -259,46 +317,115 @@ function perform(canvas: HTMLCanvasElement, list: NonNullable<ReturnType<typeof 
   };
 }
 
+/** A strip's picture, ready to be drawn. */
+async function pictureOf(strip: Strip): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = strip.url;
+  await image.decode();
+  return image;
+}
+
 /**
  * Draws a strip's pixels, once. It is shown as this canvas and not as an <img> of the SVG,
  * because a browser without a graphics chip draws an SVG image again each time it slides.
  */
 async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | undefined> {
-  const image = new Image();
-  image.src = strip.url;
-  await image.decode();
+  const image = await pictureOf(strip);
+  const { state, cell, frames } = strip;
   const canvas = document.createElement("canvas");
-  canvas.width = strip.cell * strip.frames;
-  canvas.height = strip.cell;
+  canvas.width = cell * frames;
+  canvas.height = cell;
   const context = canvas.getContext("2d");
-  if (!context) return undefined;
+  if (!context || !state) return undefined;
   context.drawImage(image, 0, 0);
+  // The clip is this wide, whatever else is on the canvas beside it.
+  canvas.style.setProperty("--flip", `${-cell * frames}px`);
   const held = asked()?.match(/^frame(\d+)$/)?.[1];
-  const list = held === undefined ? playlist(strip.state, Math.random) : null;
+  const hold = (frame: number) => {
+    canvas.style.animation = "none";
+    canvas.style.transform = `translateX(${-frame * cell}px)`;
+  };
   let show: ReturnType<typeof perform> | undefined;
-  if (list) {
-    canvas.style.animation = "none";
-    show = perform(canvas, list, strip.cell);
-  } else if (held === undefined) {
-    canvas.style.animationDuration = `${strip.ms}ms`;
-    canvas.style.animationTimingFunction = `steps(${strip.frames})`;
-  } else {
-    canvas.style.animation = "none";
-    canvas.style.transform = `translateX(${-(Number(held) % strip.frames) * strip.cell}px)`;
-  }
+  let looking: Gaze | undefined;
+  const play = () => {
+    canvas.style.transform = "";
+    const list = playlist(state, Math.random, looking);
+    if (held !== undefined) hold(Number(held) % frames);
+    else if (list) {
+      canvas.style.animation = "none";
+      show = perform(canvas, list, cell);
+    } else {
+      canvas.style.animation = "";
+      canvas.style.animationDuration = `${strip.ms}ms`;
+      canvas.style.animationTimingFunction = `steps(${frames})`;
+    }
+  };
+  play();
+
+  let stopped = false;
+  /** Whether the faces are on the canvas, and whether one of them is up. */
+  let withFaces = false, facing = false;
+  /** Counts what was asked for, so that a face whose picture comes late does not cover a newer one. */
+  let turn = 0;
+  let dropping: ReturnType<typeof setTimeout> | undefined, second: ReturnType<typeof setTimeout> | undefined;
+  /** Makes the canvas wider or narrower, and keeps the clip that is on it. */
+  const resize = (cells: number) => {
+    const copy = document.createElement("canvas");
+    copy.width = cell * frames;
+    copy.height = cell;
+    copy.getContext("2d")?.drawImage(canvas, 0, 0);
+    canvas.width = cell * cells;
+    context.drawImage(copy, 0, 0);
+    copy.width = 0;
+  };
+  const face: Flipbook["face"] = async (faces, name) => {
+    const mine = ++turn;
+    clearTimeout(dropping);
+    clearTimeout(second);
+    const picture = withFaces ? undefined : await pictureOf(faces);
+    if (stopped || mine !== turn) return;
+    if (picture && !withFaces) {
+      resize(frames + faces.frames);
+      context.drawImage(picture, cell * frames, 0);
+      withFaces = true;
+    }
+    facing = true;
+    show?.end();
+    show = undefined;
+    const { on, through } = FACES[name];
+    hold(frames + (through ?? on));
+    if (through !== undefined) second = setTimeout(() => hold(frames + on), 180);
+  };
+  const unface = () => {
+    turn += 1;
+    clearTimeout(second);
+    if (stopped) return;
+    if (facing) play();
+    facing = false;
+    if (!withFaces) return;
+    clearTimeout(dropping);
+    dropping = setTimeout(() => {
+      withFaces = false;
+      resize(frames);
+    }, FACES_KEPT_MS);
+  };
+
   const stop = () => {
+    stopped = true;
+    clearTimeout(dropping);
+    clearTimeout(second);
     show?.end();
     // Gives its memory back now, not when the browser next tidies up.
     canvas.width = 0;
   };
-  let looking: Gaze | undefined;
   const look = (gaze: Gaze | undefined) => {
-    if (gaze === looking || !show || strip.state !== "idle") return;
+    if (gaze === looking || state !== "idle") return;
     looking = gaze;
-    const other = playlist(strip.state, Math.random, gaze);
-    if (other) show.play(other);
+    const other = playlist(state, Math.random, gaze);
+    // A face on show is in the way: it goes back to the right playlist by itself.
+    if (other) show?.play(other);
   };
-  return { canvas, stop, look };
+  return { canvas, stop, look, face, unface };
 }
 
 /* ---------- The hook ---------- */
@@ -307,22 +434,25 @@ async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | und
  * What the strip's colours depend on, or null where there is to be no flipbook: a frozen page,
  * the rich effects level, or someone who has asked for less motion.
  */
-function sceneOf(stage: HTMLElement): string | null {
+function sceneOf(stage: HTMLElement, host: Element | null): string | null {
   const { look, mode, fx, frozen } = stage.dataset;
   if (frozen !== undefined || (fx !== "lite" && !asked())) return null;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   // Some looks change their accent from screen to screen.
   const style = getComputedStyle(stage);
-  return [look, mode, fx, ...["acc", "ink", "fg", "bk", "bad", "warn"].map((name) => style.getPropertyValue(`--st-${name}`).trim())].join("|");
+  // On the block-done screen a mascot has other colours (mascots.css and styles/motion.css).
+  const done = host?.closest('[role="alertdialog"]') ? "done" : "";
+  return [look, mode, fx, done, ...["acc", "ink", "fg", "bk", "bad", "warn"].map((name) => style.getPropertyValue(`--st-${name}`).trim())].join("|");
 }
 
 /**
  * The flipbook to show for a mascot, once it is ready, or undefined to show the drawing itself.
  * It is built after the first draw and in a quiet moment, and again when the look changes.
  * `next` is a state it is about to change to, whose strip is made ready (as text, not pixels).
- * `gaze` is the side something worth watching is on.
+ * `gaze` is the side something worth watching is on. `face` is a face to hold for as long as it is
+ * given. The strip of faces is made the first time one is asked for, so that one comes a moment late.
  */
-export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean, variant?: Variant, next?: { state: MascotState; variant?: Variant }, gaze?: Gaze): Flipbook | undefined {
+export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean, variant?: Variant, next?: { state: MascotState; variant?: Variant }, gaze?: Gaze, face?: Face): Flipbook | undefined {
   const [scene, setScene] = useState<string | null>(null);
   const [shown, setShown] = useState<{ key: string; book: Flipbook }>();
   const keyOf = (state: MascotState, variant?: Variant) => (scene === null || still ? null : [kind, state, variant ?? "", size, scene].join("|"));
@@ -333,7 +463,7 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
   useEffect(() => {
     const stage = host.current?.closest<HTMLElement>("[data-stage]");
     if (still || !stage) return;
-    const look = () => setScene(sceneOf(stage));
+    const look = () => setScene(sceneOf(stage, host.current));
     look();
     const watch = new MutationObserver(look);
     watch.observe(stage, { attributes: true, attributeFilter: ["data-look", "data-mode", "data-fx", "data-screen", "data-frozen"] });
@@ -346,9 +476,9 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
   }, [host, still]);
 
   useEffect(() => {
-    const stage = host.current?.closest<HTMLElement>("[data-stage]");
-    if (key === null || !stage) return;
-    const entry = take(key, stage, kind, state, size, variant);
+    const place = host.current?.parentElement;
+    if (key === null || !place) return;
+    const entry = take(key, `${kind} ${state}`, size, drawClip(place, kind, state, size, variant));
     if (!entry) return;
     let left = false;
     let painted: Awaited<ReturnType<typeof paint>>;
@@ -373,9 +503,9 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
 
   // After the effect above, so the strip on show is counted as in use before this asks for one.
   useEffect(() => {
-    const stage = host.current?.closest<HTMLElement>("[data-stage]");
-    if (nextKey === null || !nextState || !stage) return;
-    const entry = take(nextKey, stage, kind, nextState, size, nextVariant);
+    const place = host.current?.parentElement;
+    if (nextKey === null || !nextState || !place) return;
+    const entry = take(nextKey, `${kind} ${nextState}`, size, drawClip(place, kind, nextState, size, nextVariant));
     return () => {
       if (entry) entry.users -= 1;
     };
@@ -383,5 +513,18 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
 
   const book = shown && shown.key === key ? shown.book : undefined;
   useEffect(() => book?.look(gaze), [book, gaze]);
+  const facesKey = book && face ? [kind, "faces", size, scene].join("|") : null;
+  useEffect(() => {
+    const place = host.current?.parentElement;
+    if (!book || !face || facesKey === null || !place) return;
+    const entry = take(facesKey, `${kind} faces`, size, drawFaces(place, kind, size));
+    let over = false;
+    void entry?.strip.then((strip) => (over || !strip ? undefined : book.face(strip, face))).catch(() => {});
+    return () => {
+      over = true;
+      if (entry) entry.users -= 1;
+      book.unface();
+    };
+  }, [host, book, facesKey, kind, size, face]);
   return book;
 }

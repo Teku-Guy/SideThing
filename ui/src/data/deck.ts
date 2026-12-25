@@ -2,7 +2,7 @@ import { listOf, textOf } from "./odd";
 import type { Deck, DeckTile } from "./types";
 import { DIDNT_WORK, DONE, HOLD_TO_RUN, WORKING } from "./words";
 
-/** Every look draws this many tiles at most. `focus.ts` has the same number, and a test holds them together. */
+/** Every look draws this many tiles at most, and the dial goes round as many. */
 export const DECK_TILES = 8;
 
 /**
@@ -14,6 +14,20 @@ export function tilesToShow(deck: Deck): { shown: DeckTile[]; more: number } {
   const tiles = listOf(deck.tiles);
   const shown = tiles.slice(0, DECK_TILES);
   return { shown, more: tiles.length - shown.length };
+}
+
+/**
+ * The pages cut to what a screen can show: one with more than `DECK_TILES` tiles becomes several,
+ * "Everyday", "Everyday 2", so that every tile can be reached with the page buttons. A page with no
+ * name stays without one, and `pageNames()` numbers it. The tiles keep their order.
+ */
+export function splitPages<Tile>(pages: readonly { name: string; tiles: readonly Tile[] }[]): { name: string; tiles: Tile[] }[] {
+  return pages.flatMap(({ name, tiles }) =>
+    Array.from({ length: Math.max(1, Math.ceil(tiles.length / DECK_TILES)) }, (_, part) => ({
+      name: part > 0 && name.trim() !== "" ? `${name} ${part + 1}` : name,
+      tiles: tiles.slice(part * DECK_TILES, (part + 1) * DECK_TILES),
+    })),
+  );
 }
 
 /** The names of the pages, in order. A page with no name is called by its number: "Page 2". */
@@ -68,4 +82,9 @@ export function tileNote(tile: DeckTile): string {
     case "idle":
       return tile.hold ? HOLD_TO_RUN : "";
   }
+}
+
+/** As `tileNote`, for a tile too narrow for the PC's message: a failure is always "Didn't work", which never has to be cut. */
+export function tileNoteShort(tile: DeckTile): string {
+  return tileState(tile) === "failed" ? DIDNT_WORK : tileNote(tile);
 }

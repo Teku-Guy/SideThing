@@ -1,12 +1,13 @@
 import { gradientOf } from "../../components/DeckTile";
 import { Icon } from "../../components/Icon";
 import { pageIndex, pageNames, tileNote, tilesToShow, tileState, type TileState } from "../../data/deck";
+import { moreOf } from "../../data/words";
 import { holdProps } from "../../moments/holdProps";
 import type { ScreenProps } from "../registry";
 
-/** The page row's width in px, less what "+12 more" takes when tiles are left off. */
+/** The page row's width in px, less what "+12 more tiles" takes when tiles are left off. */
 const ROW = 728;
-const MORE = 96;
+const MORE = 140;
 /** The widest letters of a page name, on average, and what its button adds: the mark and the padding. */
 const LETTER = 10;
 const AROUND = 52;
@@ -19,7 +20,7 @@ const namesFit = (names: string[], room: number) =>
 
 const PAGE = "flex h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-[10px] text-[17px] font-semibold active:text-fg";
 
-/** What the note says, in colour: only a success is green, and only it gets the check. */
+/** What the note says, in colour: only a success is green. A success gets a check and a failure a warning sign. */
 const NOTE_INK: Record<TileState, string> = { idle: "text-sub", running: "text-fg", done: "text-ok", failed: "text-bad" };
 
 /**
@@ -55,20 +56,28 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
             >
               <span className="line-clamp-2 max-w-full shrink-0 break-words">{tile.label}</span>
               {state === "idle" && note && <small className="mt-1.5 block text-[16px] font-bold tracking-normal">{note}</small>}
-              {/* The note lies over the tile's foot and takes no room, so nothing moves when it comes. */}
+              {/* The note lies over the tile's foot and takes no room, so the name never moves when it comes.
+                  Why a tile failed takes two lines across the foot, and the glyph makes way for it. */}
               {state !== "idle" && (
                 <span
                   data-buddy-spot
                   data-buddy-at="above"
-                  className={`absolute bottom-3 left-3.5 z-[1] inline-flex h-[30px] max-w-[calc(100%-28px)] items-center gap-[4px] rounded-[15px] bg-bk px-3 text-[16px] font-bold tracking-normal ${NOTE_INK[state]}`}
+                  // Off the middle, clear of the end of a name on two lines.
+                  data-buddy-shift={state === "failed" ? 0.8 : undefined}
+                  className={`absolute z-[1] flex items-center bg-bk text-[16px] font-bold tracking-normal ${NOTE_INK[state]} ${
+                    state === "failed" ? "inset-x-2 bottom-2 min-h-[50px] gap-1.5 rounded-lg px-2.5 py-1" : "bottom-3 left-3.5 h-[30px] max-w-[calc(100%-28px)] gap-[4px] rounded-[15px] px-3"
+                  }`}
                 >
                   {state === "done" && <Icon name="check" />}
-                  <span className="truncate leading-[normal]">{note}</span>
+                  {state === "failed" && <Icon name="alert" className="text-[20px]" />}
+                  <span className={state === "failed" ? "line-clamp-2 min-w-0 leading-[1.25] break-words" : "truncate leading-[normal]"}>{note}</span>
                 </span>
               )}
               <Icon
                 name={tile.icon}
-                className="absolute -right-2.5 -bottom-3 text-[88px] rotate-[20deg] opacity-[0.92] [stroke-width:1.4] drop-shadow-tile-glyph"
+                className={`absolute rotate-[20deg] opacity-[0.92] ${
+                  state === "failed" ? "right-3 bottom-[66px] text-[40px]" : "-right-2.5 -bottom-3 text-[88px] [stroke-width:1.4]"
+                }`}
               />
             </button>
           );
@@ -99,7 +108,7 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
             <span className="shrink-0 text-sub">{`${page + 1} of ${pages.length}`}</span>
           </span>
         )}
-        {more > 0 && <span className="shrink-0 pl-4 text-[17px] font-semibold text-sub">{`+${more} more`}</span>}
+        {more > 0 && <span className="shrink-0 pl-4 text-[17px] font-semibold text-sub">{moreOf(more, "tile")}</span>}
       </div>
     </div>
   );

@@ -18,9 +18,8 @@ import {
   spentShare,
   statusLine,
 } from "../../data/pomodoro";
-import type { Media, Pomodoro as PomodoroData } from "../../data/types";
-import type { Focus } from "../../focus";
-import type { Actions } from "../../state/actions";
+import { DONE, moreOf, PC_AWAY, pcName } from "../../data/words";
+import type { ScreenProps } from "../registry";
 
 /** Rows of blocks the dial's height has room for; the rest would push past the record. */
 const VISIBLE_BLOCKS = 4;
@@ -36,17 +35,7 @@ const ROUND =
  * accent, and beside it the list of blocks over the three controls. Before a block has begun
  * the dial also holds a minus and a plus, to set how long it will run.
  */
-export function Pomodoro({
-  pomodoro,
-  media: _media,
-  actions,
-  focus,
-}: {
-  pomodoro: PomodoroData;
-  media: Media;
-  actions: Actions;
-  focus?: Focus & { setting?: boolean };
-}) {
+export function Pomodoro({ pomodoro, stats, actions, focus, pcOn = true }: ScreenProps) {
   const timer = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
@@ -60,7 +49,11 @@ export function Pomodoro({
   const label = primaryLabel(pomodoro);
   const list = blockWindow(pomodoro, VISIBLE_BLOCKS);
   const currentRow = current - list.first;
-  const hidden = list.before + list.after;
+  // The blocks there is no room for. The ones before are over, so they never count as "more".
+  const hidden = [
+    list.before > 0 ? `${list.before} ${list.before === 1 ? "block" : "blocks"} ${DONE.toLowerCase()}` : "",
+    list.after > 0 ? moreOf(list.after, "block") : "",
+  ].filter(Boolean);
 
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
@@ -84,13 +77,13 @@ export function Pomodoro({
                   role="timer"
                   aria-label={time.spoken}
                   className={`relative max-w-full text-[84px] leading-[1.08] font-extrabold tracking-normal whitespace-nowrap tabular-nums ${
-                    pomodoro.running || ready ? "" : "text-sub"
+                    // The dial is setting this number: it takes the accent. No line under it, which
+                    // would read as a full progress bar beside the ones in the list.
+                    setting ? "text-acc" : pomodoro.running || ready ? "" : "text-sub"
                   }`}
                 >
                   {time.text}
                   {time.unit && <span className="ml-1 text-[32px] tracking-normal">{time.unit}</span>}
-                  {/* The dial is setting this number: the same accent line that marks the current tab. */}
-                  {setting && <i aria-hidden="true" className="absolute inset-x-1 bottom-0 h-1 rounded-full bg-acc" />}
                 </div>
                 {/* Always there and always this high, so nothing moves when its words change. */}
                 <div className="h-[23px] max-w-full truncate text-[15px] leading-[23px] font-medium text-sub">{statusLine(pomodoro)}</div>
@@ -188,10 +181,19 @@ export function Pomodoro({
             >
               <Icon name="reset" />
             </button>
-            {hidden > 0 && <span className="ml-auto text-[15px] font-semibold whitespace-nowrap text-sub">{`+${hidden}`}</span>}
           </div>
           {/* Hung under the controls, so it takes no room and nothing moves when it comes or goes. */}
-          {setting && <div className="absolute top-full left-0 mt-3 text-[15px] leading-5 font-semibold text-sub">Turn to set · press to start</div>}
+          <div className="absolute inset-x-0 top-full mt-3 flex justify-between gap-3 text-[15px] leading-5 font-semibold whitespace-nowrap text-sub">
+            <div className="min-w-0">
+              {setting && <div>Turn to set · press to start</div>}
+              {!pcOn && <div className="truncate">{`${pcName(stats.pc)} ${PC_AWAY}`}</div>}
+            </div>
+            <div className="flex-none text-right">
+              {hidden.map((words) => (
+                <div key={words}>{words}</div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

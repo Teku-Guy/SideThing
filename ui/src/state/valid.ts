@@ -1,4 +1,5 @@
-import { MAX_BLOCK_MIN, MIN_BLOCK_MIN } from "../data/pomodoro";
+import { DECK_TILES } from "../data/deck";
+import { LONGEST_BLOCK_MIN } from "../data/pomodoro";
 import type { DeckTile, SampleData } from "../data/types";
 import { MAX_AMOUNT, MAX_HISTORY, MAX_ITEMS, MAX_TEXT } from "./normalise";
 
@@ -35,12 +36,16 @@ export function faults(data: SampleData): string[] {
   if (missing.length > 0) return missing;
   const checks: Record<string, boolean> = {
     pcOn: typeof data.pcOn === "boolean",
+    link:
+      (data.link === undefined || (["ok", "connecting", "pairing", "attention", "unreachable", "off"].includes(data.link) && (data.link === "ok") === data.pcOn)) &&
+      (data.linkReason === undefined || (data.link === "attention" && isText(data.linkReason))),
+    stale: data.staleSec === undefined || (Number.isInteger(data.staleSec) && measured(data.staleSec)),
     media: [media.title, media.artist, media.device, media.app, media.output].every(isText) && typeof media.playing === "boolean",
-    mediaNumbers: within(media.positionSec, 0, MAX_AMOUNT) && within(media.durationSec, 0, MAX_AMOUNT) && within(media.volume, 0, 1),
-    timer: within(pomodoro.leftSec, 0, MAX_BLOCK_MIN * 60) && typeof pomodoro.running === "boolean" && isText(pomodoro.endsAt),
+    mediaNumbers: within(media.positionSec, 0, MAX_AMOUNT) && within(media.durationSec, 0, MAX_AMOUNT) && within(media.volume, 0, 1) && [undefined, false].includes(media.volumeKnown),
+    timer: within(pomodoro.leftSec, 0, LONGEST_BLOCK_MIN * 60) && typeof pomodoro.running === "boolean" && isText(pomodoro.endsAt),
     current: place(pomodoro.current, pomodoro.blocks.length),
     finished: pomodoro.finished === undefined || pomodoro.blocks[pomodoro.finished] !== undefined,
-    blocks: all(pomodoro.blocks, MAX_ITEMS, (one) => isObject(one) && ["work", "break"].includes(one.kind) && within(one.minutes, MIN_BLOCK_MIN, MAX_BLOCK_MIN)),
+    blocks: all(pomodoro.blocks, MAX_ITEMS, (one) => isObject(one) && ["work", "break"].includes(one.kind) && (one.minutes === 0 || within(one.minutes, 1, LONGEST_BLOCK_MIN))),
     cpu: isText(stats.pc) && measured(stats.cpuLoad, 100) && history(stats.cpuHistory),
     threads: stats.cpuThreads === undefined || (Number.isInteger(stats.cpuThreads) && measured(stats.cpuThreads)),
     ram: measured(stats.ramUsedGb) && measured(stats.ramTotalGb) && history(stats.ramHistory),
@@ -56,8 +61,8 @@ export function faults(data: SampleData): string[] {
       MAX_ITEMS,
       (one) => isObject(one) && isText(one.name) && typeof one.running === "boolean" && measured(one.tokensPerSec) && (one.model === undefined || isText(one.model)),
     ),
-    deck: isText(deck.greeting) && all(deck.recent, MAX_ITEMS, isText) && all(deck.tiles, MAX_ITEMS, tileOk),
-    pages: all(deck.pages, MAX_ITEMS, (page) => isObject(page) && isText(page.name) && all(page.tiles, MAX_ITEMS, tileOk)),
+    deck: isText(deck.greeting) && all(deck.recent, MAX_ITEMS, isText) && all(deck.tiles, DECK_TILES, tileOk),
+    pages: all(deck.pages, MAX_ITEMS, (page) => isObject(page) && isText(page.name) && all(page.tiles, DECK_TILES, tileOk)),
     page: place(deck.page, deck.pages.length),
   };
   return Object.keys(checks).filter((name) => !checks[name]);

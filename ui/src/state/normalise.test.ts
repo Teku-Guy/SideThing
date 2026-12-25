@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { tilesToShow } from "../data/deck";
+import { bigTime } from "../data/pomodoro";
 import { SAMPLE } from "../data/sample";
 import { percent } from "../data/stats";
 import { moodOf } from "../mascots/mood";
@@ -84,12 +86,39 @@ describe("normalise", () => {
 
   it("keeps a block's own length, inside the limits", () => {
     const minutes = [52, 1, 999, NaN].map((one) => field("pomodoro.blocks.0.minutes", one).pomodoro.blocks[0]!.minutes);
-    expect(minutes).toEqual([52, 5, 180, 25]);
+    expect(minutes).toEqual([52, 1, 999, 0]);
+    expect(field("pomodoro.blocks.0.minutes", 5000).pomodoro.blocks[0]!.minutes).toBe(1440);
+  });
+
+  it("keeps a time left of four hours and of a day", () => {
+    for (const [hours, text] of [[4, "4:00"], [24, "24:00"]] as const) {
+      const { leftSec } = field("pomodoro.leftSec", hours * 3600).pomodoro;
+      expect([leftSec, bigTime(leftSec).text]).toEqual([hours * 3600, text]);
+    }
+  });
+
+  it("tells a volume that is not known from silence", () => {
+    for (const odd of [MISSING, NaN, null, "60"]) expect(field("media.volume", odd).media).toMatchObject({ volume: 0, volumeKnown: false });
+    expect(field("media.volume", 0).media).not.toHaveProperty("volumeKnown");
+    expect(normalise({ media: { volume: 0.4, volumeKnown: false } }).media).toMatchObject({ volume: 0, volumeKnown: false });
+  });
+
+  it("keeps what is said about the link, unless it makes no sense", () => {
+    const link = (over: object) => {
+      const { link, linkReason, staleSec } = normalise({ ...SAMPLE, ...over });
+      return [link, linkReason, staleSec];
+    };
+    expect(link({})).toEqual([undefined, undefined, undefined]);
+    expect(link({ pcOn: false, link: "attention", linkReason: "not_paired", staleSec: 12.9 })).toEqual(["attention", "not_paired", 12]);
+    expect(link({ pcOn: false, link: "unreachable", linkReason: "not_paired" })).toEqual(["unreachable", undefined, undefined]);
+    expect(link({ pcOn: false, link: "attention", linkReason: "toString" })).toEqual(["attention", undefined, undefined]);
+    // A link that disagrees with `pcOn`, or is none.
+    for (const odd of [{ pcOn: true, link: "off" }, { pcOn: false, link: "ok" }, { link: "constructor" }, { staleSec: -1 }]) expect(link(odd)).toEqual([undefined, undefined, undefined]);
   });
 
   it("keeps a sane number of things, the newest readings, and no endless text", () => {
     const many = Array.from({ length: 1000 }, (_, i) => i % 100);
-    expect(field("deck.tiles", many).deck.tiles).toHaveLength(MAX_ITEMS);
+    expect(normalise({ deck: { pages: many.map(() => ({ name: "A", tiles: many })) } }).deck.pages).toHaveLength(MAX_ITEMS);
     expect(field("stats.gpus", many).stats.gpus).toHaveLength(MAX_ITEMS);
     expect(field("stats.cpuHistory", many).stats.cpuHistory).toEqual(many.slice(-MAX_HISTORY));
     expect(field("media.title", "x".repeat(1e5)).media.title).toHaveLength(MAX_TEXT);
@@ -106,6 +135,21 @@ describe("normalise", () => {
 
   it("takes the open page's tiles when the deck lists none of its own", () => {
     expect(normalise({ deck: { pages: SAMPLE.deck.pages, page: 1 } }).deck.tiles).toEqual(SAMPLE.deck.pages[1]!.tiles);
+  });
+
+  it("cuts a page too long for the screen into several, so that every tile can be reached", () => {
+    const tiles = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `t${i}`, label: `Tile ${i}`, icon: "mic" }));
+    const { pages, page, tiles: open } = normalise({ deck: { pages: [{ name: "Everyday", tiles: tiles(20) }, { name: "", tiles: tiles(9) }, { name: "Last", tiles: tiles(8) }], page: 0 } }).deck;
+    expect(pages.map((one) => [one.name, one.tiles.length])).toEqual([["Everyday", 8], ["Everyday 2", 8], ["Everyday 3", 4], ["", 8], ["", 1], ["Last", 8]]);
+    expect(pages.slice(0, 3).flatMap((one) => one.tiles.map((tile) => tile.id))).toEqual(tiles(20).map((tile) => tile.id));
+    expect([page, open]).toEqual([0, pages[0]!.tiles]);
+    // The page that was open stays open, behind the new ones.
+    const later = normalise({ deck: { pages: [{ name: "A", tiles: tiles(20) }, { name: "B", tiles: tiles(3) }], page: 1 } }).deck;
+    expect([later.page, later.pages[later.page]!.name, later.tiles.length]).toEqual([3, "B", 3]);
+    // Tiles on no page at all get pages.
+    const loose = normalise({ deck: { tiles: tiles(10) } }).deck;
+    expect([loose.pages.map((one) => one.tiles.length), loose.tiles.length]).toEqual([[8, 2], 8]);
+    expect(tilesToShow(loose).more).toBe(0);
   });
 
   it("takes the PC to be on when it sends something and does not say", () => {

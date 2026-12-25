@@ -13,7 +13,7 @@
   --st-chip: rgb(255 255 255 / 0.1);
   --st-sub: rgb(255 255 255 / 0.86);
   --st-faint: rgb(255 255 255 / 0.78);
-  --st-warn: #ffb347;
+  --st-warn: #ffcf75;
   --st-bad: #ff6b6b;
   --st-ok: #6dffb0;
   --st-rad: 24px;
@@ -70,7 +70,7 @@
   --st-gauge-3b: #ff5c8a;
   --st-gauge-4a: #7dffbd;
   --st-gauge-4b: #22c98a;
-  /* Stats: the chip that says an engine is running, and its ink. Both keep these colours in
+  /* Stats: the chip that says what a running engine is doing, and its ink; the Deck's check too. Both keep these colours in
      light mode, as the prototype's chip is painted inline and never re-coloured. */
   --st-run: #6dffb0;
   --st-run-ink: #06331d;
@@ -108,7 +108,7 @@
   --st-chip: rgb(255 255 255 / 0.62);
   --st-sub: rgb(22 22 26 / 0.8);
   --st-faint: rgb(22 22 26 / 0.78);
-  --st-warn: #a85f06;
+  --st-warn: #8c4600;
   --st-bad: #d63a3a;
   --st-ok: #12a150;
   --st-glass: linear-gradient(180deg, rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.46));

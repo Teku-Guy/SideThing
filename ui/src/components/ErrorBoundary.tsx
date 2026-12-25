@@ -2,8 +2,8 @@ import { Component, type ReactNode } from "react";
 
 interface Props {
   /**
-   * When this changes the children are tried again, so another screen or look recovers. Without one
-   * (around the whole app, where nothing is left to change it) any button or touch tries again.
+   * What is inside, such as the screen and the look. When it changes the children are tried again.
+   * Leave it out around the whole app: then the words do not promise that anything else still works.
    */
   resetKey?: string;
   children: ReactNode;
@@ -14,7 +14,10 @@ interface State {
   resetKey: string | undefined;
 }
 
-/** Shows a short message in place of children that broke while drawing, so one fault never blanks the display. */
+/**
+ * Shows a short message in place of children that broke while drawing, so one fault never blanks the
+ * display. Any button, the dial's press or a tap tries them again, and a new `resetKey` does too.
+ */
 export class ErrorBoundary extends Component<Props, State> {
   state: State = { failed: false, resetKey: this.props.resetKey };
 
@@ -37,15 +40,16 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   retry = () => {
-    if (this.state.failed && this.props.resetKey === undefined) this.setState({ failed: false });
+    if (this.state.failed) this.setState({ failed: false });
   };
 
   render() {
     if (!this.state.failed) return this.props.children;
+    const inside = this.props.resetKey !== undefined;
     return (
       <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 bg-bk px-8 text-center text-fg">
-        <p className="text-[28px] font-bold">Something went wrong on this screen</p>
-        <p className="text-[18px] text-sub">The rest keeps working. Press another button, or Back.</p>
+        <p className="text-[28px] font-bold">{inside ? "Something went wrong on this screen" : "Something went wrong"}</p>
+        <p className="text-[18px] text-sub">{inside ? "Press any button to try again, or open another screen." : "Press any button to try again."}</p>
       </div>
     );
   }

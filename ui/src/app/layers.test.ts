@@ -7,30 +7,33 @@ const calm: LayersInput = {
   volumeTurned: false, holding: false,
 };
 const bare: Layers = {
-  body: "screen", settings: false, home: null, glance: false, blockDone: false, hold: false, peek: false, volume: false,
+  body: "screen", home: null, glance: false, blockDone: false, hold: false, peek: false, volume: false,
   frame: false, buddy: true, buddyUnder: undefined,
 };
 
 describe("layersOf", () => {
   it.each<[string, Partial<LayersInput>, Partial<Layers>]>([
     ["nothing", {}, {}],
-    ["Settings", { settingsOpen: true }, { settings: true, buddy: false }],
-    ["Settings over all the rest", { settingsOpen: true, homeWanted: true, blockEnded: true, holding: true, peeking: true, volumeTurned: true, idle: true, timerRunning: true }, { settings: true, buddy: false }],
-    ["the home", { homeWanted: true }, { home: "room", buddy: false }],
+    ["Settings", { settingsOpen: true }, { body: null, buddy: false }],
+    ["Settings over all the rest", { settingsOpen: true, homeWanted: true, holding: true, peeking: true, volumeTurned: true, idle: true, timerRunning: true }, { body: null, buddy: false }],
+    ["a block done over Settings", { settingsOpen: true, blockEnded: true }, { body: null, blockDone: true, buddy: false }],
+    ["the home", { homeWanted: true }, { body: null, home: "room", buddy: false }],
     ["the home with Buddies off", { homeWanted: true, buddies: false }, { buddy: false }],
-    ["the home, where the volume is said", { homeWanted: true, volumeTurned: true }, { home: "room", buddy: false }],
-    ["a block done", { blockEnded: true }, { blockDone: true, buddy: false }],
-    ["a block done over the home, and never asleep", { blockEnded: true, homeWanted: true, idle: true }, { blockDone: true, buddy: false }],
-    ["a block done with the volume", { blockEnded: true, volumeTurned: true }, { blockDone: true, volume: true, buddy: false }],
+    ["the home, where the volume is said", { homeWanted: true, volumeTurned: true }, { body: null, home: "room", buddy: false }],
+    ["a block done", { blockEnded: true }, { body: null, blockDone: true, buddy: false }],
+    ["a block done over the home, and never asleep", { blockEnded: true, homeWanted: true, idle: true }, { body: null, blockDone: true, buddy: false }],
+    ["a block done with the volume", { blockEnded: true, volumeTurned: true }, { body: null, blockDone: true, volume: true, buddy: false }],
+    ["a block done, with no peek behind it", { blockEnded: true, peeking: true }, { body: null, blockDone: true, buddy: false }],
     ["a hold", { screen: "deck", holding: true }, { hold: true, buddyUnder: "hold" }],
     ["a peek", { peeking: true }, { peek: true }],
+    ["a peek, which the volume does not hide", { peeking: true, volumeTurned: true }, { peek: true }],
     ["the volume", { volumeTurned: true }, { volume: true, buddyUnder: "volume" }],
     ["the volume while scrubbing", { volumeTurned: true, scrubbing: true }, {}],
     ["the volume, kept", { moment: "vol", scrubbing: true }, { volume: true, buddyUnder: "volume" }],
-    ["always-on with Buddies on", { idle: true }, { home: "dimmed", buddy: false }],
-    ["always-on with Buddies off", { idle: true, buddies: false }, { glance: true, buddy: false }],
-    ["moment=glance", { moment: "glance" }, { glance: true }],
-    ["moment=aod", { moment: "aod", buddies: false }, { home: "dimmed", buddy: false }],
+    ["always-on with Buddies on", { idle: true }, { body: null, home: "dimmed", buddy: false }],
+    ["always-on with Buddies off", { idle: true, buddies: false }, { body: null, glance: true, buddy: false }],
+    ["moment=glance", { moment: "glance" }, { body: null, glance: true }],
+    ["moment=aod", { moment: "aod", buddies: false }, { body: null, home: "dimmed", buddy: false }],
     ["the PC off", { pcOn: false }, { body: "pcOff", buddy: false }],
     ["the PC off on the timer", { pcOn: false, screen: "pomodoro" }, { buddy: false }],
     ["moment=off on the timer", { pcOn: false, screen: "pomodoro", moment: "off" }, { body: "pcOff", buddy: false }],
@@ -42,6 +45,12 @@ describe("layersOf", () => {
     ["a running block on its own screen", { timerRunning: true, screen: "pomodoro" }, {}],
     ["a running block on a frozen page", { timerRunning: true, frozen: true }, {}],
     ["moment=frame", { moment: "frame", frozen: true }, { frame: true }],
+    ["a running block under Settings", { timerRunning: true, settingsOpen: true }, { body: null, buddy: false }],
+    ["a running block under the home", { timerRunning: true, homeWanted: true }, { body: null, home: "room", buddy: false }],
+    ["a running block under the dimmed home", { timerRunning: true, idle: true }, { body: null, home: "dimmed", buddy: false }],
+    ["a running block under the plain always-on display", { timerRunning: true, idle: true, buddies: false }, { body: null, glance: true, buddy: false }],
+    ["a block that goes on under the block-done screen", { timerRunning: true, blockEnded: true }, { body: null, blockDone: true, buddy: false }],
+    ["a running block under a hold, which does not hide it", { screen: "deck", timerRunning: true, holding: true }, { hold: true, frame: true, buddyUnder: "hold" }],
   ])("%s", (_what, input, up) => {
     expect(layersOf({ ...calm, ...input })).toEqual({ ...bare, ...up });
   });

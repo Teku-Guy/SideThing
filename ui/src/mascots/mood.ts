@@ -1,12 +1,13 @@
 import type { SampleData } from "../data/types";
+import { isWriting, tooWarm } from "../data/stats";
 import type { MascotState } from "./engine";
 
-/** A GPU at or above this is running hot. */
-export const HOT_C = 80;
-export const isHot = (stats: Pick<SampleData["stats"], "gpus">): boolean => stats.gpus.some((gpu) => (gpu.tempC ?? 0) >= HOT_C);
+export { HOT_C } from "../data/stats";
+/** A GPU is running hot. How busy it is does not matter here. */
+export const anyGpuTooWarm = (stats: Pick<SampleData["stats"], "gpus">): boolean => stats.gpus.some((gpu) => tooWarm(gpu.tempC));
 
 /** The names of the models writing right now. */
-export const writing = (stats: Pick<SampleData["stats"], "engines">): string[] => stats.engines.filter((engine) => engine.running && (engine.tokensPerSec ?? 0) > 0).map((engine) => engine.name);
+export const writing = (stats: Pick<SampleData["stats"], "engines">): string[] => stats.engines.filter(isWriting).map((engine) => engine.name);
 
 /**
  * What the buddy is doing, from what the PC is doing. The loudest thing wins: a block that
@@ -17,7 +18,7 @@ export function moodOf(data: Pick<SampleData, "media" | "pomodoro" | "stats"> & 
   if (data.pomodoro.finished !== undefined) return "cheer";
   // With the PC off there is nothing to hear or watch but the timer.
   if (data.pcOn === false) return data.pomodoro.running ? "idle" : "nap";
-  if (isHot(data.stats)) return "hot";
+  if (anyGpuTooWarm(data.stats)) return "hot";
   if (writing(data.stats).length > 0) return "typing";
   if (data.media.playing) return "music";
   return data.pomodoro.running ? "idle" : "nap";
@@ -32,10 +33,10 @@ export const STIR_MS = 20_000;
 /**
  * Whether a calm buddy is awake, asleep, or stirring in between. A louder mood is always awake.
  * `msSinceLastStir` counts from when the last stir began, and is Infinity when it has not
- * stirred since the last touch or turn.
+ * stirred since the last touch or turn. `awakeMs` is how long it stays awake after one.
  */
-export function restlessness(state: MascotState, msSinceInput: number, msSinceLastStir: number): "awake" | "nap" | "stir" {
-  if ((state !== "idle" && state !== "nap") || msSinceInput < AWAKE_MS) return "awake";
+export function restlessness(state: MascotState, msSinceInput: number, msSinceLastStir: number, awakeMs: number = AWAKE_MS): "awake" | "nap" | "stir" {
+  if ((state !== "idle" && state !== "nap") || msSinceInput < awakeMs) return "awake";
   if (msSinceLastStir < STIR_MS) return "stir";
-  return Math.min(msSinceLastStir, msSinceInput - AWAKE_MS) >= STIR_EVERY_MS ? "stir" : "nap";
+  return Math.min(msSinceLastStir, msSinceInput - awakeMs) >= STIR_EVERY_MS ? "stir" : "nap";
 }

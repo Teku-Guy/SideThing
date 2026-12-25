@@ -7,6 +7,7 @@ import { DEFAULTS } from "../settings";
 import { holdProps } from "../moments/holdProps";
 import { CoverArt } from "./CoverArt";
 import { DeckTile } from "./DeckTile";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { KeyProbe } from "./KeyProbe";
 import { MiniPlayer } from "./MiniPlayer";
 import { ProgressBar } from "./ProgressBar";
@@ -94,6 +95,49 @@ it("a tile that failed says so in the warning colour, not the raw result", () =>
   render(<DeckTile tile={tile} index={0} />);
   expect(screen.getByText("Didn't work").parentElement!.className).toContain("text-warn");
   expect(screen.queryByText("exit 1")).toBeNull();
+});
+
+it("why a tile failed is written only where all of it can be read", () => {
+  const note = (label: string, message: string) => {
+    const tile = { id: "a", label, icon: "rec", status: "failed", message } as Tile;
+    const { container, unmount } = render(<DeckTile tile={tile} index={0} />);
+    const text = container.querySelector(".text-warn")!.textContent;
+    unmount();
+    return text;
+  };
+  expect(note("Terminal", "The PC did not answer")).toBe("The PC did not answer");
+  // Two lines of name leave one line for the reason.
+  expect(note("Mute Discord", "The PC did not answer")).toBe("Didn't work");
+  expect(note("Mute Discord", "No mic")).toBe("No mic");
+  expect(note("Terminal", "Authentication failed")).toBe("Didn't work");
+});
+
+it.each([
+  ["round one screen", "now green-room", "Something went wrong on this screen", "Press any button to try again, or open another screen."],
+  ["round the whole app", undefined, "Something went wrong", "Press any button to try again."],
+])("a fault %s says what is true, and any button or tap tries again", (_where, resetKey, title, line) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const swallow = (event: ErrorEvent) => event.preventDefault();
+  window.addEventListener("error", swallow);
+  let broken = true;
+  const Part = () => {
+    if (broken) throw new Error("no");
+    return <p>fine</p>;
+  };
+  for (const again of [() => fireEvent.keyDown(window, { key: "Escape" }), () => fireEvent.pointerDown(document.body)]) {
+    broken = true;
+    render(<ErrorBoundary resetKey={resetKey}><Part /></ErrorBoundary>);
+    expect(screen.getByRole("alert").textContent).toBe(title + line);
+    // Still broken: it says so again.
+    again();
+    screen.getByRole("alert");
+    broken = false;
+    again();
+    screen.getByText("fine");
+    cleanup();
+  }
+  window.removeEventListener("error", swallow);
+  vi.restoreAllMocks();
 });
 
 it("a bar holds an odd value to its ends", () => {

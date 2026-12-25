@@ -1,20 +1,24 @@
 import {
   amount,
   busiest,
+  busy,
   cpuDetail,
   engineLine,
   enginesToShow,
   gpuDetail,
   gpusToShow,
-  isHot,
   loadShare,
   percent,
   ramDetail,
   ramPercent,
   shortGpuName,
+  temperature,
+  tooWarm,
 } from "../../data/stats";
-import type { Engine, Gpu, Media, Stats as StatsData } from "../../data/types";
-import type { Actions } from "../../state/actions";
+import { Icon } from "../../components/Icon";
+import type { Engine, Gpu } from "../../data/types";
+import { moreOf } from "../../data/words";
+import type { ScreenProps } from "../registry";
 
 /** The half circle the prototype draws, and its length (π × the 68 radius). */
 const ARC_PATH = "M12 84A68 68 0 0 1 148 84";
@@ -25,8 +29,10 @@ interface GaugeFacts {
   value: string;
   /** How far round the arc has gone, 0 to 1. */
   share: number;
-  /** Draws the arc and the number in the hot colour. */
-  hot?: boolean;
+  /** A high load: the arc takes the soft yellow. Busy is not hot, so the number stays as it is. */
+  busy?: boolean;
+  /** A temperature over the limit, which `detail` begins with: it alone is drawn as a warning. */
+  warm?: string;
   label: string;
   detail: string;
   /** A second quiet line, for what does not fit on the first. */
@@ -38,10 +44,10 @@ interface GaugeFacts {
  * the track's line, and the label and detail under it. The arc's length depends on the
  * reading, so it is built here, in the component, not in a token.
  */
-function Gauge({ value, share, hot = false, label, detail, extra = "", busy }: GaugeFacts & { busy: boolean }) {
+function Gauge({ value, share, busy = false, warm = "", label, detail, extra = "", buddy }: GaugeFacts & { buddy: boolean }) {
   return (
     // The buddy sits on the card that is working hardest.
-    <div className="min-w-0 text-center" data-buddy-spot={busy || undefined} data-buddy-at="above">
+    <div className="min-w-0 text-center" data-buddy-spot={buddy || undefined} data-buddy-at="above">
       <div className="relative mx-auto h-[99px] w-[172px]">
         <svg width="172" height="99" viewBox="0 0 160 92" aria-hidden="true">
           <path d={ARC_PATH} fill="none" strokeWidth="14" strokeLinecap="round" className="stroke-rule" />
@@ -53,16 +59,22 @@ function Gauge({ value, share, hot = false, label, detail, extra = "", busy }: G
               strokeWidth="14"
               strokeLinecap="round"
               strokeDasharray={`${share * ARC_LENGTH} 214`}
-              className={hot ? "stroke-hot" : "stroke-gauge"}
+              className={busy ? "stroke-hot" : "stroke-gauge"}
             />
           )}
         </svg>
-        <div className={`absolute inset-x-0 -bottom-1 text-[40px] leading-[1.1] font-extrabold tracking-[-1px] tabular-nums ${hot ? "text-hot" : ""}`}>
-          {value}
-        </div>
+        <div className="absolute inset-x-0 -bottom-1 text-[40px] leading-[1.1] font-extrabold tracking-[-1px] tabular-nums">{value}</div>
       </div>
       <div className="mt-3 truncate text-[18px] font-bold">{label}</div>
-      <div className="truncate text-[15px] text-sub">{detail}</div>
+      <div className="h-[18px] truncate text-[15px] text-sub">
+        {warm && (
+          <span className="text-[18px] leading-none font-extrabold text-bad">
+            <Icon name="alert" className="mr-1 -mt-1 inline-block" />
+            {warm}
+          </span>
+        )}
+        {detail.slice(warm.length)}
+      </div>
       <div className="h-[18px] truncate text-[15px] text-sub">{extra}</div>
     </div>
   );
@@ -76,7 +88,8 @@ function gpuGauge(gpu: Gpu): GaugeFacts {
     label: shortGpuName(gpu.name),
     value: percent(gpu.load),
     share: loadShare(gpu.load),
-    hot: isHot(gpu),
+    busy: busy(gpu.load),
+    warm: tooWarm(gpu.tempC) ? temperature(gpu) : "",
     detail,
     extra: all.startsWith(`${detail} · `) ? all.slice(detail.length + 3) : "",
   };
@@ -103,18 +116,10 @@ function EngineRow({ engine }: { engine: Engine }) {
  * Vinyl's Stats screen: a row of four half-circle gauges, and under a rule the two
  * engines, each with its rate and what it is running. No controls, as the slice has none.
  */
-export function Stats({
-  stats,
-  media: _media,
-  actions: _actions,
-}: {
-  stats: StatsData;
-  media: Media;
-  actions: Actions;
-}) {
+export function Stats({ stats }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
-  const busy = busiest(stats);
+  const hardest = busiest(stats);
   // The CPU, the memory, then one gauge per GPU: the prototype's row of four.
   const gauges: GaugeFacts[] = [
     { label: "CPU", value: percent(stats.cpuLoad), share: loadShare(stats.cpuLoad), detail: cpuDetail(stats) },
@@ -122,8 +127,8 @@ export function Stats({
     ...gpus.shown.map(gpuGauge),
   ];
   const more = [
-    gpus.more > 0 ? `+${gpus.more} more ${gpus.more === 1 ? "GPU" : "GPUs"}` : "",
-    engines.more > 0 ? `+${engines.more} more ${engines.more === 1 ? "engine" : "engines"}` : "",
+    gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
+    engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ].filter(Boolean);
 
   return (
@@ -132,13 +137,16 @@ export function Stats({
       <div data-parts className="leading-[normal]">
         <div data-parts className="grid grid-cols-4 gap-2">
           {gauges.map((gauge, index) => (
-            <Gauge key={`${gauge.label}-${index}`} {...gauge} busy={index === busy} />
+            <Gauge key={`${gauge.label}-${index}`} {...gauge} buddy={index === hardest} />
           ))}
+          {/* True both when the PC has none and when it has not told yet, which nothing here can tell apart. */}
+          {gpus.shown.length === 0 && <div className="col-span-2 self-center text-center text-[18px] font-semibold text-sub">No GPU readings</div>}
         </div>
         <div className="mt-[22px] grid grid-cols-2 gap-9 border-t border-rule pt-[18px]">
           {engines.shown.map((engine, index) => (
             <EngineRow key={`${engine.name}-${index}`} engine={engine} />
           ))}
+          {engines.shown.length === 0 && <div className="text-[18px] font-semibold text-sub">No AI engine readings</div>}
         </div>
         {more.length > 0 && <div className="mt-2 text-right text-[15px] font-semibold text-sub">{more.join(" · ")}</div>}
       </div>

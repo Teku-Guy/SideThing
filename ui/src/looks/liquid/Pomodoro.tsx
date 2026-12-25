@@ -4,6 +4,7 @@ import {
   blockCaption,
   blockFill,
   blockLength,
+  blockMinutes,
   blockName,
   blockWindow,
   currentIndex,
@@ -17,6 +18,7 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
+import { moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /**
@@ -28,6 +30,12 @@ const MAX_ROWS = 5;
 
 /** With more rows than this they reach up to the tabs, and the buddy has no room on them. */
 const WALK_ROWS = 3;
+
+/**
+ * How near an end of the rows the buddy's middle may come, as a share of their width: half of the
+ * buddy, and a little for the round end of the row. Nearer than that it would hang off the row.
+ */
+const WALK_END = 0.12;
 
 /** Skip and Reset: round targets on the bar of glass. */
 const ROUND =
@@ -55,7 +63,8 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const onRows = timer && hidden === 0 && blocks.length <= WALK_ROWS;
   const time = bigTime(pomodoro.leftSec);
   const primary = primaryLabel(pomodoro);
-  const minutes = pomodoro.leftSec / 60;
+  const running = pomodoro.blocks?.[current];
+  const minutes = running ? blockMinutes(running) : 0;
 
   return (
     <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
@@ -120,7 +129,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
           </div>
         </div>
         <div className="min-w-0">
-          <div data-buddy-spot={onRows || undefined} data-buddy-at="above" data-buddy-shift={spent} className="grid gap-2">
+          <div data-buddy-spot={onRows || undefined} data-buddy-at="above" data-buddy-shift={Math.max(WALK_END, Math.min(1 - WALK_END, spent))} className="grid gap-2">
             {blocks.map((block, row) => {
               const index = first + row;
               const isCurrent = index === current;
@@ -133,9 +142,10 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                 >
                   {fill > 0 && (
                     <i aria-hidden="true" className="lg-fill">
+                      {/* A bar as long as the row, slid in from the left, so that its end stays round. */}
                       <i
-                        className={`block h-full w-full origin-left ${isCurrent ? "bg-(--st-block-fill)" : "bg-fg/10"}`}
-                        style={{ transform: `scaleX(${fill})` }}
+                        className={`block size-full rounded-full ${isCurrent ? "bg-(--st-block-fill)" : "bg-fg/10"}`}
+                        style={{ transform: `translateX(${(fill - 1) * 100}%)` }}
                       />
                     </i>
                   )}
@@ -145,7 +155,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               );
             })}
           </div>
-          <div className="mt-4 flex items-center gap-4">
+          <div className="mt-4 flex items-center gap-2.5">
             <div className="lg inline-flex h-[72px] flex-none items-center gap-2 rounded-[36px] px-2">
               <button
                 type="button"
@@ -153,7 +163,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                 disabled={!timer}
                 onClick={() => actions.togglePomodoro()}
                 data-focus={focus?.index === 0 || undefined}
-                className="lg-main flex h-14 w-[142px] flex-none items-center justify-center gap-2 rounded-full bg-acc text-[18px] font-bold text-ink [box-shadow:var(--st-lift)] [text-shadow:none] outline-offset-3 outline-acc data-focus:outline-3 disabled:opacity-50"
+                className="lg-main flex h-14 w-[132px] flex-none items-center justify-center gap-2 rounded-full bg-acc text-[18px] font-bold text-ink [box-shadow:var(--st-lift)] [text-shadow:none] outline-offset-3 outline-acc data-focus:outline-3 disabled:opacity-50"
               >
                 <Icon name={pomodoro.running ? "pause" : "play"} className="text-[24px]" />
                 {primary}
@@ -182,8 +192,9 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               </button>
             </div>
             {hidden > 0 && (
-              <div className="lg lg-small rounded-full px-4 py-2 text-[15px] font-semibold whitespace-nowrap">
-                <span>{`+${hidden} more`}</span>
+              <div className="lg lg-small rounded-[24px] px-3 py-1.5 text-center text-[14px] leading-5 font-semibold whitespace-nowrap">
+                {before > 0 && <span className="block">{`${before} done`}</span>}
+                {after > 0 && <span className="block">{moreOf(after, "block")}</span>}
               </div>
             )}
           </div>

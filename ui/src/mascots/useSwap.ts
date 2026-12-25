@@ -3,7 +3,7 @@ import type { MascotState } from "./engine";
 import type { Variant } from "./flipbook";
 
 /** As long as the squash in mascots.css takes. */
-const SWAP_MS = 220;
+export const SWAP_MS = 220;
 
 interface Pose {
   state: MascotState;

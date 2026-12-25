@@ -18,6 +18,12 @@
   }
 }
 
-/* The lite level is for the device, where a blur costs memory. The picture behind the frosted
-   panels is smooth already, so they look the same without one. */
-[data-stage][data-look="canvas"][data-fx="lite"] main [class*="backdrop-blur"] { backdrop-filter: none; }
+/* A tile that is running: its three dots breathe. */
+@keyframes canvas-wait { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-stage][data-look="canvas"][data-fx="rich"]:not([data-frozen]) [data-canvas-running] { animation: canvas-wait 1.2s ease-in-out infinite; }
+}
+
+/* The lite level is for the device, where a blur costs memory. No part of the page keeps one, the
+   cards drawn over a screen (a hold, a peek) included: tokens.css makes those solid instead. */
+[data-stage][data-look="canvas"][data-fx="lite"] [class*="backdrop-blur"] { backdrop-filter: none; }

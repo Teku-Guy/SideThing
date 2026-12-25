@@ -46,6 +46,8 @@ describe("to the protocol", () => {
     const ended = shown(known({}, { block_index: 1, phase: "break", block_done: true }));
     expect(TO_PROTOCOL.togglePomodoro(ended)).toEqual(timer("start"));
     expect(TO_PROTOCOL.skipBlock(ended)).toEqual(timer("skip"));
+    expect(TO_PROTOCOL.dismissBlockDone(ended)).toEqual(timer("pause"));
+    expect(TO_PROTOCOL.dismissBlockDone(shown())).toEqual(why);
   });
 
   it("resets only when the first block is the one to go to", () => {
@@ -60,16 +62,28 @@ describe("to the protocol", () => {
   });
 
   it("runs a tile of the open page by its action", () => {
-    expect(TO_PROTOCOL.runTile(shown(), "t1")).toEqual({ send: [{ type: "action.run", payload: { action_id: "mute" } }] });
-    expect(TO_PROTOCOL.runTile(shown(), "t2")).toEqual(why);
-    expect(TO_PROTOCOL.runTile(shown({ ...known(), page: 1 }), "t2")).toEqual({ send: [{ type: "action.run", payload: { action_id: "sleep" } }] });
+    expect(TO_PROTOCOL.runHeldTile(shown(), "t1")).toEqual({ send: [{ type: "action.run", payload: { action_id: "mute" } }] });
+    expect(TO_PROTOCOL.runHeldTile(shown(), "t2")).toEqual(why);
+    expect(TO_PROTOCOL.runHeldTile(shown({ ...known(), page: 1 }), "t2")).toEqual({ send: [{ type: "action.run", payload: { action_id: "sleep" } }] });
+  });
+
+  it("finds the right action on a page that was cut in two, also when ids repeat", () => {
+    const tiles = (from: string, count: number) => Array.from({ length: count }, (_, i) => ({ id: `t${i % 8}`, label: "Tile", action_id: `${from}${i}` }));
+    const long = frame("deck.layout", { profile: "p", pages: [{ name: "Long", tiles: tiles("long", 10) }, { name: "Two", tiles: tiles("two", 2) }] });
+    const run = (page: number) => TO_PROTOCOL.runHeldTile(shown({ ...receive(known(), long, NOW), page }), "t1");
+    expect([run(0), run(1), run(2)]).toEqual(["long1", "long9", "two1"].map((action_id) => ({ send: [{ type: "action.run", payload: { action_id } }] })));
+  });
+
+  it("never runs any tile of the protocol from a tap", () => {
+    for (const [page, id] of [[0, "t1"], [1, "t2"]] as const) expect(TO_PROTOCOL.runTile(shown({ ...known(), page }), id)).toEqual(why);
   });
 
   it("never runs a tile that needs a hold from a tap, or the other way round", () => {
-    const holds = shown(known(), (data) => ({ ...data, deck: { ...data.deck, tiles: data.deck.tiles.map((tile) => ({ ...tile, hold: true })) } }));
-    expect(TO_PROTOCOL.runTile(holds, "t1")).toEqual(why);
-    expect(TO_PROTOCOL.runHeldTile(holds, "t1")).toMatchObject({ send: [{ type: "action.run" }] });
-    expect(TO_PROTOCOL.runHeldTile(shown(), "t1")).toEqual(why);
+    const plain = shown(known(), (data) => ({ ...data, deck: { ...data.deck, tiles: data.deck.tiles.map(({ hold: _hold, ...tile }) => tile) } }));
+    expect(TO_PROTOCOL.runTile(shown(), "t1")).toEqual(why);
+    expect(TO_PROTOCOL.runHeldTile(shown(), "t1")).toMatchObject({ send: [{ type: "action.run" }] });
+    expect(TO_PROTOCOL.runTile(plain, "t1")).toMatchObject({ send: [{ type: "action.run" }] });
+    expect(TO_PROTOCOL.runHeldTile(plain, "t1")).toEqual(why);
   });
 
   it("says what the protocol has no message for, and what the UI does alone", () => {
@@ -81,7 +95,7 @@ describe("to the protocol", () => {
 
   it("makes frames that the protocol takes", () => {
     const sent = [
-      TO_PROTOCOL.togglePlay(shown()), TO_PROTOCOL.seekBy(shown(), 10), TO_PROTOCOL.skipBlock(shown()), TO_PROTOCOL.resetBlock(shown()), TO_PROTOCOL.runTile(shown(), "t1"),
+      TO_PROTOCOL.togglePlay(shown()), TO_PROTOCOL.seekBy(shown(), 10), TO_PROTOCOL.skipBlock(shown()), TO_PROTOCOL.resetBlock(shown()), TO_PROTOCOL.runHeldTile(shown(), "t1"),
     ].flatMap((one) => ("send" in one ? one.send : []));
     expect(sent).toHaveLength(6);
     for (const { type, payload } of sent) {

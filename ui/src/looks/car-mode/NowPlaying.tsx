@@ -14,8 +14,10 @@ const SKIP = "box-content -m-4 flex-none p-4";
  * Car Mode's Now playing: the cover on the right, very large type, and the transport below. The
  * words start level with the cover's top and the transport ends level with its foot, so neither
  * moves when a long title takes two lines, or in a live stream, which has no track bar.
+ * The track bar runs the full width of the screen along its bottom edge. While a block runs the
+ * timer frame is there, so the bar is lifted off the edge and stands between the margins.
  */
-export function NowPlaying({ media, actions, focus }: ScreenProps) {
+export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
   const live = isLive(media);
   const scrubbing = focus?.scrubbing === true;
   const title = titleSize(media.title, {
@@ -78,7 +80,7 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
               focus={focus}
               positionSec={media.positionSec}
               durationSec={media.durationSec}
-              className="-inset-x-9 -top-1.5 -bottom-6"
+              className="-inset-x-9 -top-1.5 -bottom-[26px]"
               hint="inset-x-0 -top-2 text-center text-[20px]!"
             />
           </>
@@ -93,12 +95,22 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
           <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
         </span>
       </div>
-      {/* Lifted off the edge of the screen, where the timer frame runs. */}
-      {live ? (
-        <div className="h-1.5" />
-      ) : (
-        <ProgressBar value={playedShare(media)} label="Track position" selected={scrubbing} fill="acc" head knob className="rounded-full!" />
-      )}
+      {/* The room is kept in every state, so nothing else moves when the bar does, or when there is none. */}
+      <div className="h-1.5">
+        {!live && (
+          <div className={pomodoro.running ? "" : "absolute inset-x-0 bottom-0"}>
+            <ProgressBar
+              value={playedShare(media)}
+              label="Track position"
+              selected={scrubbing}
+              fill="acc"
+              head
+              knob
+              className={pomodoro.running ? "rounded-full!" : ""}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -6,9 +6,9 @@ const FILLS = { fg: "bg-fg", acc: "bg-acc", warn: "bg-warn", ok: "bg-ok", hot: "
  * `knob` puts the round handle at the end of the filled part, as the track bar does.
  * `hairline` draws the quiet way: 2 px high, square ends, the empty part in `track`,
  * and a small handle with no shadow. Off by default, which keeps the roomy bar.
- * `head` draws the wide one a look runs across the whole screen: 6 px high, square ends,
- * the filled part rounded only at its right end, and a small glowing dot there,
- * which takes the place of a plain `knob`. Off by default, which keeps the roomy bar.
+ * `head` draws the wide one a look runs across the whole screen: 6 px high, round ends, and
+ * a small glowing dot at the end of the filled part, which takes the place of a plain `knob`. Off
+ * by default, which keeps the roomy bar.
  * `stat` draws the short reading bar under a Stats row: 6 px high, round ends, the empty
  * part in `track`. Off by default, which keeps today's bars.
  * `thick` draws the glass-bar way: 8 px high, round ends, the empty part in `chip` with a
@@ -51,7 +51,7 @@ export function ProgressBar({
 }) {
   const share = Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 10000) / 100 : 0;
   const track = head
-    ? "h-[6px] rounded-none bg-fg/20"
+    ? "h-[6px] rounded-full bg-fg/20"
     : stat
       ? "h-[6px] rounded-full bg-track"
       : hairline
@@ -59,19 +59,11 @@ export function ProgressBar({
         : thick
           ? "h-[8px] rounded-[4px] bg-chip shadow-[inset_0_1px_2px_black] shadow-shade/20"
           : "h-1 rounded-[2px] bg-fg/20";
-  const filled = head
-    ? "rounded-l-none rounded-r-[3px]"
-    : thick
-      ? "rounded-[4px]"
-      : stat
-        ? "rounded-full"
-        : hairline
-          ? "rounded-none"
-          : "rounded-[2px]";
+  const filled = thick ? "rounded-[4px]" : stat || head ? "rounded-full" : hairline ? "rounded-none" : "rounded-[2px]";
   // The bar keeps its own height, so nothing moves, and draws a taller one over it.
   const height = head || stat ? "h-[6px]" : hairline ? "h-[2px]" : thick ? "h-[8px]" : "h-1";
-  // Up only for `head`, which lies on the bottom edge of the screen.
-  const grown = head ? "-top-1.5 bottom-0 rounded-r-[4px]" : thick ? "-inset-y-0.5 rounded-full" : hairline ? "-inset-y-1 rounded-full" : "-inset-y-[3px] rounded-full";
+  // Up only for `head`, which lies at the bottom of the screen.
+  const grown = head ? "-top-1.5 bottom-0 rounded-full" : thick ? "-inset-y-0.5 rounded-full" : hairline ? "-inset-y-1 rounded-full" : "-inset-y-[3px] rounded-full";
   return (
     <div
       role="progressbar"
@@ -90,7 +82,7 @@ export function ProgressBar({
           // A bar on the edge of the screen has no room for a round handle, so it gets a tall one.
           <span
             className={`absolute bg-acc ring-acc/35 ${
-              head ? "-top-2 bottom-0 -right-1 w-2 rounded-t-[4px] ring-3" : "top-1/2 -right-2.5 size-5 -translate-y-1/2 rounded-full ring-4"
+              head ? "-top-2 bottom-0 -right-1 w-2 rounded-full ring-3" : "top-1/2 -right-2.5 size-5 -translate-y-1/2 rounded-full ring-4"
             }`}
           />
         ) : knob === "big" ? (

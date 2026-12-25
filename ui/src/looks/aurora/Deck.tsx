@@ -1,6 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { holdProps } from "../../moments/holdProps";
 import { pageCount, pageIndex, pageNames, tileNote, tilesToShow, tileState } from "../../data/deck";
+import { moreOf } from "../../data/words";
 import type { Deck as DeckData, DeckTile } from "../../data/types";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
@@ -9,8 +10,23 @@ import type { Actions } from "../../state/actions";
  * eighth starts at the first again rather than losing its colour. */
 const SQUARES = 8;
 
-/** The row under the tiles has room for this many page dots, each a full touch target. */
-const MAX_PAGES = 8;
+/** The row under the tiles has room for this many page dots, each a full touch target, between
+ * the open page's name and the count of tiles left off. */
+const MAX_DOTS = 7;
+
+/** The tiles stand in rows of this many. */
+const COLUMNS = 4;
+
+/**
+ * The tile the buddy stands on when `done` has just worked: one in the lower row, under a tile with
+ * nothing written at its foot, so it covers no word and no icon. The nearest such column to the
+ * tile that worked, or -1 when there is none.
+ */
+function buddyTile(tiles: DeckTile[], done: number): number {
+  const free = tiles.map((_, index) => index).filter((index) => index >= COLUMNS && tileNote(tiles[index - COLUMNS]!) === "");
+  const away = (index: number) => Math.abs((index % COLUMNS) - (done % COLUMNS));
+  return free.reduce((best, index) => (best < 0 || away(index) < away(best) ? index : best), -1);
+}
 
 /** The tile's gradient square, taken from the look the same way the tile row does. */
 function gradientOf(index: number): string {
@@ -30,12 +46,15 @@ function GlassTile({
   onRun,
   actions,
   focused,
+  buddy,
 }: {
   tile: DeckTile;
   index: number;
   onRun?: () => void;
   actions: Actions;
   focused: boolean;
+  /** The buddy stands on this tile. */
+  buddy: boolean;
 }) {
   const state = tileState(tile);
   const done = state === "done";
@@ -46,13 +65,14 @@ function GlassTile({
       onClick={onRun}
       {...holdProps(tile, actions)}
       data-focus={focused || undefined}
+      data-buddy-spot={buddy || undefined}
+      data-buddy-at={buddy ? "above" : undefined}
+      data-buddy-shift={buddy ? 0.84 : undefined}
       className={`relative flex min-w-0 flex-col items-center justify-center gap-2.5 overflow-hidden rounded-[20px] border text-center text-[16px] font-bold leading-[normal] shadow-glass backdrop-blur-[24px] outline-offset-3 outline-acc active:bg-fg/25 data-focus:outline-3 ${
         failed ? "border-bad" : "border-glass-line"
       }`}
       style={{ backgroundImage: "var(--st-glass)" }}
     >
-      {/* The buddy stands a little past the corner of the tile, so it covers neither icon nor name. */}
-      {done && <i aria-hidden="true" data-buddy-spot data-buddy-at="top-left" className="absolute top-0 -left-[14px] size-20" />}
       {done && (
         <span
           aria-hidden="true"
@@ -85,13 +105,18 @@ function GlassTile({
 }
 
 /**
- * Aurora's Deck screen: eight glass tiles floating over the sky, and under them a dot for each
- * page of the deck, which opens it.
+ * Aurora's Deck screen: eight glass tiles floating over the sky, and under them the name of the
+ * open page and a dot for each page, which opens it. With more pages than dots, the dots move along
+ * with the open page, and a smaller one at an end says that there are more that way.
  */
 export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Actions; focus?: Focus }) {
   const { shown, more } = tilesToShow(deck);
   const pages = pageNames(deck);
   const page = pageIndex(deck);
+  const first = Math.max(0, Math.min(page - Math.floor(MAX_DOTS / 2), pages.length - MAX_DOTS));
+  const last = Math.min(pages.length, first + MAX_DOTS) - 1;
+  const done = shown.findIndex((tile) => tileState(tile) !== "idle");
+  const buddyOn = done < 0 ? -1 : buddyTile(shown, done);
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden px-7 pt-3.5">
@@ -106,6 +131,7 @@ export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Action
             onRun={tile.hold ? undefined : () => actions.runTile(tile.id)}
             actions={actions}
             focused={focus?.index === index}
+            buddy={index === buddyOn}
           />
         ))}
       </div>
@@ -114,23 +140,32 @@ export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Action
         aria-label={page >= 0 ? `Deck page ${page + 1} of ${pageCount(deck)}` : "Deck pages"}
         className="relative flex h-12 shrink-0 items-center justify-center gap-2"
       >
+        {pages.length > 1 && page >= 0 && (
+          <span className="absolute left-0 max-w-[176px] truncate rounded-full bg-(image:--st-control-scrim) px-3 py-1 text-[15px] font-semibold text-sub">{pages[page]}</span>
+        )}
         {pages.length > 1 &&
-          pages.slice(0, MAX_PAGES).map((name, index) => (
-            <button
-              key={`${name}-${index}`}
-              type="button"
-              aria-label={name}
-              aria-current={index === page ? "page" : undefined}
-              onClick={() => actions.showDeckPage(index)}
-              data-press="tint"
-              className="group grid size-12 place-items-center"
-            >
-              <span
-                className={`block h-2 rounded-full group-active:bg-fg ${index === page ? "w-[22px] bg-fg" : "w-2 bg-fg/50"}`}
-              />
-            </button>
-          ))}
-        {more > 0 && <span className="absolute right-0 rounded-full bg-(image:--st-control-scrim) px-3 py-1 text-[15px] font-semibold text-sub">{`+${more} more`}</span>}
+          pages.slice(first, last + 1).map((name, place) => {
+            const index = first + place;
+            const goesOn = (index === first && first > 0) || (index === last && last < pages.length - 1);
+            return (
+              <button
+                key={`${name}-${index}`}
+                type="button"
+                aria-label={name}
+                aria-current={index === page ? "page" : undefined}
+                onClick={() => actions.showDeckPage(index)}
+                data-press="tint"
+                className="group grid size-12 place-items-center"
+              >
+                <span
+                  className={`block rounded-full group-active:bg-fg ${
+                    index === page ? "h-2 w-[22px] bg-fg" : goesOn ? "size-[5px] bg-fg/50" : "size-2 bg-fg/50"
+                  }`}
+                />
+              </button>
+            );
+          })}
+        {more > 0 && <span className="absolute right-0 rounded-full bg-(image:--st-control-scrim) px-3 py-1 text-[15px] font-semibold text-sub">{moreOf(more, "tile")}</span>}
       </div>
     </div>
   );

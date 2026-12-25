@@ -4,6 +4,7 @@ import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
 import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
 import { percent } from "../../data/stats";
+import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bold text-sub";
@@ -14,6 +15,7 @@ export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
   const played = playedShare(media);
   // A stream has no length: there is no place in it to draw, and nothing to jump through.
   const live = isLive(media);
+  const source = sourceLine(media, "device");
   const volume = percent(media.volume * 100);
   const title = titleSize(media.title, {
     oneLine: "-mb-1 truncate pb-2 text-[48px] leading-[1.04] tracking-[-1.4px]",
@@ -28,12 +30,20 @@ export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
       <div className="grid grid-cols-[224px_1fr] items-center gap-7" data-breathe={media.playing || undefined} data-buddy-spot data-buddy-at="above" data-buddy-shift={0.21}>
         <CoverArt className="size-[224px] rounded-[8px] shadow-[var(--st-cover-shadow)]" />
         <div className="min-w-0 leading-[normal]">
-          <span className="flex min-w-0 items-center gap-[7px] text-[15px] font-bold text-acc">
-            <Icon name="pc" /> <span className="truncate">{sourceLine(media, "device")}</span>
-          </span>
+          {source && (
+            <span className="flex min-w-0 items-center gap-[7px] text-[15px] font-bold text-acc">
+              <Icon name="pc" /> <span className="truncate">{source}</span>
+            </span>
+          )}
           <h1 className={`mt-2.5 font-extrabold ${title.size}`}>{media.title}</h1>
           <div className="truncate text-[21px] font-medium text-fg/72">{media.artist}</div>
-          {!live && (
+          {live ? (
+            // As high as the bar and its times, so the title sits where it does over a track.
+            <div className="mt-[30px] flex h-[30px] items-center gap-2 text-[16px] font-bold">
+              <span aria-hidden="true" className="size-2 rounded-full bg-acc" />
+              {LIVE}
+            </div>
+          ) : (
             <>
               <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[30px]" />
               <div className="relative mt-[7px] flex justify-between text-[16px] font-semibold tabular-nums text-fg/70">

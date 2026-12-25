@@ -30,7 +30,8 @@ describe("propsFor", () => {
   it("keeps the timer beside any mood while a block runs", () => {
     const { timer, speaker } = propsFor("music", SAMPLE);
     expect(speaker).not.toBeNull();
-    expect(timer).toMatchObject({ left: "37:42", caption: "Work · 1 of 3" });
+    expect(propsFor("idle", { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, leftSec: 180 * 60 } }).timer).toMatchObject({ left: "3:00", unit: "h" });
+    expect(timer).toMatchObject({ left: "37:42", unit: "", caption: "Work · 1 of 3" });
     expect(timer?.share).toBeCloseTo(0.246);
     expect(propsFor("idle", { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, current: 1, leftSec: 60 } }).timer?.caption).toBe("Break · 2 of 3");
     expect(propsFor("idle", { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, blocks: [] } }).timer).toBeNull();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasTrack, isLive, longClock, playedShare, sourceLine, titleSize, trackClock } from "./media";
+import { hasTrack, isLive, longClock, playedShare, sourceLine, titleSize, trackClock, volumeText } from "./media";
 
 describe("trackClock", () => {
   it("writes minutes and two-digit seconds", () => {
@@ -13,6 +13,13 @@ describe("trackClock", () => {
     expect(trackClock(-5)).toBe("0:00");
     expect(trackClock(Number.NaN)).toBe("0:00");
     expect(trackClock(Number.POSITIVE_INFINITY)).toBe("0:00");
+  });
+});
+
+describe("volumeText", () => {
+  it("is a whole percent, and never a 0 nobody reported", () => {
+    expect([0, 0.604, 1, 3].map((volume) => volumeText({ volume }))).toEqual(["0%", "60%", "100%", "100%"]);
+    for (const media of [{ volume: 0, volumeKnown: false as const }, { volume: Number.NaN }]) expect(volumeText(media)).toBe("\u2013");
   });
 });
 

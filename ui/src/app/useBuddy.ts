@@ -28,8 +28,7 @@ function useRest(mood: MascotState, awakeMs: number, frozen: boolean, onWake: ()
   const look = useCallback(() => {
     const at = now.current;
     const time = Date.now();
-    // restlessness() has its own time awake. Shifting the clock is what makes it `awakeMs` here.
-    const next = restlessness(at.mood, time - at.input + AWAKE_MS - awakeMs, time - at.stir);
+    const next = restlessness(at.mood, time - at.input, time - at.stir, awakeMs);
     if (next === "stir" && at.rest !== "stir") at.stir = time;
     at.rest = next;
     setRest(next);

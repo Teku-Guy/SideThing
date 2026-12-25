@@ -46,3 +46,27 @@ it("holds still on the dimmed display, with nothing going by", () => {
   }
   expect(mascot().still).toBe("true");
 });
+
+it("has nothing on the dimmed display that a look's own CSS could paint on", () => {
+  render(home({ dim: true }));
+  // Aurora draws its lights on [data-drift]: with that on the wrapper the black display glowed.
+  expect(document.querySelector("[data-home] [data-drift], [data-home][data-drift]")).toBeNull();
+  expect(document.querySelector("[data-home] > [data-burn-in]")).not.toBeNull();
+});
+
+it("does not wander about while it sits", () => {
+  render(home());
+  wait(25_000);
+  wait(3000);
+  expect(buddy().sit).toBe("true");
+  for (let waited = 0; waited < 90_000; waited += 500) {
+    wait(500);
+    expect(mascot().antic).toBeUndefined();
+  }
+});
+
+it("says on the dimmed display that a block has ended, without the cheer", () => {
+  render(home({ dim: true, mood: "cheer", data: { ...SAMPLE, pomodoro: { ...SAMPLE.pomodoro, current: 1, finished: 0, running: false } } }));
+  expect(mascot().state).toBe("idle");
+  expect(document.body.textContent).toContain("Work block 1 of 3 done");
+});

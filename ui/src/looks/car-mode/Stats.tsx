@@ -1,19 +1,22 @@
 import { ProgressBar } from "../../components/ProgressBar";
 import {
   amount,
+  busy,
   cpuDetail,
   engineLine,
   enginesToShow,
   gpuDetail,
   gpusToShow,
-  isHot,
   loadShare,
   percent,
   ramDetail,
   ramPercent,
   shortGpuName,
+  temperature,
+  tooWarm,
 } from "../../data/stats";
-import type { Engine } from "../../data/types";
+import { moreOf, UNKNOWN } from "../../data/words";
+import type { Engine, Gpu } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
 interface Row {
@@ -21,8 +24,10 @@ interface Row {
   /** What the bar measures, read out by a screen reader. */
   barLabel: string;
   barShare: number;
-  /** Draws the bar and the figure in the warning colour. */
-  hot?: boolean;
+  /** Draws the bar in the warning colour. */
+  busy?: boolean;
+  /** The temperature, when it is too high: it stands before the detail in the warning colour. */
+  warm?: string;
   detail: string;
   value: string;
   /** A small word after the figure, such as " GB". */
@@ -43,18 +48,21 @@ function columnsFor(rows: Row[]): string {
 }
 
 /** One reading: its name, a bar with a line about it, and the figure at the right. */
-function StatRow({ name, barLabel, barShare, hot = false, detail, value, unit, columns }: Row & { columns: string }) {
+function StatRow({ name, barLabel, barShare, busy = false, warm, detail, value, unit, columns }: Row & { columns: string }) {
   return (
     <div
       className={`grid h-[66px] shrink-0 items-center gap-4 border-b border-rule text-[21px] font-bold ${columns}`}
     >
       <div className="min-w-0 truncate">{name}</div>
       <div className="min-w-0">
-        <ProgressBar value={barShare} label={barLabel} fill={hot ? "warn" : "acc"} stat className="h-2!" />
-        <div className="mt-1 truncate text-[18px] leading-[1.3] font-medium text-sub">{detail}</div>
+        <ProgressBar value={barShare} label={barLabel} fill={busy ? "warn" : "acc"} stat className="h-2!" />
+        <div className="mt-1 truncate text-[18px] leading-[1.3] font-medium text-sub">
+          {warm && <span className="font-bold text-warn">{warm}</span>}
+          {detail}
+        </div>
       </div>
       {/* The column holds the widest figure, so every bar ends at the same place. */}
-      <div className={`text-right text-[38px] leading-none font-extrabold tracking-[-0.5px] whitespace-nowrap tabular-nums ${hot ? "text-warn" : ""}`}>
+      <div className="text-right text-[38px] leading-none font-extrabold tracking-[-0.5px] whitespace-nowrap tabular-nums">
         {value}
         {unit && <span className="text-[16px] tracking-normal text-sub">{unit}</span>}
       </div>
@@ -79,6 +87,13 @@ function EngineRow({ engine }: { engine: Engine }) {
   );
 }
 
+/** A GPU's line. A temperature that is too high is cut off its front, where `gpuDetail` puts it, to be drawn in the warning colour. */
+function gpuLine(gpu: Gpu): Pick<Row, "warm" | "detail"> {
+  const detail = gpuDetail(gpu, { withWatts: true });
+  const warm = tooWarm(gpu.tempC) ? temperature(gpu) : "";
+  return warm ? { warm, detail: detail.slice(warm.length) } : { detail };
+}
+
 /** The Stats screen read at a glance: four big reading rows, then the engines. */
 export function Stats({ stats }: ScreenProps) {
   const gpus = gpusToShow(stats);
@@ -86,20 +101,20 @@ export function Stats({ stats }: ScreenProps) {
   const ram = amount(stats.ramUsedGb, stats.ramTotalGb);
   const rows: Row[] = [
     { name: "CPU", barLabel: "CPU load", barShare: loadShare(stats.cpuLoad), detail: cpuDetail(stats), value: percent(stats.cpuLoad) },
-    { name: "RAM", barLabel: "RAM used", barShare: loadShare(ramPercent(stats)), detail: ramDetail(stats), value: ram, unit: " GB" },
+    { name: "RAM", barLabel: "RAM used", barShare: loadShare(ramPercent(stats)), detail: ramDetail(stats), value: ram, unit: ram === UNKNOWN ? undefined : " GB" },
     ...gpus.shown.map((gpu) => ({
       name: shortGpuName(gpu.name),
       barLabel: `${gpu.name} load`,
       barShare: loadShare(gpu.load),
-      hot: isHot(gpu),
-      detail: gpuDetail(gpu, { withWatts: true }),
+      busy: busy(gpu.load),
+      ...gpuLine(gpu),
       value: percent(gpu.load),
     })),
   ];
   const columns = columnsFor(rows);
   const hidden = [
-    gpus.more > 0 ? `+${gpus.more} more GPU${gpus.more === 1 ? "" : "s"}` : "",
-    engines.more > 0 ? `+${engines.more} more engine${engines.more === 1 ? "" : "s"}` : "",
+    gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
+    engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ].filter(Boolean);
 
   return (

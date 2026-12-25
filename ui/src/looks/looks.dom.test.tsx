@@ -34,8 +34,8 @@ const CONTROLS: Record<LookId, Controls> = {
     primary: theBlock, skip: SKIP, reset: "Restart the block", resetWhenReady: "disabled", pages: true,
     music: { name: "Pause", on: EVERYWHERE },
   },
-  mono: { primary: justTheWord, skip: "Skip", reset: "Reset", resetWhenReady: "disabled", pages: false },
-  vinyl: { primary: theBlock, skip: SKIP, reset: "Restart the block", resetWhenReady: "disabled", pages: false },
+  mono: { primary: justTheWord, skip: "Skip", reset: "Reset", resetWhenReady: "disabled", pages: true },
+  vinyl: { primary: theBlock, skip: SKIP, reset: "Restart the block", resetWhenReady: "disabled", pages: true },
   bento: {
     primary: theBlock, skip: SKIP, reset: "Reset the block", resetWhenReady: "disabled", pages: true,
     music: { name: "Pause Night Drive", on: EVERYWHERE },
@@ -258,8 +258,7 @@ it("a recent run in Green Room runs its tile again, but never one that needs a h
   const { media, pomodoro, stats, deck } = SAMPLE;
   render(<Deck {...{ media, pomodoro, stats }} deck={{ ...deck, recent: ["Terminal", "Shut down"] }} actions={spies()} />);
   const recent = within(screen.getByRole("group", { name: "Recently run" }));
-  fireEvent.click(recent.getByRole("button", { name: "Shut down" }));
-  expect(calls).toEqual([]);
+  expect(recent.queryByRole("button", { name: "Shut down" })).toBeNull();
   fireEvent.click(recent.getByRole("button", { name: "Terminal" }));
   expect(calls).toEqual([["runTile", "terminal"]]);
 });

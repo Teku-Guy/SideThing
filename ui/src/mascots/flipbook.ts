@@ -316,9 +316,94 @@ const WORRIED: Clip = {
   ],
 };
 
-/** A different way to show a state. `worried` is `hot` as nerves and not as heat. */
-export type Variant = "worried";
-export const clipOf = (state: MascotState, variant?: Variant): Clip => (variant === "worried" && state === "hot" ? WORRIED : CLIPS[state]);
+/** A GPU running hot: the worried face, a thin red over it, and sweat. */
+const WARM: Clip = { ...WORRIED, tracks: [...WORRIED.tracks, { part: ".heat", keys: [[0, { o: 0.14 }], [8, { o: 0.28 }]] }] };
+
+/**
+ * Hot for a while now: slumped, eyes half shut, panting, one arm fanning, and a drop now and then.
+ * It may stay up for hours, so little of it moves, and slowly.
+ */
+const TIRED: Clip = {
+  frames: 16,
+  fps: 5,
+  tracks: [
+    { part: ".body", origin: FEET, keys: [[0, { sx: 1.05, sy: 0.93, r: 2 }], [8, { sx: 1.07, sy: 0.9, r: 2 }]] },
+    { part: ".eyes", ease: "even", keys: [[0, { y: 3, sy: 0.6 }], [13, { y: 3, sy: 0.6 }], [14, { y: 3, sy: 0.2 }], [15, { y: 3, sy: 0.2 }]] },
+    { part: ".eyes ~ ellipse", every: 8, keys: [[0, { sy: 0.7 }], [4, { sx: 1.25, sy: 1.15 }]] },
+    { part: ".armR", origin: TOP_LEFT, every: 4, keys: [[0, { r: -70 }], [2, { r: -105 }]] },
+    { part: ".drop:nth-of-type(1)", ease: "even", keys: [[0, { y: -4, o: 0 }], [3, { o: 1 }], [9, { y: 24, o: 1 }], [13, { y: 40, o: 0 }]] },
+    { part: ".drop:nth-of-type(2)", keys: [[0, { o: 0 }]] },
+    { part: ".drop:nth-of-type(3)", keys: [[0, { o: 0 }]] },
+    { part: ".heat", keys: [[0, { o: 0.12 }]] },
+    { part: ".needle", keys: [[0, { r: 32 }]] },
+    ...rising(16),
+    ...signature(16),
+    ...molten(16),
+  ],
+};
+
+/** A part that moves this much less. */
+const lessOf = ({ x, y, r, sx, sy, o }: Move, share: number): Move => {
+  const part = (value: number | undefined, rest: number) => (value === undefined ? undefined : rest + (value - rest) * share);
+  return { x: part(x, 0), y: part(y, 0), r: part(r, 0), sx: part(sx, 1), sy: part(sy, 1), o };
+};
+/** Music beside a running block: half the pace, and a small sway in place of a dance. */
+const CALM_MUSIC: Clip = {
+  ...CLIPS.music,
+  fps: CLIPS.music.fps / 2,
+  tracks: CLIPS.music.tracks.map((track) => (/^\.(body|arm[LR]|shadow|wv.*|tail|ear[LR]|lf[LR]|dj[LR]|needle|sprig|leaf|sheen)$/.test(track.part) ? { ...track, keys: track.keys.map(([frame, move]) => [frame, lessOf(move, 0.35)] as const) } : track)),
+};
+
+/**
+ * A different way to show a state. For `hot`: `worried` is nerves and not heat, `warm` is worried
+ * about the heat, and `tired` is worn out by it. For `music`: `calm` is a small sway.
+ */
+export type Variant = "worried" | "warm" | "tired" | "calm";
+const VARIANTS: Partial<Record<MascotState, Partial<Record<Variant, Clip>>>> = { hot: { worried: WORRIED, warm: WARM, tired: TIRED }, music: { calm: CALM_MUSIC } };
+export const clipOf = (state: MascotState, variant?: Variant): Clip => (variant && VARIANTS[state]?.[variant]) || CLIPS[state];
+
+/* ---------- The held faces ---------- */
+
+/** The drawings the faces are posed from. */
+export const FACE_SOURCES = {
+  A: { state: "idle" },
+  B: { state: "cheer" },
+  C: { state: "music" },
+  D: { state: "hot", variant: "worried" },
+} as const satisfies Record<string, { state: MascotState; variant?: Variant }>;
+type Source = keyof typeof FACE_SOURCES;
+
+/** A part and where it is, in one held face. The parts `eye`, `brow` and `mouth` are marked by useFlipbook.ts. */
+type Held = readonly (readonly [part: string, move: Move])[];
+const NO_SWEAT: Held = [[".drop", { o: 0 }]];
+const NO_BROWS: Held = [[".brow", { o: 0 }]];
+/** One held picture for each frame. Each drawing brings its own things along: headphones, raised arms. */
+const FACE_POSES: readonly { from: Source; held: Held }[] = [
+  // Happy: the cheer, without its confetti.
+  { from: "B", held: [[".bit", { o: 0 }], [".body", { y: -3 }]] },
+  // Surprised, by the music: wide eyes.
+  { from: "C", held: [[".note", { o: 0 }], [".eye", { sx: 1.5, sy: 1.6 }], [".mouth", { sx: 0.7, sy: 1.7 }], [".body", { sx: 0.97, sy: 1.04 }]] },
+  // Wince: eyes pinched, brows down on them, a flat mouth.
+  { from: "D", held: [...NO_SWEAT, [".eye", { sx: 1.6, sy: 0.3 }], [".brow:not([transform])", { y: 3 }], [".browL[transform]", { y: 3, r: 12 }], [".browR[transform]", { y: 3, r: -28 }], [".mouth", { sx: 2, sy: 0.5 }]] },
+  { from: "A", held: [[".eyeR", { sx: 1.5, sy: 0.22 }], [".body", { r: 4 }]] },
+  // A yawn opens in two steps.
+  { from: "D", held: [...NO_SWEAT, ...NO_BROWS, [".eye", { sx: 1.3, sy: 0.5 }], [".mouth", { sx: 1.3, sy: 1.3 }]] },
+  { from: "D", held: [...NO_SWEAT, ...NO_BROWS, [".eye", { sx: 1.6, sy: 0.22 }], [".mouth", { sx: 2, sy: 2.2 }], [".body", { sx: 0.97, sy: 1.04 }]] },
+  // Focused: eyes narrowed, mouth straight.
+  { from: "A", held: [[".eye", { sx: 1.15, sy: 0.55 }], [".mouth", { sx: 0.8, sy: 0.3 }], [".body", { sx: 0.98, sy: 1.03 }]] },
+];
+export const FACE_FRAMES = FACE_POSES.length;
+
+/** Which frame is which face, and the one it goes through on the way, if any. */
+export const FACES: Record<Face, { on: number; through?: number }> = {
+  happy: { on: 0 },
+  surprised: { on: 1 },
+  wince: { on: 2 },
+  wink: { on: 3 },
+  yawn: { on: 5, through: 4 },
+  focused: { on: 6 },
+};
+export type Face = "happy" | "surprised" | "wince" | "wink" | "yawn" | "focused";
 
 /* ---------- The order the frames are shown in ---------- */
 
@@ -501,12 +586,24 @@ export interface Drawing {
   css: string;
 }
 
-/** The whole strip: one picture, the frames side by side. */
-export function stripSvg(drawing: Drawing, clip: Clip, size: number): string {
-  const cell = cellOf(size), pad = padOf(size), width = cell * clip.frames;
-  const frames = Array.from({ length: clip.frames }, (_, i) =>
+/** Frames side by side in one picture. */
+function sideBySide(size: number, frames: readonly Drawing[], drawings: readonly Drawing[], poses: string): string {
+  const cell = cellOf(size), pad = padOf(size), width = cell * frames.length;
+  const cells = frames.map((drawing, i) =>
     // Two boxes: the outer one cuts the frame off from its neighbours, the inner one keeps the
     // drawing's own 0 to 240 units, which older browsers need for turning about a point.
     `<svg class="f${i}" x="${i * cell}" width="${cell}" height="${cell}"><svg class="${drawing.className}" x="${pad}" y="${pad}" width="${size}" height="${size}" viewBox="0 0 240 240" overflow="visible">${drawing.body}</svg></svg>`);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${cell}" viewBox="0 0 ${width} ${cell}"><style>svg *{transform-box:fill-box}\n${drawing.css}\n${poseCss(clip)}</style><defs>${drawing.defs}</defs>${frames.join("")}</svg>`;
+  const all = (part: "css" | "defs", between: string) => drawings.map((drawing) => drawing[part]).join(between);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${cell}" viewBox="0 0 ${width} ${cell}"><style>svg *{transform-box:fill-box}\n${all("css", "\n")}\n${poses}</style><defs>${all("defs", "")}</defs>${cells.join("")}</svg>`;
+}
+
+/** The whole strip of a clip. */
+export const stripSvg = (drawing: Drawing, clip: Clip, size: number): string =>
+  sideBySide(size, Array.from({ length: clip.frames }, () => drawing), [drawing], poseCss(clip));
+
+/** The strip of held faces. The drawings must not share the names of their classes and gradients. */
+export function facesSvg(drawings: Record<Source, Drawing>, size: number): string {
+  const css = FACE_POSES.flatMap(({ held }, i) =>
+    held.map(([part, move]) => `.f${i} ${part}{${moveCss({ ...REST, ...move }, { part, origin: part === ".body" ? FEET : MIDDLE, keys: [[0, move]] })}}`));
+  return sideBySide(size, FACE_POSES.map(({ from }) => drawings[from]), Object.values(drawings), css.join("\n"));
 }

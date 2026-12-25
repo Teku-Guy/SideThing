@@ -33,6 +33,9 @@
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="hot"]:not([data-still]) { animation: cn-one-shake 0.16s linear infinite alternate; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="typing"]:not([data-still]) { animation: cn-one-tap 0.28s ease-in-out infinite alternate; }
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-state="nap"]:not([data-still]) { animation: cn-one-doze 5.5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+  /* Beside a running block it sways at half the pace, and worn out by the heat it only breathes. */
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-variant="calm"]:not([data-still]) { animation-duration: 2s; }
+  [data-fx="lite"]:not([data-frozen]) [data-mascot][data-variant="tired"]:not([data-still]) { animation: cn-one-doze 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
   /* A flipbook (flipbook.css) carries the movement itself. Antics, the hop and the lean still play on top. */
   [data-fx="lite"]:not([data-frozen]) [data-mascot][data-flipbook]:not([data-still]) { animation: none; }
 }
@@ -78,13 +81,23 @@
  * and the cube have two, each turned by an attribute that a transform here overrules.
  */
 .cn-worried .heat { display: none; }
-.cn-worried .eyes > path:first-child:not(:only-child), .cn-worried .eyes + path { transform-origin: 50% 50%; transform: scaleY(-1); }
+.cn-worried .eyes > path:first-child:not(:only-child):not([transform]), .cn-worried .eyes + path { transform-origin: 50% 50%; transform: scaleY(-1); }
 .cn-worried .eyes > path[transform] { transform-box: fill-box; transform-origin: 50% 50%; transform: rotate(-32deg); }
 .cn-worried .eyes > path[transform^="rotate(-"] { transform: none; }
 .cn-worried .drop { animation: cn-drop 1.6s cubic-bezier(.5,0,.9,.6) infinite; }
 .cn-worried .drop:nth-child(2) { animation-delay: .5s; }
 .cn-worried .drop:nth-child(3) { animation-delay: 1s; }
 .cn-worried .steam { display: none; }
+/*
+ * Worried about a hot GPU, and then tired of it: the same face under a thin red. Never the solid
+ * red of `.cn-hot`, which reads as rage.
+ */
+.cn-worried.cn-warm .heat { display: block; opacity: .24 !important; animation: none; }
+.cn-worried.cn-tired .heat { opacity: .12 !important; }
+.cn-tired .body { animation: cn-breathe 3.2s cubic-bezier(.65,0,.35,1) infinite; }
+.cn-tired .eyes { transform: scaleY(.6); animation: none; }
+.cn-tired .drop:nth-child(2), .cn-tired .drop:nth-child(3) { display: none; }
+[data-look="mono"] .cn-warm { --cs: var(--bad); --carm: var(--bad); }
 /* The gallery's plain grey, so a mascot can be compared with the prototype's drawing of it. */
 [data-plain] { background: #808080; }
 .cn { width: 300px; height: 300px; flex: none; overflow: visible; }
@@ -107,8 +120,6 @@
 .cn-hot .drop:nth-child(2) { animation-delay: .45s; }
 .cn-hot .drop:nth-child(3) { animation-delay: .85s; }
 @keyframes cn-drop { from { transform: translateY(-4px); opacity: 0; } 20% { opacity: 1; } to { transform: translateY(46px); opacity: 0; } }
-.cn-hot .heat { animation: cn-heat 1.8s ease-in-out infinite alternate; }
-@keyframes cn-heat { from { opacity: .25; } to { opacity: .6; } }
 .cn-hot .steam { animation: cn-steam 2s ease-out infinite; }
 .cn-hot .steam:nth-child(2) { animation-delay: 1s; }
 @keyframes cn-steam { from { transform: translateY(6px); opacity: 0; } 30% { opacity: .7; } to { transform: translateY(-22px); opacity: 0; } }
@@ -134,7 +145,6 @@
 .cn-music .note { animation: cn-note 2.4s ease-out infinite; }
 .cn-music .note:nth-of-type(2) { animation-delay: 1.2s; }
 @keyframes cn-note { from { transform: translate(0, 8px); opacity: 0; } 25% { opacity: 1; } to { transform: translate(16px, -40px) rotate(12deg); opacity: 0; } }
-[data-paused] .cn-music .body, [data-paused] .cn-music .note { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .cn * { animation: none !important; } }
 .cn .skin { stroke: var(--cs, none); stroke-width: var(--csw, 0); stroke-linejoin: round; }
 .cn .acc { fill: var(--cacc, var(--acc)); }
@@ -169,8 +179,6 @@
 @keyframes cn-bulb { to { opacity: .35; } }
 .cn .leaf { transform-origin: 0 100%; animation: cn-leaf 2.2s ease-in-out infinite alternate; }
 @keyframes cn-leaf { to { transform: rotate(-10deg); } }
-[data-aod] .cn .body { animation-duration: 7s; }
-[data-aod] .cn .armL, [data-aod] .cn .armR, [data-aod] .cn .dot, [data-aod] .cn .note, [data-aod] .cn .flick, [data-aod] .cn .tail, [data-aod] .cn .bulb, [data-aod] .cn .leaf { animation: none !important; }
 .cn .scr { fill: #15151a; }
 .cn-scr { --cf: #8dffc8; }
 [data-look="mono"] .cn-scr { --cf: rgb(var(--st-fg)); }
@@ -201,7 +209,6 @@
 @keyframes cn-beat { from { transform: scaleY(.55); } to { transform: scaleY(1.08); } }
 .cn-nap .bar { animation: none; transform: scaleY(.62); }
 .cn-cheer .bar { animation: cn-beat .3s ease-in-out infinite alternate; }
-[data-paused] .cn-music .bar, [data-paused] .cn-music .ring, [data-paused] .cn-music .sheen { animation-play-state: paused; }
 .cn .ring { transform-origin: 50% 50%; }
 .cn-k-dial .ring { transform-box: view-box; transform-origin: 120px 128px; animation: cn-turn 5s cubic-bezier(.65,0,.35,1) infinite alternate; }
 @keyframes cn-turn { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
@@ -226,9 +233,6 @@
 .cn-k-disc.cn-nap .sheen { animation: none; }
 .cn-k-disc.cn-nap .tone { opacity: .35; }
 [data-look="mono"] .cn-k-disc .acc, [data-look="mono"] .cn-k-wave .bar { stroke: rgb(var(--st-fg)); stroke-width: 3px; fill: rgb(var(--st-bk)); }
-.cn-music .bar.mid, .cn-cheer .bar.mid { animation-name: cn-beat2; }
-@keyframes cn-beat2 { from { transform: scaleY(.84); } to { transform: scaleY(1.06); } }
-.cn-nap .bar.mid { transform: scaleY(.8); }
 .cn .fix { fill: #5fd08a; }
 .cn .fix.log rect { fill: #8a5a3c; }
 .cn .moss { fill: #6fc97f; }
@@ -258,7 +262,6 @@
 .cn-k-ember.cn-nap .ember-s { display: none; }
 .cn-k-ember.cn-nap .flick { animation-duration: 2.4s; }
 .cn-k-ember.cn-hot .ember-s { animation-duration: .9s; }
-[data-aod] .cn .lf, [data-aod] .cn .sprig, [data-aod] .cn .ember-s, [data-aod] .cn .top { animation: none !important; }
 .cn-k-cairn { --c1: #57515f; --c2: #2a2630; --cs: #77707f; --csw: 1.5px; --cf: #fff; --carm: #57515f; }
 [data-look="green-room"] .cn-k-cairn { --cs: var(--g); --csw: 2.5px; --carm: var(--g); }
 [data-look="liquid"] .cn-k-cairn { --c1: rgba(70,62,84,.82); --c2: rgba(26,22,34,.7); --cs: rgba(255,255,255,.8); --csw: 2px; --carm: rgba(255,255,255,.9); }
@@ -269,7 +272,6 @@
 .cn-hot .lava { stroke: #ffd27a; stroke-width: 4.5; filter: drop-shadow(0 0 8px #ff5a1f); animation-duration: .6s; }
 .cn-nap .lava { opacity: .35; animation: none; }
 [data-look="mono"] .cn .lava { stroke: rgb(var(--st-fg)); stroke-width: 2; filter: none; }
-[data-aod] .cn .lava { animation: none !important; }
 .cn .earR { transform-origin: 20% 100%; animation: cn-ear 4.2s ease-in-out infinite; }
 @keyframes cn-ear { 0%, 86%, 100% { transform: none; } 90% { transform: rotate(10deg); } 94% { transform: rotate(-4deg); } }
 .cn-music .earR { animation: cn-ear .9s ease-in-out infinite; }
@@ -283,7 +285,6 @@
 .cn-k-cairn .lava { stroke-width: 3.4; }
 .cn-k-cairn.cn-nap .body, .cn-k-mochi.cn-nap .body { animation: cn-breathe 5.5s cubic-bezier(.65,0,.35,1) infinite; }
 .cn-k-mochi .tail { transform-box: view-box; transform-origin: 160px 204px; animation: cn-swish 2.6s cubic-bezier(.65,0,.35,1) infinite alternate; }
-@keyframes cn-swish { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
 .cn-k-mochi.cn-cheer .tail, .cn-k-mochi.cn-music .tail { animation-duration: .6s; }
 .cn-k-mochi.cn-nap .tail, .cn-k-mochi.cn-hot .tail { animation: none; }
 .cn-k-mochi .earL { transform-origin: 80% 100%; }
@@ -293,7 +294,6 @@
 @keyframes cn-pupil { 0%, 70%, 100% { transform: scaleX(1); } 80%, 90% { transform: scaleX(1.9); } }
 [data-look="mono"] .cn-k-mochi .body > .hl2 { display: none; }
 [data-look="mono"] .cn .iris { fill: rgb(var(--st-bk)); stroke: rgb(var(--st-fg)); stroke-width: 2px; }
-[data-aod] .cn .tail, [data-aod] .cn .pupil { animation: none !important; }
 .cn .fix.box { fill: #c99a6b; }
 [data-look="mono"] .cn .fix.box { fill: rgb(var(--st-bk)); }
 .cn .lavaf { fill: #ff7a2f; filter: drop-shadow(0 0 6px #ff7a2f); animation: cn-lava 2.4s ease-in-out infinite alternate; }
@@ -311,7 +311,6 @@
 .cn-k-mochiB .tail { transform-box: fill-box; transform-origin: 0 100%; }
 .cn-k-mochiC .tail { transform-origin: 178px 156px; }
 .cn-k-mochiC.cn-nap .eyes, .cn-k-mochiC.cn-nap .art2 {  }
-[data-aod] .cn .puff, [data-aod] .cn .flag, [data-aod] .cn .lavaf { animation: none !important; }
 .cn .pulse { transform-box: view-box; transform-origin: 120px 128px; animation: cn-thump 1.6s ease-in-out infinite; }
 .cn .pulse.p2 { animation-delay: .2s; }
 @keyframes cn-thump { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
@@ -334,7 +333,6 @@
 .cn-k-waveB .heat { opacity: .6 !important; }
 .cn-music .reel { animation-duration: 1s; }
 .cn-nap .reel { animation: none; }
-[data-paused] .cn-music .reel, [data-paused] .cn-music .pulse { animation-play-state: paused; }
 .cn .tailc { animation: cn-lava 1.6s ease-in-out infinite alternate; }
 .cn-k-solC .rays, .cn-k-solB .rays { display: none; }
 .cn .legL { animation: cn-step .5s steps(2, jump-none) infinite; }
@@ -345,14 +343,12 @@
 .cn-k-byteB { --cf: #2b2a30; }
 .cn-k-glyphB .ring, .cn-k-glyphC .ring { animation: none; }
 [data-look="mono"] .cn-k-glyphC .skin { stroke-width: 1.5px; }
-[data-aod] .cn .pulse, [data-aod] .cn .needle, [data-aod] .cn .reel, [data-aod] .cn .tailc, [data-aod] .cn .legL, [data-aod] .cn .legR { animation: none !important; }
 .cn .wv { transform-origin: 50% 50%; animation: cn-wv 1.5s ease-in-out infinite alternate; }
 @keyframes cn-wv { from { transform: scaleY(.45); } to { transform: scaleY(1.1); } }
 .cn-music .wv, .cn-cheer .wv { animation: cn-wv2 .34s ease-in-out infinite alternate; }
 @keyframes cn-wv2 { from { transform: scaleY(.3); } to { transform: scaleY(1.5); } }
 .cn-nap .wv { animation: none; transform: scaleY(.1); }
 .cn-hot .wv { animation: cn-wv2 .12s linear infinite alternate; fill: #ffd27a; }
-[data-paused] .cn-music .wv { animation-play-state: paused; }
 .cn-k-wave:not(.cn-k-waveB):not(.cn-k-waveC).cn-hot .heat { display: none; }
 .cn-k-wave:not(.cn-k-waveB):not(.cn-k-waveC).cn-hot { --c1: #ff8a80; --c2: #e8312f; --cs: #ffd27a; }
 .cn-k-drop, .cn-k-wisp { --c1: rgba(255,255,255,.44); --c2: rgba(255,255,255,.07); --cs: rgba(255,255,255,.96); --csw: 2.2px; --cf: #fff; }
@@ -365,9 +361,6 @@
 @keyframes cn-swirl { to { transform: rotate(360deg); } }
 .cn-hot .inner { animation-duration: 2.2s; }
 .cn-nap .inner { animation-duration: 30s; }
-.cn .sat { animation: cn-sat 3.6s cubic-bezier(.65,0,.35,1) infinite; }
-@keyframes cn-sat { 0%, 100% { transform: translate(0, 0) scale(1); } 45% { transform: translate(-34px, 46px) scale(.3); opacity: 1; } 50% { opacity: 0; } 55% { transform: translate(0, -10px) scale(.2); opacity: 0; } 70% { opacity: 1; } }
-.cn-nap .sat { animation: none; }
 .cn-k-dial .ring { animation: cn-turn 5s cubic-bezier(.65,0,.35,1) infinite alternate; }
 .cn-k-dial.cn-hot .ring { animation: cn-redline .12s linear infinite alternate; }
 .cn .t0 { animation-delay: 0s; }
@@ -392,16 +385,6 @@
 .cn-k-cube.cn-nap .t3 { animation-delay: 1.7s; }
 @keyframes cn-snore { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-7px) scale(1.04); } }
 .cn-k-cube.cn-nap .body { animation: none; }
-[data-paused] .cn-k-cube.cn-music .reel, [data-paused] .cn-k-cube.cn-music .tl { animation-play-state: paused; }
-[data-aod] .cn .wv, [data-aod] .cn .inner, [data-aod] .cn .sat, [data-aod] .cn .tl { animation: none !important; }
-.cn .ptr { transform-origin: 50% 100%; animation: cn-turn 5s cubic-bezier(.65,0,.35,1) infinite alternate; }
-.cn-typing .ptr, .cn-music .ptr { animation: cn-spin 2.4s linear infinite; }
-.cn-hot .ptr { animation: cn-redline .12s linear infinite alternate; }
-.cn-nap .ptr { animation: none; transform: rotate(-120deg); }
-.cn-typing .knurl, .cn-music .knurl, .cn-cheer .knurl { animation: cn-knurl .5s linear infinite; }
-@keyframes cn-knurl { to { transform: translateX(10px); } }
-[data-paused] .cn-music .ptr, [data-paused] .cn-music .knurl { animation-play-state: paused; }
-[data-aod] .cn .ptr, [data-aod] .cn .knurl { animation: none !important; }
 .cn-k-sol:not(.cn-k-solB):not(.cn-k-solC) { --c1: #ffe38a; --c2: #ff9a3c; --cf: #5a2a0a; --cglow: drop-shadow(0 0 26px rgba(255,176,70,.65)); }
 .cn-k-sol:not(.cn-k-solB):not(.cn-k-solC).cn-nap { --c1: #f1f3ff; --c2: #a7b2e6; --cf: #1a1f5c; --cglow: drop-shadow(0 0 22px rgba(170,185,255,.55)); }
 [data-look="mono"] .cn-k-sol:not(.cn-k-solB):not(.cn-k-solC) { --c1: rgb(var(--st-bk)); --c2: rgb(var(--st-bk)); --cf: rgb(var(--st-fg)); --cglow: none; }
@@ -415,7 +398,6 @@
 .cn-hot .corona { animation-duration: .7s; }
 .cn-k-sol .rays { animation-duration: 22s; }
 .cn-k-sol.cn-music .rays, .cn-k-sol.cn-cheer .rays { animation-duration: 4s; }
-[data-aod] .cn .corona, [data-aod] .cn .rays { animation: none !important; }
 .cn-k-disc.cn-music:not(.cn-k-discB):not(.cn-k-discC) .sheen { animation: cn-scr2 .62s cubic-bezier(.65,0,.35,1) infinite alternate; }
 @keyframes cn-scr2 { from { transform: rotate(-46deg); } to { transform: rotate(52deg); } }
 .cn .djL { transform-box: view-box; transform-origin: 120px 128px; animation: cn-djl .62s cubic-bezier(.65,0,.35,1) infinite alternate; }
@@ -426,8 +408,6 @@
 @keyframes cn-tone { to { transform: rotate(4deg); } }
 .cn .fader { animation: cn-fader 1.24s cubic-bezier(.65,0,.35,1) infinite alternate; }
 @keyframes cn-fader { from { transform: translateX(-26px); } to { transform: translateX(26px); } }
-[data-paused] .cn-music .djL, [data-paused] .cn-music .djR, [data-paused] .cn-music .fader, [data-paused] .cn-music .tone { animation-play-state: paused; }
-[data-aod] .cn .djL, [data-aod] .cn .djR, [data-aod] .cn .fader, [data-aod] .cn .tone { animation: none !important; }
 .cn-k-dial .ring { transform-box: view-box; transform-origin: 120px 124px; animation: cn-turn 5s cubic-bezier(.65,0,.35,1) infinite alternate; }
 .cn-k-dial.cn-typing .ring, .cn-k-dial.cn-music .ring { animation: cn-spin 2.6s linear infinite; }
 .cn-k-dial.cn-hot .ring { animation: cn-redline .12s linear infinite alternate; }
@@ -464,11 +444,25 @@
 .cn-k-pip.cn-music .lfL, .cn-k-pip.cn-music .lfR { animation-duration: .46s; }
 .cn-k-drop:not(.cn-k-dropB):not(.cn-k-dropC).cn-music .body { animation: none; }
 .cn-k-disc.cn-music:not(.cn-k-discB):not(.cn-k-discC) .body { animation: cn-sway 1s cubic-bezier(.65,0,.35,1) infinite alternate; }
-[data-paused] .cn-music .body, [data-paused] .cn-music .armL, [data-paused] .cn-music .armR, [data-paused] .cn-music .shadow, [data-paused] .cn-music .tl { animation-play-state: paused; }
-[data-aod] .cn-music .body { animation: cn-breathe 7s cubic-bezier(.65,0,.35,1) infinite; }
-[data-aod] .cn-music .shadow { animation: none; }
 .cn-k-mochi .tail.arm { stroke: var(--c2); }
 [data-look="mono"] .cn-k-mochi .tail.arm { stroke: rgb(var(--st-fg)); }
 .cn-k-mochi .tail { animation: cn-swish 2.2s cubic-bezier(.65,0,.35,1) infinite alternate; }
 .cn-k-mochi:not(.cn-k-mochiB):not(.cn-k-mochiC) .tail { transform-box: view-box; transform-origin: 150px 200px; }
 @keyframes cn-swish { from { transform: rotate(-7deg); } to { transform: rotate(14deg); } }
+/* Beside a running block: the same dance at half the pace. */
+.cn-calm .body, .cn-calm .armL, .cn-calm .armR, .cn-calm .shadow { animation-duration: 1.84s; }
+/* The black record on Vinyl's dark brown is only its label without a lit edge. */
+[data-look="vinyl"][data-mode="dark"] .cn-k-disc:not(.cn-k-discB):not(.cn-k-discC) .art2 > circle { stroke: #a08a74; stroke-width: 4px; }
+/* The clear drop on Liquid's blue: more milk in it and a whole edge. In light mode the edge is the dark one. */
+[data-look="liquid"] .cn-k-drop:not(.cn-k-dropB):not(.cn-k-dropC) { --c1: rgba(255,255,255,.42); --c2: rgba(255,255,255,.16); --cs: rgba(255,255,255,.95); --csw: 4px; }
+[data-look="liquid"][data-mode="light"] .cn-k-drop:not(.cn-k-dropB):not(.cn-k-dropC) { --c1: rgba(255,255,255,.72); --c2: rgba(255,255,255,.4); --cs: rgba(20,34,74,.6); --csw: 3px; }
+/*
+ * The block-done screen (role="alertdialog") is dark on Liquid and Aurora in light mode too, so the
+ * glass characters keep their white faces there. styles/motion.css sees to the cards' fourth key.
+ */
+[data-look="liquid"][data-mode="light"] [role="alertdialog"] .cn.cn-k-drop, [data-look="aurora"][data-mode="light"] [role="alertdialog"] .cn.cn-k-wisp,
+[data-look="liquid"][data-mode="light"] [role="alertdialog"] .cn.cn-k-wisp, [data-look="aurora"][data-mode="light"] [role="alertdialog"] .cn.cn-k-drop { --c1: rgba(255,255,255,.42); --c2: rgba(255,255,255,.12); --cs: rgba(255,255,255,.95); --cf: #fff; --carm: #fff; }
+/* One of the four cards is the accent, which on some looks is the block-done screen itself. */
+[role="alertdialog"] .cn.cn-k-cube { --acc: var(--st-done-fg, var(--st-ink)); --ink: var(--st-done-bg, var(--st-acc)); }
+/* styles/motion.css leaves the confetti out of a page held still. On the plain grey it stays, as in the prototype's drawing. */
+[data-stage][data-frozen] [data-plain] .cn-cheer .bit { display: inline; }

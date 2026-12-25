@@ -96,18 +96,20 @@
   --st-glow: #ff9cc8;
 }
 
-/* The pictures, one per screen, each under the shade. */
+/* The pictures, one per screen, each under the shade. `--st-disc` is the sun or the moon in it. */
 [data-look="canvas"][data-screen="now"] {
+  --st-disc: radial-gradient(circle at 70% 30%, #fff3d6 0 6%, rgb(255 226 170 / 0.45) 6.6% 12%, transparent 24%);
   --st-wash: var(--st-scrim),
-    radial-gradient(circle at 70% 30%, #fff3d6 0 6%, rgb(255 226 170 / 0.45) 6.6% 12%, transparent 24%),
+    var(--st-disc),
     linear-gradient(170deg, transparent 0 56%, #2a0f2e 56.3%), linear-gradient(187deg, transparent 0 63%, #55183c 63.3%),
     linear-gradient(180deg, #ff6f3c, #ffa85c 50%, #ffd9a0);
 }
 /* With the PC off every screen that needs it shows this night too, and in light the same lilac hills. */
 [data-look="canvas"][data-screen="pomodoro"],
 [data-look="canvas"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
+  --st-disc: radial-gradient(circle at 76% 28%, #dfe6ff 0 5%, rgb(180 190 255 / 0.3) 5.6% 10%, transparent 22%);
   --st-wash: var(--st-scrim),
-    radial-gradient(circle at 76% 28%, #dfe6ff 0 5%, rgb(180 190 255 / 0.3) 5.6% 10%, transparent 22%),
+    var(--st-disc),
     linear-gradient(172deg, transparent 0 60%, #0b0f2a 60.3%), linear-gradient(186deg, transparent 0 66%, #161c4a 66.3%),
     linear-gradient(180deg, #1a1f5c, #3b2f8a 55%, #7a5bc4);
 }
@@ -120,8 +122,9 @@
 }
 [data-look="canvas"][data-mode="light"][data-screen="pomodoro"],
 [data-look="canvas"][data-mode="light"]:not([data-screen="pomodoro"]):has(nav[data-pc-off]) {
+  --st-disc: radial-gradient(circle at 76% 28%, #fff7dc 0 5%, rgb(255 236 170 / 0.5) 5.6% 11%, transparent 24%);
   --st-wash: var(--st-scrim),
-    radial-gradient(circle at 76% 28%, #fff7dc 0 5%, rgb(255 236 170 / 0.5) 5.6% 11%, transparent 24%),
+    var(--st-disc),
     linear-gradient(172deg, transparent 0 60%, #c9c2f2 60.3%), linear-gradient(186deg, transparent 0 66%, #b3a8ea 66.3%),
     linear-gradient(180deg, #bcd3ff, #e3d6ff 55%, #ffe3ef);
 }
@@ -132,3 +135,19 @@
   --st-wash: linear-gradient(0deg, rgb(var(--st-bk) / 0.6), rgb(var(--st-bk) / 0.25)),
     radial-gradient(600px 400px at 85% 10%, #ffb3d4, transparent 70%), linear-gradient(180deg, #f1dcff, #fdeef6);
 }
+
+/* A card in the middle of the picture (the PC is off, nothing is playing) would lie over the sun or
+   the moon, which then shows through it as a grey smudge. The picture is drawn without it there. */
+[data-look="canvas"]:is([data-mode="dark"], [data-mode="light"]):not([data-screen="pomodoro"]):has(nav[data-pc-off]),
+[data-look="canvas"]:is([data-mode="dark"], [data-mode="light"])[data-screen="now"]:has(main > [role="status"]) {
+  --st-disc: linear-gradient(transparent, transparent);
+  --st-glow: transparent;
+}
+
+/* At the lite level nothing is blurred, so a card over a screen is solid: the words under it must
+   not show through. Inside a screen's own space there is only the picture behind a card, so there
+   it stays see-through. */
+[data-look="canvas"][data-mode][data-fx="lite"] { --st-surf: rgb(24 22 30); }
+[data-look="canvas"][data-mode="light"][data-fx="lite"] { --st-surf: rgb(255 255 255); }
+[data-look="canvas"][data-mode][data-fx="lite"] main { --st-surf: rgb(24 22 30 / 0.72); }
+[data-look="canvas"][data-mode="light"][data-fx="lite"] main { --st-surf: rgb(255 255 255 / 0.82); }

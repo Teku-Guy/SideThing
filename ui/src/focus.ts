@@ -1,5 +1,8 @@
+import { DECK_TILES } from "./data/deck";
 import { STEP_MIN } from "./data/pomodoro";
 import type { ScreenId } from "./settings";
+
+export { DECK_TILES };
 
 /**
  * What the dial does on the screen in front, with nothing about how it looks. The dial belongs
@@ -19,10 +22,17 @@ export interface FocusState {
   scrubbing: boolean;
   /** The dial is down on a tile that needs a full hold, and that hold is running. */
   holding: boolean;
+  /** Where the highlight was when it went because the dial was left alone. The next press only brings it back there. */
+  rested: number | null;
 }
 
-/** The part of the state a screen draws. */
-export type Focus = Pick<FocusState, "index" | "scrubbing">;
+/** What a screen draws of the dial. */
+export interface Focus extends Pick<FocusState, "index" | "scrubbing"> {
+  /** The highlighted tile needs a full hold and was only pressed: true for a second, to say "hold". */
+  tooShort?: boolean;
+  /** What Back would undo right now on the Pomodoro screen, for five seconds after a skip or a reset. */
+  undo?: "skip" | "reset";
+}
 
 /** What is in front of the person when the dial moves. */
 export interface Surface {
@@ -36,6 +46,10 @@ export interface Surface {
   timerReady: boolean;
   /** The block-done screen is up. */
   blockEnded: boolean;
+  /** The block that ended was the last one, so a press closes that screen and starts nothing. */
+  sessionOver: boolean;
+  /** The timer was skipped or reset a moment ago, and Back can still put it back. */
+  undoable: boolean;
   /** Something else is over the screen (Settings, the buddy home, a peek), so nothing on it can be selected. */
   covered: boolean;
 }
@@ -71,8 +85,10 @@ export type FocusResult =
   | { do: "seekBy"; seconds: number }
   | { do: "togglePlay" }
   | { do: "togglePomodoro" }
-  /** The second button of the block-done screen: stop, or close after the last block. */
-  | { do: "stopTimer" }
+  /** Close the block-done screen. The next block stays ready. */
+  | { do: "dismissBlockDone" }
+  /** Put the timer back to what it was before the skip or reset. */
+  | { do: "undoTimer" }
   /** Make the current block this many minutes longer or shorter. */
   | { do: "adjustMinutes"; deltaMin: number }
   | { do: "runTile"; index: number }
@@ -88,13 +104,11 @@ export const SCRUB_STEP_SEC = 5;
 /** Scrubbing ends when the dial is left alone this long. */
 export const SCRUB_REST_MS = 4000;
 /** The highlight goes when the dial is left alone this long. */
-export const HIGHLIGHT_REST_MS = 6000;
-/** Every look draws this many tiles at most, so the highlight never goes to one that is not shown. */
-export const DECK_TILES = 8;
+export const HIGHLIGHT_REST_MS = 15_000;
 /** The Pomodoro screen's controls in the order every look draws them. */
 export const POMODORO_CONTROLS: readonly PomodoroControl[] = ["toggle", "skip", "reset"];
 
-export const NO_FOCUS: FocusState = { index: null, scrubbing: false, holding: false };
+export const NO_FOCUS: FocusState = { index: null, scrubbing: false, holding: false, rested: null };
 
 /** True while a turn of the dial sets the length of the current block. Nothing is highlighted then. */
 export const isSetting = (surface: Surface) =>
@@ -104,6 +118,7 @@ export const isSetting = (surface: Surface) =>
 function itemsOf(surface: Surface): readonly { hold?: boolean }[] {
   if (surface.covered || surface.blockEnded || isSetting(surface)) return [];
   if (surface.screen === "pomodoro") return POMODORO_CONTROLS.map(() => ({}));
+  // No look draws more tiles than this, so the highlight never goes to one that is not shown.
   if (surface.screen === "deck" && surface.pcOn) return surface.tiles.slice(0, DECK_TILES);
   return [];
 }
@@ -129,7 +144,7 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
   const answer = (next: FocusState, result: FocusResult = { do: "nothing" }) => ({ state: next, result });
   const items = itemsOf(surface);
   const item = state.index === null ? undefined : items[state.index];
-  const clear = state.index === null && !state.scrubbing && !state.holding;
+  const clear = state.index === null && !state.scrubbing && !state.holding && state.rested === null;
 
   switch (event.type) {
     case "turn": {
@@ -141,7 +156,7 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
       if (items.length > 0) {
         // The first step lands on the first item, or going left on the last.
         const from = state.index ?? (steps > 0 ? -1 : 0);
-        return answer({ ...state, index: (((from + steps) % items.length) + items.length) % items.length });
+        return answer({ ...state, rested: null, index: (((from + steps) % items.length) + items.length) % items.length });
       }
       return answer(state, surface.pcOn ? { do: "volumeBy", share: steps * VOLUME_STEP } : { do: "nothing" });
     }
@@ -159,8 +174,11 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
         if (surface.screen === "pomodoro" && control) return answer({ ...state }, { do: "activate", control });
         return answer({ ...state }, { do: "runTile", index: state.index });
       }
+      if (surface.blockEnded) return answer(clear ? state : NO_FOCUS, { do: surface.sessionOver ? "dismissBlockDone" : "togglePomodoro" });
+      // The highlight went by itself. Whoever presses may still count on it, so this only shows it.
+      if (state.rested !== null && items[state.rested]) return answer({ ...NO_FOCUS, index: state.rested });
       // The timer runs without the PC, so with the PC off a press is always the timer's.
-      if (surface.blockEnded || surface.screen === "pomodoro" || !surface.pcOn) return answer(state, { do: "togglePomodoro" });
+      if (surface.screen === "pomodoro" || !surface.pcOn) return answer(state, { do: "togglePomodoro" });
       // On the Deck a press is about the tiles, never the music: with none highlighted it shows where it is.
       if (surface.screen === "deck") return answer(items.length > 0 ? { ...NO_FOCUS, index: 0 } : state);
       return answer(state, surface.hasTrack ? { do: "togglePlay" } : { do: "nothing" });
@@ -170,7 +188,10 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
     case "back":
       // The highlight stays, so letting the dial go afterwards does not count as a press elsewhere.
       if (state.holding) return answer({ ...state, holding: false }, { do: "holdEnd" });
-      if (surface.blockEnded) return answer(clear ? state : NO_FOCUS, { do: "stopTimer" });
+      // Also over the block-done screen, which a skip of the last block brings up.
+      if (surface.undoable && surface.screen === "pomodoro" && !surface.covered) return answer(clear ? state : NO_FOCUS, { do: "undoTimer" });
+      // Back is "later": only the screen's own second button ends the session.
+      if (surface.blockEnded) return answer(clear ? state : NO_FOCUS, { do: "dismissBlockDone" });
       return answer(clear ? state : NO_FOCUS);
     case "touch":
       // What ends a hold by the dial is decided in moments/hold.ts, not here.
@@ -178,12 +199,23 @@ export function stepFocus(surface: Surface, state: FocusState, event: FocusEvent
     case "tapBar":
       return answer(canScrub(surface) ? { ...NO_FOCUS, scrubbing: true } : state);
     case "timeout":
-      return answer(clear || state.holding ? state : NO_FOCUS);
+      return answer(clear || state.holding ? state : { ...NO_FOCUS, rested: state.index ?? state.rested });
     case "screenChange":
       return answer(clear ? state : NO_FOCUS, state.holding ? { do: "holdEnd" } : { do: "nothing" });
     case "countChanged":
       // The tile being held may not be the one it was: a hold must not run something else.
       if (state.holding) return answer(NO_FOCUS, { do: "holdEnd" });
+      if (state.rested !== null && !items[state.rested]) return answer(NO_FOCUS);
       return answer(state.index !== null && !item ? { ...state, index: null } : state);
   }
+}
+
+/**
+ * True when a press made the next press mean something else: it skipped or reset, closed the
+ * block-done screen, ended scrubbing, or showed the highlight. A quick second press was then meant
+ * for what the first one did, so the app ignores it. Pausing or running a tile twice is not that.
+ */
+export function pressMoved(surface: Pick<Surface, "blockEnded">, before: FocusState, after: FocusState, result: FocusResult): boolean {
+  if (surface.blockEnded || (result.do === "activate" && result.control !== "toggle")) return true;
+  return before.index !== after.index || before.scrubbing !== after.scrubbing;
 }

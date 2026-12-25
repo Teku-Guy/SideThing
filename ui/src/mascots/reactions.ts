@@ -1,5 +1,5 @@
 import type { SampleData } from "../data/types";
-import { isHot, writing } from "./mood";
+import { anyGpuTooWarm, writing } from "./mood";
 
 /**
  * Reactions: what the buddy does, once, about something that just happened. Each one moves the
@@ -46,7 +46,7 @@ export function reactionFor(before: Seen, after: Seen): Reaction | null {
   // As the PC comes or goes everything changes at once, and none of it just happened. The timer is the device's own.
   if (before.pcOn && after.pcOn) {
     if (ended(before, after, "failed")) return "flinch";
-    if (isHot(after.stats) && !isHot(before.stats)) return "fan";
+    if (anyGpuTooWarm(after.stats) && !anyGpuTooWarm(before.stats)) return "fan";
     if (ended(before, after, "ok")) return "nod";
   }
   if (after.pomodoro.running && !before.pomodoro.running) return "stand";

@@ -1,6 +1,7 @@
 /*
  * Vinyl's own movement. The record turns while a track plays: only the light on it moves, a layer
- * of its own over the grooves, by transform alone, and it stops where it is on a pause. And the
+ * of its own over the grooves, by transform alone, and it stops where it is on a pause. The record
+ * slides out of its sleeve to play and back in on a pause (at lite it is simply there). And the
  * parts of a screen land one after another when it comes up. Nothing here runs on a page held
  * still for a screenshot (data-frozen), at the lite effects level, or for someone who has asked
  * their system for less motion.
@@ -16,6 +17,8 @@
   [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) [data-disc-sheen][data-playing] {
     animation-play-state: running;
   }
+
+  [data-stage][data-look="vinyl"][data-fx="rich"]:not([data-frozen]) [data-record] { transition: translate 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
 
   /* An element marked data-parts stands still and its children land in its place, in turn. The
      fill is "backwards", as in the shared motion.css, so nothing stays applied afterwards. */

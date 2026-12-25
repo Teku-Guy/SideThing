@@ -7,6 +7,8 @@ import type { TabsProps } from "../registry";
  * is under the word, not on the edge of the screen, because the timer frame runs along the edge.
  * The gear stands in the corner. The last tab gives up its right end to it and is padded as much
  * on the left, so the four words stay evenly spread with the gear or without it.
+ * With the PC off the screens that need it go quiet in a thin letter, not faded, so they still
+ * read, and the others go bright.
  */
 export function Tabs({ current, onPick, dim = [], onSettings }: TabsProps) {
   const last = SCREENS[SCREENS.length - 1];
@@ -18,11 +20,11 @@ export function Tabs({ current, onPick, dim = [], onSettings }: TabsProps) {
           type="button"
           aria-current={screen === current ? "page" : undefined}
           onClick={() => onPick(screen)}
-          className={`flex h-[52px] items-center justify-center rounded-[10px] text-[18px] font-semibold whitespace-nowrap active:bg-chip active:text-fg ${
-            screen === current ? "text-fg" : "text-faint"
+          className={`flex h-[52px] items-center justify-center rounded-[10px] text-[18px] whitespace-nowrap active:bg-chip active:text-fg ${
+            dim.includes(screen) ? "font-normal text-faint" : `font-semibold ${screen === current || dim.length > 0 ? "text-fg" : "text-faint"}`
           }${onSettings && screen === last ? " mr-10 pl-10" : ""}`}
         >
-          <span className={`relative ${dim.includes(screen) ? "opacity-60" : ""}`}>
+          <span className="relative">
             {SCREEN_NAMES[screen]}
             {screen === current && <i className="absolute -bottom-[7px] left-1/2 -ml-[18px] h-[4px] w-9 rounded-full bg-acc" />}
           </span>

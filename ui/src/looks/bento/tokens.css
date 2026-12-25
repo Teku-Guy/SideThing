@@ -13,6 +13,8 @@
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
   --st-rad: 18px;
+  /* Where the cards of every screen begin, for the PC-off card to stand on the same grid. */
+  --st-gutter: 24px;
   --st-font: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
   --st-wash: none;
   /* A bento card: its fill, and its whole shadow (none in dark, a soft lift in light).
@@ -77,7 +79,7 @@
   --st-sub: #63636b;
   --st-faint: #6c6c74;
   --st-warn: #ad5700;
-  --st-bad: #d63a3a;
+  --st-bad: #c02c2c;
   --st-card: #fff;
   --st-card-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 22px rgb(0 0 0 / 0.05);
   --st-ok: #0c7a3a;

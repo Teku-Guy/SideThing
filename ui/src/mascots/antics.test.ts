@@ -1,10 +1,9 @@
 // @ts-expect-error The app has no Node types: this test runs in Node, the app never does.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ANTICS, canAntic, GAP_MAX_MS, GAP_MIN_MS, nextAntic, nextGapMs } from "./antics";
-import { drawMascot, MASCOT_STATES, type MascotState } from "./engine";
+import { ANTICS, canAntic, GAP_MAX_MS, GAP_MIN_MS, nextAntic, nextGapMs, STRETCH } from "./antics";
+import { MASCOT_STATES, type MascotState } from "./engine";
 import { FAMILIES, type MascotId } from "./families";
-import { MASCOTS } from "./registry";
 
 const css: string = readFileSync(new URL("./antics.css", import.meta.url), "utf8");
 
@@ -34,15 +33,12 @@ describe("nextAntic", () => {
     expect(new Set(names)).toEqual(new Set(namesFor(state)));
   });
 
-  it("never mirrors a mascot with writing on it", () => {
-    const written = FAMILIES.flat().filter((id) => drawMascot(MASCOTS[id], id, "idle", 76, "s").includes("<text"));
-    expect(written).toEqual(["wave", "dial"]);
-    for (const id of [...written, "waveB", "dialB"] as MascotId[]) {
-      expect(draw(300, "idle", id)).not.toContain("spin");
-      // Its one other dance plays every time.
-      expect(new Set(draw(50, "music", id))).toEqual(new Set(["big-bounce"]));
+  it("turns like a coin only where the character is one", () => {
+    for (const id of FAMILIES.flat()) {
+      const names = [...draw(300, "idle", id), ...draw(300, "music", id)];
+      expect(names.includes("spin") && names.includes("twirl"), id).toBe(id.startsWith("disc"));
+      expect(names.includes("spin") || names.includes("twirl"), id).toBe(id.startsWith("disc"));
     }
-    expect(draw(300, "idle", "mochi")).toContain("spin");
   });
 });
 
@@ -57,6 +53,10 @@ describe("nextGapMs", () => {
       expect(gap).toBeLessThanOrEqual(30_000);
     }
   });
+});
+
+it("the stretch is one of the antics", () => {
+  expect(ANTICS).toContainEqual({ ...STRETCH, state: "idle" });
 });
 
 describe("canAntic", () => {

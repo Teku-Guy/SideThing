@@ -1,19 +1,22 @@
 import {
   amount,
   busiest,
+  busy,
   cpuDetail,
   engineLine,
   enginesToShow,
   gpuDetail,
   gpusToShow,
-  isHot,
   loadShare,
   percent,
   ramDetail,
   ramPercent,
   shortGpuName,
+  temperature,
+  tooWarm,
 } from "../../data/stats";
 import type { Engine } from "../../data/types";
+import { moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The length of a whole ring of this radius. */
@@ -22,22 +25,26 @@ const RING = 2 * Math.PI * RADIUS;
 
 /**
  * One gauge: a ring of glass with the figure in the middle, a name under it and one line about it.
- * The arc is a share of the ring; its colours are the look's tokens. A hot one takes the warning
- * colour, arc and figure both.
+ * The arc is a share of the ring; its colours are the look's tokens. The arc of a busy GPU is amber.
+ * Only a temperature that is too high is written in the warning colour: busy is not hot.
  */
 function Gauge({
   arc,
-  hot,
+  amber = false,
   value,
   label,
+  heat,
   detail,
   buddy,
 }: {
   /** How far the arc has gone, 0 to 1. */
   arc: number;
-  hot: boolean;
+  /** Draws the arc in amber. */
+  amber?: boolean;
   value: string;
   label: string;
+  /** The temperature the detail begins with, when it is too high. */
+  heat?: string;
   detail: string;
   /** The gauge with the highest load: the buddy stands on it. */
   buddy: boolean;
@@ -59,17 +66,20 @@ function Gauge({
               fill="none"
               strokeWidth="10"
               strokeLinecap="round"
-              style={{ stroke: hot ? "var(--st-gauge-sweep-hot)" : "var(--st-gauge-sweep)" }}
+              style={{ stroke: amber ? "var(--st-gauge-sweep-hot)" : "var(--st-gauge-sweep)" }}
               strokeDasharray={`${RING * arc} ${RING}`}
             />
           )}
         </svg>
-        <div className={`absolute inset-0 grid place-content-center text-[38px] font-bold tracking-[-0.6px] tabular-nums ${hot ? "text-(--st-gauge-sweep-hot)" : ""}`}>
+        <div className="absolute inset-0 grid place-content-center text-[38px] font-bold tracking-[-0.6px] tabular-nums">
           {value}
         </div>
       </div>
       <div className="mt-2 truncate text-[19px] font-bold">{label}</div>
-      <div className="truncate text-[14px] font-semibold text-caption">{detail}</div>
+      <div className="truncate text-[14px] font-semibold text-caption">
+        {heat && <span className="text-warn">{heat}</span>}
+        {heat ? detail.slice(heat.length) : detail}
+      </div>
     </div>
   );
 }
@@ -104,14 +114,21 @@ export function Stats({ stats }: ScreenProps) {
   const engines = enginesToShow(stats);
   const ram = ramPercent(stats);
   const gauges = [
-    { value: percent(stats.cpuLoad), load: stats.cpuLoad, hot: isHot({ load: stats.cpuLoad }), label: "CPU", detail: cpuDetail(stats) },
-    { value: amount(stats.ramUsedGb), load: ram, hot: isHot({ load: ram ?? 0 }), label: "RAM", detail: ramDetail(stats) },
-    ...gpus.shown.map((gpu) => ({ value: percent(gpu.load), load: gpu.load, hot: isHot(gpu), label: shortGpuName(gpu.name), detail: gpuDetail(gpu) })),
+    { value: percent(stats.cpuLoad), load: stats.cpuLoad, label: "CPU", detail: cpuDetail(stats) },
+    { value: amount(stats.ramUsedGb), load: ram, label: "RAM", detail: ramDetail(stats) },
+    ...gpus.shown.map((gpu) => ({
+      value: percent(gpu.load),
+      load: gpu.load,
+      amber: busy(gpu.load),
+      label: shortGpuName(gpu.name),
+      heat: tooWarm(gpu.tempC) ? temperature(gpu) : undefined,
+      detail: gpuDetail(gpu),
+    })),
   ];
   const top = busiest(stats);
   const more = [
-    gpus.more > 0 ? `+${gpus.more} ${gpus.more === 1 ? "GPU" : "GPUs"}` : "",
-    engines.more > 0 ? `+${engines.more} ${engines.more === 1 ? "engine" : "engines"}` : "",
+    gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
+    engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ]
     .filter(Boolean)
     .join(" · ");

@@ -3,7 +3,9 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
 import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { percent } from "../../data/stats";
 import type { Media } from "../../data/types";
+import { LIVE } from "../../data/words";
 import type { Focus } from "../../focus";
 import type { Actions } from "../../state/actions";
 
@@ -12,10 +14,15 @@ const JUMP = "-mx-1.5 grid h-[60px] w-12 place-items-center text-[15px] font-bol
 /** A transport arrow: a 28 px glyph with 14 px of hit area all round. */
 const ARROW = "box-content -m-3.5 p-3.5 active:text-acc";
 
-/** Vinyl's Now playing: the record behind the cover, the track bar with its knob, the transport. */
+/**
+ * Vinyl's Now playing: the record behind the cover, the track bar with its knob, the transport. The
+ * record is out of its sleeve while a track plays and tucked in while it is paused, so the picture
+ * says which it is even where nothing turns (the lite effects level).
+ */
 export function NowPlaying({ media, actions, focus }: { media: Media; actions: Actions; focus?: Focus }) {
   // A stream with no end has no place in it to show or to jump to.
   const live = isLive(media);
+  const volume = percent(media.volume * 100);
   const title = titleSize(media.title, {
     oneLine: "-mb-1.5 truncate pb-2.5 text-[44px] leading-[1.05] tracking-[-1.3px]",
     twoLine: "line-clamp-2 break-words mb-1 text-[32px] leading-[1.22] tracking-[-0.6px]",
@@ -27,7 +34,8 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
         <div className="relative h-[232px]">
           <div
             aria-hidden="true"
-            className="absolute left-[104px] top-0 size-[232px] rounded-full"
+            data-record
+            className={`absolute left-[104px] top-0 size-[232px] rounded-full ${media.playing ? "" : "-translate-x-[88px]"}`}
             style={{ backgroundImage: "var(--st-disc)", boxShadow: "var(--st-disc-shadow)" }}
           >
             <span
@@ -46,9 +54,12 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
           {/* pb keeps the descenders inside the clip, and -mb gives the height straight back; two lines have it in their leading. */}
           <h1 className={`mt-2.5 font-extrabold ${title.size}`}>{media.title}</h1>
           <div className="truncate text-[20px] font-medium text-sub">{media.artist}</div>
-          {/* A stream keeps the room of the bar, so nothing moves when the next track has one. */}
+          {/* A stream says so in the room of the bar, so nothing moves when the next track has one. */}
           {live ? (
-            <div aria-hidden="true" className="h-[56px]" />
+            <div className="flex h-[56px] items-end gap-2.5 text-[18px] leading-[30px] font-bold">
+              <i aria-hidden="true" className={`mb-2.5 size-2.5 rounded-full ${media.playing ? "bg-acc" : "bg-sub"}`} />
+              {LIVE}
+            </div>
           ) : (
             <>
               <ProgressBar value={playedShare(media)} label="Track position" selected={focus?.scrubbing} knob fill="acc" className="mt-[26px]" />
@@ -86,9 +97,10 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
         </div>
         {/* The buddy stands in the clear stretch before the volume. */}
         <div aria-hidden="true" data-buddy-spot data-buddy-at="bottom-right" className="mr-4 flex-1 self-stretch" />
-        <div className="inline-flex items-center gap-2 text-[20px] text-sub">
+        {/* A figure and not a bar: a bar here looks like something to drag. The dial is the volume. */}
+        <div role="img" aria-label={`Volume ${volume}`} className="inline-flex items-center gap-2 text-[22px] text-sub">
           <Icon name="vol" />
-          <ProgressBar value={media.volume} label="Volume" fill="acc" className="w-[72px]" />
+          <span className="min-w-[44px] text-right text-[18px] font-bold tabular-nums">{volume}</span>
         </div>
       </div>
     </div>

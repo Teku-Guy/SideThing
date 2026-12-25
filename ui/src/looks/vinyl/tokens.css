@@ -12,8 +12,8 @@
   --st-faint: #958b7f;
   --st-warn: #ffb347;
   --st-bad: #ff6b6b;
-  /* The Stats gauges: the arc's colour, and the hotter one a hard-working gauge takes.
-     Light sets its own: on paper these two are too pale to see. */
+  /* The Stats gauges: the arc's colour, and the soft yellow a hard-working gauge takes. Busy is not
+     hot, so neither is an alarm. Light deepens both: on paper these two are too pale to see. */
   --st-gauge: #ff8a4c;
   --st-hot: #ffd27a;
   --st-rad: 14px;
@@ -81,8 +81,8 @@
   --st-faint: #6d645a;
   --st-warn: #c9780c;
   --st-bad: #b3261e;
-  --st-gauge: #e0622a;
-  --st-hot: #b3261e;
+  --st-gauge: #b4430f;
+  --st-hot: #e3a02c;
   --st-disc-shadow: 0 10px 30px rgb(120 80 40 / 0.3);
   --st-sleeve-shadow: 8px 2px 18px rgb(60 35 15 / 0.32);
   --st-wash: radial-gradient(700px 420px at 20% 60%, #ffe3cf 0, transparent 70%);

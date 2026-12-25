@@ -31,14 +31,14 @@ function leftAlone(x: number, y: number): boolean {
  * The bar is found by its label, "Track position". `className` says how far the button reaches
  * from its element: at least 48 px high, over the bar and the times. If it also reaches over
  * something else, such as the volume, put `data-not-scrub` on that. A swipe between screens never
- * starts here (`data-no-swipe`). `hint` places the words. Without it they stand just above the
- * right end of a bar that has its times right under it, clear of the bar's handle.
+ * starts here (`data-no-swipe`). `hint` places the words. Without it they stand in the
+ * middle of the element, which is between the two times when that is the row of times under the bar.
  */
 export function ScrubZone({
   actions,
   focus,
   className,
-  hint = "right-0 -top-10",
+  hint = "inset-0 flex items-center justify-center",
   positionSec,
   durationSec,
 }: {

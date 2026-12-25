@@ -1,3 +1,4 @@
+import { splitPages } from "../data/deck";
 import { SAMPLE, wander } from "../data/sample";
 import type { DeckTile, Gpu, Media, Pomodoro, SampleData } from "../data/types";
 import { blockEnded, reduce, unfinished } from "./standin";
@@ -91,15 +92,15 @@ const manyBlocks: Change = (data) => ({ ...data, pomodoro: { ...data.pomodoro, b
 
 const TILE_ICONS = SAMPLE.deck.tiles.map((tile) => tile.icon);
 
-/** Twenty tiles on the open page: its own first, then made-up ones. */
+/** Twenty tiles on the open page, its own first and then made-up ones. That is three pages, as `normalise()` would split them. */
 const manyTiles: Change = (data) => {
   const { deck } = data;
   const extra = Array.from({ length: Math.max(0, 20 - deck.tiles.length) }, (_, i): DeckTile => {
     const number = deck.tiles.length + i + 1;
     return { id: `extra-${number}`, label: `Action number ${number}`, icon: TILE_ICONS[i % TILE_ICONS.length] ?? "pc" };
   });
-  const tiles = [...deck.tiles, ...extra];
-  return { ...data, deck: { ...deck, tiles, pages: deck.pages.map((page, i) => (i === deck.page ? { ...page, tiles } : page)) } };
+  const pages = splitPages(deck.pages.map((page, i) => (i === deck.page ? { ...page, tiles: [...deck.tiles, ...extra] } : page)));
+  return { ...data, deck: { ...deck, pages, tiles: pages[deck.page]?.tiles ?? [] } };
 };
 
 export const SCENES = {

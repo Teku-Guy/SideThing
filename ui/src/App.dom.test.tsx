@@ -3,10 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { SAMPLE } from "./data/sample";
+import { loadSettings, saveSettings } from "./settings";
 
 /** The whole app, to check that it tells a hold what is in front and that waking touches nothing. */
 const open = (query: string, on = "deck", buddies = "off") => {
-  history.replaceState(null, "", `/?look=green-room&screen=${on}&buddyShows=${buddies}&${query}`);
+  history.replaceState(null, "", `/?${query}&look=green-room&screen=${on}&buddyShows=${buddies}`);
   render(<App />);
 };
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -17,7 +18,11 @@ const key = (name: string) => {
   fireEvent.keyDown(window, { key: name });
   fireEvent.keyUp(window, { key: name });
 };
-const overlay = () => screen.queryByText("Let go to cancel");
+// The hold card fades out for a moment after it is let go: one that is leaving no longer counts.
+const overlay = () => {
+  const card = screen.queryByText("Let go to cancel");
+  return card?.closest("[data-leaving]") ? null : card;
+};
 // A tile that ran says "Working…" first and "Done" a moment later: either one means it ran.
 const shutDownRan = () => /Working|Done/.test(tile(/^Shut down/).textContent ?? "");
 
@@ -53,8 +58,9 @@ describe("holding Shut down", () => {
     ["Settings", "", () => key("m"), () => key("m")],
     ["Back", "", () => key("Escape"), () => {}],
     // The page's own tick ends the block, with no input at all.
-    ["a block that ends", "left=1", () => wait(600), () => {}],
-    ["the always-on display", "idle=1", () => wait(600), () => {}],
+    // The screen is not drawn under a cover, so each cover is put away before the tile is looked at.
+    ["a block that ends", "left=1", () => wait(600), () => key("Escape")],
+    ["the always-on display", "idle=1", () => wait(600), () => key("4")],
   ])("%s ends a hold by touch and one by the dial", (_what, query, happen, back) => {
     for (const start of [press, () => fireEvent.keyDown(window, { key: "Enter" })]) {
       open(`${query}&focus=7`);
@@ -97,10 +103,12 @@ describe("the always-on display", () => {
   });
 
   it("is not up over the block-done screen, so the first touch there counts", () => {
-    open("idle=1&left=1");
+    // The block ends after 1 s and the display would sleep after 2 s: the notice keeps it awake,
+    // until it has itself been left alone for as long as the display waits.
+    open("idle=2000&left=1");
     // Two waits: the screen redraws only between them.
     wait(1500);
-    wait(2500);
+    wait(1000);
     const start = screen.getByRole("button", { name: /^Start/ });
     fireEvent.pointerDown(start, finger);
     fireEvent.pointerUp(start, finger);
@@ -112,6 +120,9 @@ describe("the always-on display", () => {
 /** What the stage says of itself, and whether something with this text is up. */
 const stage = () => document.querySelector("[data-stage]")!;
 const blockDone = () => screen.queryByRole("alertdialog");
+const peek = () => screen.queryByRole("status", { name: /^Peek at/ });
+const settingsPage = () => screen.queryByRole("dialog", { name: "Settings" });
+const playing = () => screen.queryByRole("button", { name: /^Pause/ }) !== null;
 
 describe("the block-done screen", () => {
   /** Opens it over the Deck and waits this long after it came up. */
@@ -149,7 +160,7 @@ describe("the block-done screen", () => {
     expect(blockDone()).not.toBeNull();
   });
 
-  it("a dial press starts the next block and Back puts the timer back to its first", () => {
+  it("a dial press starts the next block, and Back leaves it ready at its place", () => {
     end(900);
     key("Enter");
     key("2");
@@ -159,12 +170,71 @@ describe("the block-done screen", () => {
     key("Escape");
     key("2");
     expect(screen.queryByRole("button", { name: /^Start the block/ })).not.toBeNull();
+    expect(document.querySelector("main")!.textContent).toContain("10:00");
   });
 
-  it("a top button leaves it up", () => {
+  it("the button that ends the session goes back to the first block", () => {
     end(900);
+    fireEvent.click(screen.getAllByRole("button").filter((button) => blockDone()!.contains(button))[1]!);
+    expect(blockDone()).toBeNull();
+    key("2");
+    expect(document.querySelector("main")!.textContent).toContain("50:00");
+  });
+
+  it("a top button closes it and shows its screen, but not in the first moment", () => {
+    end(300);
     key("1");
     expect(blockDone()).not.toBeNull();
+    wait(600);
+    key("3");
+    expect(blockDone()).toBeNull();
+    expect(stage().getAttribute("data-screen")).toBe("stats");
+  });
+
+  it("a held top button only closes it, with no peek and no other screen", () => {
+    end(900);
+    fireEvent.keyDown(window, { key: "3" });
+    wait(400);
+    expect(blockDone()).toBeNull();
+    expect(peek()).toBeNull();
+    fireEvent.keyUp(window, { key: "3" });
+    expect(stage().getAttribute("data-screen")).toBe("deck");
+  });
+
+  it("a press after the last block closes it and starts nothing", () => {
+    open("", "pomodoro");
+    for (let block = 0; block < 2; block++) {
+      fireEvent.click(tile(/^Skip/));
+      wait(500);
+    }
+    fireEvent.click(tile(/^Skip/));
+    expect(blockDone()!.textContent).toContain("Session done");
+    wait(900);
+    key("Enter");
+    expect(blockDone()).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Start the block/ })).not.toBeNull();
+    expect(document.querySelector("main")!.textContent).toContain("50:00");
+  });
+
+  it("shows over Settings, which closes and keeps what a row was changed to", () => {
+    open("left=1&settings=1&mode=dark", "now");
+    key("ArrowRight");
+    key("Enter");
+    wait(1200);
+    expect(blockDone()).not.toBeNull();
+    expect(settingsPage()).toBeNull();
+    expect(stage().getAttribute("data-mode")).toBe("light");
+  });
+
+  it("gives way to Settings, and is not behind it afterwards", () => {
+    end(300);
+    key("m");
+    expect(settingsPage()).toBeNull();
+    wait(600);
+    key("m");
+    expect(settingsPage()).not.toBeNull();
+    key("m");
+    expect(blockDone()).toBeNull();
   });
 
   it("a turn changes the volume, which shows above it", () => {
@@ -204,6 +274,125 @@ describe("the dial and a finger", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: /^Pause/ }), finger);
     expect(screen.queryByText("Turn to scrub")).toBeNull();
   });
+});
+
+describe("a peek", () => {
+  const hold = (button: string) => {
+    fireEvent.keyDown(window, { key: button });
+    wait(400);
+  };
+
+  it("shows while a top button is held and goes when it is let go; a tap switches screen", () => {
+    open("", "now");
+    hold("3");
+    expect(peek()).not.toBeNull();
+    fireEvent.keyUp(window, { key: "3" });
+    expect(peek()).toBeNull();
+    expect(stage().getAttribute("data-screen")).toBe("now");
+    fireEvent.keyDown(window, { key: "3" });
+    wait(200);
+    expect(peek()).toBeNull();
+    fireEvent.keyUp(window, { key: "3" });
+    expect(stage().getAttribute("data-screen")).toBe("stats");
+  });
+
+  it("lets no press, turn or swipe through, and has something over the whole screen to catch taps", () => {
+    open("", "now");
+    const before = document.querySelector("main")!.textContent;
+    expect(before).toContain("60%");
+    hold("3");
+    key("Enter");
+    key("ArrowRight");
+    expect(document.querySelector("main")!.textContent).toBe(before);
+    const at = { pointerId: 9, button: 0, isPrimary: true, clientY: 200 };
+    fireEvent.pointerDown(document.body, { ...at, clientX: 500 });
+    fireEvent.pointerUp(document.body, { ...at, clientX: 200 });
+    expect(document.querySelector("[data-volume]")).toBeNull();
+    expect(document.querySelector("[data-peek-catcher]")!.className).toContain("inset-0");
+    expect(document.querySelector("[data-peek-catcher]")!.className).not.toContain("pointer-events-none");
+    fireEvent.keyUp(window, { key: "3" });
+    expect(stage().getAttribute("data-screen")).toBe("now");
+    expect(playing()).toBe(true);
+  });
+
+  it("goes to the last button when the finger rolls from one to the next", () => {
+    open("", "now");
+    fireEvent.keyDown(window, { key: "2" });
+    fireEvent.keyDown(window, { key: "3" });
+    fireEvent.keyUp(window, { key: "2" });
+    fireEvent.keyUp(window, { key: "3" });
+    expect(stage().getAttribute("data-screen")).toBe("stats");
+  });
+});
+
+describe("a press of the dial", () => {
+  it("is spent once something else is in front", () => {
+    open("", "pomodoro");
+    fireEvent.keyDown(window, { key: "Enter" });
+    key("1");
+    fireEvent.keyUp(window, { key: "Enter" });
+    expect(playing()).toBe(true);
+    // Settings came up half way into a hold: it stays on its list.
+    fireEvent.keyDown(window, { key: "Enter" });
+    wait(300);
+    key("m");
+    wait(600);
+    fireEvent.keyUp(window, { key: "Enter" });
+    expect(screen.queryByText(/^Settings ›/)).toBeNull();
+    expect(settingsPage()).not.toBeNull();
+  });
+
+  it("does nothing as the second half of a double press on the Deck", () => {
+    open("");
+    key("Enter");
+    wait(150);
+    key("Enter");
+    expect(document.querySelectorAll("[data-focus]")).toHaveLength(1);
+    expect(document.querySelector("main")!.textContent).not.toMatch(/Working/);
+    wait(500);
+    key("Enter");
+    expect(document.querySelector("main")!.textContent).toMatch(/Working/);
+  });
+
+  it("says on Stats what it did to the music, on a look that does not show it there", () => {
+    open("look=vinyl", "stats");
+    key("Enter");
+    expect(screen.queryByText(/^Paused · /)).not.toBeNull();
+    wait(1300);
+    expect(screen.queryByText(/^Paused · /)).toBeNull();
+  });
+});
+
+it("a double tap on Skip skips one block", () => {
+  open("", "pomodoro");
+  fireEvent.click(tile(/^Skip/));
+  wait(150);
+  fireEvent.click(tile(/^Skip/));
+  expect(document.querySelector("main")!.textContent).toContain("2 of 3");
+  wait(500);
+  fireEvent.click(tile(/^Skip/));
+  expect(document.querySelector("main")!.textContent).toContain("3 of 3");
+});
+
+it("a tap on the small buddy opens its home", () => {
+  Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: () => [] });
+  Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
+  open("", "now", "on");
+  wait(100);
+  fireEvent.click(screen.getByRole("button", { name: "Buddy" }));
+  wait(200);
+  expect(screen.queryByRole("region", { name: "Buddy home" })).not.toBeNull();
+  Reflect.deleteProperty(document, "fonts");
+  Reflect.deleteProperty(Range.prototype, "getClientRects");
+});
+
+it("half brightness darkens the screen, but not the always-on display", () => {
+  saveSettings({ ...loadSettings(), brightness: 50 });
+  open("idle=1", "now");
+  expect(document.querySelector("[data-dim]")).not.toBeNull();
+  wait(1600);
+  expect(screen.queryByLabelText("Always-on display")).not.toBeNull();
+  expect(document.querySelector("[data-dim]")).toBeNull();
 });
 
 it.each(["off", "on"])("the always-on display has the look's dark colours in light mode, with Buddies %s", (buddies) => {

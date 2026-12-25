@@ -18,6 +18,10 @@ export interface FrontInput {
   peeking: boolean;
   /** Nothing has been touched for as long as the always-on display waits. */
   idle: boolean;
+  /** The PC went off a moment ago and the buddy is saying goodbye: it stays up meanwhile. */
+  leaving?: boolean;
+  /** A block ended and nobody has come for as long as the always-on display waits. */
+  doneRested?: boolean;
 }
 
 export interface Front {
@@ -43,7 +47,7 @@ export function frontOf(on: FrontInput): Front {
 }
 
 /** The always-on display stays away while Settings or the block-done screen is up. */
-export const canSleep = (on: Pick<FrontInput, "settingsOpen" | "blockEnded">) => !on.settingsOpen && !on.blockEnded;
+export const canSleep = (on: Pick<FrontInput, "settingsOpen" | "blockEnded" | "doneRested">) => !on.settingsOpen && (!on.blockEnded || on.doneRested === true);
 
 export interface LayersInput extends FrontInput {
   screen: ScreenId;
@@ -59,9 +63,8 @@ export interface LayersInput extends FrontInput {
 }
 
 export interface Layers {
-  /** What fills the space under the tabs. */
-  body: "screen" | "pcOff" | "empty";
-  settings: boolean;
+  /** What fills the space under the tabs. Null while something fills the whole stage and hides it. */
+  body: "screen" | "pcOff" | "empty" | null;
   /** The Buddy home: its room, or dimmed as the always-on display. */
   home: "room" | "dimmed" | null;
   /** The plain always-on display. */
@@ -90,21 +93,25 @@ export function layersOf(on: LayersInput): Layers {
   const pcOff = !on.pcOn && (!timerOnly || on.moment === "off");
   const empty = (on.screen === "now" && !on.hasTrack) || (on.screen === "deck" && on.tileCount === 0);
   // While the dial scrubs it is not the volume. In the home the buddy says the volume instead.
-  const volume = ((on.volumeTurned && !on.scrubbing) || on.moment === "vol") && uncovered && !home;
+  // Nor does it hide a peek.
+  const volume = ((on.volumeTurned && !on.scrubbing && !on.peeking) || on.moment === "vol") && uncovered && !home;
   const hold = on.holding && uncovered;
+  const glance = front.alwaysOn && !dimmed;
+  // What hides everything under it: there is no use in drawing that again every second.
+  const hidden = home !== null || glance || on.blockEnded || on.settingsOpen;
   return {
-    body: pcOff ? "pcOff" : empty ? "empty" : "screen",
-    settings: on.settingsOpen,
+    body: hidden ? null : pcOff ? "pcOff" : empty ? "empty" : "screen",
     home,
-    glance: front.alwaysOn && !dimmed,
-    blockDone: on.blockEnded && uncovered,
+    glance,
+    // Over Settings too, which then closes: a block must never end unseen.
+    blockDone: on.blockEnded && !front.alwaysOn,
     hold,
-    peek: on.peeking && uncovered,
+    peek: on.peeking && uncovered && !on.blockEnded,
     volume,
     // From every screen but the timer's own. A frozen page is a picture of one screen alone.
-    frame: uncovered && (on.moment === "frame" || (!on.frozen && on.timerRunning && !timerOnly)),
+    frame: !hidden && (on.moment === "frame" || (!on.frozen && on.timerRunning && !timerOnly)),
     // An empty screen draws its own napping buddy.
-    buddy: on.buddies && on.pcOn && uncovered && !home && !empty && !on.blockEnded,
+    buddy: on.buddies && (on.pcOn || on.leaving === true) && uncovered && !home && !empty && !on.blockEnded,
     buddyUnder: on.blockEnded || on.peeking ? undefined : volume ? "volume" : hold ? "hold" : undefined,
   };
 }

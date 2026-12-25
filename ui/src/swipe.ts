@@ -30,6 +30,19 @@ export function swipeOf(stroke: Stroke, scale = 1): "left" | "right" | null {
 /** Where a sideways stroke means something else, such as moving along the track, or nothing: Settings. */
 export const NO_SWIPE = "[data-no-swipe], [data-settings], input, textarea, select";
 
+/** Where a finger scrolls, so the browser must be left to it: the list in Settings. */
+const SCROLLS = "[data-settings]";
+
+/**
+ * Whether the page must take a finger's move for itself, so that the browser does not. Chrome
+ * treats a quick sideways stroke as a fling, and swallows a tap that comes within about 0.6 s of
+ * it, even where nothing scrolls. Taking the moves prevents that. Not in Settings, and not when the
+ * finger goes up or down. Seen in desktop Chrome with touch switched on (guess: the same on the device).
+ */
+export function takesMove(stroke: Pick<Stroke, "dx" | "dy">, target: { closest?(selector: string): unknown } | null): boolean {
+  return Math.abs(stroke.dx) > Math.abs(stroke.dy) && !target?.closest?.(SCROLLS);
+}
+
 /** Whether a stroke that begins on this element may be a swipe. Not on anything inside `NO_SWIPE`. */
 export function maySwipeFrom(target: { closest?(selector: string): unknown } | null): boolean {
   return !target?.closest?.(NO_SWIPE);

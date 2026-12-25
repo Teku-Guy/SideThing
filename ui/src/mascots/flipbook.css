@@ -6,4 +6,4 @@
 [data-mascot][data-flipbook] { position: relative; }
 .flip { position: absolute; display: block; overflow: hidden; pointer-events: none; }
 .flip > canvas { display: block; max-width: none; will-change: transform; animation: flip 1s infinite; }
-@keyframes flip { to { transform: translateX(-100%); } }
+@keyframes flip { to { transform: translateX(var(--flip)); } }

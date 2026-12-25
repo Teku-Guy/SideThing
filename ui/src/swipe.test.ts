@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maySwipeFrom, NO_SWIPE, SWIPE_MAX_MS, SWIPE_MIN_PX, SWIPE_SIDEWAYS, swipeOf, swipeTo } from "./swipe";
+import { maySwipeFrom, NO_SWIPE, SWIPE_MAX_MS, SWIPE_MIN_PX, SWIPE_SIDEWAYS, swipeOf, swipeTo, takesMove } from "./swipe";
 
 describe("swipeOf", () => {
   it("knows a quick sideways stroke, and which way it went", () => {
@@ -43,6 +43,21 @@ describe("maySwipeFrom", () => {
     expect(maySwipeFrom({ closest: () => null })).toBe(true);
     expect(maySwipeFrom({})).toBe(true);
     expect(maySwipeFrom(null)).toBe(true);
+  });
+});
+
+describe("takesMove", () => {
+  const anywhere = { closest: () => null };
+  const settings = { closest: (selector: string) => (selector === "[data-settings]" ? {} : null) };
+
+  it("is true for a finger that goes sideways", () => {
+    expect(takesMove({ dx: -20, dy: 4 }, anywhere)).toBe(true);
+    expect(takesMove({ dx: 20, dy: -4 }, null)).toBe(true);
+  });
+  it("leaves up and down, and Settings, to the browser", () => {
+    expect(takesMove({ dx: 4, dy: -20 }, anywhere)).toBe(false);
+    expect(takesMove({ dx: 0, dy: 0 }, anywhere)).toBe(false);
+    expect(takesMove({ dx: -20, dy: 4 }, settings)).toBe(false);
   });
 });
 

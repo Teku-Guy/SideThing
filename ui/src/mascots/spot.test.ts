@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overlaySpot, placeOf, roomToWalk, shiftOf, spotFor, type SpotPlace } from "./spot";
+import { bubbleSpot, overlaySpots, placeOf, roomToWalk, shiftOf, spotFor, type SpotPlace } from "./spot";
 
 const stage = { width: 800, height: 480 };
 // Feet are 218/240 of the way down, so 109 px down a buddy of 120.
@@ -13,8 +13,15 @@ describe("spotFor", () => {
   });
 
   it("walks along the element with the shift", () => {
-    expect(at("above", 0)).toEqual({ x: 140, y: 91 });
-    expect(at("above", 1)).toEqual({ x: 440, y: 91 });
+    expect(at("above", 0.25)).toEqual({ x: 215, y: 91 });
+    expect(at("above", 0.75)).toEqual({ x: 365, y: 91 });
+  });
+
+  it("keeps its body over the element at both ends, where that is wide enough", () => {
+    // A tenth of the square at each side is empty.
+    expect(at("above", 0).x).toBe(188);
+    expect(at("above", 1).x).toBe(392);
+    expect(at("above", 1, { ...element, width: 40 }).x).toBe(180);
   });
 
   it("stands beside the element, feet level with its bottom edge", () => {
@@ -86,16 +93,58 @@ describe("roomToWalk", () => {
   });
 });
 
-describe("overlaySpot", () => {
+describe("overlaySpots", () => {
   it("stands on the card of a hold, and to the left of the volume's number", () => {
     const card = { x: 190, y: 104, width: 420, height: 272 };
-    const hold = overlaySpot("hold", card, stage, 76);
+    const hold = overlaySpots("hold", card, stage, 76)[0]!;
     expect(hold.y + 76 * (218 / 240)).toBeCloseTo(104, 0);
     expect(hold.x).toBeGreaterThan(card.x);
     expect(hold.x + 76).toBeLessThanOrEqual(card.x + card.width);
-    const short = overlaySpot("volume", { x: 500, y: 160, width: 124, height: 160 }, stage, 76);
+    const short = overlaySpots("volume", { x: 500, y: 160, width: 124, height: 160 }, stage, 76)[0]!;
     // The same place when the number gets a digit more.
-    expect(overlaySpot("volume", { x: 440, y: 160, width: 184, height: 160 }, stage, 76)).toEqual(short);
-    expect(overlaySpot("volume", { x: 184, y: 160, width: 440, height: 160 }, stage, 76).x + 76).toBeLessThan(184);
+    expect(overlaySpots("volume", { x: 440, y: 160, width: 184, height: 160 }, stage, 76)[0]!).toEqual(short);
+    expect(overlaySpots("volume", { x: 184, y: 160, width: 440, height: 160 }, stage, 76)[0]!.x + 76).toBeLessThan(184);
+  });
+});
+
+describe("bubbleSpot", () => {
+  const sizes = { one: { width: 200, height: 34 }, two: { width: 120, height: 48 } };
+  const ask = (given: Partial<Parameters<typeof bubbleSpot>[0]> = {}) => bubbleSpot({ buddy: { x: 400, y: 200 }, size: 76, stage, sizes, whole: true, controls: [], words: [], ...given });
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+
+  it("goes beside the buddy, towards the middle, as it always did", () => {
+    expect(ask()).toEqual({ x: 194, y: 214, lines: 1 });
+    expect(ask({ buddy: { x: 20, y: 200 } })).toEqual({ x: 102, y: 214, lines: 1 });
+  });
+
+  it("flips to the other side, and then goes over its head", () => {
+    const left = box(190, 200, 60, 48);
+    expect(ask({ controls: [left] })).toEqual({ x: 482, y: 214, lines: 1 });
+    expect(ask({ controls: [left, box(600, 200, 60, 48)] })).toEqual({ x: 338, y: 170, lines: 1 });
+  });
+
+  it("takes two lines where one does not fit, or would be cut short", () => {
+    const row = [box(190, 160, 80, 90), box(620, 160, 80, 90), box(330, 160, 20, 30)];
+    expect(ask({ controls: row })?.lines).toBe(2);
+    expect(ask({ whole: false })?.lines).toBe(2);
+  });
+
+  it("covers words only when it must, and a control never", () => {
+    const words = box(190, 214, 60, 20);
+    expect(ask({ words: [words] })?.x).toBe(482);
+    const everywhere = box(0, 0, 800, 480);
+    expect(ask({ words: [everywhere] })).toEqual(ask());
+    expect(ask({ controls: [everywhere] })).toBeNull();
+  });
+
+  it("never leaves the stage", () => {
+    for (const x of [0, 200, 400, 724]) {
+      for (const y of [0, 52, 300, 404]) {
+        const at = ask({ buddy: { x, y } });
+        if (!at) continue;
+        const { width, height } = at.lines === 1 ? sizes.one : sizes.two;
+        expect(at.x >= 0 && at.y >= 0 && at.x + width <= 800 && at.y + height <= 480).toBe(true);
+      }
+    }
   });
 });

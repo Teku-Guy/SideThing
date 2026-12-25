@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { blockDone, isReady, statusLine } from "../data/pomodoro";
-import { clockTime } from "../moments/idle";
-import { greetingAt, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, toSampleData, type Session } from "./fromProtocol";
+import { clockTime } from "../data/clock";
+import { bigTime, blockDone, blockLength, isReady, primaryLabel, statusLine } from "../data/pomodoro";
+import { greetingAt, linkShown, mediaShown, NO_ANSWER_MS, NOTHING_YET, openPage, ran, receive, rigShown, SILENT_MS, STALE_MS, toSampleData, type Session } from "./fromProtocol";
 import { ANSWER_SHOWN_SEC } from "./playback";
 import { readFrame, type AgentLink, type Frame, type MediaState, type MessageType, type Payloads, type PomodoroState } from "./protocol";
 import { faults } from "./valid";
@@ -83,9 +83,59 @@ describe("from the protocol", () => {
     const at = (session: Session, laterMs: number) => toSampleData(session, NOW + laterMs).media.positionSec;
     const playing = after(link("desktop", "online"), media({}));
     expect(toSampleData(playing, NOW).media).toMatchObject({ title: "Song", artist: "Band", app: "Player", device: "Desktop", durationSec: 183, playing: true });
-    expect([at(playing, 0), at(playing, 1500), at(playing, 1e6), at(playing, -5000)]).toEqual([42, 43.5, 183, 42]);
+    expect([at(playing, 0), at(playing, 1500), at(playing, -5000)]).toEqual([42, 43.5, 42]);
+    expect(at(after(media({ position_ms: 180_000 })), 9000)).toBe(183);
     expect(at(after(media({ playing: false })), 9000)).toBe(42);
-    expect(at(after(media({ duration_ms: 0 })), 200_000)).toBe(242);
+    expect(at(after(media({ duration_ms: 0, position_ms: 200_000 })), 9000)).toBe(209);
+  });
+
+  it("stops the track once its sender has been silent too long, and goes on while it is heard", () => {
+    const at = (session: Session, laterMs: number) => toSampleData(session, NOW + laterMs).media;
+    const playing = after(link("desktop", "online"), media({}));
+    expect(at(playing, STALE_MS - 1).playing).toBe(true);
+    for (const later of [STALE_MS, 30 * 60_000]) expect(at(playing, later)).toMatchObject({ title: "Song", positionSec: 52, playing: false });
+    // Stats from the same PC show that it is still there. A frame of another sender does not.
+    const stats = (from: string) => receive(playing, { ...fixture("stats-snapshot-minimal"), from } as Frame, NOW + 20_000);
+    expect(at(stats("agent:desktop"), 25_000)).toMatchObject({ positionSec: 67, playing: true });
+    expect(at(stats("agent:laptop"), 25_000)).toMatchObject({ positionSec: 52, playing: false });
+  });
+
+  it("forgets the readings of a PC that has gone silent, and says since when", () => {
+    const session = after(link("laptop", "online"), fixture("stats-snapshot-full"), fixture("engine-status-basalt-down"));
+    const fresh = toSampleData(session, NOW + STALE_MS - 1);
+    expect([fresh.stats.cpuLoad, fresh.staleSec]).toEqual([41.5, undefined]);
+    const old = toSampleData(session, NOW + 30 * 60_000);
+    expect(old).toMatchObject({ pcOn: true, staleSec: 1800 });
+    expect(old.stats).toMatchObject({ pc: "Laptop", cpuLoad: undefined, ramUsedGb: undefined, ramTotalGb: undefined, cpuHistory: [], ramHistory: [], engines: [] });
+    expect(old.stats.gpus).toEqual(["Example GPU", "Example GPU 2"].map((name) => ({ name, history: [], load: undefined, usedGb: undefined, totalGb: undefined, watts: undefined })));
+    expect(faults(old)).toEqual([]);
+    // The next snapshot counts at once, and begins the sparklines again.
+    const back = toSampleData(receive(session, fixture("stats-snapshot-full"), NOW + 30 * 60_000), NOW + 30 * 60_000);
+    expect([back.staleSec, back.stats.cpuHistory]).toEqual([undefined, [41.5]]);
+    expect(toSampleData(NOTHING_YET, NOW + 1e9)).not.toHaveProperty("staleSec");
+  });
+
+  it("drops an engine's old rate while its PC is still heard", () => {
+    const writes = after(link("desktop", "online"), fixture("engine-status-llama-full"));
+    const heard = receive(writes, frame("stats.snapshot", { rig: "desktop", cpu: { usage_pct: 1 }, ram: { used_mb: 1, total_mb: 2 }, gpus: [] }, "agent:desktop"), NOW + STALE_MS);
+    expect(toSampleData(heard, NOW + STALE_MS).stats.engines).toEqual([{ name: "llama.cpp", running: true, model: "example-model" }]);
+    expect(toSampleData(writes, NOW + STALE_MS).stats.engines).toEqual([]);
+  });
+
+  it("says how the link stands, and never that the PC is off", () => {
+    const shows = (...frames: Frame[]) => {
+      const { pcOn, link, linkReason } = toSampleData(after(...frames), NOW);
+      return [pcOn, link, linkReason];
+    };
+    expect(shows()).toEqual([false, "connecting", undefined]);
+    expect(shows(link("desktop", "connecting"))).toEqual([false, "connecting", undefined]);
+    expect(shows(link("desktop", "online"))).toEqual([true, "ok", undefined]);
+    expect(shows(link("desktop", "offline"))).toEqual([false, "unreachable", undefined]);
+    expect(shows(fixture("agent-link-pairing"))).toEqual([false, "pairing", undefined]);
+    for (const reason of ["not_paired", "paired_elsewhere", "agent_unavailable", "pairing_failed", "device_storage"] as const) {
+      expect(shows(frame("agent.link", { rig: "desktop", state: "attention", reason }))).toEqual([false, "attention", reason]);
+    }
+    expect(linkShown(NOTHING_YET, "desktop")).toEqual({ link: "connecting" });
   });
 
   it("prefers the player that plays, then the newest, and none of a PC that is away", () => {
@@ -124,19 +174,39 @@ describe("the timer from the protocol", () => {
     expect(statusLine(show(running, SILENT_MS + 1))).toBe("Paused");
   });
 
-  it("learns each block as it comes, and fills in the others", () => {
-    const session = after(timer({}), timer({ block_index: 1, phase: "break", remaining_s: 600 }), timer({ block_index: 1, phase: "break", remaining_s: 300 }));
-    // The third block has not been seen: its length is the 25 minutes `normalise()` gives.
-    expect(show(session)).toMatchObject({ current: 1, leftSec: 300, blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }, { kind: "work", minutes: 25 }] });
+  it("learns each block as it comes, and leaves the length of the others open", () => {
+    const session = after(timer({ phase: "idle" }), timer({}), timer({ block_index: 1, phase: "break", remaining_s: 600 }), timer({ block_index: 1, phase: "break", remaining_s: 300 }));
+    expect(show(session)).toMatchObject({ current: 1, leftSec: 300, blocks: [{ kind: "work", minutes: 50 }, { kind: "break", minutes: 10 }, { kind: "work", minutes: 0 }] });
     // Another number of blocks is another session.
-    expect(show(receive(session, timer({ blocks_total: 1 }), NOW)).blocks).toEqual([{ kind: "work", minutes: 50 }]);
+    expect(show(receive(session, timer({ blocks_total: 1 }), NOW)).blocks).toEqual([{ kind: "work", minutes: 0 }]);
+  });
+
+  it("invents no length for a block it did not see begin", () => {
+    const joined = after(timer({ remaining_s: 24 * 60 + 50 }));
+    expect(show(joined)).toMatchObject({ running: true, leftSec: 1490 });
+    expect(blockLength(show(joined).blocks[0]!)).toBe("\u2013");
+    // Paused with a whole number of minutes left is still paused, not a block of that length that is ready.
+    const paused = show(after(timer({ remaining_s: 25 * 60 })), SILENT_MS + 1);
+    expect([isReady(paused), statusLine(paused), primaryLabel(paused)]).toEqual([false, "Paused", "Resume"]);
+    // A block that began while the UI was not listening is not taken for a shorter one.
+    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 432 }))).blocks[1]!.minutes).toBe(0);
+    // One that began a second ago is.
+    expect(show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 599 }))).blocks[1]!.minutes).toBe(10);
+  });
+
+  it("shows a block of four hours and of a day whole", () => {
+    for (const [hours, text] of [[4, "4:00"], [24, "24:00"]] as const) {
+      const ready = show(after(timer({ phase: "idle", remaining_s: hours * 3600 })));
+      expect([ready.blocks[0]!.minutes, isReady(ready)]).toEqual([hours * 60, true]);
+      expect(bigTime(ready.leftSec)).toMatchObject({ text, unit: "h" });
+    }
   });
 
   it("says which block ended, also when it was the last", () => {
-    const ended = show(after(timer({}), timer({ block_index: 1, phase: "break", remaining_s: 600, block_done: true })));
+    const ended = show(after(timer({ phase: "idle" }), timer({ block_index: 1, phase: "break", remaining_s: 600, block_done: true })));
     expect(ended).toMatchObject({ finished: 0, current: 1, running: false, endsAt: "" });
     expect(blockDone(ended)).toMatchObject({ headline: "Break time", length: "10 minutes" });
-    const over = after(timer({}), timer({ block_index: 3, phase: "idle", remaining_s: 0, block_done: true }));
+    const over = after(timer({ phase: "idle" }), timer({ block_index: 3, phase: "idle", remaining_s: 0, block_done: true }));
     expect(show(over)).toMatchObject({ finished: 2, current: 0, leftSec: 3000 });
     expect(blockDone(show(over))!.over).toBe(true);
     expect(isReady(show(receive(over, timer({ block_index: 3, phase: "idle", remaining_s: 0 }), NOW)))).toBe(true);
@@ -157,9 +227,22 @@ describe("the deck from the protocol", () => {
     const { deck } = toSampleData(session, NOW);
     expect(deck.pages.map((page) => page.name)).toEqual(["Main", "Stats"]);
     // An icon that is not one of ours is drawn as the plain one.
-    expect(deck.tiles).toEqual([{ id: "t1", label: "Example Tile", icon: "pc" }, { id: "t2", label: "Example Tile 2", icon: "pc" }]);
+    expect(deck.tiles).toEqual([{ id: "t1", label: "Example Tile", icon: "pc", hold: true }, { id: "t2", label: "Example Tile 2", icon: "pc", hold: true }]);
     expect(tiles(openPage(session, 1)).map((tile) => tile.id)).toEqual(["t3"]);
     expect(tiles(openPage(session, 99)).map((tile) => tile.id)).toEqual(["t3"]);
+  });
+
+  it("asks for a full hold on every tile, whatever it is called", () => {
+    const names = ["Shut down", "Mute", "Screenshot"].map((label) => ({ id: label, label, icon: "mic", action_id: label }));
+    const { deck } = toSampleData(after(frame("deck.layout", { profile: "p", pages: [{ name: "A", tiles: names }, { name: "B", tiles: names }] })), NOW);
+    for (const tile of [...deck.tiles, ...deck.pages.flatMap((page) => page.tiles)]) expect(tile.hold).toBe(true);
+  });
+
+  it("cuts a long page in two, and opens the second part", () => {
+    const names = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, label: `Tile ${i}`, action_id: `a${i}` }));
+    const long = after(frame("deck.layout", { profile: "p", pages: [{ name: "Main", tiles: names }, { name: "More", tiles: [] }] }));
+    expect(toSampleData(long, NOW).deck.pages.map((page) => page.name)).toEqual(["Main", "Main 2", "More"]);
+    expect(tiles(openPage(long, 1)).map((tile) => tile.id)).toEqual(["t8", "t9"]);
   });
 
   it("follows a run: it waits, answers, and is quiet again", () => {

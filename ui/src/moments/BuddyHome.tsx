@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { blockDone } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
+import { PC_AWAY } from "../data/words";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
 import { DRIFT_EVERY_MS, isNight, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
 import { Keepsake, Sky } from "../mascots/HomeArt";
-import type { Variant } from "../mascots/flipbook";
 import { Mascot } from "../mascots/Mascot";
 import type { Cue } from "../mascots/reactions";
+import { useLine } from "../mascots/useLine";
 import { useTalkingMood } from "../mascots/useTalkingMood";
 import { clockTime } from "./idle";
 import { isFast, usePasserBy } from "./usePasserBy";
@@ -15,6 +17,8 @@ const SIZE = 230;
 /** Where the buddy stands, from the left of the stage: in its room, and on the dimmed display. */
 const ROOM_X = 225;
 const DIM_X = 60;
+/** Their mouths would be behind the laptop on a desk of the usual height. */
+const LOW_MOUTHS: ReadonlySet<MascotId> = new Set<MascotId>(["cube", "drop"]);
 /** Left alone this long with nothing to do, it sits down. */
 const SIT_AFTER_MS = 25_000;
 
@@ -70,11 +74,11 @@ function Plant() {
 
 /**
  * A low desk with the back of an open laptop, in front of the buddy and below its face. The lid is wide enough to hide the little
- * keyboard some mascots are drawn with.
+ * keyboard some mascots are drawn with. `low` is for a mouth that sits low on its body.
  */
-function Desk() {
+function Desk({ low }: { low: boolean }) {
   return (
-    <svg aria-hidden width="270" height="84" viewBox="0 10 270 84" className="absolute top-[350px] left-[205px]">
+    <svg aria-hidden width="270" height="84" viewBox="0 10 270 84" className={`absolute left-[205px] ${low ? "top-[372px]" : "top-[350px]"}`}>
       <rect x="83" y="11" width="104" height="39" rx="6" strokeWidth="2" className="fill-room stroke-fg/50" />
       <rect x="83" y="11" width="104" height="39" rx="6" className="fill-fg/15" />
       <circle cx="135" cy="30" r="5" className="fill-acc" />
@@ -145,10 +149,10 @@ function Card({ children }: { children: ReactNode }) {
 /** The one line the always-on display has room for: the most useful thing going on, or nothing. */
 function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | null {
   if (heat) return `GPU at ${heat.tempC} °C`;
-  if (timer) return `${timer.caption} · ${timer.left}`;
+  if (timer) return `${timer.caption} · ${timer.left}${timer.unit && ` ${timer.unit}`}`;
   if (laptop) return `${laptop.engine} is writing`;
   if (speaker?.title) return [speaker.title, speaker.artist].filter(Boolean).join(" · ");
-  if (asleep) return `${asleep} is asleep`;
+  if (asleep) return `${asleep} ${PC_AWAY}`;
   return null;
 }
 
@@ -166,25 +170,24 @@ function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | 
  *
  * In its room a tap gets one of three answers by turns, there and then. With nothing to do for a
  * while the buddy sits down, until it is touched or something happens. `react` is what it does about
- * something that just happened (`useReaction`).
+ * something that just happened (`useReaction`), and `calm` is for while a block runs (see Mascot).
  */
 export function BuddyHome({
   kind,
   mood,
-  variant,
   data,
   still,
   dim = false,
   at,
-  says,
+  says: given,
   hop = false,
   lean,
   react,
+  calm = false,
   onPet,
 }: {
   kind: MascotId;
   mood: MascotState;
-  variant?: Variant;
   data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">;
   still: boolean;
   dim?: boolean;
@@ -193,6 +196,7 @@ export function BuddyHome({
   hop?: boolean | number;
   lean?: "left" | "right";
   react?: Cue;
+  calm?: boolean;
   onPet?: () => void;
 }) {
   const [now, setNow] = useState(() => at ?? new Date());
@@ -204,7 +208,9 @@ export function BuddyHome({
   const night = isNight(now.getHours());
   const passer = usePasserBy(!still && !dim, night, ROOM_X + SIZE / 2);
   // The room goes by the real mood: the lamp stays low while a sleeper says something.
-  const shown = useTalkingMood(mood, says);
+  const says = useLine(given, mood);
+  // The dimmed display comes long after the end of a block: the cheer is over by then.
+  const shown = useTalkingMood(dim && mood === "cheer" ? "idle" : mood, says);
   const [taps, setTaps] = useState(0);
   // The touch that opens the room gets its hop here: the small buddy that was touched is gone by then.
   const opened = useRef(!dim && !still);
@@ -250,17 +256,17 @@ export function BuddyHome({
   const buddy = (
     <div data-buddy data-lean={dim ? undefined : lean} data-watch={watch} data-sit={sitting || undefined} className={`absolute ${dim ? "top-[125px] opacity-55" : "top-[184px]"}`} style={{ left: dim ? DIM_X : ROOM_X, width: SIZE, height: SIZE }}>
       <button type="button" aria-label="Pet the buddy" onPointerDown={() => (pressed.current = true)} onClick={(event) => onClick(event.detail)} className="flex size-full">
-        <Mascot kind={kind} state={shown} variant={variant} size={SIZE} still={still || dim} antics={!says} hop={hop} taps={taps} react={react} gaze={lean ?? watch} />
+        <Mascot kind={kind} state={shown} size={SIZE} still={still || dim} antics={!says && !sitting && !watch} calm={calm} hop={hop} taps={taps} react={react} gaze={lean ?? watch} />
       </button>
     </div>
   );
 
   if (dim) {
     // What the buddy says takes the place of the line: a bubble would be the brightest thing here.
-    const line = says ?? lineFor(props);
+    const line = says ?? blockDone(data.pomodoro)?.caption ?? lineFor(props);
     return (
       <section data-home aria-label="Always-on display" className="absolute inset-0 z-30 overflow-hidden bg-black text-fg">
-        <div data-drift className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
+        <div data-burn-in className="absolute inset-0" style={{ transform: `translate(${drift.x}px, ${drift.y}px)` }}>
           {buddy}
           <div className="absolute top-1/2 left-[330px] w-[440px] -translate-y-1/2">
             <div className="text-[92px] leading-[1.05] font-light tracking-[-4px] whitespace-nowrap tabular-nums text-fg/60">{clockTime(now)}</div>
@@ -290,7 +296,7 @@ export function BuddyHome({
       {goingBy}
 
       {buddy}
-      {laptop && <Desk />}
+      {laptop && <Desk low={LOW_MOUTHS.has(kind)} />}
 
       {says && (
         <div role="status" className="absolute bottom-[300px] left-[340px] z-10 w-max max-w-[300px] -translate-x-1/2">
@@ -303,7 +309,7 @@ export function BuddyHome({
       <div className="absolute top-[72px] right-8 grid w-[264px] grid-cols-[minmax(0,1fr)] gap-3">
         {asleep && (
           <Card>
-            <b className="block truncate text-[17px]">{`${asleep} is asleep`}</b>
+            <b className="block truncate text-[17px]">{`${asleep} ${PC_AWAY}`}</b>
           </Card>
         )}
         {laptop && (
@@ -311,7 +317,7 @@ export function BuddyHome({
             {/* A long name is cut short before the speed is. */}
             <span className="flex text-[15px] whitespace-pre tabular-nums">
               <b className="truncate">{laptop.engine}</b>
-              <span className="flex-none font-medium">{` is writing${laptop.rate ? ` · ${laptop.rate} tok/s` : ""}`}</span>
+              <span className="flex-none font-medium">{` is writing · ${laptop.rate} tok/s`}</span>
             </span>
           </Card>
         )}
@@ -336,7 +342,10 @@ export function BuddyHome({
         {timer && (
           <Card>
             <span className="block text-[15px] font-medium text-fg/70">{timer.caption}</span>
-            <b className="block text-[34px] leading-[1.15] tabular-nums">{timer.left}</b>
+            <b className="block text-[34px] leading-[1.15] tabular-nums">
+              {timer.left}
+              {timer.unit && <span className="ml-1.5 text-[18px]">{timer.unit}</span>}
+            </b>
             <span className="mt-2 mb-1 block h-1.5 overflow-hidden rounded-full bg-fg/15">
               <span className="block h-full rounded-full bg-acc" style={{ width: `${timer.share * 100}%` }} />
             </span>

@@ -8,8 +8,6 @@ import { clamp, finite, reduce, withEnd, type Event } from "./standin";
 export const ANSWER_SEC = 0.6;
 /** An answer stays on its tile this long, so an old one never looks fresh. */
 export const ANSWER_SHOWN_SEC = 5;
-/** The ids of tiles that always fail, for looking at a failure. The address adds one: `?fail=record`. */
-export const FAILS: readonly string[] = [];
 const FAIL_MESSAGE = "The PC did not answer";
 
 /**
@@ -30,7 +28,7 @@ export interface Playback {
   stress: boolean;
   /** The tiles that were run and still show it, by id: how many seconds since the run, or since its answer. */
   runs: Readonly<Record<string, number>>;
-  /** The ids of the tiles that fail. */
+  /** The ids of the tiles that fail, for looking at a failure: `?fail=record`. */
   fails: readonly string[];
 }
 
@@ -103,7 +101,7 @@ export function startPlayback(sample: SampleData, query: URLSearchParams, now?: 
     stress,
     // A result that is there from the start goes away like any other.
     runs: Object.fromEntries(data.deck.tiles.filter((tile) => tile.status).map((tile) => [tile.id, 0])),
-    fails: fail ? [...FAILS, fail] : FAILS,
+    fails: fail ? [fail] : [],
   };
 }
 

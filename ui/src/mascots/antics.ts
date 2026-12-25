@@ -12,13 +12,13 @@ export interface Antic {
   ms: number;
   /** The state it belongs to. A sleeper only shifts in its sleep, and a listener dances. */
   state: MascotState;
-  /** Turns the picture over left to right for a moment, which no lettering survives. */
-  mirrors?: boolean;
+  /** Turns about like a coin. Only a flat, round character looks like one: the others turn into a line. */
+  coin?: boolean;
 }
 
 export const ANTICS: readonly [Antic, ...Antic[]] = [
   { name: "wiggle", ms: 900, state: "idle" },
-  { name: "spin", ms: 1200, state: "idle", mirrors: true },
+  { name: "spin", ms: 1200, state: "idle", coin: true },
   { name: "stretch-up", ms: 1600, state: "idle" },
   { name: "squash", ms: 1000, state: "idle" },
   { name: "hop-twice", ms: 1200, state: "idle" },
@@ -30,8 +30,12 @@ export const ANTICS: readonly [Antic, ...Antic[]] = [
   { name: "snore-puff", ms: 3200, state: "nap" },
   { name: "twitch", ms: 600, state: "nap" },
   { name: "big-bounce", ms: 1400, state: "music" },
-  { name: "twirl", ms: 1000, state: "music", mirrors: true },
+  { name: "shimmy", ms: 1200, state: "music" },
+  { name: "twirl", ms: 1000, state: "music", coin: true },
 ];
+
+/** What it wakes with, and the one antic of a calm buddy. */
+export const STRETCH = { name: "stretch-up", ms: 1600 } as const;
 
 /** The wait before the next antic: long enough that one is a small surprise. */
 export const GAP_MIN_MS = 12_000;
@@ -40,12 +44,12 @@ export const GAP_MAX_MS = 30_000;
 /** Antics are for the calm states and for music: anything else the buddy is doing matters more. */
 export const canAntic = (state: MascotState): boolean => ANTICS.some((antic) => antic.state === state);
 
-/** The characters with letters, numbers or notes drawn on them, in all their versions: the wav file and the dial. */
-const LETTERED: ReadonlySet<string> = new Set(FAMILIES.filter(([first]) => first === "wave" || first === "dial").flat());
+/** The record, in all its versions: the one character that is a coin already. */
+const ROUND: ReadonlySet<string> = new Set(FAMILIES.find(([first]) => first === "disc"));
 
-/** One antic for the state at random, never the same one twice in a row. A mascot with lettering is never mirrored. */
+/** One antic for the state at random, never the same one twice in a row. */
 export function nextAntic(previous: string | null, random: () => number, state: MascotState = "idle", kind?: MascotId): Antic {
-  const fits = ANTICS.filter((antic) => antic.state === state && !(antic.mirrors && kind && LETTERED.has(kind)));
+  const fits = ANTICS.filter((antic) => antic.state === state && !(antic.coin && kind && !ROUND.has(kind)));
   // With only one that fits there is nothing to alternate with.
   const choices = fits.length > 1 ? fits.filter((antic) => antic.name !== previous) : fits;
   return choices[Math.floor(random() * choices.length)] ?? ANTICS[0];

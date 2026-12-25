@@ -1,5 +1,6 @@
-import { clockTime } from "../moments/idle";
-import type { DeckTile, PomodoroBlock, SampleData } from "../data/types";
+import { clockTime } from "../data/clock";
+import { splitPages } from "../data/deck";
+import type { DeckTile, LinkReason, LinkState, PomodoroBlock, SampleData } from "../data/types";
 import { DONE } from "../data/words";
 import { MAX_ITEMS, normalise } from "./normalise";
 import { ANSWER_SHOWN_SEC } from "./playback";
@@ -22,18 +23,21 @@ import type { ActionResult, AgentLink, DeckLayout, EngineKind, EngineStatus, Fra
  * | `media.command` | out | Yes, but not the volume |
  * | `stats.snapshot` | in | Yes: `stats`. The CPU's `power_w` and `temp_c` have no place |
  * | `engine.status` | in | Yes: `stats.engines`. The token totals have no place |
- * | `deck.layout` | in | Yes: `deck.pages`. `profile` and a tile's `live` have no place |
+ * | `deck.layout` | in | Yes: `deck.pages`. `profile` and a tile's `live` have no place. GAP: a tile does not say whether it needs a full hold, nor what its action does, so EVERY tile asks for the hold, see `deck()` |
  * | `action.run` | out | Yes: a tile that runs |
  * | `action.result` | in | Yes: the tile's `status` and `message` |
- * | `pomodoro.state` | in | In part: the lengths of the blocks and whether it runs are worked out, see `timer()` |
+ * | `pomodoro.state` | in | In part: the lengths of the blocks and whether it runs are worked out, see `timer()`. A length that was not seen from its start is not known |
  * | `pomodoro.command` | out | In part, see `toProtocol.ts` |
  * | `notify` | in | No |
  * | `power.command` | core -> agent | Not on this link |
  * | `auth.challenge`, `auth.proof`, `pair.offer`, `pair.answer` | core <-> agent | Not on this link |
- * | `agent.link` | in | In part: only `online` or not, as `pcOn`. `connecting`, `pairing` and `attention` have no screen |
+ * | `agent.link` | in | Yes: `pcOn`, `link` and `linkReason`, see `linkShown()`. `offer` and `replaces` have no place |
  * | `agent.pair` | out | No: there is no pairing prompt |
  * | `companion.mood` | in | No. The buddy works its mood out itself (`mascots/mood.ts`) |
  * | `error` | in | No |
+ *
+ * GAP: the protocol does not say how often `stats.snapshot`, `engine.status` and `media.state` come,
+ * or when one of them is too old. The UI's own rule is `STALE_MS`.
  */
 
 /** How many readings a sparkline keeps. */
@@ -42,8 +46,13 @@ const HISTORY = 30;
 export const SILENT_MS = 2500;
 /** The protocol promises no answer to a run, so the UI gives up on one after this long. */
 export const NO_ANSWER_MS = 10_000;
+/** After this long without a frame, what the last one said is no longer true: the readings are not known and the track stands still. */
+export const STALE_MS = 10_000;
+/** A block's first frame has its whole length in it, less a second or two at most. */
+const FIRST_FRAME_SEC = 2;
 
 interface RigStats {
+  atMs: number;
   snapshot: StatsSnapshot;
   cpu: readonly number[];
   ram: readonly number[];
@@ -58,8 +67,8 @@ interface Media {
 interface Timer {
   state: PomodoroState;
   atMs: number;
-  /** What the frames have shown of each block, by its index: its kind, and the most time it had left. */
-  seen: ReadonlyMap<number, { kind?: PomodoroBlock["kind"]; seconds: number }>;
+  /** What the frames have shown of each block, by its index: its kind, and its length if they showed it begin. */
+  seen: ReadonlyMap<number, { kind?: PomodoroBlock["kind"]; minutes?: number }>;
 }
 interface Run {
   sentMs: number;
@@ -72,10 +81,12 @@ interface Run {
  */
 export interface Session {
   links: ReadonlyMap<string, AgentLink>;
+  /** When a stats, engine or media frame last came from each sender. */
+  heard: ReadonlyMap<string, number>;
   /** The last state of every player, by its sender and source. */
   media: ReadonlyMap<string, Media>;
   stats: ReadonlyMap<string, RigStats>;
-  engines: ReadonlyMap<string, ReadonlyMap<EngineKind, EngineStatus>>;
+  engines: ReadonlyMap<string, ReadonlyMap<EngineKind, { status: EngineStatus; atMs: number }>>;
   deck: DeckLayout | null;
   timer: Timer | null;
   /** By `action_id`. */
@@ -85,11 +96,12 @@ export interface Session {
 }
 
 export const NOTHING_YET: Session = {
-  links: new Map(), media: new Map(), stats: new Map(), engines: new Map(), deck: null, timer: null, runs: new Map(), page: 0, recent: [],
+  links: new Map(), heard: new Map(), media: new Map(), stats: new Map(), engines: new Map(), deck: null, timer: null, runs: new Map(), page: 0, recent: [],
 };
 
 const withKey = <K, V>(map: ReadonlyMap<K, V> | undefined, key: K, value: V): ReadonlyMap<K, V> => new Map(map).set(key, value);
 const added = (history: readonly number[] | undefined, value: number): number[] => [...(history ?? []), value].slice(-HISTORY);
+const isStale = (atMs: number, now: number) => now - atMs >= STALE_MS;
 const share = (used: number, total: number) => (total > 0 ? (used / total) * 100 : 0);
 
 /** Keeps what a frame said. `now` is this device's own time in milliseconds, not the frame's `ts`. A frame the UI has no use for changes nothing. */
@@ -103,14 +115,18 @@ export function receive(session: Session, frame: Frame, now: number): Session {
       // Taken out first, so that the last one in the map is always the newest.
       const media = new Map(session.media);
       media.delete(key);
-      return { ...session, media: media.set(key, { from, state, atMs: now }) };
+      return { ...session, heard: withKey(session.heard, from, now), media: media.set(key, { from, state, atMs: now }) };
     }
     case "stats.snapshot": {
       const { payload: snapshot } = frame;
-      const before = session.stats.get(snapshot.rig);
+      const last = session.stats.get(snapshot.rig);
+      // After a silence the sparklines begin again, or they would draw the gap as if it had not been there.
+      const before = last && !isStale(last.atMs, now) ? last : undefined;
       return {
         ...session,
+        heard: withKey(session.heard, frame.from, now),
         stats: withKey(session.stats, snapshot.rig, {
+          atMs: now,
           snapshot,
           cpu: added(before?.cpu, snapshot.cpu.usage_pct),
           ram: added(before?.ram, share(snapshot.ram.used_mb, snapshot.ram.total_mb)),
@@ -121,7 +137,8 @@ export function receive(session: Session, frame: Frame, now: number): Session {
     }
     case "engine.status": {
       const { rig, engine } = frame.payload;
-      return { ...session, engines: withKey(session.engines, rig, withKey(session.engines.get(rig), engine, frame.payload)) };
+      const known = withKey(session.engines.get(rig), engine, { status: frame.payload, atMs: now });
+      return { ...session, heard: withKey(session.heard, frame.from, now), engines: withKey(session.engines, rig, known) };
     }
     case "deck.layout":
       return { ...session, deck: frame.payload };
@@ -136,7 +153,12 @@ export function receive(session: Session, frame: Frame, now: number): Session {
       const known = timer?.state.blocks_total === state.blocks_total ? timer.seen : undefined;
       const before = known?.get(state.block_index);
       const kind = state.phase === "idle" ? before?.kind : state.phase;
-      const seen = withKey(known, state.block_index, { ...(kind && { kind }), seconds: Math.max(state.remaining_s, before?.seconds ?? 0) });
+      // Before the session begins the first block is whole, and so is any block in the first frame after another one.
+      const wholeMin = Math.ceil(state.remaining_s / 60);
+      const begins = state.phase === "idle" || (known !== undefined && timer?.state.block_index !== state.block_index);
+      const isWhole = begins && wholeMin > 0 && wholeMin * 60 - state.remaining_s <= FIRST_FRAME_SEC;
+      const minutes = isWhole ? wholeMin : before?.minutes;
+      const seen = withKey(known, state.block_index, { ...(kind && { kind }), ...(minutes !== undefined && { minutes }) });
       return { ...session, timer: { state, atMs: now, seen } };
     }
     default:
@@ -157,6 +179,25 @@ export const openPage = (session: Session, page: number): Session => ({ ...sessi
 export function rigShown(session: Session): string | undefined {
   const links = [...session.links.values()];
   return (links.find((link) => link.state === "online") ?? links[0])?.rig;
+}
+
+/**
+ * How the link to that PC stands. A core that has sent no `agent.link` has no result yet either. Its
+ * `offline` only says that there is no link, so it is never "off": the UI does not know that.
+ */
+export function linkShown(session: Session, rig: string | undefined): { link: LinkState; linkReason?: LinkReason } {
+  const link = rig === undefined ? undefined : session.links.get(rig);
+  if (!link) return { link: "connecting" };
+  switch (link.state) {
+    case "online":
+      return { link: "ok" };
+    case "offline":
+      return { link: "unreachable" };
+    case "attention":
+      return { link: "attention", linkReason: link.reason };
+    default:
+      return { link: link.state };
+  }
 }
 
 /**
@@ -187,7 +228,10 @@ function media(session: Session, now: number) {
   const shown = mediaShown(session);
   if (!shown) return {};
   const { from, state, atMs } = shown;
-  const gone = state.playing ? Math.max(0, now - atMs) : 0;
+  // Any frame from the player's sender shows that it is still there. Once it has been silent for too
+  // long nobody knows whether the track still plays, so it stands where it was then.
+  const silentAt = (session.heard.get(from) ?? atMs) + STALE_MS;
+  const gone = state.playing ? Math.max(0, Math.min(now, silentAt) - atMs) : 0;
   const position = state.position_ms + gone;
   return {
     title: state.title,
@@ -196,15 +240,15 @@ function media(session: Session, now: number) {
     device: from.startsWith("agent:") ? rigName(from.slice("agent:".length)) : "",
     positionSec: (state.duration_ms > 0 ? Math.min(position, state.duration_ms) : position) / 1000,
     durationSec: state.duration_ms / 1000,
-    playing: state.playing,
+    playing: state.playing && now < silentAt,
   };
 }
 
 /**
  * The timer. The protocol says which block it is, of how many, and the time left, so the rest is
  * worked out, and is only as good as this:
- * - A block's length is the most time it was ever seen to have left, in whole minutes. One that has
- *   not been seen gets no length, and `normalise()` then gives it 25 minutes.
+ * - A block's length is known only when the UI saw it begin, or saw the first one before the session
+ *   began. Any other has no length, and the screens then show its time left alone.
  * - The kinds of the blocks not seen yet take turns with the one that is known.
  * - It runs when a frame came within `SILENT_MS`, so a pause shows up to 2.5 seconds late.
  * - After a block ends the core runs the next one already. The UI shows it as waiting, because the
@@ -223,7 +267,7 @@ function timer(session: Session, now: number) {
     const block = seen.get(index);
     return {
       kind: block?.kind ?? ((index - anchor) % 2 === 0 ? anchorKind : other),
-      ...(block && { minutes: Math.ceil(block.seconds / 60) }),
+      minutes: block?.minutes,
     };
   });
   const running = state.phase !== "idle" && !state.block_done && now - atMs <= SILENT_MS;
@@ -237,9 +281,14 @@ function timer(session: Session, now: number) {
   };
 }
 
-function stats(session: Session, rig: string | undefined) {
-  const known = rig === undefined ? undefined : session.stats.get(rig);
-  const engines = rig === undefined ? undefined : session.engines.get(rig);
+/** The readings, or nothing but the names once they are too old. */
+function stats(session: Session, rig: string | undefined, now: number) {
+  const last = rig === undefined ? undefined : session.stats.get(rig);
+  const known = last && !isStale(last.atMs, now) ? last : undefined;
+  // An engine is listed while it or its PC is heard, and its rate counts only while it is heard itself.
+  const engines = [...((rig === undefined ? undefined : session.engines.get(rig))?.values() ?? [])]
+    .map(({ status, atMs }) => ({ status, fresh: !isStale(atMs, now) }))
+    .filter(({ fresh }) => fresh || known);
   return {
     pc: rigName(rig),
     cpuLoad: known?.snapshot.cpu.usage_pct,
@@ -247,20 +296,22 @@ function stats(session: Session, rig: string | undefined) {
     ramUsedGb: known && gb(known.snapshot.ram.used_mb),
     ramTotalGb: known && gb(known.snapshot.ram.total_mb),
     ramHistory: known?.ram,
-    gpus: known?.snapshot.gpus.map((gpu, i) => ({
+    gpus: last?.snapshot.gpus.map((gpu, i) => ({
       name: gpu.name,
-      load: gpu.usage_pct,
-      history: known.gpus[i],
-      usedGb: gb(gpu.vram_used_mb),
-      totalGb: gb(gpu.vram_total_mb),
-      watts: gpu.power_w,
-      tempC: gpu.temp_c,
+      ...(known && {
+        load: gpu.usage_pct,
+        history: known.gpus[i],
+        usedGb: gb(gpu.vram_used_mb),
+        totalGb: gb(gpu.vram_total_mb),
+        watts: gpu.power_w,
+        tempC: gpu.temp_c,
+      }),
     })),
-    engines: [...(engines?.values() ?? [])].map((one) => ({
-      name: ENGINE_NAMES[one.engine],
-      running: one.up,
-      tokensPerSec: one.tokens_per_s,
-      model: one.model,
+    engines: engines.map(({ status, fresh }) => ({
+      name: ENGINE_NAMES[status.engine],
+      running: status.up,
+      tokensPerSec: fresh ? status.tokens_per_s : undefined,
+      model: status.model,
     })),
   };
 }
@@ -279,25 +330,38 @@ function runOf(run: Run | undefined, now: number): Pick<DeckTile, "status" | "me
   return waited < NO_ANSWER_MS + shownMs ? { status: "failed", message: "No answer" } : {};
 }
 
+/** The layout's pages as the screens have them, 8 tiles at most on each. `deck.page` and `openPage()` count these. */
+export const deckPages = (session: Session): { name: string; tiles: LayoutTile[] }[] => splitPages(session.deck?.pages ?? []);
+
+/**
+ * The deck. Every tile asks for a full hold: the protocol neither says which ones need it nor what
+ * an `action_id` does, so Shut down looks like any other tile, and none can be taken for harmless.
+ * Once `deck.layout` carries the hold, take it from there, and still ask for it where it is missing.
+ */
 function deck(session: Session, now: number) {
-  const pages = (session.deck?.pages ?? []).map((page) => ({
+  const pages = deckPages(session).map((page) => ({
     name: page.name,
-    tiles: page.tiles.map(({ id, label, icon, action_id }) => ({ id, label, icon, ...runOf(session.runs.get(action_id), now) })),
+    tiles: page.tiles.map(({ id, label, icon, action_id }) => ({ id, label, icon, hold: true, ...runOf(session.runs.get(action_id), now) })),
   }));
   return { greeting: greetingAt(new Date(now)), pages, page: session.page, recent: session.recent };
 }
 
 /**
  * What the screens show at the time `now`, in milliseconds. Call it on every frame and about once a
- * second: the track moves on between frames, and an answer on a tile goes away again.
+ * second: the track moves on between frames, an answer on a tile goes away again, and old readings
+ * stop counting.
  */
 export function toSampleData(session: Session, now: number): SampleData {
   const rig = rigShown(session);
+  const link = linkShown(session, rig);
+  const statsMs = rig === undefined ? undefined : session.stats.get(rig)?.atMs;
   return normalise({
-    pcOn: rig !== undefined && session.links.get(rig)?.state === "online",
+    pcOn: link.link === "ok",
+    ...link,
+    ...(statsMs !== undefined && isStale(statsMs, now) && { staleSec: (now - statsMs) / 1000 }),
     media: media(session, now),
     pomodoro: timer(session, now),
-    stats: stats(session, rig),
+    stats: stats(session, rig, now),
     deck: deck(session, now),
   });
 }

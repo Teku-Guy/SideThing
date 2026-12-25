@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { DECK_TILES } from "./data/deck";
 import {
-  DECK_TILES,
   HIGHLIGHT_REST_MS,
   NO_FOCUS,
+  pressMoved,
   restMs,
   SCRUB_REST_MS,
   startFocus,
@@ -21,6 +22,8 @@ const surface = (over: Partial<Surface> = {}): Surface => ({
   hasTrack: true,
   timerReady: false,
   blockEnded: false,
+  sessionOver: false,
+  undoable: false,
   covered: false,
   ...over,
 });
@@ -179,8 +182,10 @@ describe("the deck", () => {
     expect(stepFocus(stats, at(3), { type: "screenChange" })).toEqual({ state: NO_FOCUS, result: nothing });
   });
 
-  it("back and a timeout drop the highlight", () => {
-    for (const type of ["back", "timeout"] as const) expect(stepFocus(deck, at(3), { type }).state).toEqual(NO_FOCUS);
+  it("back drops the highlight for good", () => {
+    const { state } = stepFocus(deck, at(3), { type: "back" });
+    expect(state).toEqual(NO_FOCUS);
+    expect(play(deck, state, ...shortPress).state).toEqual(at(0));
   });
 
   it("keeps the highlight when the count changes only if its tile is still there", () => {
@@ -266,9 +271,14 @@ describe("when something else has the front", () => {
     }
   });
 
-  it("Back stops a block that just ended, from any screen, and nothing else", () => {
+  it("after the last block a press closes the screen and starts nothing", () => {
+    const over = surface({ blockEnded: true, sessionOver: true });
+    expect(play(over, NO_FOCUS, ...shortPress).did).toEqual([{ do: "dismissBlockDone" }]);
+  });
+
+  it("Back puts a block that just ended away, from any screen, and never ends the session", () => {
     for (const screen of ["now", "pomodoro", "deck"] as const) {
-      expect(stepFocus(surface({ screen, blockEnded: true }), NO_FOCUS, { type: "back" }).result).toEqual({ do: "stopTimer" });
+      expect(stepFocus(surface({ screen, blockEnded: true }), NO_FOCUS, { type: "back" }).result).toEqual({ do: "dismissBlockDone" });
       expect(stepFocus(surface({ screen }), NO_FOCUS, { type: "back" }).result).toEqual(nothing);
     }
   });
@@ -282,9 +292,10 @@ describe("when something else has the front", () => {
 });
 
 describe("the wait", () => {
-  it("is four seconds for scrubbing, six for a highlight, and none during a hold", () => {
+  it("is four seconds for scrubbing, fifteen for a highlight, and none during a hold", () => {
     expect(restMs(scrubbing)).toBe(SCRUB_REST_MS);
     expect(restMs(at(0))).toBe(HIGHLIGHT_REST_MS);
+    expect(HIGHLIGHT_REST_MS).toBe(15_000);
     expect(restMs(holding)).toBeNull();
     expect(restMs(NO_FOCUS)).toBeNull();
   });
@@ -296,6 +307,64 @@ describe("the wait", () => {
     expect(stepFocus(one, before, { type: "pressDown" }).state).not.toBe(before);
     expect(stepFocus(one, before, { type: "press" }).state).not.toBe(before);
     expect(stepFocus(now, scrubbing, turn(1)).state).not.toBe(scrubbing);
+  });
+});
+
+describe("a highlight that went by itself", () => {
+  const timeout: FocusEvent = { type: "timeout" };
+
+  it.each<[string, Surface, number, FocusResult]>([
+    ["Reset", pomodoro, 2, { do: "activate", control: "reset" }],
+    ["a tile", deck, 2, { do: "runTile", index: 2 }],
+  ])("comes back to %s on the first press, which does nothing else", (_what, on, index, then) => {
+    const gone = play(on, at(index), timeout);
+    expect(gone.state.index).toBeNull();
+    expect(restMs(gone.state)).toBeNull();
+    expect(play(on, gone.state, ...shortPress)).toEqual({ state: at(index), did: [] });
+    expect(play(on, gone.state, ...shortPress, ...shortPress).did).toEqual([then]);
+  });
+
+  it("does not come back after a turn, a touch, Back, another screen, or without its tile", () => {
+    const gone = play(deck, at(5), timeout).state;
+    for (const type of ["touch", "back", "screenChange"] as const) expect(stepFocus(deck, gone, { type }).state).toEqual(NO_FOCUS);
+    expect(stepFocus(deck, gone, turn(1)).state).toEqual(at(0));
+    expect(stepFocus(surface({ screen: "deck", tiles: [{}] }), gone, { type: "countChanged" }).state).toEqual(NO_FOCUS);
+  });
+});
+
+describe("undoing a skip or a reset", () => {
+  it("is what Back does on the Pomodoro screen, also over the block-done screen", () => {
+    for (const over of [{}, { blockEnded: true, sessionOver: true }]) {
+      expect(stepFocus({ ...pomodoro, ...over, undoable: true }, at(1), { type: "back" })).toEqual({ state: NO_FOCUS, result: { do: "undoTimer" } });
+    }
+  });
+
+  it("is not done where the timer is out of sight", () => {
+    for (const over of [{ screen: "stats" as const }, { covered: true }]) {
+      expect(stepFocus({ ...pomodoro, undoable: true, ...over }, NO_FOCUS, { type: "back" }).result).toEqual(nothing);
+    }
+  });
+});
+
+describe("pressMoved", () => {
+  const press = (on: Surface, from: FocusState) => {
+    const { state, result } = stepFocus(on, from, { type: "press" });
+    return pressMoved(on, from, state, result);
+  };
+
+  it("is true when the next press would mean something else", () => {
+    expect(press(pomodoro, at(1))).toBe(true);
+    expect(press(pomodoro, at(2))).toBe(true);
+    expect(press(deck, NO_FOCUS)).toBe(true);
+    expect(press(deck, { ...NO_FOCUS, rested: 3 })).toBe(true);
+    expect(press(now, scrubbing)).toBe(true);
+    expect(press(surface({ blockEnded: true }), NO_FOCUS)).toBe(true);
+  });
+
+  it("is false for a press that can be repeated", () => {
+    for (const [on, from] of [[now, NO_FOCUS], [pomodoro, NO_FOCUS], [pomodoro, at(0)], [deck, at(2)], [deck, at(7)]] as const) {
+      expect(press(on, from)).toBe(false);
+    }
   });
 });
 

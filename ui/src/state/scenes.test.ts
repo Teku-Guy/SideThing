@@ -57,7 +57,7 @@ describe("the scenes", () => {
     const many = SCENES.many(SAMPLE);
     expect(many.stats.gpus.filter((gpu) => gpu.tempC! >= HOT_C)).toHaveLength(2);
     expect([many.stats.gpus.length, many.stats.engines.length, many.pomodoro.blocks.length, many.pomodoro.current]).toEqual([4, 5, 8, 5]);
-    expect(new Set(many.deck.tiles.map((tile) => tile.id)).size).toBe(20);
+    expect(many.deck.pages.map((page) => [page.name, page.tiles.length])).toEqual([["Everyday", 8], ["Everyday 2", 8], ["Everyday 3", 4], ["Models", 6], ["Streaming", 7]]);
     expect(many.deck.pages[0]!.tiles).toEqual(many.deck.tiles);
   });
 

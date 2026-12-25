@@ -5,7 +5,6 @@ import { ProgressBar } from "../../components/ProgressBar";
 import {
   bigTime,
   blockCaption,
-  blockFill,
   blockLength,
   blockName,
   blockWindow,
@@ -17,10 +16,12 @@ import {
   noTimerWords,
   primaryLabel,
   sessionLength,
+  sessionOver,
   spentShare,
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
+import { pcName } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The card has room for this many blocks above the mini player. */
@@ -42,7 +43,11 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
   const time = bigTime(pomodoro.leftSec);
   const label = primaryLabel(pomodoro);
   const { blocks, first, before, after } = blockWindow(pomodoro, ROWS);
-  const hidden = before + after;
+  // Once the whole session has ended every block is done, wherever the list stands.
+  const over = sessionOver(pomodoro);
+  const done = over ? before + after : before;
+  const toCome = over ? 0 : after;
+  const hidden = [done > 0 ? `${done} done` : "", toCome > 0 ? `${toCome} to come` : ""].filter(Boolean).join(" · ");
 
   return (
     <div className="relative h-full px-7 pt-2.5">
@@ -56,7 +61,7 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
           <div className="flex h-[138px] items-center justify-between">
             {set ? (
               <div
-                className={`-ml-4 rounded-[14px] px-2 text-[132px] leading-[1] font-extrabold tracking-[-0.5px] whitespace-nowrap tabular-nums outline-acc ${
+                className={`-ml-4 rounded-[14px] px-2 text-[132px] leading-[1] font-extrabold tracking-[-0.5px] whitespace-nowrap tabular-nums outline-fg ${
                   setting ? "outline-3" : ""
                 } ${paused ? "text-sub" : ""}`}
               >
@@ -138,7 +143,7 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
           <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.37} className="min-w-0 rounded-[10px] border border-fg/6 bg-card p-[10px] shadow-card">
             <div className="flex justify-between gap-2 px-3 pt-1.5 pb-2 text-[14px] font-bold whitespace-nowrap text-sub">
               <span className="truncate tracking-[1.4px] uppercase">{sessionLength(pomodoro.blocks)}</span>
-              {hidden > 0 && <span>{`+${hidden} more`}</span>}
+              {hidden && <span>{hidden}</span>}
             </div>
             <ul>
               {blocks.map((block, row) => {
@@ -155,10 +160,10 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
                     <span className="text-sub tabular-nums">{isCurrent && pomodoro.running ? <PlayingBars /> : index + 1}</span>
                     <span className="truncate">{blockName(block)}</span>
                     <span className="font-medium text-sub tabular-nums">{blockLength(block)}</span>
-                    {/* How much of the block is done: full, part way, or empty. */}
-                    <span aria-hidden="true" className="absolute inset-x-3 bottom-[3px] h-[3px] overflow-hidden rounded-full bg-fg/12">
-                      <span className="block h-full bg-acc" style={{ width: `${blockFill(pomodoro, index) * 100}%` }} />
-                    </span>
+                    {/* A line under a finished block. How far the current one is stands under the big time. */}
+                    {(over || index < current) && (
+                      <span aria-hidden="true" className="absolute inset-x-3 bottom-[3px] h-[3px] rounded-full bg-acc" />
+                    )}
                   </li>
                 );
               })}
@@ -172,7 +177,7 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
         actions={actions}
         onOpen={open ? () => open("now") : undefined}
         pcOn={pcOn}
-        pc={stats.pc}
+        pc={pcName(stats.pc)}
       />
     </div>
   );

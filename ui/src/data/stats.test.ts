@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { HOT_C as MOOD_HOT_C } from "../mascots/mood";
 import { SAMPLE } from "./sample";
 import {
   amount,
@@ -12,6 +11,7 @@ import {
   HOT_C,
   HOT_LOAD,
   isHot,
+  isWriting,
   loadShare,
   percent,
   ramDetail,
@@ -39,9 +39,6 @@ describe("isHot", () => {
     expect(isHot({ load: 84 })).toBe(false);
     for (const odd of ODD) expect(isHot({ load: odd as number, tempC: odd })).toBe(false);
     expect(isHot({ load: Number.NaN, tempC: 90 })).toBe(true);
-  });
-  it("agrees with the buddy on what is hot", () => {
-    expect(HOT_C).toBe(MOOD_HOT_C);
   });
 });
 
@@ -174,6 +171,10 @@ describe("enginesToShow", () => {
   const off = engine({ name: "off", running: false });
   const ready = engine({ name: "ready", tokensPerSec: 0 });
   const writing = engine({ name: "writing" });
+  it("counts an engine as writing only when it is up with a rate that is not 0", () => {
+    expect(isWriting(writing)).toBe(true);
+    for (const over of [{ running: false }, { tokensPerSec: 0 }, { tokensPerSec: 0.04 }, { tokensPerSec: undefined }]) expect(isWriting(engine(over))).toBe(false);
+  });
 
   it("keeps the order while they all fit", () => {
     expect(enginesToShow({ engines: [off, writing] })).toEqual({ shown: [off, writing], more: 0 });

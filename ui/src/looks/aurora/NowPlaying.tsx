@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
 import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** A round transport button: 62 px, the sky showing through a quiet fill. */
@@ -26,9 +27,11 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
   return (
     <div className="flex h-full flex-col px-7 pt-3.5">
       <div className="flex-1" />
-      {/* The buddy stands on top of the cover, so what it says runs over clear space, not the track. */}
-      <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.22} className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
-        <CoverArt className="size-[236px] rounded-[26px] shadow-art" />
+      <div className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
+        {/* The buddy stands on the cover itself: the row is taller than the cover when a title takes two lines. */}
+        <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.69}>
+          <CoverArt className="size-[236px] rounded-[26px] shadow-art" />
+        </div>
         <div className="relative isolate min-w-0 leading-[normal]">
           {/* A soft shade of the sky's own dark (or pale) under the words, so the lights can be bright. */}
           <i aria-hidden="true" className="absolute -inset-x-16 -inset-y-14 -z-10" style={{ backgroundImage: "var(--st-words-scrim)" }} />
@@ -39,8 +42,13 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
             {media.title}
           </h1>
           <div className="truncate text-[20px] font-medium text-sub">{media.artist}</div>
-          {/* A live stream has no length, so there is nothing to draw or to move through. */}
-          {!live && (
+          {/* A live stream has no length, so there is nothing to draw or to move through: it says so instead. */}
+          {live ? (
+            <div className="mt-[22px] flex items-center gap-2.5 text-[17px] leading-6 font-bold">
+              <i aria-hidden="true" className="size-2.5 rounded-full bg-bad" />
+              {LIVE}
+            </div>
+          ) : (
             <>
               <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[26px]" />
               <div className="relative mt-[7px] flex justify-between text-[16px] leading-5 font-semibold text-sub tabular-nums">
@@ -50,7 +58,7 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
               </div>
             </>
           )}
-          <div className={`flex items-center ${live ? "mt-[30px] gap-6" : "mt-[14px] justify-between"}`}>
+          <div className={`flex items-center ${live ? "mt-[22px] gap-6" : "mt-[14px] justify-between"}`}>
             {!live && (
               <button
                 type="button"

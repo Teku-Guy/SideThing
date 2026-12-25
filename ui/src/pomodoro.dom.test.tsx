@@ -12,6 +12,7 @@ vi.mock("./looks/mono", async (original) => ({
   Pomodoro: ({ pomodoro, focus }: ScreenProps) => (
     <output data-testid="timer">{JSON.stringify([pomodoro.leftSec, pomodoro.running, focus?.index, focus?.setting])}</output>
   ),
+  Deck: ({ focus }: ScreenProps) => <output data-testid="deck">{String(focus?.tooShort)}</output>,
 }));
 
 const key = (name: string) => {
@@ -34,6 +35,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("a double press on Skip skips once and starts nothing, and Back within five seconds undoes it", () => {
+  history.replaceState(null, "", "/?look=mono&screen=pomodoro&buddyShows=off&focus=1");
+  render(<App />);
+  key("Enter");
+  act(() => vi.advanceTimersByTime(150));
+  key("Enter");
+  expect(shown()).toEqual([600, false, null, true]);
+  act(() => vi.advanceTimersByTime(3000));
+  key("Escape");
+  // Exactly what was left when it was skipped, and running again.
+  expect(shown().slice(0, 2)).toEqual([2262, true]);
+});
+
+it("a short press on a tile that needs a hold is told to the screen for a second", () => {
+  history.replaceState(null, "", "/?look=mono&screen=deck&buddyShows=off&focus=7");
+  render(<App />);
+  const said = () => screen.getByTestId("deck").textContent;
+  expect(said()).toBe("false");
+  key("Enter");
+  expect(said()).toBe("true");
+  act(() => vi.advanceTimersByTime(1000));
+  expect(said()).toBe("false");
+});
+
+it("five seconds after a reset Back undoes nothing", () => {
+  history.replaceState(null, "", "/?look=mono&screen=pomodoro&buddyShows=off&focus=2");
+  render(<App />);
+  key("Enter");
+  act(() => vi.advanceTimersByTime(4900));
+  expect(shown()).toEqual([3000, false, null, true]);
+  act(() => vi.advanceTimersByTime(100));
+  key("Escape");
+  expect(shown()).toEqual([3000, false, null, true]);
+});
+
 it("the dial sets the length, starts, selects Reset, and sets the length again", () => {
   history.replaceState(null, "", "/?look=mono&screen=pomodoro&buddyShows=off");
   render(<App />);
@@ -41,6 +77,7 @@ it("the dial sets the length, starts, selects Reset, and sets the length again",
   expect(shown()).toEqual([2262, true, 2, false]);
   key("Enter");
   expect(shown()).toEqual([3000, false, null, true]);
+  act(() => vi.advanceTimersByTime(1000));
   for (let i = 0; i < 3; i++) key("ArrowRight");
   expect(shown()).toEqual([3900, false, null, true]);
   key("Enter");

@@ -3,69 +3,91 @@ import { Sparkline } from "../../components/Sparkline";
 import {
   amount,
   busiest,
+  busy,
   cpuDetail,
   engineLine,
   enginesToShow,
   gpuDetail,
   gpusToShow,
-  isHot,
   loadShare,
   percent,
   ramDetail,
   ramPercent,
   shortGpuName,
   temperature,
+  tooWarm,
 } from "../../data/stats";
+import type { Gpu } from "../../data/types";
+import { moreOf, UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
-/** Keeps each fact on one line, so that "312 W" never leaves its W behind. */
-const whole = (detail: string) => detail.split(" · ").map((fact) => fact.replaceAll(" ", "\u00a0")).join(" · ");
+/**
+ * The two lines under a GPU's figure: "71° · 312 W", then "21.4 of 24 GB". All three facts are too
+ * wide for one line of a column. A line with nothing known gives its place to the other.
+ */
+function gpuLines(gpu: Gpu): string[] {
+  const memory = gpuDetail({ ...gpu, tempC: undefined });
+  const power = gpuDetail({ ...gpu, usedGb: undefined, totalGb: undefined }, { withWatts: true });
+  const lines = [power, memory].filter((line) => line !== UNKNOWN);
+  return lines.length > 0 ? lines : [UNKNOWN];
+}
 
-/** One column of the row: its name, the figure, a thin bar, and up to two lines about it. */
+/** One column of the row: its name, the figure, a thin bar, and one or two lines about it. */
 function Column({
   label,
   value,
   unit,
   share,
   barLabel,
-  detail,
+  lines,
   temp = "",
-  hot = false,
-  busy = false,
+  warm = false,
+  full = false,
+  buddy = false,
 }: {
   label: string;
   value: string;
-  /** A small word after the figure, such as "GB". */
+  /** A small word after the figure, such as "GB". Left out when the figure is not known. */
   unit?: string;
   /** How far the bar is filled, 0 to 1. */
   share: number;
   /** What the bar measures, read out by a screen reader. */
   barLabel: string;
-  detail: string;
-  /** The temperature `detail` begins with, drawn stronger than the rest. */
+  /** One or two lines under the bar. */
+  lines: string[];
+  /** The temperature the first line begins with, drawn stronger than the rest. */
   temp?: string;
-  /** Draws the bar and the temperature in the hot colours. */
-  hot?: boolean;
+  /** The temperature is too high: it takes the warning colour. */
+  warm?: boolean;
+  /** The load is high: the bar turns amber. Busy is not hot, so the temperature stays as it is. */
+  full?: boolean;
   /** The reading with the highest load: the buddy stands on it. */
-  busy?: boolean;
+  buddy?: boolean;
 }) {
   return (
     <div
-      data-buddy-spot={busy || undefined}
-      data-buddy-at={busy ? "above" : undefined}
-      data-buddy-shift={busy ? 0.8 : undefined}
+      data-buddy-spot={buddy || undefined}
+      data-buddy-at={buddy ? "above" : undefined}
+      data-buddy-shift={buddy ? 0.8 : undefined}
       className="min-w-0"
     >
       <div className="truncate text-[14px] font-bold uppercase tracking-[1.8px] text-sub">{label}</div>
       <div className="text-[60px] font-extrabold leading-[1.1] tracking-[-1.6px] whitespace-nowrap tabular-nums">
         {value}
-        {unit && <span className="text-[20px] tracking-normal text-sub">{` ${unit}`}</span>}
+        {unit && value !== UNKNOWN && <span className="text-[20px] tracking-normal text-sub">{` ${unit}`}</span>}
       </div>
-      <ProgressBar value={share} label={barLabel} fill={hot ? "hot" : "fg"} className="mt-1.5 mb-2" />
+      <ProgressBar value={share} label={barLabel} fill={full ? "hot" : "fg"} className="mt-1.5 mb-2" />
       {/* Always two lines high, so the columns keep their place whatever is known. */}
-      <div className="line-clamp-2 h-10 text-[15px] leading-5 text-sub">
-        {temp && <span className={`font-bold ${hot ? "text-warn" : "text-fg"}`}>{temp}</span>}
-        {whole(detail.slice(temp.length))}
+      <div className="h-10 text-[15px] leading-5 text-sub">
+        {lines.map((line, row) => {
+          const strong = row === 0 ? temp : "";
+          return (
+            <div key={row} className="truncate">
+              {strong && <span className={`font-bold ${warm ? "text-warn" : "text-fg"}`}>{strong}</span>}
+              {line.slice(strong.length)}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -98,12 +120,12 @@ const COLUMNS = ["grid-cols-2", "grid-cols-3", "grid-cols-4"];
 export function Stats({ stats }: ScreenProps) {
   const { shown: gpus, more: moreGpus } = gpusToShow(stats);
   const { shown: engines, more: moreEngines } = enginesToShow(stats);
-  const busy = busiest(stats);
+  const top = busiest(stats);
   // The picture is the first card's history, or the CPU's on a machine without one, and the
-  // heading says which: "Desktop · GPU 0, last minute".
+  // heading says which: "Desktop · GPU 0 load". How far back it goes is not known, so it is not said.
   const firstGpu = gpus[0];
   const drawn = firstGpu ? shortGpuName(firstGpu.name) : "CPU";
-  const heading = `${[stats.pc, drawn].filter(Boolean).join(" · ")}, last minute`;
+  const heading = `${[stats.pc, drawn].filter(Boolean).join(" · ")} load`;
 
   return (
     <div className="relative flex h-full flex-col justify-end px-8 leading-[normal]">
@@ -113,7 +135,7 @@ export function Stats({ stats }: ScreenProps) {
       </div>
       <div className="absolute inset-x-8 top-2.5 flex justify-between gap-6 text-[14px] font-bold uppercase tracking-[1.8px] text-sub">
         <span className="min-w-0 truncate">{heading}</span>
-        {moreGpus > 0 && <span className="flex-none">{`+${moreGpus} more ${moreGpus === 1 ? "GPU" : "GPUs"}`}</span>}
+        {moreGpus > 0 && <span className="flex-none normal-case tracking-normal">{moreOf(moreGpus, "GPU")}</span>}
       </div>
       <div className={`relative grid gap-[22px] ${COLUMNS[gpus.length] ?? "grid-cols-4"}`}>
         <Column
@@ -121,8 +143,8 @@ export function Stats({ stats }: ScreenProps) {
           value={percent(stats.cpuLoad)}
           share={loadShare(stats.cpuLoad)}
           barLabel="CPU load"
-          detail={cpuDetail(stats)}
-          busy={busy === 0}
+          lines={[cpuDetail(stats)]}
+          buddy={top === 0}
         />
         <Column
           label="RAM"
@@ -130,8 +152,8 @@ export function Stats({ stats }: ScreenProps) {
           unit="GB"
           share={loadShare(ramPercent(stats))}
           barLabel="RAM used"
-          detail={ramDetail(stats)}
-          busy={busy === 1}
+          lines={[ramDetail(stats)]}
+          buddy={top === 1}
         />
         {gpus.map((gpu, index) => (
           <Column
@@ -140,10 +162,11 @@ export function Stats({ stats }: ScreenProps) {
             value={percent(gpu.load)}
             share={loadShare(gpu.load)}
             barLabel={`${gpu.name} load`}
-            detail={gpuDetail(gpu, { withWatts: true })}
+            lines={gpuLines(gpu)}
             temp={temperature(gpu)}
-            hot={isHot(gpu)}
-            busy={busy === index + 2}
+            warm={tooWarm(gpu.tempC)}
+            full={busy(gpu.load)}
+            buddy={top === index + 2}
           />
         ))}
       </div>
@@ -151,7 +174,7 @@ export function Stats({ stats }: ScreenProps) {
         {engines.map((engine, index) => (
           <EnginePill key={`${engine.name}-${index}`} engine={engine} />
         ))}
-        {moreEngines > 0 && <span className="flex-none pl-1 text-[16px] font-bold text-sub">{`+${moreEngines} more`}</span>}
+        {moreEngines > 0 && <span className="flex-none pl-1 text-[16px] font-bold text-sub">{moreOf(moreEngines, "engine")}</span>}
       </div>
     </div>
   );

@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
-import { PlayingBars } from "../../components/PlayingBars";
 import { ProgressBar } from "../../components/ProgressBar";
 import { hasTrack } from "../../data/media";
 import { bigTime, blockName, currentIndex, hasTimer, spentShare, statusLine } from "../../data/pomodoro";
-import { gpusToShow, isHot, loadShare, percent, shortGpuName, temperature } from "../../data/stats";
+import { gpusToShow, loadShare, percent, shortGpuName, temperature, tooWarm } from "../../data/stats";
 import type { Gpu, Media, Pomodoro, Stats } from "../../data/types";
-import { NO_TIMER, NOTHING_PLAYING, PC_AWAY, UNKNOWN } from "../../data/words";
+import { NO_TIMER, NOTHING_PLAYING, PC_AWAY, UNKNOWN, pcName } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -69,7 +68,7 @@ export function MusicCard({ media, actions, open }: { media: Media; actions: Pic
           onClick={() => actions.togglePlay()}
           className="mr-3 ml-2 grid size-12 flex-none place-items-center rounded-full bg-chip text-[20px] active:bg-fg/25"
         >
-          {media.playing ? <PlayingBars fill="ok" /> : <Icon name="play" className="text-sub" />}
+          <Icon name={media.playing ? "pause" : "play"} />
         </button>
       )}
     </div>
@@ -99,28 +98,30 @@ export function TimerCard({ pomodoro, open }: { pomodoro: Pomodoro; open?: Open 
 
 /**
  * The GPU for the small card: the machine's first one, so the card does not jump about. Only when
- * that one is not hot and another is does the card show the other, under its own name.
+ * that one is not too warm and another is does the card show the other, under its own name.
  */
 function pinnedGpu(stats: Stats): Gpu | undefined {
   // Room for all of them, so they keep the machine's order.
   const all = gpusToShow(stats, Infinity).shown;
-  return all.find(isHot) ?? all[0];
+  return all.find((gpu) => tooWarm(gpu.tempC)) ?? all[0];
 }
 
-/** A little of Stats: the first GPU, or another that is hot, or the CPU on a machine without one. */
+/**
+ * A little of Stats: the first GPU, or another that is too warm, or the CPU on a machine without one.
+ * Only the temperature ever takes the warning colour: a GPU that is merely busy is doing its job.
+ */
 export function GpuCard({ stats, open }: { stats: Stats; open?: Open }) {
   const gpu = pinnedGpu(stats);
   const name = gpu ? shortGpuName(gpu.name) : "CPU";
   const load = gpu ? gpu.load : stats.cpuLoad;
-  const hot = gpu !== undefined && isHot(gpu);
   return (
     <LinkCard onOpen={open && (() => open("stats"))} to="Stats">
       <div className={`${LABEL} text-sub`}>{name}</div>
       <div className={FIGURE}>
         <span>{percent(load)}</span>
-        {gpu && <span className={`text-[16px] tracking-normal ${hot ? "text-warn" : "text-sub"}`}>{temperature(gpu)}</span>}
+        {gpu && <span className={`text-[16px] tracking-normal ${tooWarm(gpu.tempC) ? "text-warn" : "text-sub"}`}>{temperature(gpu)}</span>}
       </div>
-      <ProgressBar value={loadShare(load)} label={`${name} load`} fill={hot ? "warn" : "acc"} className="mt-2" />
+      <ProgressBar value={loadShare(load)} label={`${name} load`} fill="acc" className="mt-2" />
     </LinkCard>
   );
 }
@@ -133,7 +134,7 @@ export function PcOffCard({ pc, className = "" }: { pc: string; className?: stri
         <Icon name="pc" />
       </span>
       <span className="min-w-0 flex-1 leading-[1.3]">
-        <b className="block truncate text-[16px] font-bold">{`${pc} ${PC_AWAY}`}</b>
+        <b className="block truncate text-[16px] font-bold">{`${pcName(pc)} ${PC_AWAY}`}</b>
         <span className="block truncate text-[14px] text-sub">The timer works without it</span>
       </span>
     </div>

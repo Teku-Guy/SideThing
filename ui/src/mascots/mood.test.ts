@@ -56,6 +56,12 @@ describe("restlessness", () => {
     expect(restlessness("nap", asleep + STIR_EVERY_MS, STIR_EVERY_MS)).toBe("stir");
   });
 
+  it("can be told how long to stay awake", () => {
+    expect(restlessness("idle", 1999, Infinity, 2000)).toBe("awake");
+    expect(restlessness("idle", 2000, Infinity, 2000)).toBe("nap");
+    expect(restlessness("idle", 2000 + STIR_EVERY_MS, Infinity, 2000)).toBe("stir");
+  });
+
   it("never sleeps through something louder", () => {
     for (const state of ["typing", "hot", "cheer", "music"] as const) expect(restlessness(state, Infinity, 1e6)).toBe("awake");
   });

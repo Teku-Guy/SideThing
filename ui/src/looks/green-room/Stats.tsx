@@ -2,19 +2,20 @@ import { MiniPlayer } from "../../components/MiniPlayer";
 import { Sparkline } from "../../components/Sparkline";
 import {
   amount,
+  busy,
   cpuDetail,
   engineLine,
   enginesToShow,
   gpuDetail,
   gpusToShow,
-  isHot,
   percent,
   ramDetail,
   shortGpuName,
   temperature,
+  tooWarm,
 } from "../../data/stats";
 import type { Engine } from "../../data/types";
-import { UNKNOWN } from "../../data/words";
+import { moreOf, pcName, UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** One card in the row under the heading: a figure, a line about it, and its recent history. */
@@ -27,18 +28,20 @@ interface Card {
   temp?: string;
   detail: string;
   history: number[];
-  /** Draws the temperature and the history in the warning colour. */
-  hot?: boolean;
+  /** Draws the temperature in the warning colour. */
+  warm?: boolean;
+  /** Draws the history in the warning colour. Busy is not hot, so this never colours the temperature. */
+  loaded?: boolean;
 }
 
-function StatCard({ label, value, unit, temp, detail, history, hot = false }: Card) {
+function StatCard({ label, value, unit, temp, detail, history, warm = false, loaded = false }: Card) {
   return (
     <div className="min-w-0 overflow-hidden rounded-[10px] border border-fg/6 bg-card shadow-card">
       {/* The padding is on a wrapper, so the history below it can run from edge to edge. */}
       <div className="px-3 pt-3 pb-2">
         <div className="flex h-6 items-center justify-between gap-1 font-bold text-sub">
           <span className="min-w-0 truncate text-[14px] tracking-[1.4px] uppercase">{label}</span>
-          {temp && <span className={`flex-none text-[22px] tabular-nums ${hot ? "text-warn" : ""}`}>{temp}</span>}
+          {temp && <span className={`flex-none text-[22px] tabular-nums ${warm ? "text-warn" : ""}`}>{temp}</span>}
         </div>
         <div className="truncate text-[44px] leading-[1.2] font-extrabold tracking-[-1.5px] tabular-nums">
           {value}
@@ -46,7 +49,7 @@ function StatCard({ label, value, unit, temp, detail, history, hot = false }: Ca
         </div>
         <div className="truncate text-[15px] tracking-[-0.2px] text-sub">{detail}</div>
       </div>
-      <Sparkline history={history} fill={hot ? "warn" : "acc"} className="block h-[60px] w-full" />
+      <Sparkline history={history} fill={loaded ? "warn" : "acc"} className="block h-[60px] w-full" />
     </div>
   );
 }
@@ -74,11 +77,11 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const hidden = [
-    gpus.more > 0 ? `+${gpus.more} GPU${gpus.more === 1 ? "" : "s"}` : "",
-    engines.more > 0 ? `+${engines.more} engine${engines.more === 1 ? "" : "s"}` : "",
+    gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
+    engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ].filter(Boolean);
   const cards: Card[] = [
-    { label: "CPU", value: percent(stats.cpuLoad), detail: cpuDetail(stats), history: stats.cpuHistory },
+    { label: "CPU", value: percent(stats.cpuLoad), detail: cpuDetail(stats), history: stats.cpuHistory, loaded: busy(stats.cpuLoad) },
     { label: "RAM", value: amount(stats.ramUsedGb), unit: "GB", detail: ramDetail(stats), history: stats.ramHistory },
     ...gpus.shown.map((gpu) => ({
       label: shortGpuName(gpu.name),
@@ -87,7 +90,8 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
       temp: temperature(gpu),
       detail: gpuDetail({ ...gpu, tempC: undefined }, { withWatts: true }),
       history: gpu.history,
-      hot: isHot(gpu),
+      warm: tooWarm(gpu.tempC),
+      loaded: busy(gpu.load),
     })),
   ];
 
@@ -97,7 +101,7 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
       <div className="leading-[normal]">
         <div className="mt-1 mb-2.5 flex items-center justify-between gap-3 overflow-hidden">
           {/* A long PC name is cut before the place where the buddy stands. */}
-          <div className="max-w-[340px] min-w-0 truncate text-[22px] font-extrabold tracking-[-0.5px]">{stats.pc}</div>
+          <div className="max-w-[340px] min-w-0 truncate text-[22px] font-extrabold tracking-[-0.5px]">{pcName(stats.pc)}</div>
           {hidden.length > 0 && <span className="shrink-0 text-[15px] font-bold text-sub">{hidden.join(" · ")}</span>}
         </div>
         {/* The buddy stands on top of the cards, in the gap between two tabs, so it covers no reading. */}
@@ -118,7 +122,7 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
         actions={actions}
         onOpen={open ? () => open("now") : undefined}
         pcOn={pcOn}
-        pc={stats.pc}
+        pc={pcName(stats.pc)}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { blockDone } from "../data/pomodoro";
+import { blockDone, currentIndex } from "../data/pomodoro";
 import type { Pomodoro } from "../data/types";
 import type { Actions } from "../state/actions";
 
@@ -7,8 +7,10 @@ import type { Actions } from "../state/actions";
 const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
 
 /**
- * Takes over the screen when a block runs out: what ended, what is next, and two buttons, one to
- * keep going and one to stop. After the last block they start the session again or close it.
+ * Takes over the screen when a block runs out: what ended, what is next, and two buttons. The
+ * filled one goes on to the next block and the other ends the session. After the last block nothing
+ * comes next, so the filled one closes the screen and the other starts the session again. The line
+ * under them says what a press of the dial does, which is what the filled button does.
  * A look colours it with `--st-done-bg` and `--st-done-fg`; left alone they are its accent.
  * `art` is a large buddy, about 210 px, drawn in the middle of the rings. With it the headline
  * takes two lines, so that neither the buddy nor a ring crosses the words. Without it the rings
@@ -29,14 +31,19 @@ export function BlockDoneOverlay({
 }) {
   const words = blockDone(pomodoro);
   if (!words) return null;
+  const next = pomodoro.blocks[currentIndex(pomodoro)]?.kind === "break" ? "the break" : "work";
+  const goOn = { text: words.start, press: actions.togglePomodoro };
+  const leave = { text: words.dismiss, press: actions.stopTimer };
+  const [first, second] = words.over ? [leave, goOn] : [goOn, leave];
   // On one line the longer headlines are set smaller, to end before the outermost ring.
   const headline = art
     ? "max-w-[370px] text-[92px] leading-[0.98]"
     : `leading-[1.05] whitespace-nowrap ${words.headline.length > 10 ? "text-[84px]" : "text-[98px]"}`;
   return (
     <div
+      data-moment
       role="alertdialog"
-      aria-label={`${words.caption}. ${words.headline}, ${words.length}`}
+      aria-label={[`${words.caption}. ${words.headline}`, words.length].filter(Boolean).join(", ")}
       className="absolute inset-0 z-30 overflow-hidden bg-done-bg text-done-fg"
     >
       {/* A point the rings and the buddy are centred on. */}
@@ -67,14 +74,14 @@ export function BlockDoneOverlay({
         </div>
         <div className="text-[26px] font-semibold">{words.length}</div>
         <div className="mt-7 flex gap-3">
-          <button type="button" onClick={actions.togglePomodoro} className="h-16 rounded-full bg-done-fg px-[30px] text-[22px] font-bold whitespace-nowrap text-done-bg">
-            {words.start}
+          <button type="button" onClick={first.press} className="h-16 rounded-full bg-done-fg px-[30px] text-[22px] font-bold whitespace-nowrap text-done-bg">
+            {first.text}
           </button>
-          <button type="button" onClick={actions.stopTimer} className="h-16 rounded-full border-2 border-done-fg px-[26px] text-[22px] font-bold whitespace-nowrap">
-            {words.dismiss}
+          <button type="button" onClick={second.press} className="h-16 rounded-full border-2 border-done-fg px-[26px] text-[22px] font-bold whitespace-nowrap">
+            {second.text}
           </button>
         </div>
-        <div className="mt-3.5 text-[15px] font-semibold">or press the dial</div>
+        <div className="mt-3.5 text-[15px] font-semibold">{`Press the dial to ${words.over ? "close" : `start ${next}`}`}</div>
       </div>
     </div>
   );

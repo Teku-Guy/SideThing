@@ -18,6 +18,7 @@ import {
   STEP_MIN,
 } from "../../data/pomodoro";
 import type { Pomodoro as PomodoroData } from "../../data/types";
+import { PC_AWAY, pcName } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -113,17 +114,19 @@ function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
  * Mono's Pomodoro screen: the big time left, one quiet line under it, a hairline row
  * with one segment per block, and the three controls. No fills, no panels, no cover art.
  */
-export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
+export function Pomodoro({ pomodoro, stats, actions, focus, pcOn = true }: ScreenProps) {
   const timer = hasTimer(pomodoro);
   const controls = [
-    { name: primaryLabel(pomodoro), wide: true, off: !timer, onPress: () => actions.togglePomodoro() },
-    { name: "Skip", wide: false, off: !timer, onPress: () => actions.skipBlock() },
+    { name: primaryLabel(pomodoro), primary: true, off: !timer, onPress: () => actions.togglePomodoro() },
+    { name: "Skip", primary: false, off: !timer, onPress: () => actions.skipBlock() },
     // A block that has not begun has nothing to put back. It keeps its place, so nothing shifts.
-    { name: "Reset", wide: false, off: !timer || isReady(pomodoro), onPress: () => actions.resetBlock() },
+    { name: "Reset", primary: false, off: !timer || isReady(pomodoro), onPress: () => actions.resetBlock() },
   ];
 
   return (
-    <div className="flex h-full flex-col px-12 pb-[10px]">
+    <div className="relative flex h-full flex-col px-12 pb-[10px]">
+      {/* The timer runs on without the PC, so this is a quiet line and moves nothing. */}
+      {!pcOn && <div className="absolute inset-x-12 top-2 truncate text-center text-[14px] text-sub">{`${pcName(stats.pc)} ${PC_AWAY}`}</div>}
       <div className="my-auto text-center">
         {timer ? (
           <>
@@ -141,7 +144,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         )}
       </div>
       {/* The buddy stands in the corner beside the controls, clear of the row of blocks. */}
-      <div data-buddy-spot data-buddy-at="bottom-right" className="flex justify-center gap-2">
+      <div data-buddy-spot data-buddy-at="bottom-right" className="flex justify-center gap-3">
         {controls.map((control, index) => (
           <button
             key={index}
@@ -150,8 +153,8 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
             data-press="tint"
             onClick={control.onPress}
             data-focus={focus?.index === index || undefined}
-            className={`h-16 rounded-full px-[22px] text-[17px] font-semibold -outline-offset-6 outline-acc [--st-rad:9999px] active:text-fg disabled:text-faint data-focus:text-fg data-focus:outline-2 ${
-              control.wide ? "min-w-[120px] text-fg" : "min-w-[92px] text-control"
+            className={`h-16 rounded-full px-6 text-[17px] -outline-offset-6 outline-acc [--st-rad:9999px] active:text-fg disabled:text-faint data-focus:text-fg data-focus:outline-2 ${
+              control.primary ? "font-bold text-fg" : "font-medium text-soft"
             }`}
           >
             {control.name}

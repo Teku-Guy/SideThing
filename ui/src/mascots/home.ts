@@ -1,15 +1,17 @@
-import { elapsedShare, timeLeft } from "../data/pomodoro";
+import { bigTime, blockCaption, elapsedShare } from "../data/pomodoro";
+import { amount, isWriting } from "../data/stats";
 import type { SampleData } from "../data/types";
+import { pcName } from "../data/words";
 import type { MascotState } from "./engine";
 
 /** What stands in the Buddy home right now. Null or false is not there. */
 export interface HomeProps {
-  /** A desk with a laptop, and which model is writing. `rate` is missing when it is not known. */
-  laptop: { engine: string; rate?: string } | null;
+  /** A desk with a laptop, and which model is writing. */
+  laptop: { engine: string; rate: string } | null;
   /** A speaker, and what is playing. */
   speaker: { title: string; artist: string } | null;
-  /** The running block: the time left, "Work · 1 of 3", and the share gone, 0 to 1. */
-  timer: { left: string; caption: string; share: number } | null;
+  /** The running block: the time left with its unit, if it has one, "Work · 1 of 3", and the share gone, 0 to 1. */
+  timer: { left: string; unit: "" | "h"; caption: string; share: number } | null;
   /** The hottest GPU, in whole degrees Celsius. */
   heat: { tempC: number } | null;
   /** A lamp turned low, and the window shade down. */
@@ -25,24 +27,25 @@ export interface HomeProps {
  */
 export function propsFor(mood: MascotState, data: Pick<SampleData, "media" | "pomodoro" | "stats" | "pcOn">): HomeProps {
   const { media, pomodoro, stats, pcOn } = data;
-  const writing = stats.engines.find((engine) => engine.running && (engine.tokensPerSec ?? 0) > 0);
+  const writing = stats.engines.find(isWriting);
   const temps = stats.gpus.flatMap((gpu) => (Number.isFinite(gpu.tempC) ? [gpu.tempC as number] : []));
   const block = pomodoro.blocks[pomodoro.current];
-  const rate = writing?.tokensPerSec;
+  const big = bigTime(pomodoro.leftSec);
   return {
-    laptop: pcOn && mood === "typing" && writing ? { engine: writing.name, rate: Number.isFinite(rate) ? String(Math.round((rate ?? 0) * 10) / 10) : undefined } : null,
+    laptop: pcOn && mood === "typing" && writing ? { engine: writing.name, rate: amount(writing.tokensPerSec) } : null,
     speaker: pcOn && mood === "music" ? { title: media.title, artist: media.artist } : null,
     timer:
       pomodoro.running && block
         ? {
-            left: timeLeft(pomodoro.leftSec),
-            caption: `${block.kind === "break" ? "Break" : "Work"} · ${pomodoro.current + 1} of ${pomodoro.blocks.length}`,
+            left: big.text,
+            unit: big.unit,
+            caption: blockCaption(pomodoro),
             share: elapsedShare(block.minutes * 60, pomodoro.leftSec),
           }
         : null,
     heat: pcOn && mood === "hot" && temps.length > 0 ? { tempC: Math.round(Math.max(...temps)) } : null,
     lamp: mood === "nap",
-    asleep: pcOn ? null : stats.pc,
+    asleep: pcOn ? null : pcName(stats.pc),
   };
 }
 

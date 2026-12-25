@@ -1,6 +1,6 @@
 import type { SampleData } from "../data/types";
 import type { Actions } from "./actions";
-import { mediaShown, type Session } from "./fromProtocol";
+import { deckPages, mediaShown, type Session } from "./fromProtocol";
 import type { FrameOf, MediaCommand, MessageType, Payloads, PomodoroCommand } from "./protocol";
 
 /** What the UI sends to the core because of something a person did. */
@@ -36,7 +36,7 @@ const toTimer = ({ session }: Shown, ...commands: PomodoroCommand["command"][]):
 /** A tile runs from a tap only when it needs no hold, and from a full hold only when it needs one. */
 function toTile({ session, data }: Shown, id: string, held: boolean): Mapped {
   const drawn = data.deck.tiles.find((tile) => tile.id === id);
-  const tile = session.deck?.pages[data.deck.page]?.tiles.find((one) => one.id === id);
+  const tile = deckPages(session)[data.deck.page]?.tiles.find((one) => one.id === id);
   if (!drawn || !tile) return cannot("no such tile on the open page");
   if (Boolean(drawn.hold) !== held) return cannot(held ? "the tile needs no hold" : "the tile needs a full hold");
   return { send: [{ type: "action.run", payload: { action_id: tile.action_id } }] };
@@ -57,6 +57,7 @@ const toFirstBlock = (shown: Shown, isFirst: boolean): Mapped =>
  * | `togglePomodoro` | `pomodoro.command` `start` or `pause` |
  * | `skipBlock` | `pomodoro.command` `skip`, with `pause` after it, because the UI's next block waits to be started |
  * | `resetBlock`, `stopTimer` | `pomodoro.command` `reset` when that leads to the same block (the first), otherwise none |
+ * | `dismissBlockDone` | `pomodoro.command` `pause`: it puts the notice away, and stops the next block, which the core has begun |
  * | `adjustBlockMinutes` | None: no message sets a block's length |
  * | `runTile`, `runHeldTile` | `action.run` |
  * | `holdStart`, `holdEnd`, `scrubStart`, `showDeckPage` | The UI does these alone |
@@ -80,6 +81,8 @@ export const TO_PROTOCOL: { [K in keyof Calls]: (shown: Shown, ...args: Paramete
     return shown.session.timer?.state.phase === "idle" ? toTimer(shown, "start", "skip", "pause") : toTimer(shown, "skip", "pause");
   },
   resetBlock: (shown) => toFirstBlock(shown, shown.data.pomodoro.current === 0),
+  // The next block has then lost the seconds the notice was up: the core cannot stop it any sooner.
+  dismissBlockDone: (shown) => (shown.data.pomodoro.finished === undefined ? cannot("no block has just ended") : toTimer(shown, "pause")),
   // Stopping after a block ended goes to the first one, whichever it was.
   stopTimer: (shown) => toFirstBlock(shown, shown.data.pomodoro.current === 0 || shown.data.pomodoro.finished !== undefined),
   adjustBlockMinutes: () => cannot("the protocol cannot set a block's length"),

@@ -3,13 +3,11 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
 import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** A control on the glass bar: the slice's 56 px round target. */
 const CB = "grid size-14 place-items-center rounded-full";
-
-/** What a stream with no end says where a track has its bar. */
-const LIVE = "Live";
 
 /**
  * Liquid's Now playing: the cover and the track's words straight on the wallpaper, and the

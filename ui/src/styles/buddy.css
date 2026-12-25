@@ -33,6 +33,12 @@
   /* Far enough to be seen on 76 px: its head goes 15 px to the side. */
   [data-stage]:not([data-frozen]) [data-buddy][data-lean="left"] [data-mascot] { rotate: -13deg; }
   [data-stage]:not([data-frozen]) [data-buddy][data-lean="right"] [data-mascot] { rotate: 13deg; }
+  /* Goodbye, as the PC goes to sleep: it is there, and at the end it fades. As long as LEAVE_MS. */
+  [data-stage]:not([data-frozen]) [data-buddy][data-bye] { animation: buddy-leave 4s linear both; }
   /* Pressed flat under the finger, before its home opens. */
   [data-stage]:not([data-frozen]) [data-buddy][data-pressed] [data-mascot] { scale: 1.12 0.8; }
 }
+@keyframes buddy-leave { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+
+/* The card of a peek covers most of the screen, and the buddy's feet would stick out from under it. */
+[data-stage]:has([data-peek-catcher]) [data-buddy] { visibility: hidden; }

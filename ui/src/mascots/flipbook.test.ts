@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { drawMascot, MASCOT_STATES } from "./engine";
-import { cellOf, clipOf, CLIPS, MAX_FRAMES, moveAt, nextSteps, padOf, playlist, poseAt, poseCss, stripSvg, type Clip, type Step, type Track } from "./flipbook";
+import { cellOf, clipOf, CLIPS, FACE_FRAMES, FACES, FACE_SOURCES, facesSvg, MAX_FRAMES, moveAt, nextSteps, padOf, playlist, poseAt, poseCss, stripSvg, type Clip, type Step, type Track } from "./flipbook";
 import { MASCOTS } from "./registry";
 
 const near = { x: 0, y: 0, r: 0, sx: 1, sy: 1, o: 1 };
@@ -142,6 +142,37 @@ describe("clipOf", () => {
     expect(worried.frames).toBe(CLIPS.hot.frames);
     expect(worried.tracks.some(({ part }) => part.includes("heat"))).toBe(false);
     expect(clipOf("nap", "worried")).toBe(CLIPS.nap);
+  });
+});
+
+describe("the variants", () => {
+  it.each([["hot", "warm"], ["hot", "tired"], ["music", "calm"]] as const)("%s, %s is a clip of its own that loops cleanly", (state, variant) => {
+    const { frames, fps, tracks } = clipOf(state, variant);
+    expect(clipOf(state, variant)).not.toBe(CLIPS[state]);
+    expect(frames).toBeLessThanOrEqual(MAX_FRAMES);
+    expect(fps).toBeLessThanOrEqual(CLIPS[state].fps);
+    for (const { part, every = frames, late = 0, keys } of tracks) {
+      expect(frames % every, part).toBe(0);
+      expect(late, part).toBeLessThan(every);
+      expect(Math.max(...keys.map(([frame]) => frame)), part).toBeLessThan(every);
+    }
+  });
+
+  it("sways less beside a running block", () => {
+    const most = (variant?: "calm") => Math.max(...clipOf("music", variant).tracks.filter(({ part }) => part === ".body").flatMap(({ keys }) => keys.map(([, move]) => Math.abs(move.y ?? 0))));
+    expect(most("calm")).toBeLessThan(most() / 2);
+  });
+});
+
+describe("the faces", () => {
+  it("are at most eight held frames, each used, in one strip", () => {
+    expect(FACE_FRAMES).toBeLessThanOrEqual(8);
+    const used = Object.values(FACES).flatMap(({ on, through }) => (through === undefined ? [on] : [through, on]));
+    expect([...used].sort()).toEqual(Array.from({ length: FACE_FRAMES }, (_, i) => i));
+    const drawings = Object.fromEntries(Object.keys(FACE_SOURCES).map((name) => [name, { className: `cn ${name}`, body: `<g class="body" id="${name}"/>`, defs: "", css: "" }])) as Parameters<typeof facesSvg>[0];
+    const svg = facesSvg(drawings, 76);
+    expect(svg).toContain(`width="${cellOf(76) * FACE_FRAMES}"`);
+    expect(svg).not.toMatch(/undefined|NaN/);
   });
 });
 

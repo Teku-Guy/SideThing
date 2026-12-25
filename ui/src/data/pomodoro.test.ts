@@ -39,6 +39,7 @@ describe("setting a block's length", () => {
     expect(isReady({ ...ready, running: true })).toBe(false);
     expect(isReady({ ...ready, current: 1, leftSec: 600, finished: 0 })).toBe(false);
     expect(isReady({ ...ready, blocks: [] })).toBe(false);
+    expect(isReady({ ...ready, blocks: [{ kind: "work", minutes: 0 }], leftSec: 0 })).toBe(false);
   });
 });
 
@@ -82,6 +83,9 @@ describe("sessionLength", () => {
     expect(sessionLength([{ kind: "work", minutes: 60 }, { kind: "break", minutes: 60 }])).toBe("2 h");
     expect(sessionLength([])).toBe("0 min");
   });
+  it("is not known when one of the lengths is not", () => {
+    for (const minutes of [0, NaN, -5]) expect(sessionLength([{ kind: "work", minutes: 50 }, { kind: "break", minutes }])).toBe("\u2013");
+  });
 });
 
 describe("blockDone", () => {
@@ -103,7 +107,7 @@ describe("blockDone", () => {
       headline: "Break time",
       length: "10 minutes",
       start: "Start break",
-      dismiss: "Stop",
+      dismiss: "End session",
       over: false,
     });
     expect(blockDone({ ...base, current: 2, finished: 1 })).toEqual({
@@ -111,7 +115,7 @@ describe("blockDone", () => {
       headline: "Back to work",
       length: "50 minutes",
       start: "Start work",
-      dismiss: "Stop",
+      dismiss: "End session",
       over: false,
     });
   });
@@ -119,7 +123,8 @@ describe("blockDone", () => {
   it("writes one minute without the s, and survives a length that is not a number", () => {
     const odd = [{ kind: "work" as const, minutes: 1 }, { kind: "break" as const, minutes: Number.NaN }, { kind: "work" as const, minutes: 50 }];
     expect(blockDone({ ...base, blocks: odd, current: 0, finished: 1 })?.length).toBe("1 minute");
-    expect(blockDone({ ...base, blocks: odd, current: 1, finished: 0 })?.length).toBe("0 minutes");
+    expect(blockDone({ ...base, blocks: odd, current: 1, finished: 0 })?.length).toBe("");
+    expect(blockDone({ ...base, blocks: odd, current: 0, finished: 2 })).toMatchObject({ headline: "Session done", length: "" });
   });
 
   it("says the session is over after the last block, wherever current went", () => {
@@ -154,12 +159,12 @@ describe("blockName, blockMinutes and blockLength", () => {
     expect(blockName({ kind: "break" })).toBe("Break");
     expect(blockName({ kind: "nap" as never })).toBe("Work");
     expect(blockMinutes({ minutes: 24.6 })).toBe(25);
-    expect(blockLength({ minutes: 90 })).toBe("90 min");
+    expect(blockLength({ minutes: 90 })).toBe("1 h 30 min");
   });
-  it("read an odd length as 0", () => {
+  it("read an odd length as not known", () => {
     for (const minutes of ODD) {
       expect(blockMinutes({ minutes })).toBe(0);
-      expect(blockLength({ minutes })).toBe("0 min");
+      expect(blockLength({ minutes })).toBe("\u2013");
     }
   });
 });
@@ -213,6 +218,12 @@ describe("statusLine and primaryLabel", () => {
   it("read an odd time as a block that has not begun", () => {
     expect(says({ running: false, leftSec: Number.NaN })).toEqual(["Ready", "Start"]);
     expect(says({ running: false, leftSec: 9999 })).toEqual(["Ready", "Start"]);
+  });
+  it("take a block of unknown length with time left to be part way", () => {
+    const blocks = [{ kind: "work" as const, minutes: 0 }];
+    expect(says({ blocks, running: false, leftSec: 25 * 60 })).toEqual(["Paused", "Resume"]);
+    expect(says({ blocks, running: false, leftSec: 0 })).toEqual(["Ready", "Start"]);
+    expect(says({ blocks })).toEqual(["Ends 3:10 PM", "Pause"]);
   });
 });
 

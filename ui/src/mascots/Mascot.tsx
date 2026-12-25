@@ -1,14 +1,20 @@
 import { useId, useMemo, useRef, type CSSProperties } from "react";
 import { drawAs } from "./drawAs";
 import type { MascotState } from "./engine";
-import type { Gaze, Variant } from "./flipbook";
-import type { Cue } from "./reactions";
+import type { Face, Gaze, Variant } from "./flipbook";
+import type { Cue, Reaction } from "./reactions";
 import { MASCOTS, type MascotId } from "./registry";
 import { useAntics } from "./useAntics";
 import { useFlipbook } from "./useFlipbook";
-import { useHop } from "./useHop";
+import { useHop, type Touch } from "./useHop";
 import { useReact } from "./useReact";
+import { useSpent } from "./useSpent";
 import { useSwap } from "./useSwap";
+import { useYawn } from "./useYawn";
+
+/** The face that goes with an answer to a touch, and with a reaction. */
+const TOUCH_FACE: Partial<Record<Touch, Face>> = { giggle: "happy", proud: "wink" };
+const REACTION_FACE: Partial<Record<Reaction, Face>> = { nod: "happy", flinch: "wince", bounce: "surprised", stand: "focused" };
 
 /**
  * One mascot, in one state, at a size in pixels. The drawing is SVG text from `drawAs`,
@@ -23,11 +29,20 @@ import { useSwap } from "./useSwap";
  * answered in one of three ways by turns. `react` plays a reaction once, each time its count
  * changes (`useReaction`). `antics` lets it do a little something of its own now and then,
  * `towards` is the side a walk goes to and `walkRoom` how far it can. `gaze` keeps its eyes to one
- * side while it is idle. `variant="worried"` with `state="hot"` is nerves in place of heat.
+ * side while it is idle.
+ *
+ * `variant="worried"` with `state="hot"` is nerves in place of heat. Without it a hot mascot worries
+ * about the heat, and after 20 seconds of it slumps, tired (`useSpent`). A cheer ends after
+ * `settleAfterMs`, 6 seconds if left out, and it is idle from then on. `calm` is for beside a
+ * running block: a small sway to music, and no antic but a stretch.
+ *
+ * At the lite level a short moment also has a face of its own (`FACES` in flipbook.ts): a reaction,
+ * a touch, and the yawn before a nap. `face` holds one for as long as it is given. `asDrawn` shows
+ * the state exactly as the engine draws it, and for ever: the gallery compares that.
  */
 export function Mascot({
   kind,
-  state: asked = "idle",
+  state: given = "idle",
   variant: askedVariant,
   size = 300,
   still = false,
@@ -38,6 +53,10 @@ export function Mascot({
   towards = "left",
   walkRoom,
   gaze,
+  calm = false,
+  settleAfterMs,
+  face: askedFace,
+  asDrawn = false,
 }: {
   kind: MascotId;
   state?: MascotState;
@@ -51,26 +70,39 @@ export function Mascot({
   towards?: "left" | "right";
   walkRoom?: () => number;
   gaze?: Gaze;
+  calm?: boolean;
+  settleAfterMs?: number;
+  face?: Face;
+  asDrawn?: boolean;
 }) {
   // The drawing's gradient and clip ids must be unique on the page and safe inside url(#...).
   const id = `m${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const host = useRef<HTMLSpanElement>(null);
   const { touch, name: touched } = useHop(hop, taps);
   const reaction = useReact(react, touch, touched !== undefined);
-  // It first worries about the heat, and then feels it.
-  const wanted = askedVariant ?? (reaction.name === "fan" && asked === "hot" && !still ? "worried" : undefined);
+  const spent = useSpent(given, !still && !asDrawn, settleAfterMs);
+  // It can only yawn on a flipbook: without one it falls asleep as it always did.
+  const hasBook = useRef(false);
+  const { state: asked, yawning } = useYawn(spent && given === "cheer" ? "idle" : given, hasBook, touch);
+  const wanted: Variant | undefined = askedVariant ?? (asDrawn ? undefined : asked === "hot" ? (spent ? "tired" : "warm") : asked === "music" && calm ? "calm" : undefined);
   const { state, variant, swapping } = useSwap(host, asked, wanted, still);
   const markup = useMemo(() => drawAs(kind, state, size, id, variant), [kind, state, size, id, variant]);
-  const antic = useAntics(kind, asked, antics && !still, touch + reaction.count, walkRoom);
-  // The strip to make ready: the one it is changing to, and then the one after the worry.
-  const next = { state: asked, variant: state === asked && variant === wanted ? askedVariant : wanted };
-  const book = useFlipbook(host, kind, state, size, still, variant, next, gaze);
+  const antic = useAntics(kind, asked, antics && !still, touch + reaction.count, walkRoom, calm);
+  // Its eyes stay shut from the yawn to the nap, while it changes from one drawing to the other.
+  const nodding = asked === "nap" && state === "idle";
+  // A cheer and the worry over a hold are faces already.
+  const plain = state !== "cheer" && askedVariant === undefined;
+  const face = askedFace ?? (!plain ? undefined : touched ? TOUCH_FACE[touched] : reaction.name ? REACTION_FACE[reaction.name] : yawning || nodding || antic?.waking ? "yawn" : undefined);
+  // The strip to make ready: the one it is changing to.
+  const book = useFlipbook(host, kind, state, size, still, variant, { state: asked, variant: wanted }, gaze, face);
+  hasBook.current = book !== undefined;
   // Only ever one of these, so no two rules compete for the one animation.
   const busy = touched ? "touch" : reaction.name ? "react" : swapping ? "swap" : undefined;
   const wrapper = {
     ref: host,
     "data-mascot": kind,
     "data-state": state,
+    "data-variant": variant,
     "data-still": still || undefined,
     "data-hop": still ? undefined : touched,
     "data-react": !still && busy === "react" ? reaction.name : undefined,

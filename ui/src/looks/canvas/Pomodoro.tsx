@@ -18,16 +18,17 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
+import { moreOf } from "../../data/words";
 import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
 /** How many blocks the strip has room for, and how many once it also says that some are hidden. */
 const ROOM = 6;
 const ROOM_WITH_MORE = 5;
-/** The strip's width, the gap between two bars, and the room a "+2" takes at either end, in px. */
+/** The strip's width, the gap between two bars, and the room the count of hidden blocks takes at either end, in px. */
 const STRIP = 736;
 const GAP = 6;
-const MORE = 30;
+const MORE = 36;
 
 /** Every control here is 62 px high. The dial's ring stands clear of it, so it shows on white too. */
 const CONTROL =
@@ -55,7 +56,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const minutes = running ? blockMinutes(running) : 0;
   // A bar is as long as its block, but never too short for its name under it.
   const total = blocks.reduce((sum, block) => sum + blockMinutes(block), 0);
-  const lengths = blocks.map((block) => Math.max(blockMinutes(block), total * 0.09) || 1);
+  const lengths = blocks.map((block) => Math.max(blockMinutes(block), total * 0.105) || 1);
   // The bars run right under the big time, so the buddy walks over the hills above this row
   // instead, level with the end of the fill.
   const start = before > 0 ? MORE + GAP : 0;
@@ -148,7 +149,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         </div>
       </div>
       <div className="mt-3.5 flex h-[41px] gap-1.5 text-[14px] font-semibold text-sub">
-        {before > 0 && <More count={before} />}
+        {before > 0 && <More count={before} word="done" said={`${before} done`} />}
         {blocks.map((block, row) => {
           const index = first + row;
           return (
@@ -165,13 +166,22 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
             </div>
           );
         })}
-        {after > 0 && <More count={after} />}
+        {after > 0 && <More count={after} word="more" said={moreOf(after, "block")} />}
       </div>
     </div>
   );
 }
 
-/** How many blocks are hidden at this end of the strip. */
-function More({ count }: { count: number }) {
-  return <div className="w-[30px] flex-none pt-3 text-center">{`+${count}`}</div>;
+/** How many blocks are hidden at this end of the strip: the ones before are done, the ones after are to come. */
+function More({ count, word, said }: { count: number; word: "done" | "more"; said: string }) {
+  return (
+    <div className={`-mt-[5px] w-9 flex-none leading-[17px] ${word === "more" ? "text-right" : ""}`}>
+      <span className="sr-only">{said}</span>
+      <span aria-hidden="true">
+        {word === "more" ? `+${count}` : count}
+        <br />
+        {word}
+      </span>
+    </div>
+  );
 }

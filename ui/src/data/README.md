@@ -32,6 +32,9 @@ Rules:
 | `enginesToShow(stats, max = 2)` | `{ shown, more }` | the engines to draw. When they do not all fit, the ones writing come first |
 | `busiest(stats, maxGpus = 2)` | `2`: 0 CPU, 1 memory, 2 and up the GPUs as `gpusToShow` gives them | where the buddy stands. Give it the same `max` as `gpusToShow` |
 | `shortGpuName(name)` | `"RTX 4090"` | a GPU's name. Keep the whole name in the bar's `label` for a screen reader |
+| `tooWarm(tempC)` | `true` from 80° | colours a temperature, and nothing else |
+| `busy(load)` | `true` from 85% | a bar that may take the warning colour. Busy is not hot |
+| `isWriting(engine)` | `true` | whether an engine is writing. `engineLine` and `enginesToShow` ask it already |
 | `engineLine(engine)` | `"42.6 tok/s"`, `"Ready"`, `"Not running"` | what an engine is doing |
 
 `engineLine` already says "Not running", so the model's line under it is just `engine.running ? engine.model ?? "" : ""`.
@@ -49,6 +52,8 @@ Rules:
 | `blockName(block)` | `"Work"`, `"Break"` | a block's name |
 | `blockMinutes(block)` | `50` | a block's length as a number, for sharing out a row |
 | `blockLength(block)` | `"50 min"` | a block's length in words |
+| `hasLength(block)` | `false` for a length of 0 | whether a block's length is known. `blockLength` writes "–" when it is not, so do not write `blockMinutes` as text |
+| `LONGEST_BLOCK_MIN` | `1440` | the longest a block can be at all, set on the core. Only `normalise()` needs it |
 | `blockCaption(pomodoro)` | `"Work · 1 of 3"` | the line above the time |
 | `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing. Never `""`: always draw it, at a fixed height, so nothing jumps |
 | `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | the main button, also in its `aria-label` (`` `${primaryLabel(pomodoro)} the block` ``) |
@@ -82,6 +87,8 @@ blocks.map((block, row) => {
 | `pageIndex(deck)` | `0`, or `-1` for none | the page that is open |
 | `tileState(tile)` | `"idle"`, `"running"`, `"done"`, `"failed"` | the check, the ring and the colours. Draw the check only for `"done"` |
 | `tileNote(tile)` | `"Hold to run"`, `"Working…"`, `"Done"`, `"No answer"`, `"Didn't work"`, `""` | the line under a tile's name. It must not move the name when it comes or goes: always keep its place, or let it take none, as `DeckTile` does |
+| `tileNoteShort(tile)` | as `tileNote`, but always `"Didn't work"` for a failure | a tile too narrow for the PC's message |
+| `splitPages(pages)` | `"Everyday"`, `"Everyday 2"` | cuts pages to `DECK_TILES` each. `normalise()` does it, a look does not need it |
 | `NOTE_MAX` | `24` | the longest message, in characters, that `tileNote` writes. A look does not need it |
 
 A tile's `status` is `running` from the press, then `ok` or `failed`, and is taken away again after a while. Its `message` is what the PC said about the run. When a tile failed, `tileNote` gives that message if it is no longer than `NOTE_MAX`, and "Didn't work" if it is longer or there is none.
@@ -91,6 +98,7 @@ A tile's `status` is `running` from the press, then `ok` or `failed`, and is tak
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |
 | `sourceLine(media, "app" \| "device")` | `"Spotify · Desktop"`, `"Desktop · Spotify"` | where the music plays. The second value says which comes first |
+| `volumeText(media)` | `"60%"`, `"–"` | the volume in words. Never write `media.volume` yourself: it is 0 when it is not known |
 | `longClock(sec)` | `"4:12"`, `"1:23:45"` | the two times at the track bar |
 | `hasTrack(media)` | `false` for an empty title | whether there is a track to show |
 | `isLive(media)` | `true` with no length | a stream: leave the length, the bar and the seek buttons out. Ask `hasTrack` first |
@@ -107,5 +115,24 @@ const title = titleSize(media.title, { oneLine: "text-[48px] truncate", twoLine:
 ## `words.ts`
 
 Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name), `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `LIVE` (what plays has no end), `NOTHING_PLAYING`, `NO_TIMER`. The helpers already use most of them, so a look rarely needs one. `LIVE` is one it does: no helper writes it. Do not type these words into a look.
+
+| Helper | Gives, for example | Use it for |
+| --- | --- | --- |
+| `pcName(name)` | `"Desktop"`, `"Your PC"` | the PC's name in a sentence |
+| `moreOf(count, one, many?)` | `"+2 more GPUs"` | everything that is hidden |
+| `NO_TILES`, `NO_ENGINES`, `ENGINES_NOT_YET` | `"No tiles yet"`, `"No AI engine found"`, `"Waiting for the PC"` | empty places |
+| `enginesLine(stats)` | one of the two above, `""` when there are engines | in place of the engines when there are none |
+| `degrees(tempC)` | `"84°"`, `""` | a temperature that is not on a GPU of its own (`temperature(gpu)` uses it) |
+| `blockLengthText(minutes)` | `"50 min"`, `"3 h 10 min"`, `"–"` | any length of time |
+| `linkOf(data)` | `"ok"`, `"off"`, `"unreachable"` | how the link to the PC stands, also when the data says only `pcOn` |
+| `linkLine(link, pc, reason?)` | `"Desktop is asleep or off"`, `"Desktop is offline"`, `"Not paired with this PC"`, `""` | why the PC cannot be used. `""` while connecting: then say nothing about it |
+| `linkHelp(link, reason?)` | `"Run side-agent-setup pair on the PC"`, `""` | the quieter line under it |
+| `lastSeen(data.staleSec)` | `"Last seen 3 min ago"`, `""` | beside readings that have gone |
+
+## `clock.ts`
+
+| Helper | Gives, for example | Use it for |
+| --- | --- | --- |
+| `clockTime(date)` | `"2:32 PM"` | every time of day |
 
 `odd.ts` is what the helpers above use to judge odd input. A look does not need it.

@@ -17,6 +17,7 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
+import { moreOf } from "../../data/words";
 import { dialCorner } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
@@ -53,7 +54,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const time = bigTime(pomodoro.leftSec);
   const primary = primaryLabel(pomodoro);
   const plan = blockWindow(pomodoro, PLAN_ROWS);
-  const hidden = [plan.before > 0 && `+${plan.before} before`, plan.after > 0 && `+${plan.after} more`].filter(Boolean).join(" · ");
+  const hidden = [plan.before > 0 && `${plan.before} done`, plan.after > 0 && moreOf(plan.after, "block")].filter(Boolean).join(" · ");
   // The buddy walks over the plan as the block goes by, or round the ring if the plan is too tall.
   const onPlan = set && hidden === "";
 
@@ -63,9 +64,11 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         <div data-buddy-spot={!onPlan || undefined} data-buddy-at={dialCorner(spent)} className="relative m-auto size-[308px]">
           <svg width={RING} height={RING} className="block -rotate-90" aria-hidden="true">
             <defs>
-              <linearGradient id="aurora-pomo-ring" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="var(--st-ring-sweep-a)" />
-                <stop offset="1" stopColor="var(--st-ring-sweep-b)" />
+              {/* The ring is turned a quarter back, so this runs from its top left to its bottom right: the
+                  sweep starts bright at the top, and a full ring meets itself in the same colour. */}
+              <linearGradient id="aurora-pomo-ring" x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0.25" stopColor="var(--st-ring-sweep-a)" />
+                <stop offset="0.75" stopColor="var(--st-ring-sweep-b)" />
               </linearGradient>
             </defs>
             <circle

@@ -1,77 +1,72 @@
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { STAGE_W } from "../components/Stage";
 import { HOLD_CARD, holdCardPlace, type Box } from "./aboveOverlay";
+import { boxesOf } from "./useBuddyPlace";
 
-/** Where the small buddy is drawn, in stage pixels, or null when it is not on the screen. */
-function buddyBox(): Box | null {
-  const stage = document.querySelector("[data-stage]")?.getBoundingClientRect();
-  const buddy = document.querySelector("[data-buddy]")?.getBoundingClientRect();
-  const scale = (stage?.width ?? 0) / STAGE_W;
-  if (!stage || !buddy || !(scale > 0)) return null;
-  return { x: (buddy.left - stage.left) / scale, y: (buddy.top - stage.top) / scale, width: buddy.width / scale, height: buddy.height / scale };
+/** Where the held tile and the small buddy are drawn, each null when it is not on the screen. */
+function placeNow(label: string) {
+  const stage = document.querySelector<HTMLElement>("[data-stage]");
+  if (!stage) return holdCardPlace(null);
+  const seen = (box: Box | undefined) => (box && box.width > 0 && box.height > 0 ? box : null);
+  // Every look spreads `holdProps` on a tile that asks for a hold, and that marks its button.
+  const at = [...stage.querySelectorAll("main button[data-no-swipe]")].findIndex((button) => button.textContent?.includes(label));
+  return holdCardPlace(seen(boxesOf(stage, "[data-buddy]")[0]), at < 0 ? null : seen(boxesOf(stage, "main button[data-no-swipe]")[at]));
 }
 
 /**
  * Shown while a held-only tile (Sleep, Shut down) is being held: how far the hold has got, what
- * it will do and, given `pc`, to which machine, and how to back out. A shade scrim over the whole
- * screen, a card in the middle, and a ring that fills clockwise from the top as the hold runs. The
- * card moves aside for the small buddy, so its worried face is not cut. Token classes only, so
- * every look and both modes draw it right.
+ * it will do and, given `pc`, to which machine, and how to back out. A shade over the whole screen,
+ * and a card with a ring that fills clockwise from the top as the hold runs. The card keeps clear
+ * of the tile, which is under a finger, and of the small buddy (`holdCardPlace`). Token classes
+ * only, so every look and both modes draw it right.
  */
 export function HoldOverlay({ label, icon, progress, pc }: { label: string; icon: IconName; progress: number; pc?: string }) {
   const held = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const percent = Math.round(held * 100);
-  const [place, setPlace] = useState(() => holdCardPlace(buddyBox()));
-  // Once more after the first draw, for a page that opens with the hold already up: the buddy is
-  // not there yet when the card is first placed. After that the card stays where it is.
+  const [place, setPlace] = useState(() => placeNow(label));
+  // Once more after the first draw, for a page that opens with the hold already up: the tile and
+  // the buddy are not there yet when the card is first placed. After that the card stays where it is.
   useEffect(() => {
     const frame = requestAnimationFrame(() =>
       setPlace((now) => {
-        const next = holdCardPlace(buddyBox());
+        const next = placeNow(label);
         return next.x === now.x && next.y === now.y ? now : next;
       }),
     );
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [label]);
   return (
     <div
+      data-moment
       role="status"
       aria-label={`${label}. Keep holding${pc ? ` · ${pc}` : ""}, ${percent} percent`}
       className="pointer-events-none absolute inset-0 z-20 bg-shade/66"
     >
       <div
         data-overlay-box
+        data-float
         style={{ left: place.x, top: place.y, width: HOLD_CARD.width, height: HOLD_CARD.height }}
-        className="absolute flex flex-col items-center justify-center gap-[6px] rounded-look px-6 border border-line bg-surface text-center backdrop-blur-xl shadow-[0_24px_60px_black] shadow-shade/55 in-[[data-mode=light]]:shadow-black/25"
+        className="absolute flex items-center gap-4 rounded-look border border-line px-5 shadow-[0_24px_60px_black] shadow-shade/55 in-[[data-mode=light]]:shadow-black/25"
       >
-        <div className="relative mb-[10px] size-[124px]">
+        <div className="relative size-[104px] shrink-0">
           {/* The ring: a faint full track, and the part of the hold gone in the danger colour.
               Rotated -90 degrees so it starts at the top and fills clockwise. */}
-          <svg width="124" height="124" aria-hidden="true" className="-rotate-90">
-            <circle cx={62} cy={62} r={52} fill="none" strokeWidth={8} className="stroke-fg/14" />
+          <svg viewBox="0 0 104 104" width="104" height="104" aria-hidden="true" className="-rotate-90">
+            <circle cx={52} cy={52} r={47} fill="none" strokeWidth={8} className="stroke-fg/14" />
             {/* At 0 a zero-length round dash would draw a dot, so only the track shows. */}
             {held > 0 && (
-              <circle
-                cx={62}
-                cy={62}
-                r={52}
-                pathLength={1}
-                fill="none"
-                strokeDasharray={`${held} 1`}
-                strokeWidth={8}
-                strokeLinecap="round"
-                className="stroke-bad"
-              />
+              <circle cx={52} cy={52} r={47} pathLength={1} fill="none" strokeDasharray={`${held} 1`} strokeWidth={8} strokeLinecap="round" className="stroke-bad" />
             )}
           </svg>
-          <div className="absolute inset-0 grid place-items-center text-[44px] text-bad">
+          <div className="absolute inset-0 grid place-items-center text-[40px] text-bad">
             <Icon name={icon} />
           </div>
         </div>
-        <div className="line-clamp-2 max-w-full text-[22px] leading-[26px] font-extrabold tracking-[-0.3px] break-words">{label}</div>
-        <div className="max-w-full truncate text-[16px] leading-[1.2] font-semibold">{pc ? `Keep holding · ${pc}` : "Keep holding"}</div>
-        <div className="text-[15px] leading-[1.2] font-medium text-sub">Let go to cancel</div>
+        <div className="min-w-0 flex-1">
+          <div className="line-clamp-2 text-[24px] leading-[27px] font-extrabold tracking-[-0.3px] break-words">{label}</div>
+          <div className="mt-1.5 line-clamp-2 text-[16px] leading-[1.2] font-semibold break-words">{pc ? `Keep holding · ${pc}` : "Keep holding"}</div>
+          <div className="mt-1 text-[15px] leading-[1.2] font-medium text-sub">Let go to cancel</div>
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,8 @@ import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
 import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { whole } from "../../data/stats";
+import { LIVE, UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, TimerCard } from "./MiniCard";
 
@@ -22,7 +24,8 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
     twoLine: "text-[34px] leading-[1.15] line-clamp-2 [overflow-wrap:anywhere]",
     max: 14,
   });
-  const volume = Math.round(media.volume * 100);
+  // "–" when nobody has said how loud it is, which is not the same as silent.
+  const volume = whole(media.volume === undefined ? undefined : media.volume * 100);
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 px-6 pt-2.5 pb-3.5">
       <div className="grid min-h-0 grid-cols-[302px_minmax(0,1fr)] gap-2.5">
@@ -33,8 +36,14 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
           <div className={`${LABEL} text-ok`}>{sourceLine(media)}</div>
           <h1 className={`mt-1 pb-1 font-extrabold tracking-[-1.2px] ${title.size}`}>{media.title}</h1>
           <div className="truncate text-[18px] leading-[normal] font-medium text-soft">{media.artist}</div>
-          {/* A live stream has no length, so no bar and nothing to seek in. */}
-          {!live && (
+          {/* A live stream has no length, so no bar and nothing to seek in. The word takes the place
+              of the bar and its times, as high as they are, so the title stands where it always does. */}
+          {live ? (
+            <div className="mt-7 flex h-[33px] flex-none items-center gap-2.5 text-[18px] font-bold">
+              <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${media.playing ? "bg-ok" : "bg-idle"}`} />
+              {LIVE}
+            </div>
+          ) : (
             <>
               <ProgressBar value={playedShare(media)} label="Track position" selected={focus?.scrubbing} fill="ok" knob className="mt-7" />
               <div className="relative mt-[7px] flex justify-between text-[16px] leading-[normal] font-semibold text-sub tabular-nums">
@@ -46,6 +55,8 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
                   positionSec={media.positionSec}
                   durationSec={media.durationSec}
                   className="-inset-x-2 -top-7 -bottom-2"
+                  // Between the two times: above the bar the words would run into a long title's artist.
+                  hint="top-[3px] left-1/2 -translate-x-1/2"
                 />
               </div>
             </>
@@ -54,7 +65,9 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
       </div>
       <div className="grid min-h-0 grid-cols-[2.7fr_1fr_1fr] gap-2.5">
         <div className={`${CARD} flex items-center justify-between px-4 text-[26px]`}>
-          {!live && (
+          {live ? (
+            <span className={CONTROL} />
+          ) : (
             <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
               −10
             </button>
@@ -73,13 +86,15 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
           <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={CONTROL}>
             <Icon name="next" />
           </button>
-          {!live && (
+          {live ? (
+            <span className={CONTROL} />
+          ) : (
             <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
               +10
             </button>
           )}
           {/* A figure and not a bar: a bar here looks like something to drag. The dial is the volume. */}
-          <div role="img" aria-label={`Volume ${volume}%`} className="flex w-[58px] flex-none items-center gap-1.5 text-[20px] text-sub">
+          <div role="img" aria-label={volume === UNKNOWN ? "Volume not known" : `Volume ${volume}%`} className="flex w-[58px] flex-none items-center gap-1.5 text-[20px] text-sub">
             <Icon name="vol" />
             <span className="text-[16px] font-bold tabular-nums">{volume}</span>
           </div>

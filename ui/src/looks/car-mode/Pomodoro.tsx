@@ -27,6 +27,8 @@ const MAX_BLOCKS = 5;
 const ROW = 728;
 const GAP = 6;
 const MORE = 44;
+/** Half of the small buddy's square. Its middle stays this far inside the row, so it never hangs into the margin. */
+const HALF_BUDDY = 38;
 /** No bar is narrower than this, so that "Break 10" under it is never cut. */
 const MIN_BAR = 72;
 
@@ -77,14 +79,15 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const lengths = barWidths(blocks.map(blockMinutes), width - GAP * (blocks.length - 1));
   // The big time stands right on the bars, so the buddy walks over the line above the time, level
   // with the end of the fill. That line and the row of bars are both 728 px wide.
-  const walked = (start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP })) / ROW;
+  const filled = timer ? start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP }) : 0;
+  const walked = Math.max(HALF_BUDDY, Math.min(ROW - HALF_BUDDY, filled)) / ROW;
 
   return (
     <div className="flex h-full flex-col px-9 pt-[62px]">
       <div
         data-buddy-spot
         data-buddy-at="above"
-        data-buddy-shift={timer ? walked : 0}
+        data-buddy-shift={walked}
         className="flex h-[26px] items-center justify-between text-[18px] leading-[26px]"
       >
         <span className="min-w-0 truncate font-bold tracking-[2px] text-acc uppercase">{timer ? blockCaption(pomodoro) : ""}</span>

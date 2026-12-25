@@ -2,6 +2,7 @@ import { DeckTile } from "../../components/DeckTile";
 import { holdProps } from "../../moments/holdProps";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { pageIndex, pageNames, tilesToShow, tileState } from "../../data/deck";
+import { moreOf, pcName } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /**
@@ -12,12 +13,11 @@ export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: S
   const pages = pageNames(deck);
   const page = pageIndex(deck);
   const { shown, more } = tilesToShow(deck);
-  // The row has room for four recent runs.
+  // A chip of "recently run" runs the tile it names again, so the row lists only what a press can
+  // run: tiles of the open page, the only ones `runTile` finds, and none that need a full hold.
+  // It has room for four.
   const recent = Array.isArray(deck.recent) ? deck.recent : [];
-  const ran = recent.slice(0, 4);
-  // A chip of "recently run" runs the tile it names. A tile that needs a full hold is left out:
-  // it must not run on a plain press, and a chip that matches nothing simply does nothing.
-  const runnable = (label: string) => shown.find((tile) => tile.label === label && !tile.hold);
+  const ran = recent.flatMap((label) => deck.tiles.find((tile) => tile.label === label && !tile.hold) ?? []).slice(0, 4);
   // The tiles have no free corner, so once one has run the buddy hops to the row that lists it.
   const hasRun = shown.some((tile) => tileState(tile) !== "idle");
 
@@ -31,6 +31,7 @@ export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: S
           <div className="min-w-[150px] flex-1 truncate text-[22px] font-extrabold tracking-[-0.5px]">
             {deck.greeting}
           </div>
+          {more > 0 && <span className="shrink-0 text-[14px] font-bold text-sub">{moreOf(more, "tile")}</span>}
           <div role="group" aria-label="Deck pages" className="flex min-w-0 items-center gap-2">
             {pages.map((name, index) => (
               <button
@@ -61,31 +62,27 @@ export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: S
             />
           ))}
         </div>
-        {/* What is hidden is said at this end: the buddy stands at the other, on the row below. */}
-        <div className="mt-4 mb-2 flex gap-3 text-[14px] font-bold text-sub">
-          <span className="tracking-[1.4px] uppercase">Recently run</span>
-          {more > 0 && <span>{`+${more} more ${more === 1 ? "tile" : "tiles"}`}</span>}
+        {/* With nothing to run again the heading goes too. The row stays, for the buddy. */}
+        <div className={`mt-4 mb-2 text-[14px] font-bold tracking-[1.4px] text-sub uppercase ${ran.length === 0 ? "invisible" : ""}`}>
+          Recently run
         </div>
         <div
           role="group"
           aria-label="Recently run"
-          className="-my-1 flex gap-2 overflow-hidden py-1 pr-[84px]"
+          className="-my-1 flex h-14 gap-2 overflow-hidden py-1 pr-[84px]"
           data-buddy-spot={hasRun || undefined}
           data-buddy-at="bottom-right"
         >
-          {ran.map((name, index) => {
-            const tile = runnable(name);
-            return (
-              <button
-                key={`${name}-${index}`}
-                type="button"
-                onClick={tile ? () => actions.runTile(tile.id) : undefined}
-                className="h-12 min-w-12 truncate rounded-full bg-tile px-[18px] text-[15px] font-semibold whitespace-nowrap shadow-tile active:bg-fg/25"
-              >
-                {name}
-              </button>
-            );
-          })}
+          {ran.map((tile, index) => (
+            <button
+              key={`${tile.id}-${index}`}
+              type="button"
+              onClick={() => actions.runTile(tile.id)}
+              className="h-12 min-w-12 truncate rounded-full bg-tile px-[18px] text-[15px] font-semibold whitespace-nowrap shadow-tile active:bg-fg/25"
+            >
+              {tile.label}
+            </button>
+          ))}
         </div>
       </div>
       <MiniPlayer
@@ -94,7 +91,7 @@ export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: S
         actions={actions}
         onOpen={open ? () => open("now") : undefined}
         pcOn={pcOn}
-        pc={stats.pc}
+        pc={pcName(stats.pc)}
       />
     </div>
   );

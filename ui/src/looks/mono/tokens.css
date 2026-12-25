@@ -2,6 +2,9 @@
 [data-look="mono"] {
   /* The side margin of the PC-off panel. */
   --st-gutter: 48px;
+  /* No fills, so the PC-off and empty panels are only their words. */
+  --st-panel: transparent;
+  --st-panel-line: transparent;
   --st-fg: 255 255 255;
   --st-bk: 0 0 0;
   --st-shade: 0 0 0;

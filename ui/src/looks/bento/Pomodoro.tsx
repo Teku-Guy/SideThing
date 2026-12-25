@@ -19,6 +19,7 @@ import {
   spentShare,
   statusLine,
 } from "../../data/pomodoro";
+import { moreOf } from "../../data/words";
 import type { Pomodoro as PomodoroData } from "../../data/types";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, MusicCard, PcOffCard } from "./MiniCard";
@@ -37,7 +38,7 @@ function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
   const all = pomodoro.blocks.length;
   const { blocks, first, before, after } = blockWindow(pomodoro, all > ROWS ? ROWS - 1 : ROWS);
   const current = currentIndex(pomodoro);
-  const hidden = [before > 0 ? `${before} done` : "", after > 0 ? `+${after} more` : ""].filter(Boolean).join(" · ");
+  const hidden = [before > 0 ? `${before} done` : "", after > 0 ? moreOf(after, "block") : ""].filter(Boolean).join(" · ");
   return (
     <div className={`${CARD} px-4 py-2.5`}>
       <ul>
@@ -96,15 +97,17 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn = true, 
                 <span className={`${LABEL} min-w-0 text-acc`}>{blockCaption(pomodoro)}</span>
                 <span className={`${LABEL} flex-none text-sub`}>{statusLine(pomodoro)}</span>
               </div>
-              <div className="mt-3 flex h-[148px] items-center justify-between">
-                {/* The ring says that the dial sets this figure. */}
+              <div className="mt-2 flex h-[156px] items-center justify-between">
+                {/* The ring says that the dial sets this figure. It stays well inside the card, and the
+                    first digit stands over the left end of the bar. The figure is a little smaller while
+                    the minus and plus stand beside it. */}
                 <div
                   role="timer"
                   aria-label={time.spoken}
                   data-setting={setting || undefined}
-                  className={`-ml-4 rounded-[20px] px-2 text-[134px] leading-[1.08] font-extrabold tracking-[-3px] whitespace-nowrap tabular-nums outline-acc data-setting:outline-3 ${
+                  className={`-ml-2 rounded-[20px] leading-[1.06] font-extrabold tracking-[-3px] whitespace-nowrap tabular-nums outline-acc data-setting:outline-3 ${
                     pomodoro.running || ready ? "" : "text-sub"
-                  }`}
+                  } ${ready ? "pr-1.5 text-[138px]" : "text-[152px]"}`}
                 >
                   {time.text}
                   {time.unit && <span className="ml-2 text-[48px] tracking-normal text-sub">{time.unit}</span>}
@@ -132,7 +135,7 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn = true, 
                   </div>
                 )}
               </div>
-              <ProgressBar value={spent} label="Block progress" fill="acc" className="mt-6" />
+              <ProgressBar value={spent} label="Block progress" fill="acc" className="mt-5" />
               {/* Always there, so nothing moves. The buddy stands to its left before a block begins. */}
               <div className="mt-4 h-6 text-right text-[16px] font-semibold text-sub">
                 {setting ? "Turn to set · press to start" : ""}

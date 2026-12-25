@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { maySwipeFrom, swipeOf } from "./swipe";
+import { maySwipeFrom, swipeOf, takesMove } from "./swipe";
 
 /**
  * The Car Thing's controls, as the page hears them. On the device the buttons arrive as keys
@@ -21,7 +21,8 @@ import { maySwipeFrom, swipeOf } from "./swipe";
  *   buttons 1-4   the digits 1 to 4: a tap is `onButton`, when the key comes up
  *   button hold   a digit held for PEEK_MS is `onPeek`, and letting go is `onPeekEnd`. A held
  *                 button never also counts as a tap (guess: assumes the device sends the key
- *                 coming up as well as going down)
+ *                 coming up as well as going down). When a second button goes down before the
+ *                 first is up, the first is dropped and the second counts
  */
 export interface CarThingInput {
   onTurn?(steps: number): void;
@@ -33,7 +34,8 @@ export interface CarThingInput {
   onSettingsButton?(): void;
   onButton?(index: number): void;
   onPeek?(index: number): void;
-  onPeekEnd?(index: number): void;
+  /** `dropped` is true when it was not let go: another button took over, or the window lost focus. */
+  onPeekEnd?(index: number, dropped: boolean): void;
   /** A finger swiped across the screen: "left" asks for the next screen, "right" for the one before. */
   onSwipe?(way: "left" | "right"): void;
 }
@@ -43,6 +45,14 @@ export const HOLD_MS = 600;
 export const PEEK_MS = 350;
 /** How far a wheel must move, in pixels, to count as one step of the dial. */
 export const WHEEL_STEP = 100;
+
+/**
+ * The dial and the buttons arrive as keys, so the browser would ring whatever was touched last,
+ * which would look like the dial's own highlight on something the dial does not act on.
+ */
+function dropBrowserFocus(): void {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
 
 export function useCarThingInput(handlers: CarThingInput): void {
   // The latest handlers, without re-attaching the listeners every time a screen redraws.
@@ -57,8 +67,17 @@ export function useCarThingInput(handlers: CarThingInput): void {
     let peeking = false;
     let peekTimer: ReturnType<typeof setTimeout> | undefined;
 
+    /** Forgets the button that is down. It is no longer a tap, and a peek of it ends. */
+    const dropButton = () => {
+      clearTimeout(peekTimer);
+      if (button !== undefined && peeking) latest.current.onPeekEnd?.(button, true);
+      button = undefined;
+      peeking = false;
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (/^(Arrow(Left|Right)|Enter|Escape|[mM1-4])$/.test(event.key)) dropBrowserFocus();
       // A key held down on a PC repeats. Only its first press counts, as on the device. The
       // repeats of Enter are stopped too, or they would press whatever was touched last.
       if (event.repeat) {
@@ -84,8 +103,8 @@ export function useCarThingInput(handlers: CarThingInput): void {
       } else if (event.key === "m" || event.key === "M") {
         h.onSettingsButton?.();
       } else if (event.key >= "1" && event.key <= "4") {
-        // One button at a time: a second one going down while the first is held is ignored.
-        if (button !== undefined) return;
+        // One button at a time, and the last one down wins, so rolling from one to the next works.
+        dropButton();
         const index = Number(event.key) - 1;
         button = index;
         peeking = false;
@@ -100,7 +119,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
         const index = button;
         button = undefined;
         clearTimeout(peekTimer);
-        if (peeking) latest.current.onPeekEnd?.(index);
+        if (peeking) latest.current.onPeekEnd?.(index, false);
         else latest.current.onButton?.(index);
         peeking = false;
         return;
@@ -122,6 +141,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
       const steps = Math.trunc(wheel / WHEEL_STEP);
       if (steps !== 0) {
         wheel -= steps * WHEEL_STEP;
+        dropBrowserFocus();
         latest.current.onTurn?.(steps);
       }
     };
@@ -132,10 +152,7 @@ export function useCarThingInput(handlers: CarThingInput): void {
       down = false;
       held = false;
       clearTimeout(holdTimer);
-      clearTimeout(peekTimer);
-      if (button !== undefined && peeking) latest.current.onPeekEnd?.(button);
-      button = undefined;
-      peeking = false;
+      dropButton();
     };
 
     // A swipe: where the finger went down and came up. The tap that a swipe would otherwise end
@@ -167,6 +184,21 @@ export function useCarThingInput(handlers: CarThingInput): void {
       from = undefined;
     };
 
+    // The first finger of a touch, and what it went down on.
+    let touch: { x: number; y: number; target: Element | null } | undefined;
+    const onTouchStart = (event: TouchEvent) => {
+      const finger = event.touches.length === 1 ? event.touches[0] : undefined;
+      touch = finger && { x: finger.clientX, y: finger.clientY, target: event.target as Element | null };
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const finger = event.touches[0];
+      if (!touch || !finger || !event.cancelable) return;
+      if (takesMove({ dx: finger.clientX - touch.x, dy: finger.clientY - touch.y }, touch.target)) event.preventDefault();
+    };
+
+    addEventListener("touchstart", onTouchStart, { passive: true });
+    // Not passive: it must be able to say no to the browser.
+    addEventListener("touchmove", onTouchMove, { passive: false });
     addEventListener("pointerdown", onPointerDown);
     addEventListener("pointerup", onPointerUp);
     addEventListener("pointercancel", onPointerCancel);
@@ -177,6 +209,8 @@ export function useCarThingInput(handlers: CarThingInput): void {
     return () => {
       clearTimeout(holdTimer);
       clearTimeout(peekTimer);
+      removeEventListener("touchstart", onTouchStart);
+      removeEventListener("touchmove", onTouchMove);
       removeEventListener("pointerdown", onPointerDown);
       removeEventListener("pointerup", onPointerUp);
       removeEventListener("pointercancel", onPointerCancel);

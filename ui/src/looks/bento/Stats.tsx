@@ -1,3 +1,4 @@
+import { Icon } from "../../components/Icon";
 import { Sparkline } from "../../components/Sparkline";
 import {
   amount,
@@ -7,33 +8,42 @@ import {
   enginesToShow,
   gpuDetail,
   gpusToShow,
-  isHot,
   percent,
   ramDetail,
   shortGpuName,
+  temperature,
+  tooWarm,
 } from "../../data/stats";
 import type { Engine, Gpu } from "../../data/types";
-import { UNKNOWN } from "../../data/words";
+import { UNKNOWN, moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 import { CARD, LABEL, MusicCard, TimerCard } from "./MiniCard";
 
-/** "+2": how many more there are than the screen has cards for. */
-function More({ count }: { count: number }) {
-  if (count === 0) return null;
+/** What a GPU's card says under its figure, beside its temperature: its power, then its memory. "" is not known. */
+function gpuWords(gpu: Gpu): { power: string; memory: string } {
+  const only = (part: string) => (part === UNKNOWN ? "" : part);
+  return {
+    power: only(gpuDetail({ ...gpu, tempC: undefined, usedGb: undefined, totalGb: undefined }, { withWatts: true })),
+    memory: only(gpuDetail({ ...gpu, tempC: undefined })),
+  };
+}
+
+/** The heat and power line. The temperature is the brightest part, and the only one that ever takes the warning colour. */
+function HeatLine({ gpu, power }: { gpu: Gpu; power: string }) {
+  const heat = temperature(gpu);
+  const warm = tooWarm(gpu.tempC);
+  if (!heat && !power) return null;
   return (
-    <span aria-label={`${count} more`} className="flex-none tracking-normal">
-      {`+${count}`}
-    </span>
+    <div className={`${LINE} flex items-center`}>
+      {warm && <Icon name="alert" className="mr-1 flex-none text-[18px] text-warn" />}
+      {heat && <b className={`flex-none text-[18px] leading-[1.2] font-bold ${warm ? "text-warn" : "text-soft"}`}>{heat}</b>}
+      {power && <span className="min-w-0 truncate whitespace-pre">{heat ? ` · ${power}` : power}</span>}
+    </div>
   );
 }
 
-/** What a GPU's card says under its figure: its heat and power, then its memory. A line with nothing known is left out. */
-function gpuLines(gpu: Gpu): string[] {
-  const heat = gpuDetail({ ...gpu, usedGb: NaN, totalGb: NaN }, { withWatts: true });
-  const memory = gpuDetail({ ...gpu, tempC: undefined });
-  const lines = [heat, memory].filter((line) => line !== UNKNOWN);
-  return lines.length > 0 ? lines : [UNKNOWN];
-}
+/** A quiet line under a figure. */
+const LINE = "truncate text-[16px] leading-[1.35] font-medium text-sub tabular-nums";
 
 /** One card in the big row: a figure, a line or two about it, and its recent history edge to edge. */
 function StatCard({
@@ -41,11 +51,12 @@ function StatCard({
   name = label,
   value,
   unit,
-  lines,
+  line,
+  gpu,
   history,
   fill,
   buddy,
-  more = 0,
+  more = "",
 }: {
   label: string;
   /** The whole name, for a screen reader, when the label is a short one. */
@@ -53,32 +64,32 @@ function StatCard({
   value: string;
   /** A small word after the figure, such as "GB". */
   unit?: string;
-  lines: string[];
+  /** What to say about the figure. A GPU says its heat, power and memory instead. */
+  line?: string;
+  gpu?: Gpu;
   history: number[];
-  /** The history's colour: the accent, the done colour, or the warning one. */
-  fill: "acc" | "ok" | "warn";
+  /** The history's colour: the accent or the done colour. */
+  fill: "acc" | "ok";
   /** The buddy stands on the history of the card that is working hardest. */
   buddy: boolean;
-  more?: number;
+  /** What the screen has no card for: "+2 more GPUs". */
+  more?: string;
 }) {
+  const words = gpu ? gpuWords(gpu) : { power: "", memory: line ?? "" };
+  const silent = !words.power && !words.memory && !(gpu && temperature(gpu));
   return (
     <div className={`${CARD} flex flex-col px-[14px] pt-[14px]`}>
-      <div className={`flex justify-between gap-2 text-sub ${LABEL}`}>
-        <span aria-label={name} className="min-w-0 truncate">
-          {label}
-        </span>
-        <More count={more} />
+      <div aria-label={name} className={`text-sub ${LABEL}`}>
+        {label}
       </div>
       {/* The figure is short and never cut; the label and the lines about it give way. */}
-      <div className={`mt-1 text-[48px] leading-[1.1] font-extrabold tracking-[-2px] whitespace-nowrap tabular-nums ${fill === "warn" ? "text-warn" : ""}`}>
+      <div className="mt-1 text-[48px] leading-[1.1] font-extrabold tracking-[-2px] whitespace-nowrap tabular-nums">
         {value}
         {unit && <span className="ml-1 text-[18px] tracking-normal text-sub">{unit}</span>}
       </div>
-      {lines.map((line) => (
-        <div key={line} className="truncate text-[16px] leading-[1.35] font-medium text-sub tabular-nums">
-          {line}
-        </div>
-      ))}
+      {gpu && <HeatLine gpu={gpu} power={words.power} />}
+      {(words.memory || silent) && <div className={LINE}>{words.memory || UNKNOWN}</div>}
+      {more && <div className="mt-1 truncate text-[14px] font-bold text-soft">{more}</div>}
       {/* The history sits at the bottom and runs edge to edge over the card's padding. */}
       <div data-buddy-spot={buddy || undefined} data-buddy-at="above" className="mx-[-14px] mt-auto">
         <Sparkline history={history} fill={fill} className="block h-[96px] w-full" />
@@ -87,17 +98,19 @@ function StatCard({
   );
 }
 
-/** One engine: a dot that says if it runs, what it is doing now, and the model it has loaded. */
-function EngineCard({ engine, more, className = "" }: { engine: Engine; more: number; className?: string }) {
+/**
+ * One engine: a dot that says if it runs, what it is doing now, and the model it has loaded. The
+ * last card gives the model's line up to `more`, the engines there is no card for.
+ */
+function EngineCard({ engine, more = "", className = "" }: { engine: Engine; more?: string; className?: string }) {
   return (
     <div className={`${CARD} px-4 py-3 ${engine.running ? "" : "text-sub"} ${className}`}>
       <div className={`flex items-center gap-[7px] text-sub ${LABEL}`}>
         <span aria-hidden="true" className={`size-[7px] flex-none rounded-full ${engine.running ? "bg-ok" : "bg-idle"}`} />
         <span className="min-w-0 flex-1 truncate">{engine.name}</span>
-        <More count={more} />
       </div>
       <div className="mt-[3px] truncate text-[21px] leading-[1.35] font-extrabold tracking-[-0.8px] tabular-nums">{engineLine(engine)}</div>
-      <div className="truncate text-[14px] text-sub">{engine.running ? (engine.model ?? "") : ""}</div>
+      <div className={`truncate text-[14px] ${more ? "font-bold text-soft" : "text-sub"}`}>{more || (engine.running ? (engine.model ?? "") : "")}</div>
     </div>
   );
 }
@@ -111,12 +124,12 @@ export function Stats({ stats, media, pomodoro, actions, open }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const cards = [
-    { label: "CPU", value: percent(stats.cpuLoad), lines: [cpuDetail(stats)], history: stats.cpuHistory, fill: "ok" as const },
+    { label: "CPU", value: percent(stats.cpuLoad), line: cpuDetail(stats), history: stats.cpuHistory, fill: "ok" as const },
     {
       label: "RAM",
       value: amount(stats.ramUsedGb),
       unit: amount(stats.ramUsedGb) === UNKNOWN ? undefined : "GB",
-      lines: [ramDetail(stats)],
+      line: ramDetail(stats),
       history: stats.ramHistory,
       fill: "acc" as const,
     },
@@ -124,10 +137,10 @@ export function Stats({ stats, media, pomodoro, actions, open }: ScreenProps) {
       label: shortGpuName(gpu.name),
       name: gpu.name,
       value: percent(gpu.load),
-      lines: gpuLines(gpu),
+      gpu,
       history: gpu.history,
-      fill: isHot(gpu) ? ("warn" as const) : ("acc" as const),
-      more: index === gpus.shown.length - 1 ? gpus.more : 0,
+      fill: "acc" as const,
+      more: index === gpus.shown.length - 1 && gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
     })),
   ];
   const hardest = busiest(stats);
@@ -145,12 +158,13 @@ export function Stats({ stats, media, pomodoro, actions, open }: ScreenProps) {
           <EngineCard
             key={index}
             engine={engine}
-            more={index === engines.shown.length - 1 ? engines.more : 0}
+            more={index === engines.shown.length - 1 && engines.more > 0 ? moreOf(engines.more, "engine") : ""}
             className={engines.shown.length === 1 ? "col-span-2" : ""}
           />
         ))}
+        {/* Engines report one by one and nothing ever says that there are none, so neither does this. */}
         {engines.shown.length === 0 && (
-          <div className={`${CARD} col-span-2 flex items-center px-4 text-[16px] font-bold text-sub`}>No AI engine found</div>
+          <div className={`${CARD} col-span-2 flex items-center px-4 text-[16px] font-bold text-sub`}>Waiting for AI engines</div>
         )}
         <MusicCard media={media} actions={actions} open={open} />
         <TimerCard pomodoro={pomodoro} open={open} />

@@ -1,7 +1,7 @@
-import { clampMinutes, currentIndex, isReady } from "../data/pomodoro";
-import type { DeckTile, SampleData } from "../data/types";
+import { clampMinutes, currentIndex, hasTimer, isReady } from "../data/pomodoro";
+import type { DeckTile, Pomodoro, SampleData } from "../data/types";
 import { DONE } from "../data/words";
-import { clockTime } from "../moments/idle";
+import { clockTime } from "../data/clock";
 
 /**
  * The stand-in for the backend: made-up data that reacts to the controls, so the front end can
@@ -18,7 +18,11 @@ export type Event =
   /** `now` is the time in milliseconds, to say when the block ends. Without it nobody knows. */
   | { type: "togglePomodoro"; now?: number }
   | { type: "skipBlock"; now?: number }
-  | { type: "resetBlock" }
+  | { type: "resetBlock"; now?: number }
+  /** Puts away the notice that a block ended. The next block stays ready, and nothing starts. */
+  | { type: "dismissBlockDone" }
+  /** Puts the timer back to what it was before a skip or a reset (`undoAfter` keeps it). */
+  | { type: "restoreTimer"; pomodoro: Pomodoro; now?: number }
   | { type: "adjustBlockMinutes"; deltaMin: number }
   | { type: "stopTimer" }
   | { type: "runTile"; id: string }
@@ -151,12 +155,19 @@ export function reduce(data: SampleData, event: Event): SampleData {
     case "skipBlock": {
       // Skipping the block on offer after one ended goes straight into the one after it.
       // Any other skip leaves the next block ready, so its length can be set first.
+      if (!hasTimer(data.pomodoro)) return data;
+      // After the last one there is nothing to make ready: the session is over, as when it runs out.
+      if (currentIndex(data.pomodoro) === data.pomodoro.blocks.length - 1) return blockEnded(data);
       const skipped = readyBlock(data, data.pomodoro.current + 1);
-      if (data.pomodoro.finished === undefined || skipped === data) return skipped;
+      if (data.pomodoro.finished === undefined) return skipped;
       return withEnd({ ...skipped, pomodoro: { ...skipped.pomodoro, running: true } }, event.now);
     }
     case "resetBlock":
       return readyBlock(data, data.pomodoro.current);
+    case "dismissBlockDone":
+      return unfinished(data);
+    case "restoreTimer":
+      return withEnd({ ...data, pomodoro: event.pomodoro }, event.now);
     case "stopTimer":
       return readyBlock(data, data.pomodoro.finished === undefined ? data.pomodoro.current : 0);
     case "adjustBlockMinutes": {
@@ -192,5 +203,33 @@ export function reduce(data: SampleData, event: Event): SampleData {
       const page = clamp(Math.round(event.index), 0, data.deck.pages.length - 1);
       return page === data.deck.page ? data : { ...data, deck: { ...data.deck, page, tiles: data.deck.pages[page]!.tiles } };
     }
+  }
+}
+
+/** For this long after a skip or a reset, Back puts the timer back. */
+export const UNDO_MS = 5000;
+
+/** The timer as it was before the last skip or reset. */
+export interface Undo {
+  what: "skip" | "reset";
+  pomodoro: Pomodoro;
+  /** When it was skipped or reset, in milliseconds. */
+  at: number;
+}
+
+/** What Back can undo once this event has changed the data. One step is kept, and only for `UNDO_MS`. */
+export function undoAfter(undo: Undo | null, event: Event, before: SampleData): Undo | null {
+  switch (event.type) {
+    case "skipBlock":
+    case "resetBlock":
+      // Nothing was lost, so an undo that is still open stays.
+      if (event.now === undefined || !hasTimer(before.pomodoro) || (event.type === "resetBlock" && isReady(before.pomodoro))) return undo;
+      return { what: event.type === "skipBlock" ? "skip" : "reset", pomodoro: before.pomodoro, at: event.now };
+    case "restoreTimer":
+      return null;
+    case "tick":
+      return undo && event.now !== undefined && event.now - undo.at >= UNDO_MS ? null : undo;
+    default:
+      return undo;
   }
 }

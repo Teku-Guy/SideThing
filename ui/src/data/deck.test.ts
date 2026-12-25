@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DECK_TILES as FOCUS_TILES } from "../focus";
-import { DECK_TILES, pageCount, pageIndex, pageNames, tileNote, tileState, tilesToShow } from "./deck";
+import { pageCount, pageIndex, pageNames, splitPages, tileNote, tileNoteShort, tileState, tilesToShow } from "./deck";
 import { SAMPLE } from "./sample";
 import type { Deck, DeckTile } from "./types";
 
@@ -8,9 +7,6 @@ const deck = (over: Partial<Deck> = {}): Deck => ({ ...SAMPLE.deck, ...over });
 const tile = (over: Partial<Omit<DeckTile, "status">> & { status?: string } = {}): DeckTile => ({ id: "a", label: "A", icon: "mic", ...over }) as DeckTile;
 
 describe("tilesToShow", () => {
-  it("agrees with the dial on how many there are", () => {
-    expect(DECK_TILES).toBe(FOCUS_TILES);
-  });
   it("gives the tiles in their own order, and how many are left off", () => {
     expect(tilesToShow(SAMPLE.deck)).toEqual({ shown: SAMPLE.deck.tiles, more: 0 });
     const many = Array.from({ length: 11 }, (_, index) => tile({ id: String(index) }));
@@ -25,6 +21,12 @@ describe("tilesToShow", () => {
 });
 
 describe("the pages", () => {
+  it("are cut to eight tiles each, in order, and left alone when they fit", () => {
+    expect(splitPages(SAMPLE.deck.pages)).toEqual(SAMPLE.deck.pages);
+    expect(splitPages([{ name: "A", tiles: Array.from({ length: 17 }, (_, i) => i) }, { name: "B", tiles: [] }])).toEqual([
+      { name: "A", tiles: [0, 1, 2, 3, 4, 5, 6, 7] }, { name: "A 2", tiles: [8, 9, 10, 11, 12, 13, 14, 15] }, { name: "A 3", tiles: [16] }, { name: "B", tiles: [] },
+    ]);
+  });
   it("have names, a count and one that is open", () => {
     expect(pageNames(SAMPLE.deck)).toEqual(["Everyday", "Models", "Streaming"]);
     expect(pageCount(SAMPLE.deck)).toBe(3);
@@ -62,6 +64,8 @@ describe("tileState and tileNote", () => {
     expect(failed("  No such\n window ")).toBe("No such window");
     expect(failed("x".repeat(24))).toBe("x".repeat(24));
     for (const odd of ["x".repeat(25), "", "   ", undefined, 7]) expect(failed(odd)).toBe("Didn't work");
+    expect(tileNoteShort(tile({ status: "failed", message: "No answer" }))).toBe("Didn't work");
+    for (const over of [{}, { hold: true }, { status: "running" }, { status: "ok" }]) expect(tileNoteShort(tile(over))).toBe(tileNote(tile(over)));
     // Only a failure is explained.
     expect(says({ status: "ok", message: "Muted" })).toEqual(["done", "Done"]);
   });

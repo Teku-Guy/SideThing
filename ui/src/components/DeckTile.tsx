@@ -2,6 +2,7 @@ import { Icon } from "./Icon";
 import type { holdProps } from "../moments/holdProps";
 import { tileNote, tileState, type TileState } from "../data/deck";
 import type { DeckTile as TileData } from "../data/types";
+import { DIDNT_WORK } from "../data/words";
 
 /** How many gradient squares the look paints, so a long deck wraps round instead of losing them. */
 const SQUARES = 8;
@@ -24,10 +25,36 @@ const NOTES: Record<TileState, string> = {
   failed: "font-bold text-warn",
 };
 
+/** How many characters surely fit on one line beside the square: of the name (16 px), and of the line under it (14 px). */
+const NAME_LINE = 10;
+const NOTE_LINE = 11;
+
+/** How many lines a text takes when it breaks between words. A word longer than a line counts as too many. */
+function linesOf(text: string, perLine: number): number {
+  let lines = 1;
+  let used = 0;
+  for (const word of text.split(/\s+/)) {
+    if (word.length > perLine) return Infinity;
+    const wanted = used === 0 ? word.length : used + 1 + word.length;
+    if (wanted > perLine) lines++;
+    used = wanted > perLine ? word.length : wanted;
+  }
+  return lines;
+}
+
+/**
+ * Why a tile failed, if all of it can be read here: on one line, or on two under a name of one
+ * line. A reason cut in the middle says nothing, so otherwise it is "Didn't work".
+ */
+function fittingNote(name: string, note: string): string {
+  const lines = linesOf(note, NOTE_LINE);
+  return lines === 1 || (lines === 2 && linesOf(name, NAME_LINE) === 1) ? note : DIDNT_WORK;
+}
+
 /**
  * One tile of the deck: a gradient square with its icon, the name, and a line under it for
- * what happened, or for a tile that only runs after a full hold. The line hangs under the name
- * and takes no room, so the name stays in the middle of the tile whether there is one or not.
+ * what happened, or for a tile that only runs after a full hold. A name of one line stays in the
+ * middle of the tile whether there is a line under it or not. A longer one moves up to make room.
  * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold never
  * runs on a plain press: it takes `hold`, and runs once the hold is confirmed.
  * `focused` puts a ring in the text colour round the tile the dial is on: the accent would be lost
@@ -48,7 +75,8 @@ export function DeckTile({
   focused?: boolean;
 }) {
   const state = tileState(tile);
-  const note = tileNote(tile);
+  const told = tileNote(tile);
+  const note = state === "failed" ? fittingNote(tile.label, told) : told;
   return (
     <button
       type="button"
@@ -64,16 +92,17 @@ export function DeckTile({
       >
         <Icon name={tile.icon} />
       </span>
-      <span className="relative min-w-0 flex-1">
+      {/* Above the name, room as high as one line of the note keeps the name in the middle. It gives way first. */}
+      <span className={`flex h-[72px] min-w-0 flex-1 flex-col justify-center py-1.5 ${note === "" ? "" : "before:min-h-0 before:shrink before:basis-[17px] before:content-['']"}`}>
         {/* The name wraps to two lines, as the prototype has it: a tile's name is the one text
             on this screen that is meant to break rather than trail off. No `block` class here:
             the clamp sets its own display, and `block` would win and let a long name run off. */}
-        <span className="line-clamp-2">{tile.label}</span>
+        <span className="line-clamp-2 shrink-0 wrap-anywhere">{tile.label}</span>
         {/* The line is the tile's own state, so it reads as words, not as a colour. */}
         {note !== "" && (
-          <span className={`absolute left-0 -right-2 top-full flex h-[17px] items-center gap-0.5 text-[14px] ${NOTES[state]}`}>
-            {state === "failed" && <Icon name="alert" />}
-            <span className="truncate">{note}</span>
+          <span className={`-mr-2 flex shrink-0 items-start gap-0.5 text-[14px] leading-[17px] ${NOTES[state]}`}>
+            {state === "failed" && <Icon name="alert" className="mt-px shrink-0" />}
+            <span className="line-clamp-2">{note}</span>
           </span>
         )}
       </span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE } from "../data/sample";
-import { reduce, TRACKS } from "./standin";
+import { reduce, TRACKS, UNDO_MS, undoAfter, type Event } from "./standin";
 
 describe("the stand-in state", () => {
   it("moves the track and the timer on a tick, and only while they run", () => {
@@ -55,7 +55,6 @@ describe("the stand-in state", () => {
     expect(ended.pomodoro.endsAt).toBe("");
     const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
     expect(last.pomodoro.current).toBe(2);
-    expect(reduce(last, { type: "skipBlock" }).pomodoro.current).toBe(0);
     expect(reduce(SAMPLE, { type: "resetBlock" }).pomodoro.leftSec).toBe(SAMPLE.pomodoro.blocks[0]!.minutes * 60);
   });
 
@@ -140,6 +139,53 @@ describe("the stand-in state", () => {
     const skipped = reduce(ended, { type: "skipBlock" });
     expect(skipped.pomodoro).toMatchObject({ current: 2, running: true });
     expect(skipped.pomodoro.finished).toBeUndefined();
+  });
+});
+
+describe("leaving a block that ended, and undoing", () => {
+  const ended = reduce(SAMPLE, { type: "tick", seconds: 99999 });
+  const last = reduce(reduce(SAMPLE, { type: "skipBlock" }), { type: "skipBlock" });
+
+  it("putting the notice away keeps the next block, ready and at its place", () => {
+    const later = reduce(ended, { type: "dismissBlockDone" });
+    expect(later.pomodoro).toMatchObject({ current: 1, running: false, leftSec: 600 });
+    expect(later.pomodoro.finished).toBeUndefined();
+    expect(reduce(SAMPLE, { type: "dismissBlockDone" })).toBe(SAMPLE);
+  });
+
+  it("skipping the last block ends the session, as its running out does", () => {
+    const skipped = reduce(last, { type: "skipBlock", now: 0 });
+    const ranOut = reduce(reduce(last, { type: "togglePomodoro" }), { type: "tick", seconds: 99999 });
+    expect(skipped.pomodoro).toEqual(ranOut.pomodoro);
+    expect(skipped.pomodoro).toMatchObject({ finished: 2, current: 0, running: false });
+  });
+
+  /** Plays events and returns the data and what can be undone. */
+  const play = (from: typeof SAMPLE, ...events: Event[]) =>
+    events.reduce(({ data, undo }, event) => ({ data: reduce(data, event), undo: undoAfter(undo, event, data) }), { data: from, undo: null as ReturnType<typeof undoAfter> });
+  const now = new Date(2026, 11, 23, 14, 32).getTime();
+
+  it.each<[string, typeof SAMPLE, Event]>([
+    ["a skip", SAMPLE, { type: "skipBlock", now }],
+    ["a reset", SAMPLE, { type: "resetBlock", now }],
+    ["a skip of the last block", last, { type: "skipBlock", now }],
+  ])("puts the timer back to exactly what it was before %s", (_what, before, event) => {
+    const { data, undo } = play(before, event, { type: "tick", seconds: 1, now: now + 1000 });
+    const back = play(data, { type: "restoreTimer", pomodoro: undo!.pomodoro, now }).data.pomodoro;
+    expect({ ...back, endsAt: "" }).toEqual({ ...before.pomodoro, endsAt: "" });
+    // The end is worked out again: the block now ends as much later as the undo took.
+    expect(back.endsAt === "").toBe(!before.pomodoro.running);
+  });
+
+  it("keeps one step, for five seconds, and lets go of it once used", () => {
+    const { undo } = play(SAMPLE, { type: "skipBlock", now });
+    expect(undo).toMatchObject({ what: "skip", at: now });
+    expect(undoAfter(undo, { type: "tick", seconds: 1, now: now + UNDO_MS - 1 }, SAMPLE)).toBe(undo);
+    expect(undoAfter(undo, { type: "tick", seconds: 1, now: now + UNDO_MS }, SAMPLE)).toBeNull();
+    expect(undoAfter(undo, { type: "restoreTimer", pomodoro: SAMPLE.pomodoro }, SAMPLE)).toBeNull();
+    // A reset of a block that has not begun loses nothing, so it does not push the skip out.
+    const ready = reduce(SAMPLE, { type: "skipBlock" });
+    expect(undoAfter(undo, { type: "resetBlock", now }, ready)).toBe(undo);
   });
 });
 

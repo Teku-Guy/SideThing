@@ -1,5 +1,6 @@
 import { textOf } from "./odd";
 import type { Media } from "./types";
+import { UNKNOWN } from "./words";
 
 /** A track time as the screens write one: "1:48", "4:12". Odd input reads as "0:00". */
 export function trackClock(sec: number): string {
@@ -44,6 +45,12 @@ export function isLive(media: Pick<Media, "durationSec">): boolean {
 export function sourceLine(media: Pick<Media, "app" | "device">, first: "app" | "device" = "app"): string {
   const parts = [textOf(media.app), textOf(media.device)];
   return (first === "app" ? parts : parts.reverse()).filter(Boolean).join(" · ");
+}
+
+/** The volume in words: "60%", and "–" when nobody reported it. */
+export function volumeText(media: Pick<Media, "volume" | "volumeKnown">): string {
+  if (media.volumeKnown === false || !Number.isFinite(media.volume)) return UNKNOWN;
+  return `${Math.round(Math.max(0, Math.min(1, media.volume)) * 100)}%`;
 }
 
 /**

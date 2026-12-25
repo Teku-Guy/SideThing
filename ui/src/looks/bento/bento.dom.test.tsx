@@ -6,6 +6,8 @@ import type { Gpu } from "../../data/types";
 import { NO_ACTIONS } from "../../state/actions";
 import { Deck } from "./Deck";
 import { GpuCard, MusicCard, TimerCard } from "./MiniCard";
+import { NowPlaying } from "./NowPlaying";
+import { Stats } from "./Stats";
 import { Tabs } from "./Tabs";
 
 afterEach(cleanup);
@@ -20,10 +22,17 @@ describe("the small GPU card", () => {
     return screen.getByRole("progressbar").getAttribute("aria-label");
   };
   it("stays on the first GPU while a cool second one is busier", () => expect(shown(cool, { load: 60, tempC: 50 })).toBe("GPU 0 load"));
-  it("stays on the first GPU when both are hot", () => expect(shown({ load: 90 }, hot)).toBe("GPU 0 load"));
+  it("stays on the first GPU when both are hot", () => expect(shown({ load: 90, tempC: 85 }, hot)).toBe("GPU 0 load"));
   it("shows another GPU, by its name, when only that one is hot", () => {
     expect(shown(cool, hot)).toBe("GPU 1 load");
     expect(screen.getByText("GPU 1")).toBeTruthy();
+  });
+  it("warns with the temperature and never with the load", () => {
+    shown({ load: 99, tempC: 71 }, cool);
+    expect(screen.getByText("71°").className).not.toContain("text-warn");
+    cleanup();
+    shown({ load: 5, tempC: 84 }, cool);
+    expect(screen.getByText("84°").className).toContain("text-warn");
   });
 });
 
@@ -66,6 +75,35 @@ describe("the Deck's pages", () => {
     [3, ["Set 3", "Set 4", "Set 5", "Set 6"]],
     [6, ["Set 4", "Set 5", "Set 6", "Set 7"]],
   ])("show the marks around page %i when there are many", (page, names) => expect(marks(7, page).names).toEqual(names));
+});
+
+describe("what there is no room for", () => {
+  const { media, pomodoro, stats, deck } = SAMPLE;
+  const props = { media, pomodoro, stats, deck, actions: NO_ACTIONS };
+  it("is counted by what it is", () => {
+    const gpus = [first, second, first, second];
+    const engines = [1, 2, 3].map((n) => ({ name: `Engine ${n}`, running: true }));
+    render(<Stats {...props} stats={{ ...stats, gpus, engines }} />);
+    expect(screen.getByText("+2 more GPUs")).toBeTruthy();
+    expect(screen.getByText("+1 more engine")).toBeTruthy();
+    cleanup();
+    const [page] = deck.pages;
+    const tiles = [...deck.tiles, ...deck.tiles.map((tile) => ({ ...tile, id: `${tile.id}-2` }))];
+    render(<Deck {...props} deck={{ ...deck, tiles, pages: [{ ...page!, tiles }] }} />);
+    expect(screen.getByText("+8 more tiles")).toBeTruthy();
+  });
+  it("is not taken for engines that have not been heard yet", () => {
+    render(<Stats {...props} stats={{ ...stats, engines: [] }} />);
+    expect(screen.getByText("Waiting for AI engines")).toBeTruthy();
+  });
+});
+
+describe("a live stream", () => {
+  it("says Live in place of the bar", () => {
+    render(<NowPlaying {...SAMPLE} media={{ ...SAMPLE.media, durationSec: 0 }} actions={NO_ACTIONS} />);
+    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.queryByRole("progressbar", { name: "Track position" })).toBeNull();
+  });
 });
 
 describe("the tabs", () => {

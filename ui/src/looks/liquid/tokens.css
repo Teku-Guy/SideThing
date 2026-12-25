@@ -103,7 +103,8 @@
   --st-faint: rgb(20 34 74 / 0.75);
   --st-meta: rgb(20 34 74);
   --st-clock: rgb(22 22 26 / 0.85);
-  --st-warn: #c9780c;
+  /* Dark enough for the small words of a failed tile and a hot GPU, on glass over the discs. */
+  --st-warn: #874200;
   --st-bad: #d63a3a;
   --st-ok: #12a150;
   --st-off: rgb(22 22 26 / 0.5);
