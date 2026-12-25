@@ -1,3 +1,4 @@
+import { awayLine, timerHint } from "../../components/lines";
 import { ProgressBar } from "../../components/ProgressBar";
 import {
   bigTime,
@@ -18,7 +19,6 @@ import {
   STEP_MIN,
 } from "../../data/pomodoro";
 import type { Pomodoro as PomodoroData } from "../../data/types";
-import { PC_AWAY, pcName } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -43,16 +43,14 @@ function StepButton({ more, disabled, onPress }: { more: boolean; disabled: bool
   );
 }
 
-/** The big time. While the dial sets the length, it stands between two brackets with a line saying so. */
-function BigTime({ pomodoro, actions, setting }: { pomodoro: PomodoroData; actions: Actions; setting: boolean }) {
+/** The big time. While the dial sets the length, it stands between two brackets. `hint` is the quiet line over it. */
+function BigTime({ pomodoro, actions, setting, hint }: { pomodoro: PomodoroData; actions: Actions; setting: boolean; hint: string }) {
   const ready = isReady(pomodoro);
   const { text, unit, spoken } = bigTime(pomodoro.leftSec);
   const minutes = blockMinutes(pomodoro.blocks[currentIndex(pomodoro)] ?? { minutes: 0 });
   return (
     <div className="relative">
-      {setting && (
-        <div className="absolute inset-x-0 -top-3 text-[16px] font-medium text-control">Turn to set · press to start</div>
-      )}
+      {hint && <div className="absolute inset-x-0 -top-3 text-[16px] font-medium text-control">{hint}</div>}
       <div
         className={`relative inline-block px-6 text-[196px] leading-none font-extralight tracking-[-4px] tabular-nums ${
           pomodoro.running || ready ? "" : "text-sub"
@@ -95,7 +93,7 @@ function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
               role="listitem"
               aria-current={index === current ? "step" : undefined}
               // Wide enough for its length in words, however short the block is.
-              style={{ flexGrow: blockMinutes(block), flexBasis: 0, minWidth: 56 }}
+              style={{ flexGrow: blockMinutes(block) || 1, flexBasis: 0, minWidth: 56 }}
             >
               <ProgressBar value={blockFill(pomodoro, index)} label={`Block ${index + 1}, ${blockName(block)}`} hairline />
               <div className={`mt-2 text-[14px] leading-5 whitespace-nowrap ${index === current ? "font-bold text-fg" : "font-medium text-sub"}`}>
@@ -114,7 +112,8 @@ function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
  * Mono's Pomodoro screen: the big time left, one quiet line under it, a hairline row
  * with one segment per block, and the three controls. No fills, no panels, no cover art.
  */
-export function Pomodoro({ pomodoro, stats, actions, focus, pcOn = true }: ScreenProps) {
+export function Pomodoro({ pomodoro, stats, actions, focus, pcOn, link, linkReason }: ScreenProps) {
+  const away = awayLine({ pcOn, link, linkReason }, stats.pc);
   const timer = hasTimer(pomodoro);
   const controls = [
     { name: primaryLabel(pomodoro), primary: true, off: !timer, onPress: () => actions.togglePomodoro() },
@@ -126,11 +125,11 @@ export function Pomodoro({ pomodoro, stats, actions, focus, pcOn = true }: Scree
   return (
     <div className="relative flex h-full flex-col px-12 pb-[10px]">
       {/* The timer runs on without the PC, so this is a quiet line and moves nothing. */}
-      {!pcOn && <div className="absolute inset-x-12 top-2 truncate text-center text-[14px] text-sub">{`${pcName(stats.pc)} ${PC_AWAY}`}</div>}
+      {away && <div className="absolute inset-x-12 top-2 truncate text-center text-[14px] text-sub">{away}</div>}
       <div className="my-auto text-center">
         {timer ? (
           <>
-            <BigTime pomodoro={pomodoro} actions={actions} setting={focus?.setting === true} />
+            <BigTime pomodoro={pomodoro} actions={actions} setting={focus?.setting === true} hint={timerHint(focus)} />
             <div className="mt-1.5 h-[21px] truncate text-[14px] leading-[21px] font-semibold tracking-[1.8px] text-sub uppercase">
               {`${blockCaption(pomodoro)} · ${statusLine(pomodoro)}`}
             </div>

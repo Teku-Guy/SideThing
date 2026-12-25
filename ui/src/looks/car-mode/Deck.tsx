@@ -42,6 +42,7 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
         {shown.map((tile, index) => {
           const state = tileState(tile);
           const note = tileNote(tile);
+          const tooShort = focus?.index === index && focus.tooShort === true;
           return (
             <button
               key={`${tile.id}-${index}`}
@@ -55,9 +56,12 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
               style={{ backgroundImage: gradientOf(index) }}
             >
               <span className="line-clamp-2 max-w-full shrink-0 break-words">{tile.label}</span>
-              {state === "idle" && note && <small className="mt-1.5 block text-[16px] font-bold tracking-normal">{note}</small>}
+              {state === "idle" && note && (
+                // A press that was too short puts the words on the screen's own colour, in the same place.
+                <small className={`mt-1.5 block self-start text-[16px] font-bold tracking-normal ${tooShort ? "-mx-2 rounded-lg bg-bk px-2 text-fg" : ""}`}>{note}</small>
+              )}
               {/* The note lies over the tile's foot and takes no room, so the name never moves when it comes.
-                  Why a tile failed takes two lines across the foot, and the glyph makes way for it. */}
+                  Why a tile failed takes up to three lines across the foot, which holds the longest there is, and the glyph makes way for it. */}
               {state !== "idle" && (
                 <span
                   data-buddy-spot
@@ -70,13 +74,13 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
                 >
                   {state === "done" && <Icon name="check" />}
                   {state === "failed" && <Icon name="alert" className="text-[20px]" />}
-                  <span className={state === "failed" ? "line-clamp-2 min-w-0 leading-[1.25] break-words" : "truncate leading-[normal]"}>{note}</span>
+                  <span className={state === "failed" ? "line-clamp-3 min-w-0 leading-[1.2] break-words" : "truncate leading-[normal]"}>{note}</span>
                 </span>
               )}
               <Icon
                 name={tile.icon}
                 className={`absolute rotate-[20deg] opacity-[0.92] ${
-                  state === "failed" ? "right-3 bottom-[66px] text-[40px]" : "-right-2.5 -bottom-3 text-[88px] [stroke-width:1.4]"
+                  state === "failed" ? "right-3 bottom-[76px] text-[40px]" : "-right-2.5 -bottom-3 text-[88px] [stroke-width:1.4]"
                 }`}
               />
             </button>

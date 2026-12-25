@@ -3,7 +3,7 @@ import { frontOf, layersOf, type Layers, type LayersInput } from "./layers";
 
 const calm: LayersInput = {
   moment: null, pcOn: true, buddies: true, settingsOpen: false, homeWanted: false, blockEnded: false, peeking: false,
-  idle: false, screen: "now", frozen: false, hasTrack: true, tileCount: 8, timerRunning: false, scrubbing: false,
+  idle: false, screen: "now", link: "ok", frozen: false, hasTrack: true, tileCount: 8, timerRunning: false, scrubbing: false,
   volumeTurned: false, holding: false,
 };
 const bare: Layers = {
@@ -38,6 +38,10 @@ describe("layersOf", () => {
     ["the PC off on the timer", { pcOn: false, screen: "pomodoro" }, { buddy: false }],
     ["moment=off on the timer", { pcOn: false, screen: "pomodoro", moment: "off" }, { body: "pcOff", buddy: false }],
     ["the PC off comes before nothing playing", { pcOn: false, hasTrack: false }, { body: "pcOff", buddy: false }],
+    ["no result from the PC yet", { pcOn: false, link: "connecting" }, { body: "connecting", buddy: false }],
+    ["no result from the PC yet, with the buddy still saying goodbye", { pcOn: false, link: "connecting", leaving: true }, { body: "connecting", buddy: false }],
+    ["no result from the PC yet, on the timer", { pcOn: false, link: "connecting", screen: "pomodoro" }, { buddy: false }],
+    ["a PC that needs a person", { pcOn: false, link: "attention" }, { body: "pcOff", buddy: false }],
     ["nothing playing", { hasTrack: false }, { body: "empty", buddy: false }],
     ["nothing playing, on another screen", { hasTrack: false, screen: "stats" }, {}],
     ["no tiles", { tileCount: 0, screen: "deck" }, { body: "empty", buddy: false }],

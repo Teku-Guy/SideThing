@@ -31,7 +31,7 @@ const NOTES: Record<TileState, string> = {
  * One bento tile: a tinted square with its glyph, the name under it, and a note that always has its
  * line. One that failed has a warning sign in its corner, and its whole card is edged and tinted.
  */
-function Tile({ tile, index, actions, focused }: { tile: DeckTile; index: number; actions: Actions; focused: boolean }) {
+function Tile({ tile, index, actions, focused, tooShort }: { tile: DeckTile; index: number; actions: Actions; focused: boolean; tooShort: boolean }) {
   const state = tileState(tile);
   const failed = state === "failed";
   return (
@@ -57,7 +57,7 @@ function Tile({ tile, index, actions, focused }: { tile: DeckTile; index: number
       {/* The buddy stands on the name of a tile that has run, in the free corner beside the square. */}
       <span className="w-full min-w-0" data-buddy-spot={state !== "idle" || undefined} data-buddy-at="above" data-buddy-shift={0.76}>
         <span className="line-clamp-2 [overflow-wrap:anywhere]">{tile.label}</span>
-        <span className={`flex min-h-[19px] items-center gap-1 text-[14px] ${NOTES[state]}`}>
+        <span className={`flex min-h-[19px] items-center gap-1 text-[14px] ${tooShort ? "font-bold text-fg" : NOTES[state]}`}>
           {state === "done" && <Icon name="check" className="flex-none text-[16px]" />}
           {/* Why it failed may take a second line; every other note is short. */}
           <span className={failed ? "line-clamp-2 min-w-0" : "min-w-0 truncate"}>{tileNote(tile)}</span>
@@ -129,6 +129,7 @@ export function Deck({ deck, media, pomodoro, stats, actions, focus, open }: Scr
             index={index}
             actions={actions}
             focused={focus?.index === index}
+            tooShort={focus?.index === index && focus.tooShort === true}
           />
         ))}
       </div>

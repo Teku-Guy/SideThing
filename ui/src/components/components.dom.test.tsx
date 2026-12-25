@@ -77,8 +77,8 @@ it("does nothing for a live stream, or on what is marked to be left alone", () =
 it("the mini player says when nothing plays or the PC is away, and then has nothing to press", () => {
   const { rerender } = render(<MiniPlayer media={{ ...SAMPLE.media, title: "" }} onOpen={() => {}} />);
   expect(screen.getByRole("group").textContent).toBe("Nothing playing");
-  rerender(<MiniPlayer media={SAMPLE.media} pcOn={false} pc="Desktop" onOpen={() => {}} />);
-  expect(screen.getByRole("group").textContent).toBe("Desktop is asleep or off");
+  rerender(<MiniPlayer media={SAMPLE.media} away="Desktop is offline" onOpen={() => {}} />);
+  expect(screen.getByRole("group").textContent).toBe("Desktop is offline");
   expect(screen.queryByRole("button")).toBeNull();
 });
 
@@ -212,11 +212,13 @@ it("the mini player has a volume to touch only when it is given the actions", ()
   fireEvent.click(screen.getByRole("button", { name: "Volume up" }));
   fireEvent.click(screen.getByRole("button", { name: "Volume down" }));
   expect(volumeBy.mock.calls).toEqual([[0.05], [-0.05]]);
-  expect(screen.getByRole("status").textContent).toBe("60");
+  expect(screen.getByRole("status").textContent).toBe("60%");
   at(1);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Volume up" }).disabled).toBe(true);
   at(Number.NaN);
-  expect(screen.getByRole("status").textContent).toBe("0");
+  expect(screen.getByRole("status").textContent).toBe("–");
+  // Nobody knows where it stands, so it may go either way.
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Volume down" }).disabled).toBe(false);
 });
 
 it("the stage carries what every component styles from", () => {

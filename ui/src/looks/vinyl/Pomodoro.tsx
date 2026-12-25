@@ -1,3 +1,4 @@
+import { awayLine, timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import {
   MAX_BLOCK_MIN,
@@ -18,7 +19,7 @@ import {
   spentShare,
   statusLine,
 } from "../../data/pomodoro";
-import { DONE, moreOf, PC_AWAY, pcName } from "../../data/words";
+import { DONE, moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** Rows of blocks the dial's height has room for; the rest would push past the record. */
@@ -35,7 +36,9 @@ const ROUND =
  * accent, and beside it the list of blocks over the three controls. Before a block has begun
  * the dial also holds a minus and a plus, to set how long it will run.
  */
-export function Pomodoro({ pomodoro, stats, actions, focus, pcOn = true }: ScreenProps) {
+export function Pomodoro({ pomodoro, stats, actions, focus, pcOn, link, linkReason }: ScreenProps) {
+  const away = awayLine({ pcOn, link, linkReason }, stats.pc);
+  const hint = timerHint(focus);
   const timer = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
@@ -185,8 +188,8 @@ export function Pomodoro({ pomodoro, stats, actions, focus, pcOn = true }: Scree
           {/* Hung under the controls, so it takes no room and nothing moves when it comes or goes. */}
           <div className="absolute inset-x-0 top-full mt-3 flex justify-between gap-3 text-[15px] leading-5 font-semibold whitespace-nowrap text-sub">
             <div className="min-w-0">
-              {setting && <div>Turn to set · press to start</div>}
-              {!pcOn && <div className="truncate">{`${pcName(stats.pc)} ${PC_AWAY}`}</div>}
+              {hint && <div>{hint}</div>}
+              {away && <div className="truncate">{away}</div>}
             </div>
             <div className="flex-none text-right">
               {hidden.map((words) => (

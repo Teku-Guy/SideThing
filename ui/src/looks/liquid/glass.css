@@ -71,8 +71,25 @@
   backdrop-filter: none;
 }
 
+/* The panels of the PC-off, the empty and the waiting screens: the moments' dark surface with the rim and
+   the shine of glass. They are not `.lg`: they place themselves and bend nothing. */
+[data-look="liquid"] [data-panel] {
+  --lg-shine: 0.12;
+  border-color: transparent;
+  box-shadow: inset 0 1.5px 1px rgb(255 255 255 / 0.9), inset 0 -1.5px 1px rgb(255 255 255 / 0.32),
+    inset 2.5px 0 2px -1px rgb(130 225 255 / 0.55), inset -2.5px 0 2px -1px rgb(255 150 225 / 0.55),
+    0 12px 36px rgb(12 20 70 / 0.26);
+}
+[data-look="liquid"] [data-panel="empty"] {
+  position: relative;
+}
+[data-look="liquid"] [data-panel] > * {
+  position: relative;
+  z-index: 1;
+}
+
 /* The highlight, where a finger would be. */
-[data-look="liquid"] .lg::after {
+[data-look="liquid"] :is(.lg, [data-panel])::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -82,7 +99,7 @@
 }
 
 /* The light on the rim. */
-[data-look="liquid"] .lg::before {
+[data-look="liquid"] :is(.lg, [data-panel])::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -106,6 +123,13 @@
   background: rgb(255 255 255 / 0.93);
   color: var(--st-ink);
   text-shadow: none;
+}
+
+[data-look="liquid"][data-mode="light"] [data-panel] {
+  --lg-shine: 0.33;
+  box-shadow: inset 0 1.5px 1px rgb(255 255 255), inset 0 -1.5px 1px rgb(255 255 255 / 0.6),
+    inset 2.5px 0 2px -1px rgb(90 190 255 / 0.5), inset -2.5px 0 2px -1px rgb(255 120 200 / 0.5),
+    0 12px 32px rgb(20 34 110 / 0.16);
 }
 
 /* The drop under the current tab. Its place, width and step are those of the tabs (Tabs.tsx). */

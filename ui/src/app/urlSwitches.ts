@@ -1,3 +1,8 @@
+import type { LinkReason, LinkState, SampleData } from "../data/types";
+
+const LINKS: readonly LinkState[] = ["ok", "connecting", "pairing", "attention", "unreachable", "off"];
+const REASONS: readonly LinkReason[] = ["not_paired", "paired_elsewhere", "agent_unavailable", "pairing_failed", "device_storage"];
+
 /** What the address asks of the app itself. The data's own switches are read in state/playback.ts. */
 export interface UrlSwitches {
   /** `?moment=vol` keeps one moment on screen, for screenshots and for compare.mjs. */
@@ -17,6 +22,17 @@ export interface UrlSwitches {
    * with the track bar selected. With `?freeze=1` they stay.
    */
   focus: { index: number | null; scrubbing: boolean };
+  /** What the stand-in never does by itself, put over its data by `withSwitches`. */
+  data: {
+    /** `?link=unreachable` shows how the link stands: connecting, pairing, attention, unreachable, off or ok. */
+    link: LinkState | undefined;
+    /** `?link=attention&reason=not_paired` says what a person has to do. */
+    linkReason: LinkReason | undefined;
+    /** `?stale=180` shows readings that stopped coming 180 seconds ago. */
+    staleSec: number | undefined;
+    /** `?volume=unknown` shows a volume that nobody reported. */
+    volumeUnknown: boolean;
+  };
 }
 
 /** Seconds in the address as milliseconds, or undefined when it is not a number above 0. */
@@ -25,9 +41,28 @@ function msOf(seconds: string | null): number | undefined {
   return Number.isFinite(value) && value > 0 ? value * 1000 : undefined;
 }
 
+/** The one of these that the address names, if any. */
+const oneOf = <T extends string>(all: readonly T[], value: string | null): T | undefined => all.find((one) => one === value);
+
+/** The data as the address wants it seen. Without a switch it is the same object. */
+export function withSwitches(data: SampleData, { link, linkReason, staleSec, volumeUnknown }: UrlSwitches["data"]): SampleData {
+  let next = data;
+  if (link) next = { ...next, pcOn: link === "ok", link, linkReason: link === "attention" ? linkReason : undefined };
+  if (staleSec !== undefined) {
+    // As state/fromProtocol.ts has it: of a PC not heard for a while only the names are left.
+    const gpus = next.stats.gpus.map(({ name }) => ({ name, history: [], load: undefined, usedGb: undefined, totalGb: undefined, watts: undefined }));
+    const { pc, cpuThreads } = next.stats;
+    const unknown = { cpuLoad: undefined, ramUsedGb: undefined, ramTotalGb: undefined };
+    next = { ...next, staleSec, stats: { pc, cpuThreads, ...unknown, cpuHistory: [], ramHistory: [], gpus, engines: [] } };
+  }
+  if (volumeUnknown) next = { ...next, media: { ...next.media, volume: 0, volumeKnown: false } };
+  return next;
+}
+
 export function readSwitches(search: string): UrlSwitches {
   const query = new URLSearchParams(search);
   const index = query.get("focus");
+  const stale = msOf(query.get("stale"));
   return {
     moment: query.get("moment"),
     gallery: query.get("gallery") === "mascots",
@@ -36,5 +71,11 @@ export function readSwitches(search: string): UrlSwitches {
     idleMs: msOf(query.get("idle")),
     drowsyMs: msOf(query.get("drowsy")),
     focus: { index: index ? Number(index) : null, scrubbing: query.get("scrub") === "1" },
+    data: {
+      link: oneOf(LINKS, query.get("link")),
+      linkReason: oneOf(REASONS, query.get("reason")),
+      staleSec: stale === undefined ? undefined : Math.floor(stale / 1000),
+      volumeUnknown: query.get("volume") === "unknown",
+    },
   };
 }

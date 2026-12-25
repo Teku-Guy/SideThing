@@ -15,7 +15,7 @@ import {
   tooWarm,
 } from "../../data/stats";
 import type { Engine } from "../../data/types";
-import { moreOf } from "../../data/words";
+import { enginesLine, lastSeen, moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The gauge's box, the width of its arc, and the circle the middle of the arc rides on. */
@@ -120,7 +120,7 @@ function EngineCard({ engine }: { engine: Engine }) {
  * Aurora's Stats screen: a row of four glass gauges over the sky, then one glass card per
  * engine. Nothing here is a control, so no action is wired.
  */
-export function Stats({ stats }: ScreenProps) {
+export function Stats({ stats, staleSec }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const ram = ramPercent(stats);
@@ -142,12 +142,14 @@ export function Stats({ stats }: ScreenProps) {
     })),
   ];
   const most = busiest(stats);
+  const noEngines = enginesLine(stats);
   const hidden = [
     gpus.more > 0 && moreOf(gpus.more, "GPU"),
     engines.more > 0 && moreOf(engines.more, "engine"),
   ]
     .filter(Boolean)
     .join(" · ");
+  const note = lastSeen(staleSec) || hidden;
 
   return (
     <div className="relative h-full px-7 pt-[74px]">
@@ -163,8 +165,16 @@ export function Stats({ stats }: ScreenProps) {
           {engines.shown.map((engine, index) => (
             <EngineCard key={`${engine.name}-${index}`} engine={engine} />
           ))}
+          {noEngines && (
+            <div
+              className="col-span-2 flex items-center rounded-[20px] border border-glass-line px-[18px] text-[17px] font-bold text-sub shadow-glass backdrop-blur-[24px]"
+              style={{ backgroundImage: "var(--st-glass)" }}
+            >
+              {noEngines}
+            </div>
+          )}
         </div>
-        {hidden && <div className="text-center text-[15px] font-semibold text-sub">{hidden}</div>}
+        {note && <div className="text-center text-[15px] font-semibold text-sub">{note}</div>}
       </div>
     </div>
   );

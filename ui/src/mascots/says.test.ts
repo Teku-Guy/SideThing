@@ -45,6 +45,14 @@ describe("sayAbout", () => {
     expect(sayAbout(off, cool)).toBe("Desktop is back");
   });
 
+  it("does not take a PC it cannot reach for one that sleeps", () => {
+    const away = (link: "off" | "unreachable" | "connecting" | "pairing" | "attention") => ({ ...cool, pcOn: false, link });
+    expect(sayAbout(cool, away("off"))).toBe("Desktop went to sleep");
+    for (const link of ["unreachable", "connecting", "pairing", "attention"] as const) expect(sayAbout(cool, away(link))).toBeNull();
+    expect(sayAbout(away("connecting"), { ...cool, link: "ok" })).toBeNull();
+    expect(sayAbout(away("unreachable"), { ...cool, link: "ok" })).toBe("Desktop is back");
+  });
+
   it("cheers on a block that starts and one that ends, but not a break", () => {
     const timer = (change: Partial<typeof cool.pomodoro>) => ({ ...cool, pomodoro: { ...cool.pomodoro, blocks: [{ kind: "work" as const, minutes: 25 }, { kind: "break" as const, minutes: 5 }], current: 0, finished: undefined, running: false, ...change } });
     expect(sayAbout(timer({}), timer({ running: true }))).toBe("Let's focus");

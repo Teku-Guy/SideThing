@@ -18,7 +18,7 @@ import {
   tooWarm,
 } from "../../data/stats";
 import type { Gpu } from "../../data/types";
-import { moreOf, UNKNOWN } from "../../data/words";
+import { enginesLine, lastSeen, moreOf, UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /**
@@ -117,7 +117,7 @@ const COLUMNS = ["grid-cols-2", "grid-cols-3", "grid-cols-4"];
  * Canvas's Stats screen: the words set straight on the picture, one wide sparkline across the
  * top of it, a row of up to four readings, and one frosted pill per engine.
  */
-export function Stats({ stats }: ScreenProps) {
+export function Stats({ stats, staleSec }: ScreenProps) {
   const { shown: gpus, more: moreGpus } = gpusToShow(stats);
   const { shown: engines, more: moreEngines } = enginesToShow(stats);
   const top = busiest(stats);
@@ -125,6 +125,8 @@ export function Stats({ stats }: ScreenProps) {
   // heading says which: "Desktop · GPU 0 load". How far back it goes is not known, so it is not said.
   const firstGpu = gpus[0];
   const drawn = firstGpu ? shortGpuName(firstGpu.name) : "CPU";
+  const note = lastSeen(staleSec) || (moreGpus > 0 ? moreOf(moreGpus, "GPU") : "");
+  const noEngines = enginesLine(stats);
   const heading = `${[stats.pc, drawn].filter(Boolean).join(" · ")} load`;
 
   return (
@@ -135,7 +137,7 @@ export function Stats({ stats }: ScreenProps) {
       </div>
       <div className="absolute inset-x-8 top-2.5 flex justify-between gap-6 text-[14px] font-bold uppercase tracking-[1.8px] text-sub">
         <span className="min-w-0 truncate">{heading}</span>
-        {moreGpus > 0 && <span className="flex-none normal-case tracking-normal">{moreOf(moreGpus, "GPU")}</span>}
+        {note && <span className="flex-none normal-case tracking-normal">{note}</span>}
       </div>
       <div className={`relative grid gap-[22px] ${COLUMNS[gpus.length] ?? "grid-cols-4"}`}>
         <Column
@@ -174,6 +176,7 @@ export function Stats({ stats }: ScreenProps) {
         {engines.map((engine, index) => (
           <EnginePill key={`${engine.name}-${index}`} engine={engine} />
         ))}
+        {noEngines && <span className="flex h-12 items-center rounded-full border border-frost-line bg-frost px-[18px] text-[16px] font-bold text-sub backdrop-blur-[20px]">{noEngines}</span>}
         {moreEngines > 0 && <span className="flex-none pl-1 text-[16px] font-bold text-sub">{moreOf(moreEngines, "engine")}</span>}
       </div>
     </div>

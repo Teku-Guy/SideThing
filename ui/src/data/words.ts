@@ -26,6 +26,9 @@ export const READY = "Ready";
 /** After the PC's name when it cannot be reached: "Desktop is asleep or off". */
 export const PC_AWAY = "is asleep or off";
 
+/** The link to the PC has no result yet, so nobody knows whether the PC is on. */
+export const CONNECTING = "Connecting…";
+
 /** The two kinds of block. */
 export const WORK = "Work";
 export const BREAK = "Break";
@@ -35,6 +38,13 @@ export const PAUSED = "Paused";
 export const RUNNING = "Running";
 /** The last block of the session has ended. */
 export const SESSION_DONE = "Session done";
+
+/** While the dial sets the length of a block that has not begun. */
+export const TURN_TO_SET = "Turn to set · press to start";
+/** For a few seconds after a block was skipped or reset. */
+export const BACK_TO_UNDO = "Back to undo";
+/** In place of "Volume 60%" when nobody reported it. */
+export const VOLUME_UNKNOWN = "Volume not known";
 
 /** What plays has no end, such as a radio stream. In place of a position and a length. */
 export const LIVE = "Live";

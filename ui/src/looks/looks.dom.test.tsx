@@ -128,6 +128,29 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
       expect(screen.queryByText(HINT)).toBeNull();
     });
 
+    it("says that Back undoes a skip or a reset, in place of how to set the length", () => {
+      for (const pomodoro of [ready(50), SAMPLE.pomodoro]) {
+        const { unmount } = show("Pomodoro", { pomodoro, focus: { index: null, scrubbing: false, setting: !pomodoro.running, undo: "skip" } });
+        expect(screen.getByText(/Back to undo/)).toBeTruthy();
+        expect(screen.queryByText(HINT)).toBeNull();
+        unmount();
+      }
+    });
+
+    it("never writes a length that nobody knows as 0", () => {
+      const blocks = SAMPLE.pomodoro.blocks.map((block) => ({ ...block, minutes: 0 }));
+      const { container } = show("Pomodoro", { pomodoro: { ...SAMPLE.pomodoro, blocks } });
+      expect(container.textContent).not.toMatch(/(Work|Break) ?0|\b0 min/);
+      expect(container.textContent).toMatch(/–/);
+    });
+
+    it("never says that the PC is off when that is not known", () => {
+      const { container, unmount } = show("Pomodoro", { pcOn: false, link: "unreachable" });
+      expect(container.textContent).not.toContain("asleep");
+      unmount();
+      expect(show("Pomodoro", { pcOn: false, link: "connecting" }).container.textContent).not.toMatch(/asleep|offline/);
+    });
+
     it("running: pauses, skips, resets, and says when the block ends", () => {
       show("Pomodoro");
       expect(press(its.primary("Pause"))).toEqual([["togglePomodoro"]]);
@@ -176,6 +199,20 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
       expect(press("Forward 10 seconds")).toEqual([["seekBy", 10]]);
     });
 
+    it("draws no bar and no 0 for a volume nobody reported", () => {
+      const { container, unmount } = show("NowPlaying");
+      const known = container.textContent;
+      unmount();
+      const unknown = show("NowPlaying", { media: { ...SAMPLE.media, volume: 0, volumeKnown: false } }).container.textContent;
+      expect(screen.queryByRole("progressbar", { name: "Volume" })).toBeNull();
+      expect(unknown).not.toMatch(/(^|\D)0%/);
+      // Aurora writes no volume at all.
+      if (look !== "aurora") {
+        expect(unknown).not.toBe(known);
+        expect(screen.getByRole("img", { name: "Volume not known" })).toBeTruthy();
+      }
+    });
+
     it("has nothing to seek with in a live stream, and still plays and pauses", () => {
       const live: Media = { ...SAMPLE.media, positionSec: 0, durationSec: 0 };
       show("NowPlaying", { media: live });
@@ -208,6 +245,19 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
       }
     });
 
+    it("makes Hold to run stand out on the tile that was only pressed", () => {
+      const at = deck.tiles.findIndex((tile) => tile.hold);
+      const line = (tooShort: boolean) => {
+        const { unmount } = show("Deck", { deck, focus: { index: at, scrubbing: false, tooShort } });
+        const [first, second] = screen.getAllByText("Hold to run").map((note) => note.outerHTML + note.parentElement!.className);
+        unmount();
+        return { first, second };
+      };
+      const [plain, bright] = [line(false), line(true)];
+      expect(bright.first).not.toBe(plain.first);
+      expect(bright.second).toBe(plain.second);
+    });
+
     it("says that a tile failed, on that tile alone", () => {
       show("Deck", { deck: { ...deck, tiles: deck.tiles.map((tile) => (tile.id === "basalt" ? { ...tile, status: "failed" } : tile)) } });
       expect(within(button(/^Basalt/)).getByText("Didn't work")).toBeTruthy();
@@ -236,6 +286,25 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
     });
   });
 
+  describe("Stats with no word from the PC", () => {
+    const { pc, cpuThreads } = SAMPLE.stats;
+    const nothing = { pc, cpuThreads, cpuLoad: undefined, cpuHistory: [], ramUsedGb: undefined, ramTotalGb: undefined, ramHistory: [], gpus: [], engines: [] };
+    it("tells a PC without engines from one that has not been heard", () => {
+      const { unmount } = show("Stats", { stats: nothing });
+      expect(screen.getByText("Waiting for the PC")).toBeTruthy();
+      unmount();
+      show("Stats", { stats: { ...SAMPLE.stats, engines: [] } });
+      expect(screen.getByText("No AI engine found")).toBeTruthy();
+    });
+    it("says how long ago it was last heard, and only then", () => {
+      const { container, unmount } = show("Stats");
+      expect(container.textContent).not.toContain("Last seen");
+      unmount();
+      show("Stats", { stats: nothing, staleSec: 180 });
+      expect(screen.getByText("Last seen 3 min ago")).toBeTruthy();
+    });
+  });
+
   it("each tab opens its own screen, and the current one is marked", () => {
     const onPick = vi.fn();
     render(<parts.Tabs current="stats" onPick={onPick} />);
@@ -261,4 +330,19 @@ it("a recent run in Green Room runs its tile again, but never one that needs a h
   expect(recent.queryByRole("button", { name: "Shut down" })).toBeNull();
   fireEvent.click(recent.getByRole("button", { name: "Terminal" }));
   expect(calls).toEqual([["runTile", "terminal"]]);
+});
+
+it("Mono names only the open page when the names do not all fit, and steps through them", () => {
+  const { Deck } = LOOK_PARTS.mono;
+  const { media, pomodoro, stats, deck } = SAMPLE;
+  const pages = Array.from({ length: 8 }, (_, i) => ({ name: `Everyday ${i + 1}`, tiles: deck.tiles }));
+  const show = (page: number) => render(<Deck {...{ media, pomodoro, stats }} deck={{ ...deck, pages, page }} actions={spies()} />);
+  const { unmount } = show(2);
+  expect(screen.getByRole("status").textContent).toBe("Everyday 33 of 8");
+  noButton("Everyday 1");
+  expect(press("Previous page")).toEqual([["showDeckPage", 1]]);
+  expect(press("Next page")).toEqual([["showDeckPage", 3]]);
+  unmount();
+  show(7);
+  expect(button("Next page").disabled).toBe(true);
 });

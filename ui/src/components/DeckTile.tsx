@@ -58,7 +58,8 @@ function fittingNote(name: string, note: string): string {
  * `onRun` is the screen's action for this tile, if it has one. A tile that needs a hold never
  * runs on a plain press: it takes `hold`, and runs once the hold is confirmed.
  * `focused` puts a ring in the text colour round the tile the dial is on: the accent would be lost
- * beside a square of the same colour. Off by default.
+ * beside a square of the same colour. Off by default. `tooShort` is true for a moment after the dial
+ * was only pressed on a tile that asks for a hold: its "Hold to run" then stands out.
  */
 export function DeckTile({
   tile,
@@ -66,6 +67,7 @@ export function DeckTile({
   onRun,
   hold,
   focused = false,
+  tooShort = false,
 }: {
   tile: TileData;
   index: number;
@@ -73,6 +75,7 @@ export function DeckTile({
   /** From `holdProps(tile, actions)`: lets a tile that asks for a hold be held. */
   hold?: ReturnType<typeof holdProps>;
   focused?: boolean;
+  tooShort?: boolean;
 }) {
   const state = tileState(tile);
   const told = tileNote(tile);
@@ -100,7 +103,7 @@ export function DeckTile({
         <span className="line-clamp-2 shrink-0 wrap-anywhere">{tile.label}</span>
         {/* The line is the tile's own state, so it reads as words, not as a colour. */}
         {note !== "" && (
-          <span className={`-mr-2 flex shrink-0 items-start gap-0.5 text-[14px] leading-[17px] ${NOTES[state]}`}>
+          <span className={`-mr-2 flex shrink-0 items-start gap-0.5 text-[14px] leading-[17px] ${tooShort ? "font-bold text-fg" : NOTES[state]}`}>
             {state === "failed" && <Icon name="alert" className="mt-px shrink-0" />}
             <span className="line-clamp-2">{note}</span>
           </span>

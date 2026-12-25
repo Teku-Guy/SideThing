@@ -92,9 +92,9 @@ describe("what there is no room for", () => {
     render(<Deck {...props} deck={{ ...deck, tiles, pages: [{ ...page!, tiles }] }} />);
     expect(screen.getByText("+8 more tiles")).toBeTruthy();
   });
-  it("is not taken for engines that have not been heard yet", () => {
+  it("is not taken for engines that are not there", () => {
     render(<Stats {...props} stats={{ ...stats, engines: [] }} />);
-    expect(screen.getByText("Waiting for AI engines")).toBeTruthy();
+    expect(screen.getByText("No AI engine found")).toBeTruthy();
   });
 });
 

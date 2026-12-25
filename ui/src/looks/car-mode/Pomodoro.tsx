@@ -1,3 +1,4 @@
+import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import {
   bigTime,
@@ -18,6 +19,7 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
+import { barWidths } from "../barWidths";
 import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
@@ -29,24 +31,8 @@ const GAP = 6;
 const MORE = 44;
 /** Half of the small buddy's square. Its middle stays this far inside the row, so it never hangs into the margin. */
 const HALF_BUDDY = 38;
-/** No bar is narrower than this, so that "Break 10" under it is never cut. */
-const MIN_BAR = 72;
-
-/**
- * How wide each bar is, in px: its share of `room` by its minutes, but at least `MIN_BAR`. What the
- * short ones are given comes off the others, so the row stays as true to the minutes as it can.
- */
-function barWidths(minutes: number[], room: number): number[] {
-  const narrow = new Set<number>();
-  for (;;) {
-    const left = room - narrow.size * MIN_BAR;
-    const total = minutes.reduce((sum, each, i) => (narrow.has(i) ? sum : sum + each), 0);
-    const widths = minutes.map((each, i) => (narrow.has(i) ? MIN_BAR : total > 0 ? (left * each) / total : left / minutes.length));
-    const next = widths.findIndex((width, i) => width < MIN_BAR && !narrow.has(i));
-    if (next < 0) return widths;
-    narrow.add(next);
-  }
-}
+/** No bar is narrower than this, so that "Break 10 min" under it is never cut. */
+const MIN_BAR = 110;
 
 /** The dial's highlight is in the text colour, so it shows on the green button as well. */
 const PILL =
@@ -66,6 +52,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
   const current = currentIndex(pomodoro);
+  const hint = timerHint(focus);
   const time = bigTime(pomodoro.leftSec);
   // The colon is its own piece, so that it alone can tick.
   const [high, low] = time.text.split(":");
@@ -76,7 +63,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
 
   const start = before > 0 ? MORE : 0;
   const width = ROW - start - (after > 0 ? MORE : 0);
-  const lengths = barWidths(blocks.map(blockMinutes), width - GAP * (blocks.length - 1));
+  const lengths = barWidths(blocks.map(blockMinutes), width - GAP * (blocks.length - 1), MIN_BAR);
   // The big time stands right on the bars, so the buddy walks over the line above the time, level
   // with the end of the fill. That line and the row of bars are both 728 px wide.
   const filled = timer ? start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP }) : 0;
@@ -91,8 +78,8 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
         className="flex h-[26px] items-center justify-between text-[18px] leading-[26px]"
       >
         <span className="min-w-0 truncate font-bold tracking-[2px] text-acc uppercase">{timer ? blockCaption(pomodoro) : ""}</span>
-        {setting ? (
-          <span className="ml-4 shrink-0 font-bold text-acc">Turn to set · press to start</span>
+        {hint ? (
+          <span className="ml-4 shrink-0 font-bold text-acc">{hint}</span>
         ) : (
           <span className="ml-4 min-w-0 truncate font-medium text-sub">{next ? `Next: ${blockName(next)}, ${blockLength(next)}` : ""}</span>
         )}
@@ -165,7 +152,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                   <div className="h-full rounded-full bg-acc" style={{ width: `${share}%` }} />
                 </div>
                 <span className={`mt-1 block truncate ${isCurrent ? "font-extrabold text-fg" : ""}`}>
-                  {`${blockName(each)} ${blockMinutes(each)}`}
+                  {`${blockName(each)} ${blockLength(each)}`}
                 </span>
               </div>
             );

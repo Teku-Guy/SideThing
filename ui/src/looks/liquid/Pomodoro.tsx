@@ -1,3 +1,4 @@
+import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import {
   bigTime,
@@ -61,6 +62,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   // leave it no room. Inside the rim it would stand beside the time.
   const spent = spentShare(pomodoro);
   const onRows = timer && hidden === 0 && blocks.length <= WALK_ROWS;
+  const hint = timerHint(focus);
   const time = bigTime(pomodoro.leftSec);
   const primary = primaryLabel(pomodoro);
   const running = pomodoro.blocks?.[current];
@@ -91,7 +93,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
                   {time.text}
                   {time.unit && <span className="ml-1 text-[34px] leading-none tracking-normal">{time.unit}</span>}
                 </div>
-                <div className="h-[22px] truncate text-[16px] leading-[22px] font-semibold text-clock">{statusLine(pomodoro)}</div>
+                <div className="h-[22px] truncate text-[16px] leading-[22px] font-semibold text-clock">{(!ready && hint) || statusLine(pomodoro)}</div>
               </div>
             ) : (
               <div className="grid size-full place-content-center px-8">
@@ -102,7 +104,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
             {ready && (
               <>
                 <div className="absolute inset-x-6 top-[179px] h-5 text-[14px] leading-5 font-semibold whitespace-nowrap text-clock">
-                  {focus?.setting && "Turn to set · press to start"}
+                  {hint}
                 </div>
                 <div className="absolute inset-x-0 top-[208px] flex justify-center gap-4">
                   <button

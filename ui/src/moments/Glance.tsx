@@ -3,13 +3,12 @@ import { bigTime, blockCaption, currentIndex, spentShare } from "../data/pomodor
 import { hasTrack } from "../data/media";
 import { textOf } from "../data/odd";
 import type { Media, Pomodoro } from "../data/types";
-import { PC_AWAY, pcName } from "../data/words";
-import { clockTime } from "./idle";
+import { clockTime } from "../data/clock";
 
 /**
  * The always-on display: what matters at a glance, dim, on black, after the screen has been
- * left alone for a while. `away` is the PC's name when that PC is asleep or off: then a quiet line
- * says so. It is always black with white words at low strength, so a lit pixel is
+ * left alone for a while. `away` is why the PC cannot be used (`awayLine()`), on a quiet line of its
+ * own. It is always black with white words at low strength, so a lit pixel is
  * rare and it reads the same on every look and in both modes. Only the bar takes the look's
  * accent, and always the dark one: a light mode's accent is too deep for black. `clock` fixes the time shown, for screenshots. With
  * Buddies on, the dimmed BuddyHome takes its place.
@@ -41,7 +40,7 @@ export function Glance({ media, pomodoro, clock, away }: { media: Media; pomodor
         {hasTrack(media) && (
           <div className="truncate text-[20px] font-medium text-white/55">{[media.title, media.artist].map(textOf).filter(Boolean).join(" · ")}</div>
         )}
-        {away !== undefined && <div className="truncate text-[20px] font-medium text-white/55">{`${pcName(away)} ${PC_AWAY}`}</div>}
+        {away && <div className="truncate text-[20px] font-medium text-white/55">{away}</div>}
       </div>
       {timing && (
         <div className="absolute right-10 bottom-[30px] left-10 h-1 rounded-full bg-white/10">

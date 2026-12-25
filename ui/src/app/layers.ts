@@ -1,3 +1,4 @@
+import type { LinkState } from "../data/types";
 import type { ScreenId } from "../settings";
 
 /**
@@ -51,6 +52,8 @@ export const canSleep = (on: Pick<FrontInput, "settingsOpen" | "blockEnded" | "d
 
 export interface LayersInput extends FrontInput {
   screen: ScreenId;
+  /** How the link to the PC stands. */
+  link: LinkState;
   frozen: boolean;
   hasTrack: boolean;
   tileCount: number;
@@ -64,7 +67,7 @@ export interface LayersInput extends FrontInput {
 
 export interface Layers {
   /** What fills the space under the tabs. Null while something fills the whole stage and hides it. */
-  body: "screen" | "pcOff" | "empty" | null;
+  body: "screen" | "pcOff" | "connecting" | "empty" | null;
   /** The Buddy home: its room, or dimmed as the always-on display. */
   home: "room" | "dimmed" | null;
   /** The plain always-on display. */
@@ -91,6 +94,9 @@ export function layersOf(on: LayersInput): Layers {
   const timerOnly = on.screen === "pomodoro";
   // With the PC off only the timer still works, so only its screen is left as it is.
   const pcOff = !on.pcOn && (!timerOnly || on.moment === "off");
+  // Before the link has a result nobody knows whether the PC is off, so that is not said: it is a
+  // moment of waiting, with nothing to do about it.
+  const connecting = pcOff && on.link === "connecting";
   const empty = (on.screen === "now" && !on.hasTrack) || (on.screen === "deck" && on.tileCount === 0);
   // While the dial scrubs it is not the volume. In the home the buddy says the volume instead.
   // Nor does it hide a peek.
@@ -100,7 +106,7 @@ export function layersOf(on: LayersInput): Layers {
   // What hides everything under it: there is no use in drawing that again every second.
   const hidden = home !== null || glance || on.blockEnded || on.settingsOpen;
   return {
-    body: hidden ? null : pcOff ? "pcOff" : empty ? "empty" : "screen",
+    body: hidden ? null : connecting ? "connecting" : pcOff ? "pcOff" : empty ? "empty" : "screen",
     home,
     glance,
     // Over Settings too, which then closes: a block must never end unseen.
@@ -110,8 +116,8 @@ export function layersOf(on: LayersInput): Layers {
     volume,
     // From every screen but the timer's own. A frozen page is a picture of one screen alone.
     frame: !hidden && (on.moment === "frame" || (!on.frozen && on.timerRunning && !timerOnly)),
-    // An empty screen draws its own napping buddy.
-    buddy: on.buddies && (on.pcOn || on.leaving === true) && uncovered && !home && !empty && !on.blockEnded,
+    // An empty screen draws its own napping buddy, and one that waits for the link a big one that is awake.
+    buddy: on.buddies && (on.pcOn || on.leaving === true) && uncovered && !home && !empty && !connecting && !on.blockEnded,
     buddyUnder: on.blockEnded || on.peeking ? undefined : volume ? "volume" : hold ? "hold" : undefined,
   };
 }

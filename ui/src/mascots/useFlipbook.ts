@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { type MascotState } from "./engine";
 import { drawAs } from "./drawAs";
-import { cellOf, clipOf, FACE_FRAMES, FACE_SOURCES, FACES, facesSvg, nextSteps, padOf, playlist, stripSvg, type Drawing, type Face, type Gaze, type Variant } from "./flipbook";
+import { cellOf, clipOf, FACE_FRAMES, FACE_SOURCES, FACES, facesSvg, IDLE_FACES, isBig, nextSteps, padOf, pixelsOf, playlist, stripSvg, type Drawing, type Face, type Gaze, type Variant } from "./flipbook";
 import type { MascotId } from "./registry";
 
 /** A strip as text, from which its pixels are drawn when it is shown. */
@@ -14,6 +14,8 @@ interface Strip {
   ms: number;
   pad: number;
   cell: number;
+  /** The side of a frame in the strip's own pixels, which can be fewer than `cell`. */
+  pixels: number;
 }
 
 /** A strip drawn and ready to show. */
@@ -23,8 +25,11 @@ export interface Flipbook {
   stop: () => void;
   /** Keeps its eyes to one side from now on, or lets go again. Only for a state that can (`playlist`). */
   look: (gaze: Gaze | undefined) => void;
-  /** Holds a face, from a strip of them, in place of the clip. The faces join the clip on its canvas. */
-  face: (strip: Strip, face: Face) => Promise<void>;
+  /**
+   * Holds a face in place of the clip. With a strip of faces, they join the clip on its canvas.
+   * Without one it is a pose of the clip, or nothing if the clip has none for it.
+   */
+  face: (face: Face, strip?: Strip) => Promise<void>;
   /** Goes back to the clip, and gives the faces' memory back if no other is asked for in a while. */
   unface: () => void;
   pad: number;
@@ -232,13 +237,13 @@ async function build(entry: Kept, key: string, name: string, size: number, draw:
   const { svg, ...rest } = drawn;
   entry.url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   if (asked()) performance.measure(`flipbook ${name} ${size}`, { start, end: performance.now(), detail: { chars: svg.length } });
-  return { ...rest, url: entry.url, pad: padOf(size), cell: cellOf(size) };
+  return { ...rest, url: entry.url, pad: padOf(size), cell: cellOf(size), pixels: pixelsOf(size) };
 }
 
 /** A clip, drawn where the mascot stands, so that it has the colours it has there. */
 const drawClip = (place: Element, kind: MascotId, state: MascotState, size: number, variant?: Variant) => (): Drawn | undefined => {
   const drawing = freeDrawing(place, kind, state, size, variant);
-  const clip = clipOf(state, variant);
+  const clip = clipOf(state, variant, size);
   return drawing && { svg: stripSvg(drawing, clip, size), state, frames: clip.frames, ms: (clip.frames / clip.fps) * 1000 };
 };
 
@@ -331,10 +336,16 @@ async function pictureOf(strip: Strip): Promise<HTMLImageElement> {
  */
 async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | undefined> {
   const image = await pictureOf(strip);
-  const { state, cell, frames } = strip;
+  const { state, cell, pixels, frames } = strip;
   const canvas = document.createElement("canvas");
-  canvas.width = cell * frames;
-  canvas.height = cell;
+  /** As wide as this many frames, in its own pixels and on the page. This empties it. */
+  const widen = (cells: number) => {
+    canvas.width = pixels * cells;
+    canvas.style.width = `${cell * cells}px`;
+  };
+  widen(frames);
+  canvas.height = pixels;
+  canvas.style.height = `${cell}px`;
   const context = canvas.getContext("2d");
   if (!context || !state) return undefined;
   context.drawImage(image, 0, 0);
@@ -371,30 +382,38 @@ async function paint(strip: Strip): Promise<Omit<Flipbook, "pad" | "cell"> | und
   /** Makes the canvas wider or narrower, and keeps the clip that is on it. */
   const resize = (cells: number) => {
     const copy = document.createElement("canvas");
-    copy.width = cell * frames;
-    copy.height = cell;
+    copy.width = pixels * frames;
+    copy.height = pixels;
     copy.getContext("2d")?.drawImage(canvas, 0, 0);
-    canvas.width = cell * cells;
+    widen(cells);
     context.drawImage(copy, 0, 0);
     copy.width = 0;
   };
-  const face: Flipbook["face"] = async (faces, name) => {
+  /** Stops the clip and holds a frame, by way of another one if the face has one. */
+  const strike = ({ on, through }: { on: number; through?: number }, first: number) => {
+    facing = true;
+    show?.end();
+    show = undefined;
+    hold(first + (through ?? on));
+    if (through !== undefined) second = setTimeout(() => hold(first + on), 180);
+  };
+  const face: Flipbook["face"] = async (name, faces) => {
     const mine = ++turn;
     clearTimeout(dropping);
     clearTimeout(second);
+    if (!faces) {
+      const pose = state === "idle" ? IDLE_FACES[name] : undefined;
+      if (pose) strike(pose, 0);
+      return;
+    }
     const picture = withFaces ? undefined : await pictureOf(faces);
     if (stopped || mine !== turn) return;
     if (picture && !withFaces) {
       resize(frames + faces.frames);
-      context.drawImage(picture, cell * frames, 0);
+      context.drawImage(picture, pixels * frames, 0);
       withFaces = true;
     }
-    facing = true;
-    show?.end();
-    show = undefined;
-    const { on, through } = FACES[name];
-    hold(frames + (through ?? on));
-    if (through !== undefined) second = setTimeout(() => hold(frames + on), 180);
+    strike(FACES[name], frames);
   };
   const unface = () => {
     turn += 1;
@@ -451,6 +470,7 @@ function sceneOf(stage: HTMLElement, host: Element | null): string | null {
  * `next` is a state it is about to change to, whose strip is made ready (as text, not pixels).
  * `gaze` is the side something worth watching is on. `face` is a face to hold for as long as it is
  * given. The strip of faces is made the first time one is asked for, so that one comes a moment late.
+ * A big mascot (`isBig`) has no such strip: it makes do with the poses of its clip.
  */
 export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId, state: MascotState, size: number, still: boolean, variant?: Variant, next?: { state: MascotState; variant?: Variant }, gaze?: Gaze, face?: Face): Flipbook | undefined {
   const [scene, setScene] = useState<string | null>(null);
@@ -517,9 +537,13 @@ export function useFlipbook(host: RefObject<HTMLElement | null>, kind: MascotId,
   useEffect(() => {
     const place = host.current?.parentElement;
     if (!book || !face || facesKey === null || !place) return;
+    if (isBig(size)) {
+      void book.face(face);
+      return book.unface;
+    }
     const entry = take(facesKey, `${kind} faces`, size, drawFaces(place, kind, size));
     let over = false;
-    void entry?.strip.then((strip) => (over || !strip ? undefined : book.face(strip, face))).catch(() => {});
+    void entry?.strip.then((strip) => (over || !strip ? undefined : book.face(face, strip))).catch(() => {});
     return () => {
       over = true;
       if (entry) entry.users -= 1;

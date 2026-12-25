@@ -1,15 +1,16 @@
 import { DeckTile } from "../../components/DeckTile";
 import { holdProps } from "../../moments/holdProps";
+import { awayLine } from "../../components/lines";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { pageIndex, pageNames, tilesToShow, tileState } from "../../data/deck";
-import { moreOf, pcName } from "../../data/words";
+import { moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /**
  * The Deck screen: the greeting, the page it is on, the tiles of actions, and what ran last,
  * all above the mini player.
  */
-export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: ScreenProps) {
+export function DeckScreen({ deck, media, stats, actions, focus, pcOn, link, linkReason, open }: ScreenProps) {
   const pages = pageNames(deck);
   const page = pageIndex(deck);
   const { shown, more } = tilesToShow(deck);
@@ -59,6 +60,7 @@ export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: S
               onRun={() => actions.runTile(tile.id)}
               hold={holdProps(tile, actions)}
               focused={focus?.index === index}
+              tooShort={focus?.index === index && focus.tooShort}
             />
           ))}
         </div>
@@ -90,8 +92,7 @@ export function DeckScreen({ deck, media, stats, actions, focus, pcOn, open }: S
         onToggle={() => actions.togglePlay()}
         actions={actions}
         onOpen={open ? () => open("now") : undefined}
-        pcOn={pcOn}
-        pc={pcName(stats.pc)}
+        away={awayLine({ pcOn, link, linkReason }, stats.pc)}
       />
     </div>
   );

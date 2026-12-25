@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { pcName } from "../data/words";
+import { CONNECTING, NO_TILES, NOTHING_PLAYING, pcName } from "../data/words";
 import { LOOK_PARTS, type ScreenProps } from "../looks/registry";
 import { buddyFor } from "../mascots/buddy";
 import { Mascot } from "../mascots/Mascot";
@@ -74,7 +74,7 @@ export function Body({
   /** What the look's screen is handed. */
   screen: ScreenProps;
 }) {
-  const { stats, pomodoro } = screen;
+  const { stats, pomodoro, link, linkReason, staleSec } = screen;
   const { NowPlaying, Pomodoro, Stats, Deck } = LOOK_PARTS[settings.look];
   const draw = { now: NowPlaying, pomodoro: Pomodoro, stats: Stats, deck: Deck }[settings.screen] as (props: ScreenProps) => ReactNode;
   const which = `${settings.screen} ${settings.look}`;
@@ -89,12 +89,19 @@ export function Body({
   const napping = settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="nap" size={150} still={frozen} />;
   return (
     <ErrorBoundary resetKey={which}>
-      {shown === "pcOff" && <PcOff pc={stats.pc} pomodoro={pomodoro} at={at} />}
+      {shown === "pcOff" && <PcOff pc={stats.pc} pomodoro={pomodoro} link={link} linkReason={linkReason} staleSec={staleSec} at={at} />}
+      {shown === "connecting" && (
+        <Empty
+          title={CONNECTING}
+          line={`Music, stats and the Deck show up once ${stats.pc.trim() || "the PC"} answers. The timer works without it.`}
+          art={settings.buddyShows === "off" ? undefined : <Mascot kind={buddyFor(settings)} state="idle" size={150} still={frozen} />}
+        />
+      )}
       {shown === "empty" && settings.screen === "now" && (
-        <Empty title="Nothing playing" line={`Start something on ${pcName(stats.pc)} and it shows up here.`} art={napping} />
+        <Empty title={NOTHING_PLAYING} line={`Start something on ${pcName(stats.pc)} and it shows up here.`} art={napping} />
       )}
       {shown === "empty" && settings.screen === "deck" && (
-        <Empty title="No tiles yet" line="Tiles you set up on the PC show up here." art={napping} />
+        <Empty title={NO_TILES} line="Tiles you set up on the PC show up here." art={napping} />
       )}
       {shown === "screen" && <Screen key={which} draw={draw} given={screen.open ? { ...screen, open } : screen} read={read} />}
     </ErrorBoundary>

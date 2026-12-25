@@ -35,6 +35,8 @@ export interface Track {
   ease?: "even" | "soft";
   /** In a clip with a `loop`: keyed over all the frames, not only over the loop. */
   all?: boolean;
+  /** Over in a frame or two, as a blink is: a clip with fewer frames shows a key of it, not a blend. */
+  quick?: boolean;
   keys: readonly (readonly [frame: number, move: Move])[];
 }
 
@@ -49,6 +51,8 @@ export interface Clip {
    */
   loop?: number;
   stands?: readonly number[];
+  /** For a clip shown in fewer frames than its tracks are keyed over (`clipOf`): how many those are. */
+  keyed?: number;
 }
 
 const TOP_RIGHT = "100% 0";
@@ -162,7 +166,7 @@ export const CLIPS: Record<MascotState, Clip> = {
       { part: ".armL", origin: TOP_RIGHT, every: 12, keys: [[0, { r: 18 }], [6, { r: -52 }]] },
       { part: ".armR", origin: TOP_LEFT, every: 12, keys: [[0, { r: -52 }], [6, { r: 18 }]] },
       ...[0, 12].map((late, i): Track => ({ part: `.note:nth-of-type(${i + 1})`, ease: "even", late, keys: [[0, { y: 8, o: 0 }], [4, { x: 2, y: -2, o: 1 }], [14, { x: 9, y: -26, r: 7, o: 1 }], [20, { x: 14, y: -38, r: 11, o: 0 }], [23, { y: 8, o: 0 }]] })),
-      { part: ".eyes", ease: "even", keys: [[0, {}], [9, {}], [10, { sy: 0.1 }], [11, {}]] },
+      { part: ".eyes", ease: "even", quick: true, keys: [[0, {}], [9, {}], [10, { sy: 0.1 }], [11, {}]] },
       { part: ".top", every: 12, keys: [[0, { r: 4 }], [6, { r: -4 }]] },
       { part: ".ring", ease: "even", keys: [[0, {}], [23, { r: 345 }]] },
       { part: ".sheen", every: 12, keys: [[0, { r: -46 }], [6, { r: 52 }]] },
@@ -360,7 +364,26 @@ const CALM_MUSIC: Clip = {
  */
 export type Variant = "worried" | "warm" | "tired" | "calm";
 const VARIANTS: Partial<Record<MascotState, Partial<Record<Variant, Clip>>>> = { hot: { worried: WORRIED, warm: WARM, tired: TIRED }, music: { calm: CALM_MUSIC } };
-export const clipOf = (state: MascotState, variant?: Variant): Clip => (variant && VARIANTS[state]?.[variant]) || CLIPS[state];
+
+/** Drawn larger than this many pixels across, a mascot is big: its strip has to be a cheaper one. */
+const BIG = 100;
+/**
+ * A big mascot's strip has down to half the pixels each way (`pixelsOf`), which the page stretches,
+ * fewer frames for music and the cheer, and no held faces beside it. The browser keeps several copies of a canvas, so a
+ * whole strip at 230 px took four times the 8 MB of its pixels.
+ */
+export const isBig = (size: number) => size > BIG;
+/** The frames of the long clips for a big mascot, and their pace against the whole clip's: music keeps its beat, and a cheer makes 14 frames a second. */
+const THINNED: Partial<Record<MascotState, { frames: number; pace: number }>> = { music: { frames: 16, pace: 1 }, cheer: { frames: 16, pace: 21 / 17 } };
+
+/** The clip of a state, for a mascot of that size. */
+export function clipOf(state: MascotState, variant?: Variant, size = 0): Clip {
+  const clip = (variant && VARIANTS[state]?.[variant]) || CLIPS[state];
+  const thinned = isBig(size) ? THINNED[state] : undefined;
+  if (!thinned) return clip;
+  const { frames, pace } = thinned;
+  return { ...clip, frames, fps: (clip.fps * pace * frames) / clip.frames, keyed: clip.frames };
+}
 
 /* ---------- The held faces ---------- */
 
@@ -404,6 +427,13 @@ export const FACES: Record<Face, { on: number; through?: number }> = {
   focused: { on: 6 },
 };
 export type Face = "happy" | "surprised" | "wince" | "wink" | "yawn" | "focused";
+/** What a big idle mascot, which has no held faces, shows for them: a pose of its own clip with the eyes shut. */
+export const IDLE_FACES: Partial<Record<Face, { on: number; through?: number }>> = {
+  happy: { on: IDLE.blink[0][1] },
+  wince: { on: IDLE.blink[0][1] },
+  wink: { on: IDLE.blink[0][1] },
+  yawn: { on: IDLE.blink[0][1], through: IDLE.blink[0][0] },
+};
 
 /* ---------- The order the frames are shown in ---------- */
 
@@ -535,6 +565,10 @@ export function moveAt(track: Track, frame: number, frames: number): Required<Mo
 
 /** Where a track's part is at a frame of a clip, whose poses outside the loop follow the loop's. */
 export function poseAt(clip: Clip, track: Track, frame: number): Required<Move> {
+  if (clip.keyed !== undefined) {
+    const at = (frame * clip.keyed) / clip.frames;
+    return moveAt(track, track.quick ? Math.floor(at) : at, clip.keyed);
+  }
   if (clip.loop === undefined || track.all) return moveAt(track, frame, clip.frames);
   return moveAt(track, frame < clip.loop ? frame : (clip.stands?.[frame - clip.loop] ?? 0), clip.loop);
 }
@@ -571,8 +605,12 @@ export function poseCss(clip: Clip): string {
 
 /** Room round the mascot in each frame, for what reaches past its edges: a jump, notes, confetti. */
 export const padOf = (size: number) => Math.ceil(size / 8);
-/** The side of one frame, in pixels. */
+/** The side of one frame, as it stands on the page. */
 export const cellOf = (size: number) => size + 2 * padOf(size);
+/** No frame that is made smaller goes below this: at 150 px, half the pixels blurred the face. */
+const FEWEST_PIXELS = 132;
+/** The side of one frame in the strip's own pixels: half as many from 210 px up, and all of them at 76 px. */
+export const pixelsOf = (size: number) => Math.min(cellOf(size), Math.max(FEWEST_PIXELS, Math.ceil(cellOf(size) / 2)));
 
 /** A mascot's drawing, freed from the page: nothing in it needs the page's styles any more. */
 export interface Drawing {
@@ -588,13 +626,13 @@ export interface Drawing {
 
 /** Frames side by side in one picture. */
 function sideBySide(size: number, frames: readonly Drawing[], drawings: readonly Drawing[], poses: string): string {
-  const cell = cellOf(size), pad = padOf(size), width = cell * frames.length;
+  const cell = cellOf(size), pad = padOf(size), pixels = pixelsOf(size), width = cell * frames.length;
   const cells = frames.map((drawing, i) =>
     // Two boxes: the outer one cuts the frame off from its neighbours, the inner one keeps the
     // drawing's own 0 to 240 units, which older browsers need for turning about a point.
     `<svg class="f${i}" x="${i * cell}" width="${cell}" height="${cell}"><svg class="${drawing.className}" x="${pad}" y="${pad}" width="${size}" height="${size}" viewBox="0 0 240 240" overflow="visible">${drawing.body}</svg></svg>`);
   const all = (part: "css" | "defs", between: string) => drawings.map((drawing) => drawing[part]).join(between);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${cell}" viewBox="0 0 ${width} ${cell}"><style>svg *{transform-box:fill-box}\n${all("css", "\n")}\n${poses}</style><defs>${all("defs", "")}</defs>${cells.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels * frames.length}" height="${pixels}" viewBox="0 0 ${width} ${cell}"><style>svg *{transform-box:fill-box}\n${all("css", "\n")}\n${poses}</style><defs>${all("defs", "")}</defs>${cells.join("")}</svg>`;
 }
 
 /** The whole strip of a clip. */

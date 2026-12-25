@@ -1,5 +1,6 @@
+import { oneLineNote } from "../../components/lines";
 import { Icon } from "../../components/Icon";
-import { pageCount, pageIndex, pageNames, tileNote, tileState, tilesToShow, type TileState } from "../../data/deck";
+import { pageCount, pageIndex, pageNames, tileState, tilesToShow, type TileState } from "../../data/deck";
 import type { Deck as DeckData } from "../../data/types";
 import { moreOf } from "../../data/words";
 import { holdProps } from "../../moments/holdProps";
@@ -81,6 +82,7 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
       <div data-parts className="grid grid-cols-4 gap-y-[18px]">
         {shown.map((tile, index) => {
           const state = tileState(tile);
+          const tooShort = focus?.index === index && focus.tooShort === true;
           const edge = state !== "idle" ? "" : tile.hold ? "border-2 border-dashed border-fg/45" : "border border-line";
           return (
             <button
@@ -110,9 +112,9 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
                   it is empty, so the grid stays where it is when a tile runs. */}
               <span className="w-full">
                 <span className="block truncate">{tile.label}</span>
-                <span className={`flex h-[17px] items-center justify-center gap-1 text-[14px] ${NOTE[state]}`}>
+                <span className={`flex h-[17px] items-center justify-center gap-1 text-[14px] ${tooShort ? "font-bold text-fg" : NOTE[state]}`}>
                   {(state === "done" || state === "failed") && <Icon name={state === "done" ? "check" : "alert"} className="text-[16px]" />}
-                  <span className="min-w-0 truncate">{tileNote(tile)}</span>
+                  <span className="min-w-0 truncate">{oneLineNote(tile)}</span>
                 </span>
               </span>
             </button>

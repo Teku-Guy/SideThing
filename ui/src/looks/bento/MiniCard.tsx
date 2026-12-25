@@ -6,7 +6,7 @@ import { hasTrack } from "../../data/media";
 import { bigTime, blockName, currentIndex, hasTimer, spentShare, statusLine } from "../../data/pomodoro";
 import { gpusToShow, loadShare, percent, shortGpuName, temperature, tooWarm } from "../../data/stats";
 import type { Gpu, Media, Pomodoro, Stats } from "../../data/types";
-import { NO_TIMER, NOTHING_PLAYING, PC_AWAY, UNKNOWN, pcName } from "../../data/words";
+import { NO_TIMER, NOTHING_PLAYING, UNKNOWN } from "../../data/words";
 import type { Actions } from "../../state/actions";
 import type { ScreenProps } from "../registry";
 
@@ -126,15 +126,15 @@ export function GpuCard({ stats, open }: { stats: Stats; open?: Open }) {
   );
 }
 
-/** In place of the music and GPU cards while the PC cannot be reached: what they last said is stale. */
-export function PcOffCard({ pc, className = "" }: { pc: string; className?: string }) {
+/** In place of the music and GPU cards while the PC cannot be used: what they last said is stale. `away` says why. */
+export function PcOffCard({ away, className = "" }: { away: string; className?: string }) {
   return (
     <div className={`${CARD} flex items-center gap-3 py-3 pr-4 pl-3 ${className}`}>
       <span aria-hidden="true" className="grid size-12 flex-none place-items-center rounded-[10px] bg-chip text-[24px] text-sub">
         <Icon name="pc" />
       </span>
       <span className="min-w-0 flex-1 leading-[1.3]">
-        <b className="block truncate text-[16px] font-bold">{`${pcName(pc)} ${PC_AWAY}`}</b>
+        <b className="block truncate text-[16px] font-bold">{away}</b>
         <span className="block truncate text-[14px] text-sub">The timer works without it</span>
       </span>
     </div>

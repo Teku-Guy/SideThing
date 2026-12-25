@@ -1,3 +1,4 @@
+import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import {
   bigTime,
@@ -47,6 +48,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const set = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
+  const hint = timerHint(focus);
   const current = currentIndex(pomodoro);
   const minutes = pomodoro.blocks?.[current]?.minutes ?? 0;
   const spent = spentShare(pomodoro);
@@ -142,9 +144,9 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               <div className="mt-1 text-[16px] font-medium text-sub">{noTimerWords.line}</div>
             </div>
           )}
-          {setting && (
+          {hint && (
             <div className="absolute inset-x-0 top-full mt-2 text-center text-[15px] leading-5 font-semibold whitespace-nowrap text-sub">
-              Turn to set · press to start
+              {hint}
             </div>
           )}
         </div>

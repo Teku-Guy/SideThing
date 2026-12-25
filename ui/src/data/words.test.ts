@@ -17,6 +17,10 @@ describe("words", () => {
       NOTHING_PLAYING: "Nothing playing",
       NO_TIMER: "No timer set",
       NO_TILES: "No tiles yet",
+      CONNECTING: "Connecting…",
+      TURN_TO_SET: "Turn to set · press to start",
+      BACK_TO_UNDO: "Back to undo",
+      VOLUME_UNKNOWN: "Volume not known",
       NO_ENGINES: "No AI engine found",
     });
   });

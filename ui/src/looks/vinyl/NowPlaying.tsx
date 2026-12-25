@@ -2,8 +2,8 @@ import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
-import { percent } from "../../data/stats";
+import { volumeLabel } from "../../components/lines";
+import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
 import type { Media } from "../../data/types";
 import { LIVE } from "../../data/words";
 import type { Focus } from "../../focus";
@@ -22,7 +22,6 @@ const ARROW = "box-content -m-3.5 p-3.5 active:text-acc";
 export function NowPlaying({ media, actions, focus }: { media: Media; actions: Actions; focus?: Focus }) {
   // A stream with no end has no place in it to show or to jump to.
   const live = isLive(media);
-  const volume = percent(media.volume * 100);
   const title = titleSize(media.title, {
     oneLine: "-mb-1.5 truncate pb-2.5 text-[44px] leading-[1.05] tracking-[-1.3px]",
     twoLine: "line-clamp-2 break-words mb-1 text-[32px] leading-[1.22] tracking-[-0.6px]",
@@ -98,9 +97,9 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
         {/* The buddy stands in the clear stretch before the volume. */}
         <div aria-hidden="true" data-buddy-spot data-buddy-at="bottom-right" className="mr-4 flex-1 self-stretch" />
         {/* A figure and not a bar: a bar here looks like something to drag. The dial is the volume. */}
-        <div role="img" aria-label={`Volume ${volume}`} className="inline-flex items-center gap-2 text-[22px] text-sub">
+        <div role="img" aria-label={volumeLabel(media)} className="inline-flex items-center gap-2 text-[22px] text-sub">
           <Icon name="vol" />
-          <span className="min-w-[44px] text-right text-[18px] font-bold tabular-nums">{volume}</span>
+          <span className="min-w-[44px] text-right text-[18px] font-bold tabular-nums">{volumeText(media)}</span>
         </div>
       </div>
     </div>

@@ -16,7 +16,7 @@ import {
   tooWarm,
 } from "../../data/stats";
 import type { Engine } from "../../data/types";
-import { moreOf } from "../../data/words";
+import { enginesLine, lastSeen, moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The length of a whole ring of this radius. */
@@ -109,7 +109,7 @@ function EngineBar({ engine }: { engine: Engine }) {
  * each. The wallpaper and the glass are already drawn by the look; words sit straight on the
  * wallpaper, so the screen's outer element carries its text shadow.
  */
-export function Stats({ stats }: ScreenProps) {
+export function Stats({ stats, staleSec }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const ram = ramPercent(stats);
@@ -132,6 +132,8 @@ export function Stats({ stats }: ScreenProps) {
   ]
     .filter(Boolean)
     .join(" · ");
+  const note = lastSeen(staleSec) || more;
+  const noEngines = enginesLine(stats);
 
   return (
     <div className="flex h-full flex-col justify-center gap-3 px-7 pt-3 pb-3 leading-[normal] [text-shadow:var(--st-text-shadow)]">
@@ -144,11 +146,16 @@ export function Stats({ stats }: ScreenProps) {
         {engines.shown.map((engine, index) => (
           <EngineBar key={`${engine.name}-${index}`} engine={engine} />
         ))}
+        {noEngines && (
+          <div className="lg col-span-2 flex h-[76px] items-center rounded-full px-[26px] text-[17px] font-bold">
+            <span>{noEngines}</span>
+          </div>
+        )}
         {/* It hangs in the space under the bars and takes no height, so the gauges stay where they are. */}
-        {more && (
+        {note && (
           <div className="absolute inset-x-0 top-full mt-3 flex justify-center">
             <div className="lg lg-small rounded-full px-4 py-1.5 text-[14px] font-semibold whitespace-nowrap">
-              <span>{more}</span>
+              <span>{note}</span>
             </div>
           </div>
         )}

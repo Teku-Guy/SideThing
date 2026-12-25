@@ -1,9 +1,11 @@
+import { timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import {
   bigTime,
   blockCaption,
   blockFill,
+  blockLength,
   blockMinutes,
   blockName,
   blockWindow,
@@ -19,6 +21,7 @@ import {
   STEP_MIN,
 } from "../../data/pomodoro";
 import { moreOf } from "../../data/words";
+import { barWidths } from "../barWidths";
 import { fillEnd } from "../buddyWalk";
 import type { ScreenProps } from "../registry";
 
@@ -29,6 +32,8 @@ const ROOM_WITH_MORE = 5;
 const STRIP = 736;
 const GAP = 6;
 const MORE = 36;
+/** No bar is narrower than this, so that "Break 10 min" under it is never cut. */
+const MIN_BAR = 96;
 
 /** Every control here is 62 px high. The dial's ring stands clear of it, so it shows on white too. */
 const CONTROL =
@@ -48,19 +53,19 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
   const paused = timer && !ready && !pomodoro.running;
   const time = bigTime(pomodoro.leftSec);
   const label = primaryLabel(pomodoro);
+  const hint = timerHint(focus);
 
   const room = pomodoro.blocks.length > ROOM ? ROOM_WITH_MORE : ROOM;
   const { blocks, first, before, after } = blockWindow(pomodoro, room);
   const current = currentIndex(pomodoro);
   const running = pomodoro.blocks[current];
   const minutes = running ? blockMinutes(running) : 0;
-  // A bar is as long as its block, but never too short for its name under it.
-  const total = blocks.reduce((sum, block) => sum + blockMinutes(block), 0);
-  const lengths = blocks.map((block) => Math.max(blockMinutes(block), total * 0.105) || 1);
   // The bars run right under the big time, so the buddy walks over the hills above this row
   // instead, level with the end of the fill.
   const start = before > 0 ? MORE + GAP : 0;
   const width = STRIP - start - (after > 0 ? MORE + GAP : 0);
+  // A bar is as long as its block, but never too short for its name under it.
+  const lengths = barWidths(blocks.map(blockMinutes), width - GAP * (blocks.length - 1), MIN_BAR);
   const walked = timer ? (start + fillEnd({ lengths, current: current - first, spent: spentShare(pomodoro), width, gap: GAP })) / STRIP : 0.5;
 
   return (
@@ -72,7 +77,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
             <div className="truncate text-[14px] font-bold tracking-[1.8px] text-sub uppercase">{blockCaption(pomodoro)}</div>
             <div className="mt-0.5 h-6 text-[18px] leading-6 font-semibold whitespace-nowrap">
               {statusLine(pomodoro)}
-              {setting && <span className="text-sub"> · Turn to set · press to start</span>}
+              {hint && <span className="text-sub">{` · ${hint}`}</span>}
             </div>
             <div className="relative -ml-[5px] w-fit text-[144px] leading-[1.02] font-extrabold tracking-normal whitespace-nowrap text-shadow-num tabular-nums">
               {setting && <span aria-hidden="true" className="absolute -right-3 -left-1.5 top-[7px] bottom-[7px] rounded-look border-3 border-acc bg-frost" />}
@@ -162,7 +167,7 @@ export function Pomodoro({ pomodoro, actions, focus }: ScreenProps) {
               style={{ flex: lengths[row] }}
             >
               <ProgressBar value={blockFill(pomodoro, index)} label={`${blockName(block)} ${index + 1} progress`} className="h-[5px] rounded-[3px]" />
-              <div className={`truncate pt-[7px] ${index === current ? "font-extrabold" : ""}`}>{`${blockName(block)} ${blockMinutes(block)}`}</div>
+              <div className={`truncate pt-[7px] ${index === current ? "font-extrabold" : ""}`}>{`${blockName(block)} ${blockLength(block)}`}</div>
             </div>
           );
         })}

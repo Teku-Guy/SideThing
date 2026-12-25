@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Deck, Media, Pomodoro, Stats } from "../data/types";
+import type { Deck, LinkReason, LinkState, Media, Pomodoro, Stats } from "../data/types";
 import type { Focus } from "../focus";
 import type { ScreenId } from "../settings";
 import type { Actions } from "../state/actions";
@@ -35,8 +35,13 @@ export interface ScreenProps {
    * `setting` is true while the dial sets the length of the current block (Pomodoro, ready).
    */
   focus?: Focus & { setting?: boolean };
-  /** False while the PC is asleep or off. Left out, it is on. */
+  /** False while the PC cannot be used, for whatever reason. Left out, it can. */
   pcOn?: boolean;
+  /** Why the PC cannot be used, and with "attention" what a person has to do. Write it with `awayLine()` (components/lines.ts). */
+  link?: LinkState;
+  linkReason?: LinkReason;
+  /** Seconds since the PC last sent its stats, once they are too old to count. Write it with `lastSeen()`. */
+  staleSec?: number;
   /** Goes to another screen: for a small card of one screen drawn on another (a mini player). */
   open?: (screen: ScreenId) => void;
 }

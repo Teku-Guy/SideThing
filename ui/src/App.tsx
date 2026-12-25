@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Body } from "./app/Body";
 import { canSleep, frontOf, layersOf, type FrontInput } from "./app/layers";
 import { Part } from "./app/Part";
 import { PlayNote } from "./app/PlayNote";
-import { readSwitches } from "./app/urlSwitches";
+import { readSwitches, withSwitches } from "./app/urlSwitches";
 import { useBuddy } from "./app/useBuddy";
 import { useDial } from "./app/useDial";
 import { useSettingsPage } from "./app/useSettingsPage";
 import { KeyProbe } from "./components/KeyProbe";
+import { awayLine, volumeLabel } from "./components/lines";
 import { Stage } from "./components/Stage";
 import { useReaction } from "./mascots/useReaction";
 import { hasTrack } from "./data/media";
 import { isReady, sessionOver } from "./data/pomodoro";
+import { linkOf } from "./data/words";
 import { useCarThingInput } from "./input";
 import type { LookId } from "./looks/ids";
 import { LOOK_PARTS } from "./looks/registry";
@@ -65,7 +67,8 @@ export function App() {
   const [url] = useState(() => readSwitches(location.search));
   const { moment, frozen } = url;
   const { settings, page, show, ...settingsPage } = useSettingsPage(url.settingsOpen);
-  const { data, actions: dataActions, undo } = useStandIn(frozen);
+  const { data: given, actions: dataActions, undo } = useStandIn(frozen);
+  const data = useMemo(() => withSwitches(given, url.data), [given, url]);
   // `?moment=done` shows the block-done screen as if the first block had just run out.
   const pomodoro = moment === "done" ? { ...data.pomodoro, current: 1, finished: 0, running: false } : data.pomodoro;
   // One short answer to what just happened: a track change, a tile finishing, a GPU getting hot.
@@ -166,6 +169,7 @@ export function App() {
   const layers = layersOf({
     ...frontInput,
     screen: settings.screen,
+    link: linkOf(data),
     frozen,
     hasTrack: track,
     tileCount: data.deck.tiles.length,
@@ -265,6 +269,8 @@ export function App() {
   const kind = buddyFor(settings);
   const at = frozen ? FROZEN_AT : undefined;
   const { look } = settings;
+  // The parts that can be missing are always named: Body compares what a screen has read by its name.
+  const screenGiven = { ...data, link: data.link, linkReason: data.linkReason, staleSec: data.staleSec, open: show, actions, focus };
 
   if (url.gallery) {
     return (
@@ -291,7 +297,7 @@ export function App() {
       </Part>
       {/* Its row is named, so it stays there when the tabs are missing. */}
       <main className={`relative row-start-2 ${layers.home ? "invisible" : ""}`}>
-        <Body kind={layers.body} settings={settings} frozen={frozen} at={moment === "off" ? FROZEN_AT : at} screen={{ ...data, open: show, actions, focus }} />
+        <Body kind={layers.body} settings={settings} frozen={frozen} at={moment === "off" ? FROZEN_AT : at} screen={screenGiven} />
       </main>
       {layers.buddy && (
         <Part look={look}>
@@ -373,7 +379,7 @@ export function App() {
             dim={layers.home === "dimmed"}
             at={at}
             // The volume is said here, in place of the overlay.
-            says={volumeTurned ? `Volume ${Math.round(data.media.volume * 100)}` : buddy.says}
+            says={volumeTurned ? volumeLabel(data.media) : buddy.says}
             hop={buddy.hops}
             lean={buddy.lean}
             onPet={buddy.pet}
@@ -382,7 +388,7 @@ export function App() {
       )}
       {layers.glance && (
         <Part look={look} fills>
-          <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} clock={frozen ? FROZEN_CLOCK : undefined} away={data.pcOn ? undefined : data.stats.pc} />
+          <Glance media={data.pcOn ? data.media : { ...data.media, title: "", playing: false }} pomodoro={pomodoro} clock={frozen ? FROZEN_CLOCK : undefined} away={awayLine(data, data.stats.pc)} />
         </Part>
       )}
       {/* Not over the always-on display, which is dim as it is: darker still, it could not be read. */}

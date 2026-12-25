@@ -17,7 +17,7 @@ import {
 } from "../../data/stats";
 import type { Engine, Gpu, Media } from "../../data/types";
 import { hasTrack } from "../../data/media";
-import { moreOf, PAUSED, UNKNOWN } from "../../data/words";
+import { enginesLine, lastSeen, moreOf, PAUSED, UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** One column of the row: a name, a big figure, a hairline bar, and one line about it. */
@@ -93,7 +93,7 @@ function MusicLine({ media }: { media: Media }) {
  * Mono's Stats screen: up to four readings in a row, then the engines under a hairline.
  * The row of readings holds the middle of the space above the engines.
  */
-export function Stats({ stats, media }: ScreenProps) {
+export function Stats({ stats, media, staleSec }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const gauges: Gauge[] = [
@@ -117,6 +117,7 @@ export function Stats({ stats, media }: ScreenProps) {
   const size = longest > 4 ? "text-[54px] tracking-[-2px]" : "text-[74px] tracking-[-3.5px]";
   const buddyAt = busiest(stats);
   const hidden = [gpus.more > 0 && moreOf(gpus.more, "GPU"), engines.more > 0 && moreOf(engines.more, "engine")].filter(Boolean).join(" · ");
+  const noEngines = enginesLine(stats);
 
   return (
     <div className="relative flex h-full flex-col px-12">
@@ -132,9 +133,10 @@ export function Stats({ stats, media }: ScreenProps) {
             <EngineLine engine={engine} />
           </div>
         ))}
+        {noEngines && <div className="text-[18px] font-medium text-sub">{noEngines}</div>}
       </div>
       {/* Always there, so the readings stand in the same place whether something is hidden or not. */}
-      <div className="h-[34px] flex-none pt-1.5 text-right text-[14px] leading-5 text-sub">{hidden}</div>
+      <div className="h-[34px] flex-none pt-1.5 text-right text-[14px] leading-5 text-sub">{lastSeen(staleSec) || hidden}</div>
     </div>
   );
 }

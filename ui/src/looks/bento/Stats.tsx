@@ -15,7 +15,7 @@ import {
   tooWarm,
 } from "../../data/stats";
 import type { Engine, Gpu } from "../../data/types";
-import { UNKNOWN, moreOf } from "../../data/words";
+import { UNKNOWN, enginesLine, lastSeen, moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 import { CARD, LABEL, MusicCard, TimerCard } from "./MiniCard";
 
@@ -57,6 +57,7 @@ function StatCard({
   fill,
   buddy,
   more = "",
+  seen = "",
 }: {
   label: string;
   /** The whole name, for a screen reader, when the label is a short one. */
@@ -74,6 +75,8 @@ function StatCard({
   buddy: boolean;
   /** What the screen has no card for: "+2 more GPUs". */
   more?: string;
+  /** How long ago the readings stopped coming. The first card says it for all of them. */
+  seen?: string;
 }) {
   const words = gpu ? gpuWords(gpu) : { power: "", memory: line ?? "" };
   const silent = !words.power && !words.memory && !(gpu && temperature(gpu));
@@ -90,6 +93,7 @@ function StatCard({
       {gpu && <HeatLine gpu={gpu} power={words.power} />}
       {(words.memory || silent) && <div className={LINE}>{words.memory || UNKNOWN}</div>}
       {more && <div className="mt-1 truncate text-[14px] font-bold text-soft">{more}</div>}
+      {seen && <div className="mt-1 text-[14px] leading-[1.25] font-bold text-balance text-soft">{seen}</div>}
       {/* The history sits at the bottom and runs edge to edge over the card's padding. */}
       <div data-buddy-spot={buddy || undefined} data-buddy-at="above" className="mx-[-14px] mt-auto">
         <Sparkline history={history} fill={fill} className="block h-[96px] w-full" />
@@ -120,11 +124,11 @@ function EngineCard({ engine, more = "", className = "" }: { engine: Engine; mor
  * per GPU, each with its recent history. The bottom row is the engines, a little of Now
  * playing, and a little of the Pomodoro timer.
  */
-export function Stats({ stats, media, pomodoro, actions, open }: ScreenProps) {
+export function Stats({ stats, media, pomodoro, actions, staleSec, open }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const cards = [
-    { label: "CPU", value: percent(stats.cpuLoad), line: cpuDetail(stats), history: stats.cpuHistory, fill: "ok" as const },
+    { label: "CPU", value: percent(stats.cpuLoad), line: cpuDetail(stats), history: stats.cpuHistory, fill: "ok" as const, seen: lastSeen(staleSec) },
     {
       label: "RAM",
       value: amount(stats.ramUsedGb),
@@ -162,9 +166,8 @@ export function Stats({ stats, media, pomodoro, actions, open }: ScreenProps) {
             className={engines.shown.length === 1 ? "col-span-2" : ""}
           />
         ))}
-        {/* Engines report one by one and nothing ever says that there are none, so neither does this. */}
         {engines.shown.length === 0 && (
-          <div className={`${CARD} col-span-2 flex items-center px-4 text-[16px] font-bold text-sub`}>Waiting for AI engines</div>
+          <div className={`${CARD} col-span-2 flex items-center px-4 text-[16px] font-bold text-sub`}>{enginesLine(stats)}</div>
         )}
         <MusicCard media={media} actions={actions} open={open} />
         <TimerCard pomodoro={pomodoro} open={open} />

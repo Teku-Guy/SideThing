@@ -17,7 +17,7 @@ import {
 } from "../../data/stats";
 import { Icon } from "../../components/Icon";
 import type { Engine, Gpu } from "../../data/types";
-import { moreOf } from "../../data/words";
+import { enginesLine, lastSeen, moreOf } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The half circle the prototype draws, and its length (π × the 68 radius). */
@@ -116,7 +116,7 @@ function EngineRow({ engine }: { engine: Engine }) {
  * Vinyl's Stats screen: a row of four half-circle gauges, and under a rule the two
  * engines, each with its rate and what it is running. No controls, as the slice has none.
  */
-export function Stats({ stats }: ScreenProps) {
+export function Stats({ stats, staleSec }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const hardest = busiest(stats);
@@ -130,11 +130,12 @@ export function Stats({ stats }: ScreenProps) {
     gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
     engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ].filter(Boolean);
+  const seen = lastSeen(staleSec);
 
   return (
     <div className="flex h-full flex-col justify-center px-9 pt-2">
       {/* line-height: normal, as the prototype has it, so each line sits where the picture does. */}
-      <div data-parts className="leading-[normal]">
+      <div data-parts className="relative leading-[normal]">
         <div data-parts className="grid grid-cols-4 gap-2">
           {gauges.map((gauge, index) => (
             <Gauge key={`${gauge.label}-${index}`} {...gauge} buddy={index === hardest} />
@@ -146,9 +147,11 @@ export function Stats({ stats }: ScreenProps) {
           {engines.shown.map((engine, index) => (
             <EngineRow key={`${engine.name}-${index}`} engine={engine} />
           ))}
-          {engines.shown.length === 0 && <div className="text-[18px] font-semibold text-sub">No AI engine readings</div>}
+          {engines.shown.length === 0 && <div className="col-span-2 text-[18px] font-semibold text-sub">{enginesLine(stats)}</div>}
         </div>
-        {more.length > 0 && <div className="mt-2 text-right text-[15px] font-semibold text-sub">{more.join(" · ")}</div>}
+        {/* It hangs under the engines and takes no height, so the gauges stay where they are when it comes. */}
+        {seen && <div className="absolute inset-x-0 top-full mt-2 text-right text-[15px] font-semibold text-sub">{seen}</div>}
+        {!seen && more.length > 0 && <div className="mt-2 text-right text-[15px] font-semibold text-sub">{more.join(" · ")}</div>}
       </div>
     </div>
   );

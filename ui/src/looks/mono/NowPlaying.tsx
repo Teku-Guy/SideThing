@@ -1,8 +1,8 @@
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
-import { percent } from "../../data/stats";
+import { volumeLabel } from "../../components/lines";
+import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -28,9 +28,9 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       <div className="my-auto" data-buddy-spot data-buddy-at="bottom-right">
         <div className="flex items-center justify-between gap-6 text-[14px] font-semibold text-sub">
           <span className="min-w-0 truncate tracking-[1.8px] uppercase">{sourceLine(media)}</span>
-          <span className="flex flex-none items-center gap-1.5 tabular-nums" role="img" aria-label={`Volume ${percent(media.volume * 100)}`}>
+          <span className="flex flex-none items-center gap-1.5 tabular-nums" role="img" aria-label={volumeLabel(media)}>
             <Icon name="vol" className="text-[18px]" />
-            {percent(media.volume * 100)}
+            {volumeText(media)}
           </span>
         </div>
         <h1 className={`mt-3 mr-[88px] pr-1 font-semibold ${title.size}`}>{media.title}</h1>

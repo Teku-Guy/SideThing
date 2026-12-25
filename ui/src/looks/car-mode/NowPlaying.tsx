@@ -1,8 +1,9 @@
 import { CoverArt } from "../../components/CoverArt";
+import { hasVolume, volumeLabel } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -92,7 +93,13 @@ export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
           className={`absolute inset-y-0 left-1/2 -ml-[50px] inline-flex items-center gap-2 text-[20px] text-sub ${scrubbing ? "invisible" : ""}`}
         >
           <Icon name="vol" />
-          <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
+          {hasVolume(media) ? (
+            <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
+          ) : (
+            <span role="img" aria-label={volumeLabel(media)} className="w-[72px] text-[18px]">
+              {volumeText(media)}
+            </span>
+          )}
         </span>
       </div>
       {/* The room is kept in every state, so nothing else moves when the bar does, or when there is none. */}
@@ -106,7 +113,6 @@ export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
               fill="acc"
               head
               knob
-              className={pomodoro.running ? "rounded-full!" : ""}
             />
           </div>
         )}

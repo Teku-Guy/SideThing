@@ -20,11 +20,13 @@ function Tile({
   onRun,
   actions,
   focused,
+  tooShort,
 }: {
   tile: DeckTile;
   onRun?: () => void;
   actions: ScreenProps["actions"];
   focused: boolean;
+  tooShort: boolean;
 }) {
   const state = tileState(tile);
   const failed = state === "failed";
@@ -47,7 +49,7 @@ function Tile({
         {note !== "" && (
           <small className={`absolute inset-x-0 top-full line-clamp-2 text-[14px] leading-5 font-semibold text-balance ${failed ? "text-warn" : ""}`}>
             {failed && <Icon name="alert" className="mr-1 inline-block align-[-2px] text-[16px]" />}
-            {note}
+            {tooShort ? <span className="rounded-full bg-acc px-2 py-0.5 font-bold text-ink [text-shadow:none]">{note}</span> : note}
           </small>
         )}
       </span>
@@ -71,7 +73,7 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
     <div className="flex h-full flex-col px-7 pt-3 [text-shadow:var(--st-text-shadow)]">
       <div className="grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
         {shown.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} />
+          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} tooShort={focus?.index === index && focus.tooShort === true} />
         ))}
       </div>
       {/* Each dot is a button of a full finger's size; only the dot in its middle is drawn. */}

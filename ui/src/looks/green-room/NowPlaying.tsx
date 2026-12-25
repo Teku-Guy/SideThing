@@ -2,8 +2,8 @@ import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
-import { percent } from "../../data/stats";
+import { volumeLabel } from "../../components/lines";
+import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -16,7 +16,6 @@ export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
   // A stream has no length: there is no place in it to draw, and nothing to jump through.
   const live = isLive(media);
   const source = sourceLine(media, "device");
-  const volume = percent(media.volume * 100);
   const title = titleSize(media.title, {
     oneLine: "-mb-1 truncate pb-2 text-[48px] leading-[1.04] tracking-[-1.4px]",
     // No padding under a clamped title: the tops of its third line would show in it.
@@ -85,9 +84,9 @@ export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
           )}
         </div>
         {/* The dial sets the volume, so here it is a figure to read, not a bar that asks to be touched. */}
-        <div role="img" aria-label={`Volume ${volume}`} className="flex items-center justify-end gap-2 text-[20px] text-fg/70">
+        <div role="img" aria-label={volumeLabel(media)} className="flex items-center justify-end gap-2 text-[20px] text-fg/70">
           <Icon name="vol" />
-          <span className="text-[16px] font-semibold tabular-nums">{volume}</span>
+          <span className="text-[16px] font-semibold tabular-nums">{volumeText(media)}</span>
         </div>
       </div>
       <div className="h-6" />

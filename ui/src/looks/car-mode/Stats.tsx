@@ -15,7 +15,7 @@ import {
   temperature,
   tooWarm,
 } from "../../data/stats";
-import { moreOf, UNKNOWN } from "../../data/words";
+import { enginesLine, lastSeen, moreOf, UNKNOWN } from "../../data/words";
 import type { Engine, Gpu } from "../../data/types";
 import type { ScreenProps } from "../registry";
 
@@ -95,7 +95,7 @@ function gpuLine(gpu: Gpu): Pick<Row, "warm" | "detail"> {
 }
 
 /** The Stats screen read at a glance: four big reading rows, then the engines. */
-export function Stats({ stats }: ScreenProps) {
+export function Stats({ stats, staleSec }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const ram = amount(stats.ramUsedGb, stats.ramTotalGb);
@@ -116,6 +116,8 @@ export function Stats({ stats }: ScreenProps) {
     gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
     engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ].filter(Boolean);
+  const note = lastSeen(staleSec) || hidden.join(" · ");
+  const noEngines = enginesLine(stats);
 
   return (
     <div className="flex h-full flex-col px-9 pt-2.5">
@@ -126,8 +128,10 @@ export function Stats({ stats }: ScreenProps) {
         {engines.shown.map((engine, index) => (
           <EngineRow key={`${engine.name}-${index}`} engine={engine} />
         ))}
+        {/* As high as an engine, so the line under it stands where it always does. */}
+        {noEngines && <div className="col-span-2 h-[48px] text-[19px] leading-[1.25] font-bold text-sub">{noEngines}</div>}
       </div>
-      {hidden.length > 0 && <div className="mt-2 truncate text-[18px] leading-[24px] font-semibold text-sub">{hidden.join(" · ")}</div>}
+      {note && <div className="mt-2 truncate text-[18px] leading-[24px] font-semibold text-sub">{note}</div>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { awayLine } from "../../components/lines";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { Sparkline } from "../../components/Sparkline";
 import {
@@ -15,7 +16,7 @@ import {
   tooWarm,
 } from "../../data/stats";
 import type { Engine } from "../../data/types";
-import { moreOf, pcName, UNKNOWN } from "../../data/words";
+import { enginesLine, lastSeen, moreOf, pcName, UNKNOWN } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** One card in the row under the heading: a figure, a line about it, and its recent history. */
@@ -73,13 +74,16 @@ function EngineCard({ engine }: { engine: Engine }) {
 }
 
 /** The Stats screen: the PC, what it is made of, and the engines on it, above the mini player. */
-export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) {
+export function StatsScreen({ stats, media, actions, pcOn, link, linkReason, staleSec, open }: ScreenProps) {
   const gpus = gpusToShow(stats);
   const engines = enginesToShow(stats);
   const hidden = [
     gpus.more > 0 ? moreOf(gpus.more, "GPU") : "",
     engines.more > 0 ? moreOf(engines.more, "engine") : "",
   ].filter(Boolean);
+  // Readings that stopped coming: how long ago matters more than what there is no room for.
+  const note = lastSeen(staleSec) || hidden.join(" · ");
+  const noEngines = enginesLine(stats);
   const cards: Card[] = [
     { label: "CPU", value: percent(stats.cpuLoad), detail: cpuDetail(stats), history: stats.cpuHistory, loaded: busy(stats.cpuLoad) },
     { label: "RAM", value: amount(stats.ramUsedGb), unit: "GB", detail: ramDetail(stats), history: stats.ramHistory },
@@ -102,7 +106,7 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
         <div className="mt-1 mb-2.5 flex items-center justify-between gap-3 overflow-hidden">
           {/* A long PC name is cut before the place where the buddy stands. */}
           <div className="max-w-[340px] min-w-0 truncate text-[22px] font-extrabold tracking-[-0.5px]">{pcName(stats.pc)}</div>
-          {hidden.length > 0 && <span className="shrink-0 text-[15px] font-bold text-sub">{hidden.join(" · ")}</span>}
+          {note && <span className="shrink-0 text-[15px] font-bold text-sub">{note}</span>}
         </div>
         {/* The buddy stands on top of the cards, in the gap between two tabs, so it covers no reading. */}
         <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.51} className="grid gap-[10px]" style={{ gridTemplateColumns: `repeat(${cards.length}, minmax(0, 1fr))` }}>
@@ -114,6 +118,7 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
           {engines.shown.map((engine, index) => (
             <EngineCard key={`${engine.name}-${index}`} engine={engine} />
           ))}
+          {noEngines && <div className="flex h-[75px] items-center rounded-[10px] border border-fg/6 bg-card px-[14px] text-[16px] font-bold text-sub shadow-card">{noEngines}</div>}
         </div>
       </div>
       <MiniPlayer
@@ -121,8 +126,7 @@ export function StatsScreen({ stats, media, actions, pcOn, open }: ScreenProps) 
         onToggle={() => actions.togglePlay()}
         actions={actions}
         onOpen={open ? () => open("now") : undefined}
-        pcOn={pcOn}
-        pc={pcName(stats.pc)}
+        away={awayLine({ pcOn, link, linkReason }, stats.pc)}
       />
     </div>
   );

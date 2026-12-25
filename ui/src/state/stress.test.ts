@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE } from "../data/sample";
 import { moodOf } from "../mascots/mood";
-import { clockTime } from "../moments/idle";
+import { clockTime } from "../data/clock";
 import { play, startPlayback, type Playback } from "./playback";
 import type { Event } from "./standin";
 import { faults } from "./valid";

@@ -1,3 +1,4 @@
+import { awayLine, timerHint } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import {
@@ -74,7 +75,8 @@ function Blocks({ pomodoro }: { pomodoro: PomodoroData }) {
  * blocks, the timer's controls, and a little of what the PC is doing. Before a block has begun the
  * dial, and the minus and plus beside the time, set its length.
  */
-export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn = true, open }: ScreenProps) {
+export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn, link, linkReason, open }: ScreenProps) {
+  const away = awayLine({ pcOn, link, linkReason }, stats.pc);
   const timer = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
@@ -138,7 +140,7 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn = true, 
               <ProgressBar value={spent} label="Block progress" fill="acc" className="mt-5" />
               {/* Always there, so nothing moves. The buddy stands to its left before a block begins. */}
               <div className="mt-4 h-6 text-right text-[16px] font-semibold text-sub">
-                {setting ? "Turn to set · press to start" : ""}
+                {timerHint(focus)}
               </div>
             </>
           ) : (
@@ -190,13 +192,13 @@ export function Pomodoro({ pomodoro, media, stats, actions, focus, pcOn = true, 
             <Icon name="reset" />
           </button>
         </div>
-        {pcOn ? (
+        {away ? (
+          <PcOffCard away={away} className="col-span-2" />
+        ) : (
           <>
             <MusicCard media={media} actions={actions} open={open} />
             <GpuCard stats={stats} open={open} />
           </>
-        ) : (
-          <PcOffCard pc={stats.pc} className="col-span-2" />
         )}
       </div>
     </div>

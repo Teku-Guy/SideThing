@@ -1,7 +1,8 @@
+import { hasVolume, volumeLabel } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine } from "../../data/media";
+import { isLive, longClock, playedShare, sourceLine, volumeText } from "../../data/media";
 import type { Media } from "../../data/types";
 import { LIVE } from "../../data/words";
 import type { Focus } from "../../focus";
@@ -94,7 +95,13 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
         {/* Under the scrub zone, which leaves it alone: a tap on the volume never moves the track. */}
         <span data-not-scrub className="inline-flex h-full items-center gap-2 px-4 text-[20px]">
           <Icon name="vol" />
-          <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
+          {hasVolume(media) ? (
+            <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
+          ) : (
+            <span role="img" aria-label={volumeLabel(media)} className="w-[72px] text-[16px]">
+              {volumeText(media)}
+            </span>
+          )}
         </span>
         <span>{live ? "" : longClock(media.durationSec)}</span>
         {!live && <ScrubZone actions={actions} focus={focus} positionSec={media.positionSec} durationSec={media.durationSec} className="-inset-x-2 -top-[18px] bottom-0" hint="inset-y-0 left-20 flex items-center" />}

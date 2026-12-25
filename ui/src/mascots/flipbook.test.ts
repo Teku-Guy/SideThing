@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { drawMascot, MASCOT_STATES } from "./engine";
-import { cellOf, clipOf, CLIPS, FACE_FRAMES, FACES, FACE_SOURCES, facesSvg, MAX_FRAMES, moveAt, nextSteps, padOf, playlist, poseAt, poseCss, stripSvg, type Clip, type Step, type Track } from "./flipbook";
+import { cellOf, clipOf, CLIPS, FACE_FRAMES, FACES, FACE_SOURCES, facesSvg, IDLE_FACES, isBig, MAX_FRAMES, moveAt, nextSteps, padOf, pixelsOf, playlist, poseAt, poseCss, stripSvg, type Clip, type Step, type Track } from "./flipbook";
 import { MASCOTS } from "./registry";
 
 const near = { x: 0, y: 0, r: 0, sx: 1, sy: 1, o: 1 };
@@ -161,6 +161,40 @@ describe("the variants", () => {
   it("sways less beside a running block", () => {
     const most = (variant?: "calm") => Math.max(...clipOf("music", variant).tracks.filter(({ part }) => part === ".body").flatMap(({ keys }) => keys.map(([, move]) => Math.abs(move.y ?? 0))));
     expect(most("calm")).toBeLessThan(most() / 2);
+  });
+});
+
+describe("a big mascot", () => {
+  it("is one over 100 px, with down to half the pixels each way", () => {
+    expect([76, 100, 150, 230].map(isBig)).toEqual([false, false, true, true]);
+    expect(pixelsOf(76)).toBe(cellOf(76));
+    expect([150, 210, 230].map(pixelsOf)).toEqual([132, 132, 144]);
+    const svg = stripSvg({ className: "cn", body: "<g/>", defs: "", css: "" }, clipOf("music", undefined, 230), 230);
+    expect(svg).toContain(`width="${16 * 144}" height="144" viewBox="0 0 ${16 * 288} 288"`);
+  });
+
+  it("keeps the beat of music in fewer frames, and the blink in it", () => {
+    for (const variant of [undefined, "calm"] as const) {
+      const whole = clipOf("music", variant), big = clipOf("music", variant, 230);
+      expect(big.frames).toBe(16);
+      expect(big.frames / big.fps).toBeCloseTo(whole.frames / whole.fps);
+      const eyes = big.tracks.find(({ part }) => part === ".eyes")!;
+      expect(Math.min(...Array.from({ length: 16 }, (_, frame) => poseAt(big, eyes, frame).sy))).toBeCloseTo(0.1);
+      // Both ends of the sway are still there.
+      const body = big.tracks.find(({ part }) => part === ".body")!, wide = whole.tracks.find(({ part }) => part === ".body")!;
+      expect([0, 4].map((frame) => poseAt(big, body, frame).r)).toEqual([0, 6].map((frame) => poseAt(whole, wide, frame).r));
+    }
+  });
+
+  it("cheers in 16 frames at 14 a second, and has the other clips whole", () => {
+    expect(clipOf("cheer", undefined, 210)).toMatchObject({ frames: 16 });
+    expect(clipOf("cheer", undefined, 210).fps).toBeCloseTo(14);
+    for (const state of ["idle", "nap", "typing", "hot"] as const) expect(clipOf(state, undefined, 230)).toBe(CLIPS[state]);
+  });
+
+  it("shuts its eyes for a face, in poses of the idle clip", () => {
+    const eyes = CLIPS.idle.tracks.find(({ part }) => part === ".eyes")!;
+    for (const { on } of Object.values(IDLE_FACES)) expect(poseAt(CLIPS.idle, eyes, on).sy).toBeLessThan(0.2);
   });
 });
 

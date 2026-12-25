@@ -19,11 +19,13 @@ function Tile({
   onRun,
   actions,
   focused,
+  tooShort,
 }: {
   tile: DeckTile;
   onRun?: () => void;
   actions: ScreenProps["actions"];
   focused: boolean;
+  tooShort: boolean;
 }) {
   const state = tileState(tile);
   const done = state === "done";
@@ -72,7 +74,7 @@ function Tile({
         <span className="block truncate">{tile.label}</span>
         <span
           className={`mt-0.5 text-[14px] ${
-            failed ? "line-clamp-2 min-h-[17px] leading-[17px] font-bold break-words text-warn" : `block h-[17px] truncate ${running ? "font-bold text-fg" : "font-medium text-sub"}`
+            failed ? "line-clamp-2 min-h-[17px] leading-[17px] font-bold break-words text-warn" : `block h-[17px] truncate ${running || tooShort ? "font-bold text-fg" : "font-medium text-sub"}`
           }`}
         >
           {tileNote(tile)}
@@ -112,7 +114,7 @@ export function Deck({ deck, actions, focus }: ScreenProps) {
     <div className="flex h-full flex-col px-8">
       <div className="mt-2 grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-3">
         {shown.map((tile, index) => (
-          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} />
+          <Tile key={`${tile.id}-${index}`} tile={tile} onRun={() => actions.runTile(tile.id)} actions={actions} focused={focus?.index === index} tooShort={focus?.index === index && focus.tooShort === true} />
         ))}
       </div>
       {/* Each dot is a button, much larger than it looks. The wide one is the page in view. */}

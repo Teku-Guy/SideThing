@@ -85,8 +85,10 @@ describe("Glance", () => {
   it("says when the PC is away, and only then", () => {
     const { container, rerender } = render(<Glance media={media} pomodoro={timer} clock="2:32 PM" />);
     expect(words(container)).not.toContain("asleep");
+    rerender(<Glance media={media} pomodoro={timer} clock="2:32 PM" away="Desktop is offline" />);
+    screen.getByText("Desktop is offline");
     rerender(<Glance media={media} pomodoro={timer} clock="2:32 PM" away="" />);
-    screen.getByText("Your PC is asleep or off");
+    expect(screen.queryByText(/offline|asleep/)).toBeNull();
   });
 
   it("takes the dark colours of the look it is in, also in light mode", () => {
@@ -118,6 +120,27 @@ describe("PcOff", () => {
   it("calls a PC with no name Your PC", () => {
     render(<PcOff pc="" pomodoro={timer} at={at} />);
     screen.getByText("Your PC is asleep or off");
+  });
+
+  it("says that the PC is off only when it is, and otherwise how the link stands and what to do", () => {
+    const shown = (props: Partial<Parameters<typeof PcOff>[0]>) => {
+      const { container, unmount } = render(<PcOff pc="Desktop" pomodoro={timer} at={at} {...props} />);
+      const text = words(container);
+      unmount();
+      return text;
+    };
+    expect(shown({ link: "off" })).toContain("Desktop is asleep or offMusic, stats and the Deck return when it wakes");
+    expect(shown({ link: "unreachable" })).toContain("Desktop is offlineMusic, stats and the Deck return when it is back");
+    expect(shown({ link: "attention", linkReason: "not_paired" })).toContain("Not paired with this PCRun side-agent-setup pair on the PC");
+    expect(shown({ link: "pairing" })).toContain("Pair with this PC?");
+    for (const link of ["connecting", "pairing", "attention", "unreachable"] as const) expect(shown({ link })).not.toMatch(/asleep|wakes/);
+  });
+
+  it("says when the PC was last heard, once that is a while ago", () => {
+    const { container, rerender } = render(<PcOff pc="Desktop" pomodoro={timer} at={at} />);
+    expect(words(container)).not.toContain("Last seen");
+    rerender(<PcOff pc="Desktop" pomodoro={timer} at={at} staleSec={180} />);
+    screen.getByText("Last seen 3 min ago");
   });
 
   it("does not speak of the dial when there is no timer", () => {
@@ -168,7 +191,7 @@ describe("the hold card", () => {
   });
 });
 
-it("the volume stays within 0 to 100, an unknown one is 0, and both ends look like ends", () => {
+it("the volume stays within 0 to 100, both ends look like ends, and an unknown one is no 0", () => {
   const { container, rerender } = render(<VolumeOverlay media={{ ...SAMPLE.media, volume: 0.5 }} />);
   const silent = () => container.querySelector("[data-silent]") !== null;
   expect([silent(), screen.queryByText("Max")]).toEqual([false, null]);
@@ -176,7 +199,10 @@ it("the volume stays within 0 to 100, an unknown one is 0, and both ends look li
   screen.getByText("100");
   screen.getByText("Max");
   rerender(<VolumeOverlay media={{ ...SAMPLE.media, volume: Number.NaN }} />);
-  screen.getByText("0");
+  screen.getByText("–");
+  expect([silent(), container.querySelectorAll('path[class*="stroke-"]').length]).toEqual([false, 0]);
+  rerender(<VolumeOverlay media={{ ...SAMPLE.media, volume: 0 }} />);
+  screen.getByLabelText("Volume 0%");
   expect(silent()).toBe(true);
 });
 

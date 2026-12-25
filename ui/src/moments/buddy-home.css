@@ -20,6 +20,8 @@
   [data-stage]:not([data-frozen]) [data-passer="right"] { animation-direction: reverse; }
   [data-stage]:not([data-frozen]) [data-ring] { animation: home-ring 1.8s ease-out infinite; }
   [data-stage]:not([data-frozen]) [data-ring="2"] { animation-delay: 0.9s; }
+  /* Eight steps a second, both rings in the same ones: without a graphics chip, smooth rings had the whole room drawn 60 times a second. */
+  [data-stage][data-fx="lite"]:not([data-frozen]) [data-ring] { animation-timing-function: steps(14); }
 
   /*
    * The buddy turns to what goes by: it tips and steps that way, narrower as a turned body is, and

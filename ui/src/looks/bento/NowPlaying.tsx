@@ -2,9 +2,9 @@ import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
-import { whole } from "../../data/stats";
-import { LIVE, UNKNOWN } from "../../data/words";
+import { volumeLabel } from "../../components/lines";
+import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
+import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, TimerCard } from "./MiniCard";
 
@@ -24,8 +24,6 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
     twoLine: "text-[34px] leading-[1.15] line-clamp-2 [overflow-wrap:anywhere]",
     max: 14,
   });
-  // "–" when nobody has said how loud it is, which is not the same as silent.
-  const volume = whole(media.volume === undefined ? undefined : media.volume * 100);
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 px-6 pt-2.5 pb-3.5">
       <div className="grid min-h-0 grid-cols-[302px_minmax(0,1fr)] gap-2.5">
@@ -94,9 +92,9 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
             </button>
           )}
           {/* A figure and not a bar: a bar here looks like something to drag. The dial is the volume. */}
-          <div role="img" aria-label={volume === UNKNOWN ? "Volume not known" : `Volume ${volume}%`} className="flex w-[58px] flex-none items-center gap-1.5 text-[20px] text-sub">
+          <div role="img" aria-label={volumeLabel(media)} className="flex w-[68px] flex-none items-center gap-1.5 text-[20px] text-sub">
             <Icon name="vol" />
-            <span className="text-[16px] font-bold tabular-nums">{volume}</span>
+            <span className="text-[16px] font-bold tabular-nums">{volumeText(media)}</span>
           </div>
         </div>
         <TimerCard pomodoro={pomodoro} open={open} />

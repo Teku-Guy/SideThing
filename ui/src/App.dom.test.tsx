@@ -421,6 +421,68 @@ describe("the settings button", () => {
   });
 });
 
+describe("how the link stands", () => {
+  const main = () => document.querySelector("main")!.textContent;
+  it("is written as it is, and the PC is off only when it is", () => {
+    open("link=unreachable", "stats");
+    expect(main()).toContain("Desktop is offline");
+    cleanup();
+    open("link=attention&reason=not_paired", "now");
+    expect(main()).toContain("Not paired with this PC");
+    expect(main()).not.toContain("asleep");
+    cleanup();
+    open("pc=off", "now");
+    expect(main()).toContain("Desktop is asleep or off");
+  });
+
+  it("before there is a result says Connecting, and the timer goes on", () => {
+    open("link=connecting", "now");
+    expect(main()).toContain("Connecting…");
+    expect(main()).not.toMatch(/asleep|offline/);
+    key("2");
+    expect(screen.queryByRole("button", { name: /^Pause the block/ })).not.toBeNull();
+  });
+
+  it("the always-on display says it too", () => {
+    open("link=unreachable&idle=1", "now");
+    wait(1600);
+    expect(screen.getByLabelText("Always-on display").textContent).toContain("Desktop is offline");
+  });
+
+  it("readings that stopped coming say since when, on Stats and with the PC off", () => {
+    open("stale=180", "stats");
+    expect(main()).toContain("Last seen 3 min ago");
+    cleanup();
+    open("stale=180&pc=off", "stats");
+    expect(main()).toContain("Last seen 3 min ago");
+  });
+});
+
+it("a skip says for five seconds that Back undoes it", () => {
+  open("", "pomodoro");
+  fireEvent.click(tile(/^Skip/));
+  expect(screen.queryByText("Back to undo")).not.toBeNull();
+  wait(5100);
+  expect(screen.queryByText("Back to undo")).toBeNull();
+});
+
+it("a short press of the dial on a tile that asks for a hold makes it say so", () => {
+  open("focus=7");
+  const note = () => tile(/^Shut down/).innerHTML;
+  const before = note();
+  key("Enter");
+  expect(note()).not.toBe(before);
+  wait(1100);
+  expect(note()).toBe(before);
+});
+
+it("a volume nobody reported is not written as 0 while the dial turns it", () => {
+  open("volume=unknown&moment=vol", "now");
+  key("ArrowRight");
+  expect(document.querySelector("[data-volume]")!.textContent).toContain("–");
+  expect(document.body.textContent).not.toMatch(/(^|\D)0%/);
+});
+
 describe("what the dial and a finger reach", () => {
   const current = () => screen.getAllByRole("button").find((button) => button.getAttribute("aria-current") === "page")?.textContent;
   const swipeLeft = () => {
@@ -440,7 +502,7 @@ describe("what the dial and a finger reach", () => {
 
   it("a wheel turned forward is louder, as the right arrow is", () => {
     open("moment=vol", "now");
-    const volume = () => Number(document.body.textContent?.match(/(\d+)Desktop speakers/)?.[1]);
+    const volume = () => Number(document.body.textContent?.match(/(\d+)%Desktop speakers/)?.[1]);
     const before = volume();
     fireEvent.wheel(window, { deltaX: 100 });
     expect(volume()).toBe(before + 5);

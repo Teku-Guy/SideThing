@@ -1,4 +1,5 @@
 import { Icon } from "../../components/Icon";
+import { awayLine, timerHint } from "../../components/lines";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { PlayingBars } from "../../components/PlayingBars";
 import { ProgressBar } from "../../components/ProgressBar";
@@ -21,7 +22,6 @@ import {
   statusLine,
   STEP_MIN,
 } from "../../data/pomodoro";
-import { pcName } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
 /** The card has room for this many blocks above the mini player. */
@@ -32,10 +32,11 @@ const RING = "outline-offset-3 outline-fg data-focus:outline-4";
 const ROUND = `grid size-14 flex-none place-items-center rounded-full bg-chip active:bg-fg/25 disabled:opacity-35 ${RING}`;
 
 /** The Pomodoro screen: the time left or the length to run, the controls, and the list of blocks. */
-export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, open }: ScreenProps) {
+export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, link, linkReason, open }: ScreenProps) {
   const set = hasTimer(pomodoro);
   const ready = isReady(pomodoro);
   const setting = ready && focus?.setting === true;
+  const hint = timerHint(focus);
   const paused = set && !ready && !pomodoro.running;
   const current = currentIndex(pomodoro);
   const minutes = pomodoro.blocks?.[current]?.minutes ?? 0;
@@ -100,7 +101,7 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
           {/* Always here and always this high, so nothing moves when its words change. */}
           <div className="mt-2.5 mb-4 flex h-6 items-center justify-between gap-3 text-[17px] leading-[24px] whitespace-nowrap">
             <span className="font-bold tabular-nums">{set ? statusLine(pomodoro) : noTimerWords.line}</span>
-            {setting && <span className="font-medium text-sub">Turn to set · press to start</span>}
+            {hint && <span className="font-medium text-sub">{hint}</span>}
           </div>
           <div className="flex items-center gap-4 text-[26px]">
             <button
@@ -176,8 +177,7 @@ export function PomodoroScreen({ pomodoro, media, stats, actions, focus, pcOn, o
         onToggle={() => actions.togglePlay()}
         actions={actions}
         onOpen={open ? () => open("now") : undefined}
-        pcOn={pcOn}
-        pc={pcName(stats.pc)}
+        away={awayLine({ pcOn, link, linkReason }, stats.pc)}
       />
     </div>
   );

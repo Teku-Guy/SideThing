@@ -1,8 +1,9 @@
 import { CoverArt } from "../../components/CoverArt";
+import { hasVolume, volumeLabel } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -88,7 +89,13 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
         </div>
         <div className="lg inline-flex h-[72px] items-center gap-2.5 rounded-full px-[22px] text-[22px]">
           <Icon name="vol" />
-          <ProgressBar value={media.volume} label="Volume" thick className="w-[84px]" />
+          {hasVolume(media) ? (
+            <ProgressBar value={media.volume} label="Volume" thick className="w-[84px]" />
+          ) : (
+            <span role="img" aria-label={volumeLabel(media)} className="w-[84px] text-[20px] font-bold">
+              {volumeText(media)}
+            </span>
+          )}
         </div>
       </div>
       <div className="h-[18px]" />

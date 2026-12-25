@@ -1,3 +1,4 @@
+import { oneLineNote } from "../../components/lines";
 import { Icon } from "../../components/Icon";
 import { holdProps } from "../../moments/holdProps";
 import { pageCount, pageIndex, pageNames, tileNote, tilesToShow, tileState } from "../../data/deck";
@@ -46,6 +47,7 @@ function GlassTile({
   onRun,
   actions,
   focused,
+  tooShort,
   buddy,
 }: {
   tile: DeckTile;
@@ -53,6 +55,7 @@ function GlassTile({
   onRun?: () => void;
   actions: Actions;
   focused: boolean;
+  tooShort: boolean;
   /** The buddy stands on this tile. */
   buddy: boolean;
 }) {
@@ -98,7 +101,7 @@ function GlassTile({
           holds the single line the picture shows, and the row is the control to press. */}
       <span className="flex w-full min-w-0 flex-col items-center">
         <span className="w-full min-w-0 truncate px-2">{tile.label}</span>
-        <span className={`block h-5 w-full truncate px-2 text-[14px] leading-5 ${failed ? "font-bold" : "font-medium text-sub"}`}>{tileNote(tile)}</span>
+        <span className={`block h-5 w-full truncate px-2 text-[14px] leading-5 ${failed || tooShort ? "font-bold" : "font-medium text-sub"}`}>{oneLineNote(tile)}</span>
       </span>
     </button>
   );
@@ -131,6 +134,7 @@ export function Deck({ deck, actions, focus }: { deck: DeckData; actions: Action
             onRun={tile.hold ? undefined : () => actions.runTile(tile.id)}
             actions={actions}
             focused={focus?.index === index}
+            tooShort={focus?.index === index && focus.tooShort === true}
             buddy={index === buddyOn}
           />
         ))}

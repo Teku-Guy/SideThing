@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { clockTime } from "../data/clock";
 import { blockDone } from "../data/pomodoro";
 import type { SampleData } from "../data/types";
-import { PC_AWAY } from "../data/words";
+import { degrees, PC_AWAY } from "../data/words";
 import type { MascotState } from "../mascots/engine";
 import type { MascotId } from "../mascots/families";
 import { DRIFT_EVERY_MS, isNight, nextDrift, propsFor, type HomeProps, type PasserKind } from "../mascots/home";
@@ -10,7 +11,6 @@ import { Mascot } from "../mascots/Mascot";
 import type { Cue } from "../mascots/reactions";
 import { useLine } from "../mascots/useLine";
 import { useTalkingMood } from "../mascots/useTalkingMood";
-import { clockTime } from "./idle";
 import { isFast, usePasserBy } from "./usePasserBy";
 
 const SIZE = 230;
@@ -148,7 +148,7 @@ function Card({ children }: { children: ReactNode }) {
 
 /** The one line the always-on display has room for: the most useful thing going on, or nothing. */
 function lineFor({ heat, timer, laptop, speaker, asleep }: HomeProps): string | null {
-  if (heat) return `GPU at ${heat.tempC} °C`;
+  if (heat) return `GPU at ${degrees(heat.tempC)}`;
   if (timer) return `${timer.caption} · ${timer.left}${timer.unit && ` ${timer.unit}`}`;
   if (laptop) return `${laptop.engine} is writing`;
   if (speaker?.title) return [speaker.title, speaker.artist].filter(Boolean).join(" · ");
@@ -335,7 +335,7 @@ export function BuddyHome({
                 <path d="M8 27V9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                 <circle cx="8" cy="27" r="4" fill="currentColor" />
               </svg>
-              <b className="text-[24px] tabular-nums">{`${heat.tempC} °C`}</b>
+              <b className="text-[24px] tabular-nums">{degrees(heat.tempC)}</b>
             </span>
           </Card>
         )}
