@@ -50,7 +50,7 @@ Rules:
 | `roundLine(pomodoro)` | `"Round 3"` | the round |
 | `timerCaption(pomodoro)` | `"Work · Round 3"`, before a session `"25 min work · 5 min break"` | both on one line, for a small card |
 | `bigTime(leftSec)` | `{ text: "37:42", unit: "", spoken: "37 minutes 42 seconds left" }` | the big time, and the timer's `aria-label` |
-| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing. Never `""`: always draw it, at a fixed height, so nothing jumps |
+| `statusLine(pomodoro)` | `"Ends 3:10 PM"`, `"Running"`, `"Paused"`, `"Ready"` | what the timer is doing, `"Session done"` at the summary. Never `""`: always draw it, at a fixed height, so nothing jumps |
 | `nextLine(pomodoro)` | `"Next: Break · 5 min"` | what comes after this phase. `""` outside a session |
 | `spentShare(pomodoro)` | `0.246` | the bar, the dial, the buddy's walk |
 | `primaryLabel(pomodoro)` | `"Pause"`, `"Resume"`, `"Start"` | the main button |
@@ -60,10 +60,10 @@ Rules:
 | `stopQuestion(pomodoro)`, `summaryLine(pomodoro)` | `{ title, line, stop, keep }`, `"3 rounds · 1 h 15 min focused"` | used by the Stop question and the summary, not by the looks |
 | `timerNotice(pomodoro)` | `"stop"`, `"summary"`, `"turn"` or `null` | which of those is up. Used by the app |
 | `elapsedShare(total, left)` | `0.246` | used by `spentShare` |
+| `otherPhase(phase)` | `"break"` for `"work"` | the phase that comes next. `nextLine` uses it already |
+| `LONGEST_BLOCK_MIN` | `1440` | the longest phase `normalise()` lets through: a day, as in the core's config. Longer than the dial can set |
 
-The quiet hint for the dial ("Back to undo", "Turn to choose · press to start") is `timerHint(focus, pomodoro)` in `../components/lines.ts`.
-
-What is marked `@deprecated` at the end of the file (`hasTimer`, `isReady`, `blockWindow`, `blockFill`, `STEP_MIN` and so on) is there for the looks that still draw a list of blocks, and goes with the last of them. Do not use it in new code.
+The quiet hint for the dial ("Back to undo", "Turn to choose · press to start", "Press to change", "Turn to set · press to keep") is `timerHint(focus, pomodoro)` in `../components/lines.ts`.
 
 `bigTime` turns to hours and minutes at 100 minutes: `{ text: "3:00", unit: "h" }`. Draw `unit` small beside the time when it is not empty, or three hours reads as three minutes. `text.split(":")` still gives two pieces.
 
@@ -104,7 +104,7 @@ const title = titleSize(media.title, { oneLine: "text-[48px] truncate", twoLine:
 
 ## `words.ts`
 
-Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `TURN_TO_CHOOSE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`, `NO_TIMER`. The helpers already use most of them, so a look rarely needs one. `LIVE` is one it does: no helper writes it. Do not type these words into a look.
+Constants for words used in more than one place: `UNKNOWN`, `DONE`, `WORKING`, `DIDNT_WORK`, `HOLD_TO_RUN`, `NOT_RUNNING`, `READY`, `PC_AWAY` ("is asleep or off", after the PC's name, only when that is known: use `linkLine()`), `CONNECTING`, `WORK`, `BREAK`, `PAUSED`, `RUNNING`, `SESSION_DONE`, `REPEATS` ("Repeats until you stop", under the two lengths), `TURN_TO_CHOOSE`, `PRESS_TO_CHANGE`, `TURN_TO_SET`, `BACK_TO_UNDO`, `VOLUME_UNKNOWN`, `YOUR_PC`, `LIVE` (what plays has no end), `NOTHING_PLAYING`. The helpers already use most of them, so a look rarely needs one. `LIVE` and `REPEATS` are two it does: no helper writes them. Do not type these words into a look.
 
 | Helper | Gives, for example | Use it for |
 | --- | --- | --- |

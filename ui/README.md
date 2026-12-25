@@ -28,7 +28,7 @@ http://localhost:5199/?look=aurora&screen=pomodoro&mode=light
 - `screen`: `now`, `pomodoro`, `stats`, `deck`
 - `mode`: `dark`, `light`
 
-The look and the mode are remembered in the browser. The other switches, such as `scene=story`, `link=unreachable`, `freeze=1` and `keys=1`, are in the table "Switches in the address" in the SPEC.
+The look and the mode are remembered in the browser, and so are the timer's two lengths. The other switches, such as `scene=story`, `pomo=break`, `link=unreachable`, `freeze=1` and `keys=1`, are in the table "Switches in the address" in the SPEC.
 
 ## Read more
 

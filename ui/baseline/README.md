@@ -4,6 +4,8 @@
 
 There are 120: for each of the eight looks the four screens in dark and light, and seven moments in dark. They are drawn at the rich effects level with Buddies off, on a frozen page. The lite level, the buddy, Settings and the link states are not in them.
 
+The pictures with the timer in them were recorded again after the Pomodoro timer was redesigned as two lengths that repeat: for each look `pomodoro` in both modes, `moment-done`, `moment-glance` and `moment-off`. `pomodoro` is work running, and `moment-done` is the notice that a break has begun. The two lengths before a session, a running break, a pause, the Stop question and the summary are not in the pictures.
+
 To check a build:
 
 1. Start the UI: `npm run dev`
