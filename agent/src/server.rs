@@ -11,7 +11,7 @@ use futures_util::future::{select, Either};
 use futures_util::{SinkExt, StreamExt};
 use sidething_protocol::{
     proof, AuthChallengePayload, DecodeError, Envelope, ErrorKind, ErrorPayload, HelloPayload,
-    Nonce, PairOfferPayload, Payload, Prover, Source, Token,
+    Nonce, PairOfferPayload, Payload, Prover, Source, TimeNowPayload, Token,
 };
 use std::collections::VecDeque;
 use std::io;
@@ -168,6 +168,9 @@ pub struct Waits {
     /// the open one, and how long a failed read of the token waits for its
     /// one retry.
     pub recheck: Duration,
+    /// How often a trusted link is told the PC's time, the first time this
+    /// long after the agent's hello.
+    pub time: Duration,
 }
 
 impl Default for Waits {
@@ -180,6 +183,7 @@ impl Default for Waits {
             send: Duration::from_secs(5),
             store: Duration::from_secs(4),
             recheck: Duration::from_secs(1),
+            time: Duration::from_secs(60),
         }
     }
 }
@@ -1560,9 +1564,14 @@ impl Link {
     /// the one before, the link is dead and is closed. The token is read
     /// again as often, so that unpairing closes the link. That read runs by
     /// itself: the pings keep their time and the socket is read whatever the
-    /// disk does.
+    /// disk does. The PC's time goes out on a rhythm of its own, so a clock
+    /// that was corrected or a change of daylight time reaches the device.
     async fn listen(&mut self, token: Token) {
         let every = self.shared.waits.ping;
+        // When the device is next told the time. The agent's hello carried
+        // it a moment ago, so the first one waits a whole interval.
+        let time_every = self.shared.waits.time;
+        let mut time_at = Instant::now() + time_every;
         // When the token is read again, and when the next ping goes out.
         // Frames move neither.
         let mut check_at = Instant::now() + every;
@@ -1586,13 +1595,29 @@ impl Link {
                     break;
                 }
             }
+            if Instant::now() >= time_at {
+                time_at = Instant::now() + time_every;
+                // The clock and the offset are read now, not when the link
+                // began. A device that does not read it is closed, as with
+                // any other frame.
+                let now = Payload::TimeNow(TimeNowPayload {
+                    time_ms: self.shared.clock.now_ms(),
+                    utc_offset_min: self.shared.clock.utc_offset_min(),
+                    rough: false,
+                });
+                if self.send(now, None).await.is_none() {
+                    break;
+                }
+            }
+            // Whatever is due first ends the wait for a frame.
+            let due = ping_at.min(time_at);
             let heard = match &mut looking {
-                None => timeout_at(check_at.min(ping_at), self.next_message()).await,
+                None => timeout_at(check_at.min(due), self.next_message()).await,
                 Some(look) => {
                     let first = {
                         // The look first: a link that never stops sending
                         // must not keep the agent from seeing what it found.
-                        let message = pin!(timeout_at(ping_at, self.next_message()));
+                        let message = pin!(timeout_at(due, self.next_message()));
                         match select(look, message).await {
                             Either::Left((found, _)) => Either::Right(found),
                             Either::Right((heard, _)) => Either::Left(heard),

@@ -243,6 +243,8 @@ struct Agent {
     lines: Arc<Mutex<Vec<String>>>,
     memory: Arc<Memory>,
     no_zone: Arc<AtomicBool>,
+    /// What the agent's clock says, in Unix milliseconds.
+    now: Arc<AtomicU64>,
     running: JoinHandle<()>,
 }
 
@@ -316,6 +318,7 @@ impl Agent {
             lines,
             memory,
             no_zone,
+            now,
             running,
         }
     }
@@ -563,6 +566,83 @@ async fn the_utc_offset_is_left_out_when_the_pc_cannot_tell() {
     let hello = client.login(TOKEN).await.unwrap();
     assert_eq!(hello["payload"]["time_ms"], NOW_MS);
     assert_eq!(hello["payload"].get("utc_offset_min"), None, "{hello}");
+}
+
+/// An agent that tells the time this often, paired with [`TOKEN`].
+async fn telling_the_time(every: Duration) -> Agent {
+    let waits = Waits {
+        time: every,
+        ..Waits::default()
+    };
+    let agent = Agent::start(None, waits).await;
+    *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
+    agent
+}
+
+/// The device's clock drifts and the PC's may be corrected, so the time is
+/// sent again and again, each time as the PC has it then.
+#[tokio::test]
+async fn a_trusted_link_is_told_the_time_every_interval() {
+    assert_eq!(Waits::default().time, Duration::from_secs(60));
+    let every = Duration::from_millis(150);
+    let agent = telling_the_time(every).await;
+    let mut client = agent.connect().await;
+    let hello = client.login(TOKEN).await.unwrap();
+    let began = tokio::time::Instant::now();
+
+    // The clock moves on after the hello: the frame carries the new time.
+    agent.now.store(NOW_MS + 60_000, Ordering::SeqCst);
+    let first = client.expect("time.now").await;
+    assert!(began.elapsed() >= every / 2, "the first one came at once");
+    assert_eq!(first["ts"], NOW_MS + 60_000);
+    assert_eq!(first.get("re"), None, "{first}");
+    assert_ne!(first["id"], hello["id"]);
+    let expected = json!({"time_ms": NOW_MS + 60_000, "utc_offset_min": OFFSET_MIN});
+    assert_eq!(first["payload"], expected, "nothing else, and no `rough`");
+
+    agent.now.store(NOW_MS + 120_000, Ordering::SeqCst);
+    let second = client.expect("time.now").await;
+    assert!(
+        began.elapsed() >= every * 3 / 2,
+        "the second one came early"
+    );
+    let expected = json!({"time_ms": NOW_MS + 120_000, "utc_offset_min": OFFSET_MIN});
+    assert_eq!(second["payload"], expected);
+    assert_ne!(second["id"], first["id"]);
+    assert!(client.is_served().await);
+}
+
+/// The time is for a device that proved the token, and for nobody before.
+#[tokio::test]
+async fn a_link_that_is_not_trusted_is_not_told_the_time() {
+    let every = Duration::from_millis(40);
+    let agent = telling_the_time(every).await;
+
+    // One link has said nothing yet, and one has not answered the challenge.
+    let mut silent = agent.connect().await;
+    let mut asked = agent.connect().await;
+    asked.hello().await;
+    let challenge = asked.expect("auth.challenge").await;
+    for client in [&mut silent, &mut asked] {
+        let heard = timeout(every * 6, client.socket.next()).await;
+        assert!(heard.is_err(), "heard {heard:?} before trust");
+    }
+
+    // Once it has proved the token it is told, an interval after the hello.
+    asked.answer_challenge(&challenge, TOKEN).await;
+    assert_is_agent_hello(&asked.expect("hello").await);
+    asked.expect("time.now").await;
+    assert!(!asked.seen.contains(TOKEN));
+}
+
+/// As in the hello: no zone is better than a zone the PC is not in.
+#[tokio::test]
+async fn the_time_leaves_the_utc_offset_out_when_the_pc_cannot_tell() {
+    let agent = telling_the_time(Duration::from_millis(80)).await;
+    let mut client = agent.trusted().await;
+    agent.no_zone.store(true, Ordering::SeqCst);
+    let told = client.expect("time.now").await;
+    assert_eq!(told["payload"], json!({"time_ms": NOW_MS}), "{told}");
 }
 
 /// The token is proved, never sent, once a device is paired.
@@ -1187,6 +1267,7 @@ async fn a_listener_that_is_given_up_closes_the_links_it_started() {
         lines,
         memory: Arc::clone(&memory),
         no_zone: Arc::default(),
+        now: Arc::default(),
         running: tokio::spawn(async {}),
     };
 
@@ -2431,6 +2512,7 @@ async fn a_listener_that_is_given_up_closes_a_link_that_accepted_and_has_not_pro
         lines,
         memory: Arc::clone(&memory),
         no_zone: Arc::default(),
+        now: Arc::default(),
         running: tokio::spawn(async {}),
     };
 

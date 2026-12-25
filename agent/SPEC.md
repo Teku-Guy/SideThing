@@ -115,7 +115,8 @@ limit is not measured yet (guess). The programs are not code-signed.
   links, and one more replaces the oldest. Untrusted links never push a trusted
   one out. A trusted link gets a ping every 15 seconds, whatever else is sent or
   heard, and is closed when one is due and nothing was heard since the one
-  before; it is closed when a frame cannot be sent within 5 seconds, and
+  before; it gets a `time.now` every 60 seconds (see Clock), which does not
+  count as hearing from it; it is closed when a frame cannot be sent within 5 seconds, and
   when the stored token has stopped being the one it proved. The token is read
   every 15 seconds for that, beside the pings and the socket, whatever arrives
   in between and however long the read takes, so the link is closed
@@ -176,10 +177,13 @@ limit is not measured yet (guess). The programs are not code-signed.
   the Car Thing is unplugged and plugged back in is not checked on hardware
   (guess).
 - Clock: the agent's `hello` carries the PC's time and its offset from UTC, which
-  Windows gives (`GetTimeZoneInformation`). The offset is the one in force when
-  the `hello` is sent, so it is stale after a daylight-saving change until the
-  next link. When Windows cannot tell, and on anything but Windows, the field is
-  left out.
+  Windows gives (`GetTimeZoneInformation`). On a trusted link the agent then
+  sends a `time.now` every 60 seconds, the first one 60 seconds after its
+  `hello`, with the time and the offset read when the frame is made, so a
+  daylight-saving change or a corrected clock reaches the device within a
+  minute. It never carries `rough`, and it is never sent before the link is
+  trusted. When Windows cannot tell the offset, and on anything but Windows,
+  the field is left out of both.
 
 What pairing does not cover: it is trust on first use. While pairing is open,
 the first thing that reaches the agent's address gets the offer: any machine or
