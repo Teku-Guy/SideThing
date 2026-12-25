@@ -29,9 +29,9 @@ describe("swipeOf", () => {
   });
 
   it("measures in the screen's own units when the screen is drawn scaled", () => {
-    // 100 px on a screen drawn at double size is only 50 of its own pixels.
-    expect(swipeOf({ dx: -100, dy: 0, ms: 200 }, 2)).toBeNull();
-    expect(swipeOf({ dx: -100, dy: 0, ms: 200 }, 0.5)).toBe("left");
+    // 80 px on a screen drawn at double size is only 40 of its own pixels.
+    expect(swipeOf({ dx: -80, dy: 0, ms: 200 }, 2)).toBeNull();
+    expect(swipeOf({ dx: -80, dy: 0, ms: 200 }, 0.5)).toBe("left");
   });
 });
 

@@ -4,9 +4,12 @@
  * the screen's own pixels as they arrive (the stage may be drawn scaled, so the caller passes
  * the scale and the limits are in 800x480 units).
  */
-/** The least a finger must travel sideways (guess: not yet tried with a finger on the device). */
-export const SWIPE_MIN_PX = 70;
-/** The longest it may take, from down to up (guess, as above). */
+/**
+ * The least a finger must travel sideways. Twelve quick strokes on the device (2026-12-25) went 66
+ * to 236 pixels in 43 to 115 ms, and two of them fell short of the 70 this was before.
+ */
+export const SWIPE_MIN_PX = 50;
+/** The longest it may take, from down to up. The strokes on the device took a sixth of this at most. */
 export const SWIPE_MAX_MS = 700;
 /** How many times farther sideways than up or down it must go. */
 export const SWIPE_SIDEWAYS = 2;

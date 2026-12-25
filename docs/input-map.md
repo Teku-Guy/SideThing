@@ -31,7 +31,7 @@ Two sources: the core's log, and what the owner saw on the screen and reported a
   on-screen Start button sends the same command.
 - The dial turn arrives as wheel events with the sign the UI expects: the owner reported "vol up" turning right and
   "vol down" turning left. That is the UI's own message; the core ignores `media.command` for now, so no volume changed.
-  Which wheel axis Chromium uses was not recorded (guess: horizontal, from `REL_HWHEEL`).
+  Chromium uses the horizontal axis: one click is a `wheel` event with `deltaX` 120 (right) or -120 (left), `deltaY` 0 and `deltaMode` 0, seen with the new `ui/` on the device on 2026-12-25.
 - Touch works: the log has Pomodoro Skip and Reset, which the UI sends only when its on-screen buttons are tapped.
 - A fifth button works: the owner reported that "the 5th button seems to go to the last tab". That fits the UI's "back"
   action (the tab shown before), which it does on `m` and `Escape`, so one of those keys arrived.

@@ -3,8 +3,10 @@ import { maySwipeFrom, swipeOf, takesMove } from "./swipe";
 
 /**
  * The Car Thing's controls, as the page hears them. On the device the buttons arrive as keys
- * and the dial as a wheel, as recorded for `device/ui` in docs/input-map.md (guess: not yet
- * rechecked with this app). On a PC the same keys and the mouse wheel stand in for them.
+ * and the dial as a wheel, as recorded for `device/ui` in docs/input-map.md and seen again with
+ * this app on the device (2026-12-25): a click of the dial is a wheel event with `deltaX` 120 to the
+ * right and -120 to the left, `deltaY` 0, in pixels; the dial's press is Enter, the four buttons are
+ * the digits, the settings button is m and Back is Escape, each with its key coming up. On a PC the same keys and the mouse wheel stand in for them.
  * `?keys=1` shows what really arrives (`KeyProbe`), to check this list on the device.
  *
  *   dial turn     ArrowLeft / ArrowRight, or the mouse wheel
@@ -20,8 +22,8 @@ import { maySwipeFrom, swipeOf, takesMove } from "./swipe";
  *                 begins on the track bar or anywhere else in `NO_SWIPE` (swipe.ts) is never one
  *   buttons 1-4   the digits 1 to 4: a tap is `onButton`, when the key comes up
  *   button hold   a digit held for PEEK_MS is `onPeek`, and letting go is `onPeekEnd`. A held
- *                 button never also counts as a tap (guess: assumes the device sends the key
- *                 coming up as well as going down). When a second button goes down before the
+ *                 button never also counts as a tap (the device sends the key coming up as
+ *                 well as going down). When a second button goes down before the
  *                 first is up, the first is dropped and the second counts
  */
 export interface CarThingInput {
@@ -45,6 +47,23 @@ export const HOLD_MS = 600;
 export const PEEK_MS = 350;
 /** How far a wheel must move, in pixels, to count as one step of the dial. */
 export const WHEEL_STEP = 100;
+/** What one click of the device's dial sends, and of most mouse wheels. Some send `WHEEL_STEP`. */
+export const WHEEL_CLICK = 120;
+
+/** A move as big as a click is a click of a dial or a wheel, not a finger on a trackpad. */
+const isClick = (move: number) => Math.abs(move) >= WHEEL_STEP;
+
+/**
+ * The steps of the dial in one wheel event. A click counts as one step whether it sends 100 or 120,
+ * and nothing of it is carried over: the device's dial sends 120 a click, and counted by the
+ * hundred every fifth click would be two steps. Smaller moves, as a trackpad sends them, are added
+ * to `carried` and give a step per `WHEEL_STEP`.
+ */
+export function wheelSteps(carried: number, move: number): number {
+  if (!Number.isFinite(move)) return 0;
+  if (isClick(move)) return Math.sign(move) * Math.max(1, Math.round(Math.abs(move) / WHEEL_CLICK));
+  return Math.trunc((carried + move) / WHEEL_STEP);
+}
 
 /**
  * The dial and the buttons arrive as keys, so the browser would ring whatever was touched last,
@@ -131,16 +150,16 @@ export function useCarThingInput(handlers: CarThingInput): void {
       if (!held) latest.current.onPress?.();
     };
     // A mouse wheel sends one big move per click and a trackpad many small ones, so moves are
-    // added up and one step is taken per WHEEL_STEP. The device's dial is expected to arrive
-    // as a sideways wheel (guess: not rechecked for this app), so both directions count.
+    // added up and one step is taken per WHEEL_STEP. The device's dial arrives as a
+    // sideways wheel (seen on the device), so both directions count.
     let wheel = 0;
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return; // Pinch to zoom on a trackpad arrives as ctrl + wheel.
       const move = event.deltaMode === 0 ? event.deltaY + event.deltaX : (event.deltaY + event.deltaX) * WHEEL_STEP;
-      wheel += move;
-      const steps = Math.trunc(wheel / WHEEL_STEP);
+      const steps = wheelSteps(wheel, move);
+      // A whole click leaves nothing over; small moves are added up.
+      wheel = isClick(move) ? 0 : wheel + move - steps * WHEEL_STEP;
       if (steps !== 0) {
-        wheel -= steps * WHEEL_STEP;
         dropBrowserFocus();
         latest.current.onTurn?.(steps);
       }
