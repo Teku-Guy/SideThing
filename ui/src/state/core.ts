@@ -17,11 +17,15 @@ import { TO_PROTOCOL, toFrame, type Calls, type Outgoing } from "./toProtocol";
  * - the open deck page and the recent tiles, which `Session` has already.
  * The volume is the PC's, as `audio.state` says it. A turn of the dial asks for a new level and
  * shows it at once, for `VOLUME_HOLD_MS`, so the next step of the same turn counts on from it and
- * not from what the PC said before the first.
+ * not from what the PC said before the first. A place in the track that the page asked for is shown
+ * the same way, for `SEEK_HOLD_MS`, and counted on while the track plays.
  */
 
 /** How long a level the page asked for is shown before what the PC says counts again. */
 export const VOLUME_HOLD_MS = 1500;
+
+/** How long a place in the track the page asked for is shown before what the player says counts again. */
+export const SEEK_HOLD_MS = 2000;
 
 /** What the hello says the page's version is. The core only asks that it is not empty. */
 export const UI_VERSION = "0.1.0";
@@ -38,8 +42,10 @@ export interface Local {
   lengths: Lengths | null;
   /** The volume the page last asked for and when, or null while it asked for none. */
   volume: { level: number; atMs: number } | null;
+  /** The place in the track the page last asked for, when, and in which track, or null while it asked for none. */
+  seek: { positionMs: number; atMs: number; title: string; durationSec: number } | null;
 }
-export const NOTHING_LOCAL: Local = { confirmStop: false, lengths: null, volume: null };
+export const NOTHING_LOCAL: Local = { confirmStop: false, lengths: null, volume: null, seek: null };
 
 export interface Linked {
   session: Session;
@@ -53,7 +59,7 @@ export const UNLINKED: Linked = { session: NOTHING_YET, local: NOTHING_LOCAL };
  * being away does not make it wrong, and so is what the page owns itself.
  */
 export function closed({ session, local }: Linked): Linked {
-  return { session: { ...NOTHING_YET, time: session.time, page: session.page, recent: session.recent }, local: { ...local, confirmStop: false, volume: null } };
+  return { session: { ...NOTHING_YET, time: session.time, page: session.page, recent: session.recent }, local: { ...local, confirmStop: false, volume: null, seek: null } };
 }
 
 /** `ws://<host>/ws` for what `?core=` names: `1` is the host the page came from, anything else a `host:port`. Null when it names nothing usable. */
@@ -74,7 +80,14 @@ export function shownData({ session, local }: Linked, now: number): SampleData {
   if (local.confirmStop && inSession(pomodoro)) pomodoro = { ...pomodoro, confirmStop: true };
   // A level asked for a moment ago is the one to show, and to step on from, while the PC knows its volume at all.
   const asked = local.volume && now - local.volume.atMs < VOLUME_HOLD_MS && data.media.volumeKnown !== false ? { volume: local.volume.level } : {};
-  return normalise({ ...data, pomodoro, media: { ...data.media, ...asked } });
+  return normalise({ ...data, pomodoro, media: { ...data.media, ...asked, ...soughtPlace(local, data, now) } });
+}
+
+/** The place asked for a moment ago, counted on while the track plays, as long as it is still that track. */
+function soughtPlace({ seek }: Local, { media }: SampleData, now: number): { positionSec?: number } {
+  if (!seek || now - seek.atMs >= SEEK_HOLD_MS || media.title !== seek.title || media.durationSec !== seek.durationSec) return {};
+  const on = seek.positionMs + (media.playing ? Math.max(0, now - seek.atMs) : 0);
+  return { positionSec: Math.min(on / 1000, media.durationSec) };
 }
 
 /** True while a tile waits for its answer, so the page looks again sooner. */
@@ -138,6 +151,8 @@ export function called(linked: Linked, call: Call, data: SampleData, now: number
   for (const message of mapped.send) {
     if (message.type === "media.command" && message.payload.command === "volume" && message.payload.value !== undefined)
       next = { ...next, local: { ...next.local, volume: { level: message.payload.value, atMs: now } } };
+    if (message.type === "media.command" && message.payload.command === "seek" && message.payload.value !== undefined)
+      next = { ...next, local: { ...next.local, seek: { positionMs: message.payload.value, atMs: now, title: data.media.title, durationSec: data.media.durationSec } } };
     if (message.type !== "action.run") continue;
     const { action_id } = message.payload;
     const tile = deckPages(next.session).flatMap((page) => page.tiles).find((one) => one.action_id === action_id);

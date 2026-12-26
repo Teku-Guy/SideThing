@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { called, closed, coreAddress, frameText, helloPayload, isWaiting, pairAnswer, pairPrompt, retryAfter, shownData, stampOf, UNLINKED, type Linked } from "./core";
+import { called, closed, coreAddress, frameText, helloPayload, isWaiting, pairAnswer, pairPrompt, retryAfter, SEEK_HOLD_MS, shownData, stampOf, UNLINKED, type Linked } from "./core";
 import { NO_ANSWER_MS, receive, type Session } from "./fromProtocol";
 import type { Frame } from "./protocol";
 import { readFrame } from "./protocol";
@@ -49,14 +49,14 @@ test("what the core sends is what is shown", () => {
 
 test("a closed link forgets the core but not the time, the open page or the recent tiles", () => {
   const before = linkedWith(ONLINE, WORK, DECK, TIME);
-  const { linked } = called({ ...before, local: { confirmStop: true, lengths: { workMin: 50, breakMin: 10 }, volume: { level: 0.5, atMs: 0 } } }, { name: "runHeldTile", args: ["a"] }, shownData(before, 0), 0);
+  const { linked } = called({ ...before, local: { confirmStop: true, lengths: { workMin: 50, breakMin: 10 }, volume: { level: 0.5, atMs: 0 }, seek: null } }, { name: "runHeldTile", args: ["a"] }, shownData(before, 0), 0);
   const after = closed(linked);
   expect(after.session.links.size).toBe(0);
   expect(after.session.deck).toBeNull();
   expect(after.session.runs.size).toBe(0);
   expect(after.session.time).toBe(before.session.time);
   expect(after.session.recent).toEqual(["Lights"]);
-  expect(after.local).toEqual({ confirmStop: false, lengths: { workMin: 50, breakMin: 10 }, volume: null });
+  expect(after.local).toEqual({ confirmStop: false, lengths: { workMin: 50, breakMin: 10 }, volume: null, seek: null });
   expect(shownData(after, 60_000).clock?.epochMs).toBe(1_800_000_060_000);
 });
 
@@ -90,6 +90,30 @@ test("a turn of the dial asks for a new level, shows it at once and steps on fro
   // A PC that is away has no volume to show.
   const away = linkedWith(ONLINE, level, frame("agent.link", { rig: "desktop", state: "offline" }));
   expect(shownData(away, 0).media.volumeKnown).toBe(false);
+});
+
+test("a step through the track asks for an exact place, shows it at once and steps on from it", () => {
+  const song = frame("media.state", { source: "spotify", app: "Spotify", title: "Song", artist: "Band", position_ms: 60_000, duration_ms: 200_000, playing: false, can_seek: true }, "agent:desktop");
+  const step = (linked: Linked, now: number, seconds = 5) => called(linked, { name: "seekBy", args: [seconds] }, shownData(linked, now), now);
+  const start = linkedWith(ONLINE, song);
+
+  const first = step(start, 100);
+  expect(first.send).toEqual([{ type: "media.command", payload: { source: "spotify", command: "seek", value: 65_000 } }]);
+  expect(shownData(first.linked, 150).media.positionSec).toBe(65);
+  // The player has not answered yet: the second step counts on from the first.
+  const second = step(first.linked, 200);
+  expect(second.send[0]!.payload).toMatchObject({ command: "seek", value: 70_000 });
+  // Later, what the player says is what counts again.
+  expect(shownData(second.linked, 200 + SEEK_HOLD_MS).media.positionSec).toBe(60);
+  // Another track came on: the place asked for was in the one before.
+  const other = frame("media.state", { source: "spotify", app: "Spotify", title: "Next", artist: "Band", position_ms: 0, duration_ms: 200_000, playing: false, can_seek: true }, "agent:desktop");
+  expect(shownData({ ...second.linked, session: heard(second.linked.session, [other], 250) }, 300).media.positionSec).toBe(0);
+
+  // While it plays, the place asked for is counted on.
+  const playing = linkedWith(ONLINE, frame("media.state", { source: "spotify", app: "Spotify", title: "Song", artist: "Band", position_ms: 60_000, duration_ms: 200_000, playing: true, can_seek: true }, "agent:desktop"));
+  const back = step(playing, 1000, -30);
+  expect(back.send[0]!.payload).toMatchObject({ command: "seek", value: 31_000 });
+  expect(shownData(back.linked, 1500).media.positionSec).toBe(31.5);
 });
 
 test("a call becomes its message", () => {

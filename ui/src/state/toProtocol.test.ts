@@ -4,7 +4,7 @@ import { NO_ACTIONS } from "./actions";
 import { NOTHING_YET, receive, toSampleData, type Session } from "./fromProtocol";
 import { readFrame, type Frame, type MediaState, type PomodoroState } from "./protocol";
 import { phaseOver } from "./timer";
-import { TO_PROTOCOL, toFrame, type Shown } from "./toProtocol";
+import { SEEK_END_GAP_SEC, TO_PROTOCOL, toFrame, type Shown } from "./toProtocol";
 
 const NOW = 1_766_140_000_000;
 const frame = (type: string, payload: unknown, from = "device") => ({ v: 0, type, id: "x", ts: 1, from, payload }) as Frame;
@@ -35,7 +35,11 @@ describe("to the protocol", () => {
     expect(TO_PROTOCOL.togglePlay(shown())).toEqual(player("play_pause"));
     expect(TO_PROTOCOL.nextTrack(shown())).toEqual(player("next"));
     expect(TO_PROTOCOL.previousTrack(shown())).toEqual(player("prev"));
-    expect(TO_PROTOCOL.seekBy(shown(), -10)).toEqual(player("skip_seconds", -10));
+    const at = shown().data.media;
+    expect(TO_PROTOCOL.seekBy(shown(), -10)).toEqual(player("seek", Math.round(Math.max(0, at.positionSec - 10) * 1000)));
+    // Never onto the very end, which would be the next track.
+    expect(TO_PROTOCOL.seekBy(shown(), 1e6)).toEqual(player("seek", Math.round((at.durationSec - SEEK_END_GAP_SEC) * 1000)));
+    expect(TO_PROTOCOL.seekBy(shown(known({ duration_ms: 0 })), -10)).toEqual(player("skip_seconds", -10));
     expect(TO_PROTOCOL.seekBy(shown(known({ can_seek: false })), 10)).toEqual(why);
     for (const odd of [0, NaN, Infinity]) expect(TO_PROTOCOL.seekBy(shown(), odd)).toEqual(why);
   });

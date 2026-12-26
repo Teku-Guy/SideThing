@@ -23,6 +23,9 @@ export interface Shown {
   data: SampleData;
 }
 
+/** A seek stops this far before the end of the track. */
+export const SEEK_END_GAP_SEC = 1;
+
 const LOCAL: Mapped = { local: true };
 const cannot = (why: string): Mapped => ({ cannot: why });
 
@@ -65,7 +68,7 @@ function toAsk(shown: Shown): Mapped {
  * | Call | Message |
  * | --- | --- |
  * | `togglePlay`, `nextTrack`, `previousTrack` | `media.command` `play_pause`, `next`, `prev` |
- * | `seekBy` | `media.command` `skip_seconds`, unless the player says it cannot seek |
+ * | `seekBy` | `media.command` `seek` to the place shown plus the step, in milliseconds, so the steps of one turn add up whatever the player has told so far. `skip_seconds` for a track with no length. None when the player says it cannot seek |
  * | `volumeBy` | `media.command` `volume` with the new level, 0 to 1: the level shown plus the step. It needs no player. None while no PC has said its volume |
  * | `togglePomodoro`, `startSession` | `pomodoro.command` `start` or `pause`. GAP: the core runs its own list of blocks and stops after the last |
  * | `skipPhase` | `pomodoro.command` `skip`, and `start` after it from a pause, because the core stays paused then. GAP: no message puts a skip back, so Back cannot undo it |
@@ -85,7 +88,11 @@ export const TO_PROTOCOL: { [K in keyof Calls]: (shown: Shown, ...args: Paramete
   seekBy: (shown, seconds) => {
     if (!Number.isFinite(seconds) || seconds === 0) return cannot("no distance to seek");
     if (mediaShown(shown.session)?.state.can_seek === false) return cannot("the player cannot seek");
-    return toPlayer(shown, "skip_seconds", seconds);
+    const { positionSec, durationSec } = shown.data.media;
+    if (!(durationSec > 0)) return toPlayer(shown, "skip_seconds", seconds);
+    // Never onto the very end: that would be the next track, which nobody asked for.
+    const top = Math.max(0, durationSec - SEEK_END_GAP_SEC);
+    return toPlayer(shown, "seek", Math.round(Math.min(top, Math.max(0, positionSec + seconds)) * 1000));
   },
   volumeBy: (shown, share) => {
     const { volume, volumeKnown } = shown.data.media;
