@@ -183,3 +183,11 @@
 [data-look="canvas"][data-mode="light"][data-fx="lite"] { --st-surf: rgb(255 255 255); }
 [data-look="canvas"][data-mode][data-fx="lite"] main { --st-surf: rgb(24 22 30 / 0.72); }
 [data-look="canvas"][data-mode="light"][data-fx="lite"] main { --st-surf: rgb(255 255 255 / 0.82); }
+
+/* With a real cover, the cover is the picture (--st-art-url, set on the stage by the app), under
+   the shade and a deeper one at the foot, where the words stand on a picture nobody chose. */
+[data-look="canvas"][data-art-tint][data-screen="now"] {
+  --st-wash: var(--st-scrim), linear-gradient(0deg, rgb(var(--st-bk) / 0.82), rgb(var(--st-bk) / 0.1) 62%), var(--st-art-url);
+  background-position: center;
+  background-size: cover;
+}

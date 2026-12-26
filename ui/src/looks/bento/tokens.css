@@ -101,3 +101,8 @@
   --st-tile-7-ink: #0b78b0;
   --st-tile-8-ink: #c93636;
 }
+
+/* With a real cover, its colour (--st-art, set on the stage by the app) glows behind the cards. */
+[data-look="bento"][data-art-tint][data-screen="now"] {
+  --st-wash: radial-gradient(680px 460px at 22% 42%, rgb(var(--st-art) / 0.34), transparent 72%);
+}

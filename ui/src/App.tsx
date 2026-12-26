@@ -14,7 +14,7 @@ import { Stage } from "./components/Stage";
 import { useReaction } from "./mascots/useReaction";
 import { atTimeOfDay, wallClock } from "./data/clock";
 import { useCoverTint } from "./app/useCoverTint";
-import { hasTrack } from "./data/media";
+import { coverUrl, hasTrack } from "./data/media";
 import { inSession, timerNotice } from "./data/pomodoro";
 import { linkOf } from "./data/words";
 import { useCarThingInput } from "./input";
@@ -349,7 +349,7 @@ export function App() {
 
   return (
     // The always-on home is black in both modes, so it takes the look's dark colours. Glance sees to its own.
-    <Stage settings={layers.home === "dimmed" ? { ...settings, mode: "dark" } : settings} frozen={frozen} artTint={artTint}>
+    <Stage settings={layers.home === "dimmed" ? { ...settings, mode: "dark" } : settings} frozen={frozen} artTint={artTint} artUrl={data.media.art && coverUrl(data.media.art, location.search)}>
       {/* Behind the home nothing shows, so what can be is not drawn: moving parts cost memory. */}
       {Backdrop && !layers.home && (
         <Part look={look}>

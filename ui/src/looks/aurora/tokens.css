@@ -158,3 +158,9 @@
   --st-blob-2: #2a6fd0;
   --st-blob-3: #17805f;
 }
+
+/* With a real cover, the light of the sky behind it is the cover's colour (--st-art, set on the
+   stage by the app). The other two lights stay, so it is still Aurora's sky. */
+[data-look="aurora"][data-art-tint][data-screen="now"] {
+  --st-blob-1: rgb(var(--st-art));
+}

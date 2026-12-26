@@ -114,3 +114,9 @@
     transparent 6deg
   );
 }
+
+/* With a real cover, the warm light on the wall is the cover's colour (--st-art, set on the stage
+   by the app), let into the wall's own colour, so it works in both modes. */
+[data-look="vinyl"][data-art-tint][data-screen="now"] {
+  --st-wash: radial-gradient(700px 420px at 20% 60%, color-mix(in srgb, rgb(var(--st-art)) 34%, rgb(var(--st-bk))) 0, transparent 70%);
+}
