@@ -13,6 +13,7 @@ import { awayLine, volumeLabel } from "./components/lines";
 import { Stage } from "./components/Stage";
 import { useReaction } from "./mascots/useReaction";
 import { atTimeOfDay, wallClock } from "./data/clock";
+import { useCoverTint } from "./app/useCoverTint";
 import { hasTrack } from "./data/media";
 import { inSession, timerNotice } from "./data/pomodoro";
 import { linkOf } from "./data/words";
@@ -181,6 +182,8 @@ export function App() {
   }, [front.alwaysOn]);
 
   const track = hasTrack(data.media);
+  // The colour of the cover, for the looks whose screen is lit by it.
+  const artTint = useCoverTint(data.pcOn && track ? data.media.art : undefined);
   const dial = useDial({
     surface: {
       screen: settings.screen,
@@ -346,7 +349,7 @@ export function App() {
 
   return (
     // The always-on home is black in both modes, so it takes the look's dark colours. Glance sees to its own.
-    <Stage settings={layers.home === "dimmed" ? { ...settings, mode: "dark" } : settings} frozen={frozen}>
+    <Stage settings={layers.home === "dimmed" ? { ...settings, mode: "dark" } : settings} frozen={frozen} artTint={artTint}>
       {/* Behind the home nothing shows, so what can be is not drawn: moving parts cost memory. */}
       {Backdrop && !layers.home && (
         <Part look={look}>

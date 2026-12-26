@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Settings } from "../settings";
 
 export const STAGE_W = 800;
@@ -7,9 +7,10 @@ export const STAGE_H = 480;
 /**
  * The Car Thing's screen: always laid out at 800x480, then scaled to fit the window.
  * It also carries the look, mode and effects level that every component styles from, and
- * `data-frozen` on a page held still for a screenshot, where nothing may move.
+ * `data-frozen` on a page held still for a screenshot, where nothing may move. With `artTint`, the
+ * colour of the cover that plays, it sets `--st-art` and `data-art-tint` for the looks that use it.
  */
-export function Stage({ settings, frozen = false, children }: { settings: Settings; frozen?: boolean; children: ReactNode }) {
+export function Stage({ settings, frozen = false, artTint, children }: { settings: Settings; frozen?: boolean; artTint?: string | null; children: ReactNode }) {
   // `snug` is a window a pixel short of full size: drawn at full size from the top left corner,
   // because centring it would put every edge on a half pixel.
   const [{ scale, snug }, setFit] = useState({ scale: 1, snug: false });
@@ -38,9 +39,11 @@ export function Stage({ settings, frozen = false, children }: { settings: Settin
         data-fx={settings.effects}
         data-screen={settings.screen}
         data-frozen={frozen || undefined}
+        data-art-tint={artTint ? "" : undefined}
         className="relative grid shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[52px_428px] overflow-hidden bg-bk font-look text-fg antialiased"
         // pan-y: a sideways drag is ours (a swipe between screens), not the browser's to scroll with.
-        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, backgroundImage: "var(--st-wash)", touchAction: "pan-y" }}
+        // --st-art is the colour of the cover that plays, for the looks that light the screen with it.
+        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, backgroundImage: "var(--st-wash)", touchAction: "pan-y", ...(artTint && { "--st-art": artTint }) } as CSSProperties}
       >
         {children}
       </div>

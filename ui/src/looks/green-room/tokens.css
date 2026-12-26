@@ -86,13 +86,25 @@
 /* Now playing sits on a warm wash that runs behind the tabs too. It is the light of the cover, so
    it is there only while there is one: not with nothing playing, and not with the PC off. */
 [data-look="green-room"][data-screen="now"]:has([data-playing]) {
-  --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 140 70 / 0.28), transparent 70%),
-    linear-gradient(180deg, #7a3d22 0, #3a2015 46%, #121212 96%);
+  --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(var(--st-art, 255 140 70) / 0.28), transparent 70%),
+    linear-gradient(180deg, var(--st-art-top, #7a3d22) 0, var(--st-art-mid, #3a2015) 46%, #121212 96%);
 }
 
 [data-look="green-room"][data-mode="light"][data-screen="now"]:has([data-playing]) {
-  --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(255 150 80 / 0.35), transparent 70%),
-    linear-gradient(180deg, #ffcfae 0, #ffe9da 46%, #f3f3f3 96%);
+  --st-wash: radial-gradient(520px 300px at 22% 30%, rgb(var(--st-art, 255 150 80) / 0.35), transparent 70%),
+    linear-gradient(180deg, var(--st-art-top, #ffcfae) 0, var(--st-art-mid, #ffe9da) 46%, #f3f3f3 96%);
+}
+
+/* With a real cover the wash takes its colour (--st-art, set on the stage by the app): darkened
+   towards the screen's black, or paled towards white in light mode, as the drawn cover's own is. */
+[data-look="green-room"][data-art-tint] {
+  --st-art-top: color-mix(in srgb, rgb(var(--st-art)) 52%, #000);
+  --st-art-mid: color-mix(in srgb, rgb(var(--st-art)) 22%, #121212);
+}
+
+[data-look="green-room"][data-mode="light"][data-art-tint] {
+  --st-art-top: color-mix(in srgb, rgb(var(--st-art)) 38%, #fff);
+  --st-art-mid: color-mix(in srgb, rgb(var(--st-art)) 14%, #f3f3f3);
 }
 
 /* A break on the Pomodoro screen: a soft green glow behind it all, tabs too, so that a break looks

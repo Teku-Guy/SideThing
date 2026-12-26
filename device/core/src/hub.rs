@@ -24,7 +24,7 @@ use std::time::Duration;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::Path;
 use axum::extract::State;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -733,6 +733,9 @@ async fn serve_cover(State(hub): State<Arc<Hub>>, Path(key): Path<String>) -> Re
             let headers = [
                 (CONTENT_TYPE, mime),
                 (CACHE_CONTROL, "private, max-age=31536000, immutable"),
+                // A UI served from another address (a development page) may
+                // read the pixels too, to take the cover's colour.
+                (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
             ];
             (headers, bytes.to_vec()).into_response()
         }
