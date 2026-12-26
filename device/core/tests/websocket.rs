@@ -650,11 +650,11 @@ async fn a_message_this_build_does_not_take_is_ignored() {
     browser
         .send(json!({
             "v": 0,
-            "type": "media.command",
+            "type": "action.run",
             "id": "ui9",
             "ts": 1,
             "from": "ui",
-            "payload": { "source": "pc", "command": "play_pause" },
+            "payload": { "action_id": "open-editor" },
         }))
         .await;
     browser.expect_silence().await;

@@ -425,6 +425,7 @@ impl<D: Dial> AgentLink<D> {
     async fn listen(&mut self, socket: &mut Socket<D::Io>) {
         self.keeper.save_soon();
         let mut dead_at = Instant::now() + SILENCE;
+        let mut orders = self.hub.media_orders();
         loop {
             // In this order: an agent that never stops sending must not keep
             // the core from seeing the other two.
@@ -444,6 +445,19 @@ impl<D: Dial> AgentLink<D> {
                     self.log.say(format_args!("nothing was heard for too long"));
                     return;
                 }
+                order = orders.recv() => {
+                    // One for another PC, or a gap after many at once, is
+                    // not this link's to send.
+                    if let Ok((rig, command)) = order {
+                        if rig == self.rig {
+                            let command = Payload::MediaCommand(command);
+                            if self.send(socket, command, None).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 heard = socket.next() => heard,
             };
             let Some(heard) = heard else {
@@ -462,6 +476,18 @@ impl<D: Dial> AgentLink<D> {
                     // not sure is not one to set a clock from.
                     true => self.log.say(format_args!("ignored a rough \"time.now\"")),
                 },
+                Ok(Envelope {
+                    payload: Payload::MediaState(state),
+                    ..
+                }) => self.hub.media_from(&self.rig, state),
+                // A command the agent could not do. The UI is not told yet.
+                Ok(Envelope {
+                    payload: Payload::Error(error),
+                    ..
+                }) => {
+                    let code = quoted(&error.code);
+                    self.log.say(format_args!("the agent answered \"{code}\""));
+                }
                 // The other messages an agent sends come with their own tickets.
                 Ok(envelope) => {
                     let kind = envelope.kind();

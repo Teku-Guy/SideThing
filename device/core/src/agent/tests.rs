@@ -400,6 +400,40 @@ async fn a_right_agent_is_trusted_and_sets_the_clock() {
     assert_eq!(core.clock.utc_offset_min(), Some(-480));
 }
 
+/// What the agent says is playing reaches the hub, and a UI's command
+/// reaches the agent.
+#[tokio::test(start_paused = true)]
+async fn media_passes_both_ways_on_a_trusted_link() {
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let mut agent = core.trusted(&old()).await;
+    core.until(AgentLinkState::Online).await;
+    let mut ui = core.hub.watch();
+
+    let playing = json!({
+        "source": "spotify", "app": "Spotify", "title": "Song", "artist": "Band",
+        "position_ms": 5, "duration_ms": 1000, "playing": true, "can_seek": true,
+    });
+    agent.send("media.state", None, playing.clone()).await;
+    let told = loop {
+        let frame: Value = serde_json::from_str(&ui.recv().await.unwrap()).unwrap();
+        if frame["type"] == "media.state" {
+            break frame;
+        }
+    };
+    assert_eq!(told["from"], "agent:desktop");
+    assert_eq!(told["payload"], playing);
+
+    let command = r#"{"v":0,"type":"media.command","id":"m1","ts":1,"from":"ui","payload":{"source":"spotify","command":"play_pause"}}"#;
+    assert!(core.hub.take_from_ui(command).is_empty(), "passed on");
+    let got = agent.next().await;
+    assert_eq!(got["type"], "media.command");
+    assert_eq!(got["from"], "device");
+    assert_eq!(
+        got["payload"],
+        json!({"source": "spotify", "command": "play_pause"})
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn two_links_never_use_the_same_nonce() {
     let mut core = Core::start(holding(Some(old()), None), true);
