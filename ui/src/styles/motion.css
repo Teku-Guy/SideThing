@@ -29,9 +29,11 @@
 /* A thin bar thickens and fades back, like a heartbeat. */
 @keyframes st-beat { 40% { opacity: 0.35; transform: scaleY(2.5); } }
 /* A ring goes out from the dial and fades as it goes. */
-@keyframes st-ring-out { from { opacity: 0.7; transform: scale(0.12); } to { opacity: 0; transform: scale(1); } }
+@keyframes st-ring-out { from { opacity: 0.8; transform: scale(0.4); } to { opacity: 0; transform: scale(1); } }
 /* The whole screen lights up and settles. */
 @keyframes st-flash { 50% { opacity: 0.45; } }
+/* One colour lights the screen for a third of its turn and is dark for the rest, while the other two have theirs. */
+@keyframes st-glow { 0%, 33.3%, 100% { opacity: 0; } 16.7% { opacity: 0.6; } }
 /* One ring swells and brightens, then settles back to how it is drawn. */
 @keyframes st-ripple { 25% { opacity: 0.55; transform: scale(1.05); } 60% { opacity: 0.25; transform: none; } }
 
@@ -76,9 +78,13 @@
    * (25 times 2.4 seconds), after which they rest. Only opacity and scale move.
    */
   [data-stage]:not([data-frozen]) [data-alarm-flash] { animation: st-flash 0.45s ease-in-out 0.1s 3; }
+  /* Then three bright colours glow in turn for the rest of the minute, each under once a second, which is safe to look at. */
+  [data-stage]:not([data-frozen]) [data-alarm-glow] { animation: st-glow 3.6s ease-in-out 1.5s 16; }
+  [data-stage]:not([data-frozen]) [data-alarm-glow="2"] { animation-delay: 2.7s; }
+  [data-stage]:not([data-frozen]) [data-alarm-glow="3"] { animation-delay: 3.9s; }
   [data-stage]:not([data-frozen]) [data-ring-out] { animation: st-ring-out 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) 25 backwards; }
-  [data-stage]:not([data-frozen]) [data-ring-out]:nth-child(2) { animation-delay: 0.8s; }
-  [data-stage]:not([data-frozen]) [data-ring-out]:nth-child(3) { animation-delay: 1.6s; }
+  [data-stage]:not([data-frozen]) [data-ring-out]:nth-child(2) { border-color: var(--st-alarm-1); animation-delay: 0.8s; }
+  [data-stage]:not([data-frozen]) [data-ring-out]:nth-child(3) { border-color: var(--st-alarm-2); animation-delay: 1.6s; }
   /* The rings ripple outward one after another, a few times, and then rest. */
   [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple] { animation: st-ripple 2.4s ease-in-out 0.3s 6; }
   [data-stage][data-fx="rich"]:not([data-frozen]) [data-ripple]:nth-child(2) { animation-delay: 0.55s; }
@@ -117,3 +123,9 @@
 /* A button with no fill of its own barely shows that it shrinks, so one that asks is tinted too.
    Not motion, so it is there for everyone. */
 [data-stage] main button[data-press="tint"]:active { border-radius: var(--st-rad); background-color: rgb(var(--st-fg) / 0.14); }
+
+/* The colours of the alarm, the same in every look: they are there to be seen, not to match. */
+[data-alarm-rings], [data-alarm-glow] { --st-alarm-1: #ffd60a; --st-alarm-2: #ff4fa3; --st-alarm-3: #38bdf8; }
+[data-alarm-glow="1"] { background-color: var(--st-alarm-1); }
+[data-alarm-glow="2"] { background-color: var(--st-alarm-2); }
+[data-alarm-glow="3"] { background-color: var(--st-alarm-3); }

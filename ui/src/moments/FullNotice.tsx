@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 
-/** Where the device's dial is, seen from the screen: off its right edge, a little above the middle. */
-const DIAL_AT = "top-[190px] left-[860px]";
+/**
+ * Where the middle of the device's dial is, in the screen's own pixels: 110 px past the right edge
+ * and 150 px down. Measured on a front photo of the device, on which the screen is 608 px wide and
+ * the dial's middle is 693 px right of the screen's left edge and 114 px below its top. The dial is
+ * about 155 px from middle to rim, so a ring is first seen as it leaves the dial.
+ */
+const DIAL_AT = "top-[150px] left-[910px]";
 
 /** The three rings, from the inside out. */
 const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
@@ -17,8 +22,10 @@ const RINGS = ["size-[300px]", "size-[420px]", "size-[540px]"];
  * `calm` leaves the rings still. How it arrives and the rings' ripple (`data-ripple`) are in styles/motion.css.
  * `alarm` is for something that ended while nobody may have been looking, a countdown: the screen
  * flashes a few times as it arrives, and for a minute rings go out one after another from where the
- * device's dial is, beside the screen and a little above its middle, as if the dial had rung. The
- * still rings are centred there too.
+ * device's dial is, beside the screen and above its middle, as if the dial had rung. The device
+ * has no speaker, so this is all that calls for attention: after the first flashes the screen keeps
+ * glowing in one bright colour after another, and each ring has its own. The still rings are left
+ * out then: only what moves is drawn.
  * `moment` marks the root (`data-moment`), for the colours a buddy takes on this screen (mascots.css).
  */
 export function FullNotice({
@@ -59,6 +66,7 @@ export function FullNotice({
       </p>
       {/* A point the rings and the buddy are centred on. */}
       {alarm && <i aria-hidden="true" data-alarm-flash className="pointer-events-none absolute inset-0 bg-done-fg opacity-0" />}
+      {alarm && [1, 2, 3].map((hue) => <i key={hue} aria-hidden="true" data-alarm-glow={hue} className="pointer-events-none absolute inset-0 opacity-0" />)}
       {/* The dial is right of the screen, a little above its middle. The rings that go out are one size, and only their scale moves. */}
       {alarm && (
         <div aria-hidden="true" data-alarm-rings className={`pointer-events-none absolute ${DIAL_AT}`}>
@@ -67,8 +75,8 @@ export function FullNotice({
           ))}
         </div>
       )}
-      <div aria-hidden="true" className={`pointer-events-none absolute ${alarm && !art ? DIAL_AT : `top-1/2 ${art ? "left-[685px]" : "left-[860px]"}`}`}>
-        {RINGS.map((ring) => (
+      <div aria-hidden="true" className={`pointer-events-none absolute top-1/2 ${art ? "left-[685px]" : "left-[860px]"}`}>
+        {!alarm && RINGS.map((ring) => (
           <i key={ring} data-ripple={calm ? undefined : true} className={`absolute top-0 left-0 ${ring} -translate-1/2 rounded-full border-[3px] border-done-fg opacity-25`} />
         ))}
         {art && <div className="absolute top-0 left-0 grid size-[210px] -translate-1/2 place-items-center">{art}</div>}

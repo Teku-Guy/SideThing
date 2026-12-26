@@ -353,12 +353,15 @@ describe("the notice that a countdown is up", () => {
     const { container, unmount } = render(<SummaryNotice pomodoro={up} onDismiss={() => {}} />);
     expect(container.textContent).toContain("Time's up");
     expect(container.querySelectorAll("[data-alarm-flash]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-alarm-glow]")).toHaveLength(3);
     expect(container.querySelectorAll("[data-ring-out]")).toHaveLength(3);
+    // Only the rings that move: the three still ones are left out.
+    expect(container.querySelectorAll("[data-ripple]")).toHaveLength(0);
     expect(container.querySelector("[data-tally]")).toBeNull();
     unmount();
     const stopped = stopTimer({ ...setupTimer({ workMin: 25, breakMin: 5 }), state: "running", focusedSec: 600, ranSec: 600, leftSec: 900 });
     const plain = render(<SummaryNotice pomodoro={stopped} onDismiss={() => {}} />);
     expect(plain.container.textContent).toContain("Session done");
-    expect(plain.container.querySelector("[data-alarm-flash], [data-ring-out]")).toBeNull();
+    expect(plain.container.querySelector("[data-alarm-flash], [data-alarm-glow], [data-ring-out]")).toBeNull();
   });
 });
