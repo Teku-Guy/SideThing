@@ -693,6 +693,7 @@ impl Deck {
             playing: false,
             can_seek: true,
             art: None,
+            volume_pct: None,
         });
         deck
     }

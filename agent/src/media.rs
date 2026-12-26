@@ -119,6 +119,9 @@ pub struct Reading {
     pub can_seek: bool,
     /// The cover, when the player gave one that can be sent.
     pub art: Option<Art>,
+    /// The PC's output volume in hundredths, 0 to 100, when it is known.
+    /// Whole numbers, so a reading that wobbles in its last digit is not news.
+    pub volume_pct: Option<u8>,
 }
 
 /// Why a command was not done. The names are the `error` codes.
@@ -209,8 +212,17 @@ pub fn state_of(reading: &Reading) -> MediaStatePayload {
         playing: reading.playing,
         can_seek: reading.can_seek,
         art_url: reading.art.as_ref().map(|art| format!("art:{}", art.key)),
-        volume: None,
+        volume: reading
+            .volume_pct
+            .map(|pct| f64::from(pct.min(100)) / 100.0),
     }
+}
+
+/// The level a `volume` command asks for, in hundredths, or none when it
+/// carries no usable number. A value outside 0 to 1 is the nearest end.
+pub fn volume_pct(command: &MediaCommandPayload) -> Option<u8> {
+    let value = command.value.filter(|value| value.is_finite())?;
+    Some((value.clamp(0.0, 1.0) * 100.0).round() as u8)
 }
 
 /// Whether `next`, read `since_ms` after `last` was sent, says anything a
@@ -481,7 +493,32 @@ mod tests {
             playing: true,
             can_seek: true,
             art: None,
+            volume_pct: None,
         }
+    }
+
+    #[test]
+    fn the_volume_is_told_in_hundredths_and_a_command_is_kept_in_range() {
+        let loud = Reading {
+            volume_pct: Some(37),
+            ..reading()
+        };
+        assert_eq!(state_of(&loud).volume, Some(0.37));
+        assert_eq!(state_of(&reading()).volume, None);
+        let level = |value| volume_pct(&command(MediaCommandKind::Volume, value));
+        assert_eq!(level(Some(0.5)), Some(50));
+        assert_eq!(level(Some(0.004)), Some(0));
+        assert_eq!(level(Some(7.0)), Some(100));
+        assert_eq!(level(Some(-1.0)), Some(0));
+        assert_eq!(level(None), None);
+        assert_eq!(level(Some(f64::NAN)), None);
+        // A new level is news like a new title.
+        let before = state_of(&loud);
+        let after = state_of(&Reading {
+            volume_pct: Some(40),
+            ..loud
+        });
+        assert!(is_news(&before, &after, 500));
     }
 
     #[test]

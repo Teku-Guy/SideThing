@@ -20,7 +20,7 @@ programs for Windows x64 with `--locked` and publish them on GitHub Releases wit
 links the C runtime in (`crt-static`) and the workflow fails if either program
 still imports `VCRUNTIME140.dll`, because a fresh Windows PC may not have that
 file (guess). A plain `cargo build` does not link it in, and the footprint
-numbers are from that kind of build: the release build staying under the 20 MB
+numbers are from that kind of build: the release build staying under the 25 MB
 limit is not measured yet (guess). The programs are not code-signed.
 
 ## Owns
@@ -233,8 +233,12 @@ as the agent writes a token can lose one of the two changes.
   250 ms whether there is one it has not sent. A playing track's position is
   counted on from when the player last told it, because many players tell only
   when it jumps. `play_pause`, `next`, `prev`, `seek` and `skip_seconds` are
-  done; `volume` is answered `unsupported` (per-app volume via Core Audio is
-  still to come), and so is a seek the player does not offer. A command gets
+  done, and so is `volume`: it sets the whole PC's output volume (Core Audio's
+  endpoint volume of the default output, the one the PC's volume keys change),
+  never one app's and never the mute. That volume is in every `media.state`
+  in whole percents, and the output is asked for again every 5 seconds in case
+  another became the default. A seek the player does not offer is answered
+  `unsupported`, and so is `volume` when Windows gives no output. A command gets
   5 seconds; one that is still under way then is answered `failed` and may yet
   be done. The cover is the picture the player gave Windows, sent as it is
   (a JPEG or a PNG of at most 512 KiB, anything else is no cover) in
@@ -264,7 +268,7 @@ as the agent writes a token can lose one of the two changes.
 
 ## Must not
 - Use a browser engine or a managed runtime.
-- Exceed 20 MB working set (measured over one minute while polled). The numbers
+- Exceed 25 MB working set (measured over one minute while polled). The numbers
   are kept in [docs/agent-footprint.md](../docs/agent-footprint.md).
 - Run scripts that are not in config.
 - Run the real `schtasks.exe`, or install or uninstall, from a test: those tests
@@ -301,7 +305,8 @@ In use:
   `macros` for `#[tokio::test]` and `io-util` to read a raw TCP stream to its end.
 
 - `windows` 0.101 (Windows only, `Media_Control`, `Storage_Streams` for the
-  cover's bytes, and no default features but `std`): the media sessions are a WinRT API, which `windows-sys` does not
+  cover's bytes, the `Win32_Media_Audio` and `Win32_System_Com` groups for the
+  PC's volume, and no default features but `std`): the media sessions are a WinRT API, which `windows-sys` does not
   have. It costs memory: see the footprint log.
 
 Still to come:

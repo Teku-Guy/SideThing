@@ -133,13 +133,17 @@ fn said_of(state: &MediaStatePayload) -> String {
         artist => format!(" by {artist}"),
     };
     format!(
-        "{}: {:?}{by}, {} at {} of {}{}",
+        "{}: {:?}{by}, {} at {} of {}{}{}",
         state.app,
         state.title,
         if state.playing { "playing" } else { "paused" },
         clock(state.position_ms),
         clock(state.duration_ms),
         if state.can_seek { "" } else { ", cannot seek" },
+        match state.volume {
+            Some(level) => format!(", PC volume {:.0}%", level * 100.0),
+            None => String::new(),
+        },
     )
 }
 

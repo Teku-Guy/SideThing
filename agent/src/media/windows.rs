@@ -5,7 +5,7 @@
 //! Only what Windows offers every program is used. Nothing here talks to a
 //! player's own service.
 
-use super::{target_ms, Art, Player, Reading, Refused, ART_MAX_BYTES};
+use super::{target_ms, volume_pct, Art, Player, Reading, Refused, ART_MAX_BYTES};
 use sidething_protocol::{MediaCommandKind, MediaCommandPayload};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::Media::Control::{
@@ -15,6 +15,11 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 use windows::Storage::Streams::DataReader;
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+};
 
 /// Windows counts time in steps of 100 nanoseconds.
 const TICKS_PER_MS: i64 = 10_000;
@@ -40,6 +45,27 @@ pub struct Sessions {
     /// Looks to go until memory that was only needed once is handed back,
     /// or none when there is nothing to hand back.
     settle_in: Option<u32>,
+    /// The PC's sound output, as it was when last asked for.
+    output: Option<IAudioEndpointVolume>,
+    /// Looks since the output was asked for. The person may have plugged
+    /// headphones in, and then another one is the PC's output.
+    output_looks: u32,
+}
+
+/// The output is asked for again this often.
+const OUTPUT_EVERY_LOOKS: u32 = 10;
+
+/// The volume control of the output Windows plays through by default.
+fn default_output() -> windows::core::Result<IAudioEndpointVolume> {
+    // SAFETY: plain COM calls with no pointers of ours. The thread may be
+    // in an apartment already, which `CoInitializeEx` then says and which
+    // is fine.
+    unsafe {
+        let _already = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        device.Activate(CLSCTX_ALL, None)
+    }
 }
 
 /// Looks after opening the sessions, or reading a new cover, before memory
@@ -87,6 +113,8 @@ impl Sessions {
             looks: 0,
             cover: None,
             settle_in: Some(SETTLE_LOOKS),
+            output: None,
+            output_looks: 0,
         })
     }
 
@@ -94,6 +122,24 @@ impl Sessions {
     /// that plays has told it so, and says that as an error.
     fn current(&self) -> Option<Session> {
         self.manager.GetCurrentSession().ok()
+    }
+
+    /// The PC's output, asked for anew every few looks.
+    fn output(&mut self) -> Option<&IAudioEndpointVolume> {
+        if self.output.is_none() || self.output_looks >= OUTPUT_EVERY_LOOKS {
+            self.output = default_output().ok();
+            self.output_looks = 0;
+        }
+        self.output_looks += 1;
+        self.output.as_ref()
+    }
+
+    /// How loud the PC's output is set, in hundredths.
+    fn volume(&mut self) -> Option<u8> {
+        let output = self.output()?;
+        // SAFETY: a COM call on an interface this thread holds.
+        let level = unsafe { output.GetMasterVolumeLevelScalar() }.ok()?;
+        Some((level.clamp(0.0, 1.0) * 100.0).round() as u8)
     }
 
     /// The picture the player gave Windows for this track, if it gave one
@@ -163,6 +209,7 @@ impl Sessions {
             playing,
             can_seek,
             art: None,
+            volume_pct: None,
         };
         Ok((reading, about))
     }
@@ -196,6 +243,7 @@ impl Player for Sessions {
                     reading.artist.clone(),
                 );
                 reading.art = self.cover_of(track, &about);
+                reading.volume_pct = self.volume();
                 Ok(Some(reading))
             }
             None => Ok(None),
@@ -241,8 +289,18 @@ impl Player for Sessions {
                         .and_then(|asked| asked.join()),
                 )
             }
-            // Per-app volume is Core Audio's, and is not built yet.
-            MediaCommandKind::Volume => Err(Refused::Unsupported),
+            // The whole PC's volume, as its own volume keys set it.
+            MediaCommandKind::Volume => {
+                let level = volume_pct(command).ok_or(Refused::Unsupported)?;
+                self.output = default_output().ok();
+                self.output_looks = 0;
+                let output = self.output.as_ref().ok_or(Refused::Unsupported)?;
+                let level = f32::from(level) / 100.0;
+                // SAFETY: a COM call on an interface this thread holds; the
+                // null pointer says nobody in particular made the change.
+                unsafe { output.SetMasterVolumeLevelScalar(level, std::ptr::null()) }
+                    .map_err(|error| Refused::Failed(told(error)))
+            }
         }
     }
 }

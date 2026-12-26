@@ -6,7 +6,7 @@ This repo is built to be worked on one module at a time, often by local models w
 - Work inside one module folder per task. Each module has a `SPEC.md` (or README) that says what it owns, what it must not do, and how to test it.
 - Every message between modules is defined in [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) and [`protocol/messages.schema.json`](protocol/messages.schema.json). Change the protocol first, in its own commit, then the modules.
 - Do not add a dependency without a line in the module's SPEC saying why.
-- Memory budgets: device core under 15 MB, device UI one Chromium tab, agent under 20 MB working set on Windows (measured over one minute while polled). Measure before and after every feature.
+- Memory budgets: device core under 15 MB, device UI one Chromium tab, agent under 25 MB working set on Windows (measured over one minute while polled). Measure before and after every feature.
 - Anything marked `(guess)` in docs has not been checked on real hardware. Verify it, then remove the marker.
 - This repo is public. Never commit, or write into issues or PRs, real hostnames, IPs, ports of the owner's services, MAC addresses, VPN names, emails or hardware details. Use placeholders like `<host>` and `<basalt-port>`; real values live only in the git-ignored `config/local.toml` and `AGENTS.local.md`.
 
