@@ -61,10 +61,10 @@ test("a closed link forgets the core but not the time, the open page or the rece
 });
 
 test("a turn of the dial asks for a new level, shows it at once and steps on from it", () => {
-  const song = (volume?: number) =>
-    frame("media.state", { source: "spotify", app: "Spotify", title: "Song", artist: "Band", position_ms: 0, duration_ms: 1000, playing: true, can_seek: true, ...(volume !== undefined && { volume }) }, "agent:desktop");
+  const song = frame("media.state", { source: "spotify", app: "Spotify", title: "Song", artist: "Band", position_ms: 0, duration_ms: 1000, playing: true, can_seek: true }, "agent:desktop");
+  const level = frame("audio.state", { volume: 0.4 }, "agent:desktop");
   const turn = (linked: Linked, now: number) => called(linked, { name: "volumeBy", args: [0.05] }, shownData(linked, now), now);
-  const start = linkedWith(ONLINE, song(0.4));
+  const start = linkedWith(ONLINE, song, level);
   expect(shownData(start, 0).media).toMatchObject({ volume: 0.4 });
   expect(shownData(start, 0).media.volumeKnown).toBeUndefined();
 
@@ -78,9 +78,18 @@ test("a turn of the dial asks for a new level, shows it at once and steps on fro
   expect(shownData(second.linked, 200 + 1500).media.volume).toBe(0.4);
 
   // A PC that does not say its volume gets no command, and the screens show none.
-  const silent = linkedWith(ONLINE, song());
+  const silent = linkedWith(ONLINE, song);
   expect(shownData(silent, 0).media.volumeKnown).toBe(false);
   expect(turn(silent, 0).send).toEqual([]);
+
+  // The volume is the PC's: with nothing playing it is still shown, and the dial still sets it.
+  const quiet = linkedWith(ONLINE, level);
+  expect(shownData(quiet, 0).media).toMatchObject({ volume: 0.4, title: "" });
+  expect(shownData(quiet, 0).media.volumeKnown).toBeUndefined();
+  expect(turn(quiet, 0).send).toEqual([{ type: "media.command", payload: { source: "pc", command: "volume", value: 0.45 } }]);
+  // A PC that is away has no volume to show.
+  const away = linkedWith(ONLINE, level, frame("agent.link", { rig: "desktop", state: "offline" }));
+  expect(shownData(away, 0).media.volumeKnown).toBe(false);
 });
 
 test("a call becomes its message", () => {

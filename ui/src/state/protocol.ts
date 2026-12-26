@@ -31,8 +31,11 @@ export interface MediaState {
   playing: boolean;
   can_seek: boolean;
   art_url?: string;
-  /** The PC's output volume, 0 to 1. */
-  volume?: number;
+}
+/** How loud a PC's sound output is set. The PC's own, so it comes whether or not anything plays. */
+export interface AudioState {
+  /** 0 to 1. */
+  volume: number;
 }
 /** One piece of a cover picture. It goes from an agent to the core, never to the UI. */
 export interface MediaArt {
@@ -179,6 +182,7 @@ export interface Payloads {
   "media.state": MediaState;
   "media.command": MediaCommand;
   "media.art": MediaArt;
+  "audio.state": AudioState;
   "stats.snapshot": StatsSnapshot;
   "engine.status": EngineStatus;
   "deck.layout": DeckLayout;
@@ -273,13 +277,14 @@ const PAYLOADS: { [T in MessageType]: Check } = {
   ),
   "media.state": shape<MediaState>(
     { source, app: text, title: text, artist: text, position_ms: count, duration_ms: count, playing: flag, can_seek: flag },
-    { art_url: text, volume: number },
+    { art_url: text },
   ),
   "media.command": shape<MediaCommand>(
     { source, command: oneOf<MediaCommand["command"]>("play_pause", "next", "prev", "seek", "skip_seconds", "volume") },
     { value: number },
   ),
   "media.art": shape<MediaArt>({ key: text, mime: text, part: count, parts: count, data: text }, {}),
+  "audio.state": shape<AudioState>({ volume: number }, {}),
   "stats.snapshot": shape<StatsSnapshot>(
     {
       rig: text,

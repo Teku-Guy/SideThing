@@ -20,7 +20,8 @@ import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
  * | `hello` | ui -> core | No place needed. The connection sends it first; the core does not answer it |
  * | `input.event` | core -> ui | No. The page hears the keys itself (`input.ts`) |
  * | `input.event` | ui -> core | Not sent. See `toProtocol.ts` |
- * | `media.state` | in | Yes: `media`. `can_seek` only stops a seek from being sent; `art_url` is the cover when it is the core's `/art/<key>`; `volume` is the PC's volume, and without it the volume is not known |
+ * | `media.state` | in | Yes: `media`. `can_seek` only stops a seek from being sent; `art_url` is the cover when it is the core's `/art/<key>` |
+ * | `audio.state` | in | Yes: `media.volume`, the PC's volume, with or without a player. Without one the volume is not known |
  * | `media.command` | out | Yes, but not the volume |
  * | `stats.snapshot` | in | Yes: `stats`. The CPU's `power_w` and `temp_c` have no place |
  * | `engine.status` | in | Yes: `stats.engines`. The token totals have no place |
@@ -105,6 +106,8 @@ export interface Session {
   heard: ReadonlyMap<string, number>;
   /** The last state of every player, by its sender and source. */
   media: ReadonlyMap<string, Media>;
+  /** The last volume of every PC, by its sender, the newest last. */
+  audio: ReadonlyMap<string, number>;
   stats: ReadonlyMap<string, RigStats>;
   engines: ReadonlyMap<string, ReadonlyMap<EngineKind, { status: EngineStatus; atMs: number }>>;
   deck: DeckLayout | null;
@@ -117,7 +120,7 @@ export interface Session {
 }
 
 export const NOTHING_YET: Session = {
-  links: new Map(), heard: new Map(), media: new Map(), stats: new Map(), engines: new Map(), deck: null, timer: null, time: null, runs: new Map(), page: 0, recent: [],
+  links: new Map(), heard: new Map(), media: new Map(), audio: new Map(), stats: new Map(), engines: new Map(), deck: null, timer: null, time: null, runs: new Map(), page: 0, recent: [],
 };
 
 const withKey = <K, V>(map: ReadonlyMap<K, V> | undefined, key: K, value: V): ReadonlyMap<K, V> => new Map(map).set(key, value);
@@ -137,6 +140,11 @@ export function receive(session: Session, frame: Frame, now: number): Session {
       const media = new Map(session.media);
       media.delete(key);
       return { ...session, heard: withKey(session.heard, from, now), media: media.set(key, { from, state, atMs: now }) };
+    }
+    case "audio.state": {
+      const audio = new Map(session.audio);
+      audio.delete(frame.from);
+      return { ...session, heard: withKey(session.heard, frame.from, now), audio: audio.set(frame.from, frame.payload.volume) };
     }
     case "stats.snapshot": {
       const { payload: snapshot } = frame;
@@ -245,11 +253,24 @@ export function linkShown(session: Session, rig: string | undefined): { link: Li
  * says is not online does not count.
  */
 export function mediaShown(session: Session): Media | undefined {
-  const there = [...session.media.values()].reverse().filter(({ from }) => {
-    const link = session.links.get(from.replace(/^agent:/, ""));
-    return from === "device" || link === undefined || link.state === "online";
-  });
+  const there = [...session.media.values()].reverse().filter(({ from }) => isThere(session, from));
   return there.find((one) => one.state.playing) ?? there[0];
+}
+/** Whether what `from` said still counts: a PC that the core says is not online does not. */
+function isThere(session: Session, from: string): boolean {
+  const link = session.links.get(from.replace(/^agent:/, ""));
+  return from === "device" || link === undefined || link.state === "online";
+}
+
+/**
+ * The volume the screens show and the dial sets: that of the PC whose player they show, or else of
+ * the PC that said its volume last. It is a PC's own, so there is one with nothing playing too.
+ */
+export function volumeShown(session: Session): number | undefined {
+  const there = [...session.audio].reverse().filter(([from]) => isThere(session, from));
+  const playing = mediaShown(session)?.from;
+  const level = (there.find(([from]) => from === playing) ?? there[0])?.[1];
+  return typeof level === "number" && Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : undefined;
 }
 
 /** "desktop" as the screens write it: "Desktop". */
@@ -258,8 +279,10 @@ const ENGINE_NAMES: Record<EngineKind, string> = { basalt: "Basalt", "llama.cpp"
 const gb = (mb: number) => mb / 1024;
 
 function media(session: Session, now: number) {
+  const level = volumeShown(session);
+  const volume = level === undefined ? { volumeKnown: false as const } : { volume: level };
   const shown = mediaShown(session);
-  if (!shown) return {};
+  if (!shown) return volume;
   const { from, state, atMs } = shown;
   // Any frame from the player's sender shows that it is still there. Once it has been silent for too
   // long nobody knows whether the track still plays, so it stands where it was then.
@@ -274,7 +297,7 @@ function media(session: Session, now: number) {
     positionSec: (state.duration_ms > 0 ? Math.min(position, state.duration_ms) : position) / 1000,
     durationSec: state.duration_ms / 1000,
     playing: state.playing && now < silentAt,
-    ...(typeof state.volume === "number" ? { volume: Math.min(1, Math.max(0, state.volume)) } : { volumeKnown: false as const }),
+    ...volume,
     ...(isCoverPath(state.art_url) && { art: state.art_url }),
   };
 }

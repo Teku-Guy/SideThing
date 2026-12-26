@@ -15,7 +15,7 @@ import { TO_PROTOCOL, toFrame, type Calls, type Outgoing } from "./toProtocol";
  * - the two lengths before a session (no message sets a length, see `toProtocol.ts`). They are shown
  *   and remembered, but the core's session runs its own blocks whatever they say,
  * - the open deck page and the recent tiles, which `Session` has already.
- * The volume is the PC's, as `media.state` says it. A turn of the dial asks for a new level and
+ * The volume is the PC's, as `audio.state` says it. A turn of the dial asks for a new level and
  * shows it at once, for `VOLUME_HOLD_MS`, so the next step of the same turn counts on from it and
  * not from what the PC said before the first.
  */
