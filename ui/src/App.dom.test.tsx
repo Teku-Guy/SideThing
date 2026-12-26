@@ -232,9 +232,36 @@ describe("a press of the dial", () => {
   it("says on Stats what it did to the music, on a look that does not show it there", () => {
     open("look=vinyl", "stats");
     key("Enter");
+    // One press waits to see whether another follows.
+    expect(screen.queryByText(/^Paused · /)).toBeNull();
+    wait(400);
     expect(screen.queryByText(/^Paused · /)).not.toBeNull();
     wait(1300);
     expect(screen.queryByText(/^Paused · /)).toBeNull();
+  });
+
+  it("goes to the next track on two presses and to the one before on three, and neither pauses", () => {
+    open("", "now-playing");
+    const title = () => document.querySelector("main h1, main h2")?.textContent ?? "";
+    const first = title();
+    expect(first).not.toBe("");
+    key("Enter");
+    wait(150);
+    key("Enter");
+    expect(title()).toBe(first);
+    wait(400);
+    const second = title();
+    expect(second).not.toBe(first);
+    expect(playing()).toBe(true);
+
+    key("Enter");
+    wait(150);
+    key("Enter");
+    wait(150);
+    key("Enter");
+    wait(400);
+    expect(title()).toBe(first);
+    expect(playing()).toBe(true);
   });
 });
 

@@ -258,6 +258,7 @@ On the device the buttons are expected to arrive as these same keys and the dial
 | | | Pomodoro, during a session: moves a highlight over Pause or Resume, Skip and Stop, round and round |
 | | | Over a changeover: the volume. Over the Stop question: goes between Stop and Keep going. Over the summary, while a peek is up or while a tile is being held: nothing |
 | Dial press | Enter | Uses what is highlighted: runs the tile, or presses the control. While scrubbing it only ends that |
+| | | With nothing highlighted, where a press is for the music (Now playing and Stats, with a track and the PC on): presses are counted until 0.35 s pass without another (`PRESS_COUNT_MS` in `app/useDial.ts`). One plays or pauses, two go to the next track, three or more to the one before. So a single press acts 0.35 s late. A player decides itself what "the one before" is: most start the track again first |
 | | | With nothing highlighted: pauses the timer or goes on with it on Pomodoro, plays or pauses the music on Now playing and Stats. On Stats a note says which for 1.2 s (`app/PlayNote.tsx`), but not on Green Room, Mono and Bento, which show the music there anyway |
 | | | Pomodoro, before a session: on Start it starts. On a preset it uses it, and the highlight goes to Start. On a length it opens it. With a length open it keeps it and moves on to the next stop: from Work to Break, from Break to Start |
 | | | Deck, with nothing highlighted: highlights the first tile and runs nothing. It never touches the music |

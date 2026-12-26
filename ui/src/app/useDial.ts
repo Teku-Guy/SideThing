@@ -16,6 +16,12 @@ import type { DataActions } from "../state/useStandIn";
 export const NOTICE_GRACE_MS: Readonly<Record<TimerNotice, number>> = { turn: 800, stop: 400, summary: 400 };
 /** A press this soon after one that changed what a press means is the second half of a double press, and does nothing. */
 export const DOUBLE_PRESS_MS = 400;
+/**
+ * Presses of the dial that are for the music are counted until this long has passed without another:
+ * one plays or pauses, two go to the next track, three or more to the one before. So a single press
+ * waits this long before it acts.
+ */
+export const PRESS_COUNT_MS = 350;
 /** For this long after a short press on a tile that needs a hold, the screen can say so. */
 const TOO_SHORT_MS = 1000;
 
@@ -90,6 +96,23 @@ export function useDial(on: {
   // neither a press nor a hold of anything else, such as the screen that came up meanwhile.
   const pressHeldTile = useRef(false);
 
+  // The presses for the music that are still being counted, and the clock that ends the count.
+  const musicPresses = useRef<{ count: number; timer: ReturnType<typeof setTimeout> | null }>({ count: 0, timer: null });
+  // What the count does when it ends, as it is in the newest draw.
+  const playCounted = useRef<(count: number) => void>(() => {});
+  playCounted.current = (count) => {
+    if (count >= 3) actions.previousTrack();
+    else if (count === 2) actions.nextTrack();
+    else {
+      actions.togglePlay();
+      on.onPlayToggled();
+    }
+  };
+  useEffect(() => () => {
+    const { timer } = musicPresses.current;
+    if (timer !== null) clearTimeout(timer);
+  }, []);
+
   const [focus, setFocus] = useState(() => startFocus(surface, on.start));
   // Several steps can arrive before the screen redraws, and each must step from the one before it.
   const focusNow = useRef(focus);
@@ -106,10 +129,19 @@ export function useDial(on: {
       case "seekBy":
         actions.seekBy(result.seconds);
         break;
-      case "togglePlay":
-        actions.togglePlay();
-        on.onPlayToggled();
+      case "togglePlay": {
+        // One press, two or three: nobody knows until no more come.
+        const presses = musicPresses.current;
+        if (presses.timer !== null) clearTimeout(presses.timer);
+        presses.count += 1;
+        presses.timer = setTimeout(() => {
+          const { count } = presses;
+          presses.count = 0;
+          presses.timer = null;
+          playCounted.current(count);
+        }, PRESS_COUNT_MS);
         break;
+      }
       case "togglePomodoro":
         actions.togglePomodoro();
         break;
