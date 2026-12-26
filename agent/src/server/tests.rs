@@ -8,10 +8,12 @@ use super::{
 };
 use crate::clock::Clock;
 use crate::config::{self, ConfigFile};
+use crate::media::{self, Media, Player, Reading, Refused};
 use crate::testutil::TempDir;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use sidething_protocol::{proof, Nonce, Proof, Prover, Token};
+use sidething_protocol::{MediaCommandKind, MediaCommandPayload};
 use std::fs;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -287,6 +289,29 @@ impl Agent {
     }
 
     async fn start_as(file: Option<PathBuf>, waits: Waits, own: Option<bool>) -> Agent {
+        Agent::start_with(file, waits, own, None).await
+    }
+
+    /// Paired, with a player the test fills in.
+    async fn playing(player: &Deck) -> Agent {
+        let waits = Waits {
+            media: Duration::from_millis(10),
+            ..Waits::default()
+        };
+        let mine = player.clone();
+        let asked = Duration::from_millis(5);
+        let media = media::start(move || Ok(mine), || NOW_MS, |_: &str| {}, asked);
+        let agent = Agent::start_with(None, waits, None, Some(media)).await;
+        *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
+        agent
+    }
+
+    async fn start_with(
+        file: Option<PathBuf>,
+        waits: Waits,
+        own: Option<bool>,
+        media: Option<Media>,
+    ) -> Agent {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let memory = Arc::new(Memory::default());
         let now = Arc::new(AtomicU64::new(NOW_MS));
@@ -305,6 +330,7 @@ impl Agent {
             log,
             waits,
             serve_own_addresses: own,
+            media,
         };
         let server = Server::bind("127.0.0.1:0".parse().unwrap(), settings)
             .await
@@ -643,6 +669,180 @@ async fn the_time_leaves_the_utc_offset_out_when_the_pc_cannot_tell() {
     agent.no_zone.store(true, Ordering::SeqCst);
     let told = client.expect("time.now").await;
     assert_eq!(told["payload"], json!({"time_ms": NOW_MS}), "{told}");
+}
+
+/// A command as the player was given it.
+type Given = (MediaCommandKind, Option<f64>);
+
+/// A player the test fills in, in place of Windows.
+#[derive(Clone, Default)]
+struct Deck {
+    now: Arc<Mutex<Option<Reading>>>,
+    got: Arc<Mutex<Vec<Given>>>,
+}
+
+impl Deck {
+    fn with(title: &str) -> Deck {
+        let deck = Deck::default();
+        *deck.now.lock().unwrap() = Some(Reading {
+            app_id: "chrome.exe".to_string(),
+            title: title.to_string(),
+            artist: "Somebody".to_string(),
+            position_ms: 1_000,
+            duration_ms: 60_000,
+            playing: false,
+            can_seek: true,
+        });
+        deck
+    }
+}
+
+impl Player for Deck {
+    fn read(&mut self) -> Result<Option<Reading>, String> {
+        Ok(self.now.lock().unwrap().clone())
+    }
+    fn act(&mut self, command: &MediaCommandPayload) -> Result<(), Refused> {
+        let mut now = self.now.lock().unwrap();
+        let Some(reading) = now.as_mut() else {
+            return Err(Refused::NoPlayer);
+        };
+        match command.command {
+            MediaCommandKind::Volume => return Err(Refused::Unsupported),
+            MediaCommandKind::PlayPause => reading.playing = !reading.playing,
+            _ => {}
+        }
+        self.got
+            .lock()
+            .unwrap()
+            .push((command.command, command.value));
+        Ok(())
+    }
+}
+
+/// What plays is told to a link once it is trusted, and again when it changes.
+#[tokio::test]
+async fn a_trusted_link_is_told_what_plays_and_what_changes() {
+    let deck = Deck::with("A video");
+    let agent = Agent::playing(&deck).await;
+    // Give the player's thread its first look.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut client = agent.trusted().await;
+    let first = client.expect("media.state").await;
+    assert_eq!(first["from"], "agent:desktop");
+    assert_eq!(first.get("re"), None, "{first}");
+    let expected = json!({
+        "source": "pc", "app": "Chrome", "title": "A video", "artist": "Somebody",
+        "position_ms": 1_000, "duration_ms": 60_000, "playing": false, "can_seek": true,
+    });
+    assert_eq!(first["payload"], expected);
+
+    deck.now.lock().unwrap().as_mut().unwrap().title = "Another".to_string();
+    assert_eq!(
+        client.expect("media.state").await["payload"]["title"],
+        "Another"
+    );
+
+    // A second link is told as well: each has its own view.
+    let mut other = agent.trusted().await;
+    assert_eq!(
+        other.expect("media.state").await["payload"]["title"],
+        "Another"
+    );
+
+    // The player closes: once more, stopped, and then nothing.
+    *deck.now.lock().unwrap() = None;
+    let last = client.expect("media.state").await;
+    assert_eq!(last["payload"]["title"], "Another");
+    assert_eq!(last["payload"]["playing"], false);
+    assert!(client.is_served().await);
+}
+
+/// What plays is for a device that proved the token.
+#[tokio::test]
+async fn a_link_that_is_not_trusted_is_not_told_what_plays() {
+    let agent = Agent::playing(&Deck::with("A video")).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut asked = agent.connect().await;
+    asked.hello().await;
+    asked.expect("auth.challenge").await;
+    let heard = timeout(Duration::from_millis(150), asked.socket.next()).await;
+    assert!(heard.is_err(), "heard {heard:?} before trust");
+}
+
+/// A command reaches the player, and its effect comes as the next state.
+#[tokio::test]
+async fn a_media_command_drives_the_player() {
+    let deck = Deck::with("A video");
+    let agent = Agent::playing(&deck).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut client = agent.trusted().await;
+    assert_eq!(
+        client.expect("media.state").await["payload"]["playing"],
+        false
+    );
+
+    let play = json!({"source": "pc", "command": "play_pause"});
+    client.send("media.command", "m1", None, play).await;
+    let state = client.expect("media.state").await;
+    assert_eq!(
+        state["payload"]["playing"], true,
+        "no answer but the new state"
+    );
+
+    let seek = json!({"source": "pc", "command": "seek", "value": 30_000});
+    client.send("media.command", "m2", None, seek).await;
+    assert!(client.is_served().await);
+    let got = deck.got.lock().unwrap().clone();
+    let expected = vec![
+        (MediaCommandKind::PlayPause, None),
+        (MediaCommandKind::Seek, Some(30_000.0)),
+    ];
+    assert_eq!(got, expected);
+}
+
+/// The code and the `re` of the `error` that comes next. The link stays open.
+async fn refusal(client: &mut Client) -> (String, String) {
+    let error = client.expect("error").await;
+    assert_eq!(error["payload"].get("re"), error.get("re"), "{error}");
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    (text(&error["payload"]["code"]), text(&error["re"]))
+}
+
+/// A command that cannot be done is answered with why, and the link stays.
+#[tokio::test]
+async fn a_media_command_that_cannot_be_done_is_answered_with_an_error() {
+    let deck = Deck::with("A video");
+    let agent = Agent::playing(&deck).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut client = agent.trusted().await;
+    client.expect("media.state").await;
+
+    let volume = json!({"source": "pc", "command": "volume", "value": 0.5});
+    client.send("media.command", "v1", None, volume).await;
+    assert_eq!(
+        refusal(&mut client).await,
+        ("unsupported".to_string(), "v1".to_string())
+    );
+
+    *deck.now.lock().unwrap() = None;
+    client.expect("media.state").await;
+    let next = json!({"source": "pc", "command": "next"});
+    client.send("media.command", "n1", None, next).await;
+    assert_eq!(
+        refusal(&mut client).await,
+        ("no_player".to_string(), "n1".to_string())
+    );
+    assert!(client.is_served().await);
+
+    // An agent that serves no media at all says the same.
+    let bare = Agent::paired().await;
+    let mut client = bare.trusted().await;
+    let next = json!({"source": "pc", "command": "next"});
+    client.send("media.command", "n2", None, next).await;
+    assert_eq!(
+        refusal(&mut client).await,
+        ("no_player".to_string(), "n2".to_string())
+    );
 }
 
 /// The token is proved, never sent, once a device is paired.
@@ -1252,6 +1452,7 @@ async fn a_listener_that_is_given_up_closes_the_links_it_started() {
             ..Waits::default()
         },
         serve_own_addresses: None,
+        media: None,
     };
     let server = Server::bind("127.0.0.1:0".parse().unwrap(), settings)
         .await
@@ -1743,6 +1944,7 @@ async fn the_server_itself_refuses_a_wildcard_and_binds_only_what_it_is_given() 
         log: Arc::new(|_: &str| {}),
         waits: Waits::default(),
         serve_own_addresses: None,
+        media: None,
     };
     for address in ["0.0.0.0:0", "[::]:0", "[::ffff:0.0.0.0]:0"] {
         let refused = Server::bind(address.parse().unwrap(), settings()).await;
@@ -2118,6 +2320,7 @@ async fn the_offer_goes_to_one_link_and_a_yes_on_a_lost_offer_holds_nothing() {
         log: Arc::new(|_: &str| {}),
         waits: Waits::default(),
         serve_own_addresses: None,
+        media: None,
     };
     let server = Server::bind("127.0.0.1:0".parse().unwrap(), settings)
         .await
@@ -2497,6 +2700,7 @@ async fn a_listener_that_is_given_up_closes_a_link_that_accepted_and_has_not_pro
             ..Waits::default()
         },
         serve_own_addresses: None,
+        media: None,
     };
     let server = Server::bind("127.0.0.1:0".parse().unwrap(), settings)
         .await

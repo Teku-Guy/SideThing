@@ -7,6 +7,7 @@
 //! yet is told a fixed text; the details go to the log only.
 
 use crate::clock::Clock;
+use crate::media::{Media, Refused};
 use futures_util::future::{select, Either};
 use futures_util::{SinkExt, StreamExt};
 use sidething_protocol::{
@@ -171,6 +172,9 @@ pub struct Waits {
     /// How often a trusted link is told the PC's time, the first time this
     /// long after the agent's hello.
     pub time: Duration,
+    /// How often a trusted link looks whether there is a new `media.state`
+    /// to send.
+    pub media: Duration,
 }
 
 impl Default for Waits {
@@ -184,6 +188,7 @@ impl Default for Waits {
             store: Duration::from_secs(4),
             recheck: Duration::from_secs(1),
             time: Duration::from_secs(60),
+            media: Duration::from_millis(250),
         }
     }
 }
@@ -200,6 +205,9 @@ pub struct Settings {
     /// Whether a link from one of this PC's own addresses is served. None
     /// decides by the address: yes on loopback, no anywhere else.
     pub serve_own_addresses: Option<bool>,
+    /// What is playing on this PC. None serves no media: nothing is sent,
+    /// and a `media.command` is answered `no_player`.
+    pub media: Option<Media>,
 }
 
 /// Read a listen address from the config: an IP address and a port, and not
@@ -388,6 +396,7 @@ struct Shared {
     log: Log,
     waits: Waits,
     serve_own_addresses: bool,
+    media: Option<Media>,
     next_id: AtomicU64,
     links: Mutex<Links>,
     pairing: Mutex<Pairing>,
@@ -838,6 +847,7 @@ impl Server {
             log: settings.log,
             waits: settings.waits,
             serve_own_addresses: settings.serve_own_addresses.unwrap_or(on_loopback),
+            media: settings.media,
             next_id: AtomicU64::new(1),
             links: Mutex::default(),
             pairing: Mutex::default(),
@@ -1578,7 +1588,29 @@ impl Link {
         let mut ping_at = check_at;
         let mut unanswered = false;
         let mut looking: Option<JoinHandle<Seen>> = None;
+        // Each link has its own view of the player, so each is told once.
+        let mut media = self.shared.media.clone();
+        let mut media_at = Instant::now();
+        let mut told_media = false;
         loop {
+            if let Some(player) = &mut media {
+                if Instant::now() >= media_at {
+                    media_at = Instant::now() + self.shared.waits.media;
+                    // A new link is told what plays already; after that,
+                    // only what is new.
+                    let state = if told_media {
+                        player.news()
+                    } else {
+                        told_media = true;
+                        player.latest(self.shared.clock.now_ms())
+                    };
+                    if let Some(state) = state {
+                        if self.send(Payload::MediaState(state), None).await.is_none() {
+                            break;
+                        }
+                    }
+                }
+            }
             if looking.is_none() && Instant::now() >= check_at {
                 check_at = Instant::now() + every;
                 looking = Some(self.start_look(Instant::now() + every));
@@ -1610,7 +1642,10 @@ impl Link {
                 }
             }
             // Whatever is due first ends the wait for a frame.
-            let due = ping_at.min(time_at);
+            let due = match media {
+                Some(_) => ping_at.min(time_at).min(media_at),
+                None => ping_at.min(time_at),
+            };
             let heard = match &mut looking {
                 None => timeout_at(check_at.min(due), self.next_message()).await,
                 Some(look) => {
@@ -1646,6 +1681,46 @@ impl Link {
                 continue;
             };
             match Envelope::decode(&frame) {
+                Ok(Envelope {
+                    id,
+                    payload: Payload::MediaCommand(command),
+                    ..
+                }) => {
+                    let refused = match &media {
+                        // The player gets as long as a frame does. A command
+                        // that is still under way then may yet be done.
+                        Some(player) => {
+                            match timeout(self.shared.waits.send, player.order(command)).await {
+                                Ok(Ok(done)) => done.err(),
+                                Ok(Err(_)) => {
+                                    Some(Refused::Failed("the media thread has stopped".into()))
+                                }
+                                Err(_) => Some(Refused::Failed(
+                                    "the player did not answer in time".into(),
+                                )),
+                            }
+                        }
+                        None => Some(Refused::NoPlayer),
+                    };
+                    if let Some(refused) = refused {
+                        let message = match &refused {
+                            Refused::NoPlayer => "nothing is playing on this PC".to_string(),
+                            Refused::Unsupported => "the player does not offer that".to_string(),
+                            Refused::Failed(why) => why.clone(),
+                        };
+                        let payload = Payload::Error(ErrorPayload {
+                            code: refused.code().to_string(),
+                            message,
+                            re: None,
+                        });
+                        if self.send(payload, Some(id)).await.is_none() {
+                            break;
+                        }
+                    } else {
+                        // Look for the new state now, not a quarter second on.
+                        media_at = Instant::now();
+                    }
+                }
                 Ok(envelope) => {
                     if let Some(name) = envelope.unknown_type() {
                         let name: String = name.chars().take(48).collect();

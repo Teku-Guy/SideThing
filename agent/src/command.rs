@@ -4,10 +4,16 @@
 use crate::clock::{Clock, SystemClock};
 use crate::config::{self, ConfigFile};
 use crate::logfile::LogFile;
+use crate::media::{self, Media};
 use crate::server::{is_near, Log, Server, Settings, Waits};
 use crate::task::install::{install, uninstall, wait_until_closed};
 use crate::task::schtasks::RunSchtasks;
 use crate::task::TASK_NAME;
+use sidething_protocol::MediaCommandKind;
+#[cfg(any(windows, test))]
+use sidething_protocol::MediaStatePayload;
+#[cfg(windows)]
+use sidething_protocol::{MediaCommandPayload, MediaSource};
 use std::convert::Infallible;
 use std::ffi::OsStr;
 use std::io;
@@ -37,6 +43,8 @@ pub enum Command {
     Pair,
     Unpair,
     Version,
+    /// Say what plays, or with a command, drive it once.
+    Media(Option<MediaCommandKind>),
 }
 
 /// Read the arguments. Anything extra is an error, so `uninstall --help` does
@@ -50,9 +58,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["pair"] => Ok(Command::Pair),
         ["unpair"] => Ok(Command::Unpair),
         ["version"] => Ok(Command::Version),
+        ["media"] => Ok(Command::Media(None)),
+        ["media", "play_pause"] => Ok(Command::Media(Some(MediaCommandKind::PlayPause))),
+        ["media", "next"] => Ok(Command::Media(Some(MediaCommandKind::Next))),
+        ["media", "prev"] => Ok(Command::Media(Some(MediaCommandKind::Prev))),
         _ => Err(format!(
             "unknown command {:?}: side-agent-setup.exe takes install, uninstall, pair, unpair, \
-             version, or nothing at all",
+             version, media (alone, or with play_pause, next or prev), or nothing at all",
             args.join(" ")
         )),
     }
@@ -67,6 +79,7 @@ pub fn dispatch(args: &[String]) -> i32 {
         Ok(Command::Pair) => own_config().and_then(|config| pair(&config, SystemClock.now_ms())),
         Ok(Command::Unpair) => own_config().and_then(|config| unpair(&config)),
         Ok(Command::Version) => Ok(VERSION.to_string()),
+        Ok(Command::Media(command)) => try_media(command),
         Err(message) => Err(message),
     };
     match &outcome {
@@ -74,6 +87,54 @@ pub fn dispatch(args: &[String]) -> i32 {
         Err(message) => eprintln!("{message}"),
     }
     i32::from(outcome.is_err())
+}
+
+/// What Windows says is playing, in words, after doing `command` if there is
+/// one. It is the same look the agent takes, so it shows what a device would.
+#[cfg(windows)]
+fn try_media(command: Option<MediaCommandKind>) -> Result<String, String> {
+    use media::Player;
+    let mut player = media::windows::Sessions::open()?;
+    if let Some(command) = command {
+        let command = MediaCommandPayload {
+            source: MediaSource::Pc,
+            command,
+            value: None,
+        };
+        player
+            .act(&command)
+            .map_err(|refused| format!("not done: {}", refused.code()))?;
+        // The player takes a moment to say what it did.
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    Ok(match player.read()? {
+        Some(reading) => said_of(&media::state_of(&reading)),
+        None => "nothing is playing: no app has told Windows that it plays".to_string(),
+    })
+}
+
+#[cfg(not(windows))]
+fn try_media(_: Option<MediaCommandKind>) -> Result<String, String> {
+    Err("only Windows is asked what plays".to_string())
+}
+
+/// A `media.state` as one line for a person.
+#[cfg(any(windows, test))]
+fn said_of(state: &MediaStatePayload) -> String {
+    let clock = |ms: u64| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60);
+    let by = match state.artist.as_str() {
+        "" => String::new(),
+        artist => format!(" by {artist}"),
+    };
+    format!(
+        "{}: {:?}{by}, {} at {} of {}{}",
+        state.app,
+        state.title,
+        if state.playing { "playing" } else { "paused" },
+        clock(state.position_ms),
+        clock(state.duration_ms),
+        if state.can_seek { "" } else { ", cannot seek" },
+    )
 }
 
 fn do_install() -> io::Result<String> {
@@ -237,8 +298,10 @@ pub fn serve(has_console: bool) -> ! {
 /// that names an address.
 async fn listen(config: &Path, rig: &str, say: &Log) -> Infallible {
     let mut said = String::new();
+    // One look at the player for the whole run, whatever happens to the socket.
+    let media = watch_media(say);
     loop {
-        match open(config, rig, say).await {
+        match open(config, rig, say, Some(&media)).await {
             Ok(server) => {
                 // The address went away, perhaps: as when the USB link is
                 // unplugged (guess: not seen on hardware yet).
@@ -256,8 +319,19 @@ async fn listen(config: &Path, rig: &str, say: &Log) -> Infallible {
     }
 }
 
+/// Start asking Windows what plays. Anywhere else there is never a player.
+fn watch_media(say: &Log) -> Media {
+    let say = Arc::clone(say);
+    let now_ms = || SystemClock.now_ms();
+    #[cfg(windows)]
+    let open = media::windows::Sessions::open;
+    #[cfg(not(windows))]
+    let open = || Err::<media::Nothing, String>("only Windows is asked what plays".to_string());
+    media::start(open, now_ms, move |line: &str| say(line), media::ASK_EVERY)
+}
+
 /// Read the config and listen where it says.
-async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
+async fn open(path: &Path, rig: &str, say: &Log, media: Option<&Media>) -> Result<Server, String> {
     let config = config::load(path)?;
     let Some(address) = config.listen else {
         let path = path.display();
@@ -272,6 +346,7 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
         log: Arc::clone(say),
         waits: Waits::default(),
         serve_own_addresses: None,
+        media: media.cloned(),
     };
     let server = Server::bind(address, settings)
         .await
@@ -297,11 +372,38 @@ async fn open(path: &Path, rig: &str, say: &Log) -> Result<Server, String> {
 #[cfg(test)]
 mod tests {
     use super::{config_in, dispatch, log_in, open, pair, parse, unpair, Command, LOG_MAX_BYTES};
+    use super::{said_of, MediaCommandKind, MediaStatePayload};
     use crate::config;
     use crate::server::Log;
     use crate::testutil::TempDir;
     use std::ffi::OsStr;
     use std::fs;
+
+    #[test]
+    fn what_plays_is_said_in_one_line_and_media_takes_three_commands() {
+        let state = MediaStatePayload {
+            source: sidething_protocol::MediaSource::Pc,
+            app: "Chrome".to_string(),
+            title: "A video".to_string(),
+            artist: String::new(),
+            position_ms: 65_000,
+            duration_ms: 600_000,
+            playing: true,
+            can_seek: false,
+            art_url: None,
+        };
+        let said = said_of(&state);
+        let expected = "Chrome: \"A video\", playing at 1:05 of 10:00, cannot seek";
+        assert_eq!(said, expected);
+        let media = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+            parse(&words)
+        };
+        assert_eq!(media(&["media"]), Ok(Command::Media(None)));
+        let next = Command::Media(Some(MediaCommandKind::Next));
+        assert_eq!(media(&["media", "next"]), Ok(next));
+        assert!(media(&["media", "volume"]).is_err());
+    }
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
@@ -386,7 +488,7 @@ mod tests {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let keep = Arc::clone(&lines);
         let say: Log = Arc::new(move |line: &str| keep.lock().unwrap().push(line.to_string()));
-        let opened = open(&path, "desktop", &say).await;
+        let opened = open(&path, "desktop", &say, None).await;
         let address = opened.map(|server| server.local_addr().unwrap().ip().to_string());
         let lines = lines.lock().unwrap().clone();
         (address, lines)

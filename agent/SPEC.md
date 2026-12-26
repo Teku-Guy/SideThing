@@ -6,7 +6,7 @@ in, and runs with no window (a tray icon is still to come).
 
 Two programs from one code base: `side-agent.exe` has no window and is what the
 task runs, and `side-agent-setup.exe` is the console one a person types
-`install`, `uninstall`, `pair`, `unpair` or `version` at. They sit in the same folder, and install
+`install`, `uninstall`, `pair`, `unpair`, `version` or `media` at. They sit in the same folder, and install
 registers the windowless one sitting next to itself. Given nothing to do, the
 agent opens its log, writes one start line, serves the protocol WebSocket and
 otherwise waits without asking for CPU — it must not exit on its own, because the
@@ -218,7 +218,25 @@ hand is not kept; the new file has the folder's. The lock is between the
 agent's own programs only: an editor that saves the config at the same moment
 as the agent writes a token can lose one of the two changes.
 
-- Media: Windows media sessions (GSMTC, `Windows.Media.Control`) for title, timeline, play/pause, skip, seek. Per-app volume via Core Audio.
+- Media: the PC's current media session (`Windows.Media.Control`), the one
+  Windows shows in its own volume flyout, so the Spotify app, a video in a
+  browser and any other player that tells Windows what it plays are covered
+  alike. Only what Windows offers every program is used: the agent never talks
+  to a player's own service and never signs in anywhere. The rules for the
+  frames are under "Media" in PROTOCOL.md. One thread asks Windows every half
+  second and keeps the last state worth sending; each trusted link looks every
+  250 ms whether there is one it has not sent. A playing track's position is
+  counted on from when the player last told it, because many players tell only
+  when it jumps. `play_pause`, `next`, `prev`, `seek` and `skip_seconds` are
+  done; `volume` is answered `unsupported` (per-app volume via Core Audio is
+  still to come), and so is a seek the player does not offer. A command gets
+  5 seconds; one that is still under way then is answered `failed` and may yet
+  be done. `art_url` is not sent yet. `side-agent-setup.exe media` says in one
+  line what Windows reports, and `media play_pause`, `media next` and
+  `media prev` do that once first: the same look and the same calls the agent
+  makes, for checking a PC by hand. Checked on the owner's desktop only with
+  nothing playing (guess: titles, positions and commands against a real player
+  are not seen yet).
 - Stats: CPU/RAM (Win32), GPUs via NVML (all rigs are NVIDIA), CPU package power (may need elevation, guess).
 - Engines: plugins in `src/engines/` poll llama.cpp `/metrics` + `/health`, Basalt `:<basalt-port>/metrics?format=prometheus`, Strata (endpoint TBD). Read the loaded model live every poll.
 - Actions: launch, hotkey, multi-action, script, from `config/*.toml`. Reload the file when it changes.
@@ -271,8 +289,12 @@ In use:
 - Tests only: `serde_json` to build and read frames, and two more `tokio` features:
   `macros` for `#[tokio::test]` and `io-util` to read a raw TCP stream to its end.
 
+- `windows` 0.101 (Windows only, `Media_Control` and no default features but
+  `std`): the media sessions are a WinRT API, which `windows-sys` does not
+  have. It costs memory: see the footprint log.
+
 Still to come:
-- `windows` (Microsoft's crate) for GSMTC, Core Audio, power.
+- `windows` features for Core Audio and power.
 - `serde`/`serde_json` for messages the agent builds itself.
 - `nvml-wrapper` for GPU stats.
 

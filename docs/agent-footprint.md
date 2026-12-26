@@ -38,6 +38,9 @@ merged until these are written down under the table:
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-19 | Agent that opens its log and waits, started directly — not polled yet, no server | desktop | 6.4 MB | 0.00% | No |
 | 2026-12-21 | WebSocket server with token check and pairing (#34), listening on loopback, one new unpaired link opened every second | desktop | 7.9 MB | 0.07% | No |
+| 2026-12-26 | Media sessions asked every half second, listening on loopback, no link open and nothing playing | desktop | 18.3 MB | 0.00% | No, but close |
+
+The media row is 10 MB above the one before it. That is what loading Windows' media sessions costs (the WinRT runtime and its proxy to the system's media service), not the agent's own data. It was not measured with a link open or with something playing, which may add to it (guess). If stats and engines push the total over 20 MB, the options are to ask Windows for the sessions only while a device is connected, or to move media into a helper that runs only then.
 | 2026-12-21 | Pairing only while opened on the PC, HMAC-SHA256 proofs both ways, link caps and keepalive (#34), same measurement as the row above | desktop | 8.0 MB | 0.07% | No |
 | 2026-12-21 | Same build line after the security and spec reviews (#34): paired, one trusted link held open, plus one full login (hello, challenge, proof, hello) on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.33% | No |
 | 2026-12-22 | After the pre-merge reviews (#34): OS file lock, shared store reads, a ping every 15 s. Paired, one trusted link held open, plus one full login on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.34% | No |

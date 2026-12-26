@@ -246,6 +246,7 @@ impl Agent {
                 log: Arc::new(|line: &str| println!("the agent: {line}")),
                 waits: Waits::default(),
                 serve_own_addresses: None,
+                media: None,
             };
             let bound = runtime.spawn(Server::bind(address, settings)).await;
             if let Ok(server) = bound.expect("it ran") {
