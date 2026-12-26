@@ -39,8 +39,15 @@ merged until these are written down under the table:
 | 2026-12-19 | Agent that opens its log and waits, started directly — not polled yet, no server | desktop | 6.4 MB | 0.00% | No |
 | 2026-12-21 | WebSocket server with token check and pairing (#34), listening on loopback, one new unpaired link opened every second | desktop | 7.9 MB | 0.07% | No |
 | 2026-12-26 | Media sessions asked every half second, listening on loopback, no link open and nothing playing | desktop | 18.3 MB | 0.00% | No, but close |
+| 2026-12-26 | The same with covers read from Windows, Spotify playing (a 177 KB PNG cover), no link open | desktop | 21.2 MB | 0.08% | **Yes, by 1.2 MB** |
 
 The media row is 10 MB above the one before it. That is what loading Windows' media sessions costs (the WinRT runtime and its proxy to the system's media service), not the agent's own data. It was not measured with a link open or with something playing, which may add to it (guess). If stats and engines push the total over 20 MB, the options are to ask Windows for the sessions only while a device is connected, or to move media into a helper that runs only then.
+
+**The cover row is over the limit.** As the rule above asks:
+
+1. **Why.** Reading a cover loads Windows' stream classes (`Windows.Storage.Streams`) on top of the media sessions, and the agent holds the picture's bytes once (up to 512 KiB) plus the copy that is being read. It was measured with a track playing, which the row before was not, so part of the 2.9 MB may be the playing session and not the cover (guess: the two were not measured apart).
+2. **How it can be reduced.** Not tried yet: ask Windows for sessions and covers only while a device is connected (already agreed with the owner, and it takes the agent back to about 8 MB whenever no Car Thing is there); read the cover once when the track changes and once two seconds later, not every four seconds; hand the working set back to Windows after each cover is read (`SetProcessWorkingSetSize`), which lowers the number Windows shows without changing what the agent needs; or move media into a helper program that runs only while a device is connected.
+3. **Keep or scrap.** The owner's call, not made yet. Until it is, the feature is on the development branch and not in a release.
 | 2026-12-21 | Pairing only while opened on the PC, HMAC-SHA256 proofs both ways, link caps and keepalive (#34), same measurement as the row above | desktop | 8.0 MB | 0.07% | No |
 | 2026-12-21 | Same build line after the security and spec reviews (#34): paired, one trusted link held open, plus one full login (hello, challenge, proof, hello) on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.33% | No |
 | 2026-12-22 | After the pre-merge reviews (#34): OS file lock, shared store reads, a ping every 15 s. Paired, one trusted link held open, plus one full login on a new link every second, 70 of 70 answered | desktop | 8.2 MB | 0.34% | No |

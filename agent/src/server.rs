@@ -1592,6 +1592,8 @@ impl Link {
         let mut media = self.shared.media.clone();
         let mut media_at = Instant::now();
         let mut told_media = false;
+        // The cover this link was sent last, as `art:<key>`.
+        let mut sent_art: Option<String> = None;
         loop {
             if let Some(player) = &mut media {
                 if Instant::now() >= media_at {
@@ -1604,7 +1606,26 @@ impl Link {
                         told_media = true;
                         player.latest(self.shared.clock.now_ms())
                     };
-                    if let Some(state) = state {
+                    if let Some(mut state) = state {
+                        // A cover this link has not got goes first, in pieces.
+                        // One that is gone again by now is not named.
+                        if state.art_url.is_some() && state.art_url != sent_art {
+                            let cover = state.art_url.as_deref().and_then(|url| player.art(url));
+                            let mut sent = cover.is_some();
+                            for piece in cover.iter().flat_map(|cover| cover.pieces()) {
+                                sent = self.send(Payload::MediaArt(piece), None).await.is_some();
+                                if !sent {
+                                    break;
+                                }
+                            }
+                            if cover.is_some() && !sent {
+                                break;
+                            }
+                            match cover {
+                                Some(_) => sent_art = state.art_url.clone(),
+                                None => state.art_url = None,
+                            }
+                        }
                         if self.send(Payload::MediaState(state), None).await.is_none() {
                             break;
                         }

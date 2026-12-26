@@ -36,9 +36,10 @@ use sidething_protocol::{
 };
 
 use crate::clock::SetClock;
-use crate::hub::{quoted, Hub};
+use crate::hub::{is_cover_key, quoted, Hub, COVER_MAX_BYTES};
 use crate::note;
 use crate::tokens::{TokenStore, Tokens};
+use sidething_protocol::MediaArtPayload;
 
 /// The TCP connect and the WebSocket upgrade together.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
@@ -132,6 +133,54 @@ pub struct AgentLink<D> {
     random: fn() -> io::Result<[u8; 32]>,
     /// The number of the next frame. Its `id` is made from it.
     next: u64,
+    /// The cover picture that is arriving in pieces, if one is.
+    cover: Option<Arriving>,
+}
+
+/// A cover of which some pieces have come.
+struct Arriving {
+    key: String,
+    mime: String,
+    parts: u32,
+    /// The piece that has to come next.
+    next: u32,
+    bytes: Vec<u8>,
+}
+
+/// Standard base64 with padding, as bytes. None for anything else.
+fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let text = text.as_bytes();
+    if !text.len().is_multiple_of(4) {
+        return None;
+    }
+    let value = |letter: u8| match letter {
+        b'A'..=b'Z' => Some(u32::from(letter - b'A')),
+        b'a'..=b'z' => Some(u32::from(letter - b'a') + 26),
+        b'0'..=b'9' => Some(u32::from(letter - b'0') + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
+    let last = text.len() / 4;
+    for (index, four) in text.chunks(4).enumerate() {
+        // Padding only at the very end, one or two of it.
+        let pad = four
+            .iter()
+            .rev()
+            .take_while(|&&letter| letter == b'=')
+            .count();
+        if pad > 2 || (pad > 0 && index + 1 != last) {
+            return None;
+        }
+        let mut all = 0u32;
+        for &letter in &four[..4 - pad] {
+            all = all << 6 | value(letter)?;
+        }
+        all <<= 6 * pad;
+        bytes.extend_from_slice(&all.to_be_bytes()[1..4 - pad]);
+    }
+    Some(bytes)
 }
 
 /// How one try ended.
@@ -164,6 +213,7 @@ impl<D: Dial> AgentLink<D> {
             clock,
             random,
             next: 1,
+            cover: None,
         }
     }
 
@@ -480,6 +530,10 @@ impl<D: Dial> AgentLink<D> {
                     payload: Payload::MediaState(state),
                     ..
                 }) => self.hub.media_from(&self.rig, state),
+                Ok(Envelope {
+                    payload: Payload::MediaArt(piece),
+                    ..
+                }) => self.take_cover_piece(piece),
                 // A command the agent could not do. The UI is not told yet.
                 Ok(Envelope {
                     payload: Payload::Error(error),
@@ -512,6 +566,52 @@ impl<D: Dial> AgentLink<D> {
                     }
                 }
             }
+        }
+    }
+
+    /// One piece of a cover. Pieces come in order, from 0; anything else
+    /// drops the picture, and the state that names it then shows none.
+    fn take_cover_piece(&mut self, piece: MediaArtPayload) {
+        const MAX_PARTS: u32 = 16;
+        if piece.part == 0 {
+            self.cover = Some(Arriving {
+                key: piece.key.clone(),
+                mime: piece.mime.clone(),
+                parts: piece.parts,
+                next: 0,
+                bytes: Vec::new(),
+            });
+        }
+        let fits = |cover: &Arriving| {
+            cover.key == piece.key
+                && cover.parts == piece.parts
+                && cover.next == piece.part
+                && (1..=MAX_PARTS).contains(&piece.parts)
+                && piece.part < piece.parts
+                && is_cover_key(&piece.key)
+        };
+        let Some(mut cover) = self.cover.take().filter(fits) else {
+            self.log
+                .say(format_args!("dropped a cover that came out of order"));
+            return;
+        };
+        match from_base64(&piece.data) {
+            Some(bytes) if cover.bytes.len() + bytes.len() <= COVER_MAX_BYTES => {
+                cover.bytes.extend_from_slice(&bytes);
+            }
+            _ => {
+                self.log.say(format_args!(
+                    "dropped a cover that is too large or not base64"
+                ));
+                return;
+            }
+        }
+        cover.next += 1;
+        if cover.next == cover.parts {
+            self.hub
+                .keep_cover(&self.rig, &cover.key, &cover.mime, cover.bytes);
+        } else {
+            self.cover = Some(cover);
         }
     }
 

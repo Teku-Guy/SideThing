@@ -108,7 +108,13 @@ fn try_media(command: Option<MediaCommandKind>) -> Result<String, String> {
         std::thread::sleep(Duration::from_millis(400));
     }
     Ok(match player.read()? {
-        Some(reading) => said_of(&media::state_of(&reading)),
+        Some(reading) => {
+            let cover = match &reading.art {
+                Some(art) => format!(", cover {} KB {}", art.bytes.len() / 1024, art.mime),
+                None => ", no cover".to_string(),
+            };
+            said_of(&media::state_of(&reading)) + &cover
+        }
         None => "nothing is playing: no app has told Windows that it plays".to_string(),
     })
 }

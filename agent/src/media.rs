@@ -6,8 +6,12 @@
 //! thread of its own, because Windows answers some of these calls slowly, and
 //! the server only ever looks at the last answer.
 
-use sidething_protocol::{MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload};
+use sidething_protocol::{
+    MediaArtPayload, MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload,
+};
+use std::hash::{Hash, Hasher};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
 
@@ -22,6 +26,84 @@ pub const SEND_AGAIN_MS: u64 = 5_000;
 /// A position this far from where it was expected is a seek, and is sent.
 const JUMP_MS: u64 = 1_500;
 
+/// A cover is sent in pieces of this many bytes, which base64 makes a third
+/// longer: well inside a frame's 64 KiB.
+pub const ART_PIECE_BYTES: usize = 32 * 1024;
+/// A cover larger than this is not sent at all.
+pub const ART_MAX_BYTES: usize = 512 * 1024;
+
+/// A cover picture as the player gave it to the operating system.
+#[derive(Debug, Clone)]
+pub struct Art {
+    /// 16 hex characters made from the bytes: the same picture, the same key.
+    pub key: String,
+    pub mime: &'static str,
+    pub bytes: Arc<[u8]>,
+}
+
+impl PartialEq for Art {
+    fn eq(&self, other: &Art) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Art {}
+
+impl Art {
+    /// A picture that can be sent: a JPEG or a PNG of no more than
+    /// [`ART_MAX_BYTES`]. Anything else is no cover.
+    pub fn of(bytes: Vec<u8>) -> Option<Art> {
+        let mime = match bytes.as_slice() {
+            [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+            [0x89, b'P', b'N', b'G', ..] => "image/png",
+            _ => return None,
+        };
+        if bytes.len() > ART_MAX_BYTES {
+            return None;
+        }
+        // Not a secret and not kept: it only has to tell two covers apart.
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Some(Art {
+            key: format!("{:016x}", hasher.finish()),
+            mime,
+            bytes: bytes.into(),
+        })
+    }
+
+    /// The picture as the frames that carry it, in order.
+    pub fn pieces(&self) -> Vec<MediaArtPayload> {
+        let chunks: Vec<&[u8]> = self.bytes.chunks(ART_PIECE_BYTES).collect();
+        let parts = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
+        let piece = |(part, chunk): (usize, &&[u8])| MediaArtPayload {
+            key: self.key.clone(),
+            mime: self.mime.to_string(),
+            part: u32::try_from(part).unwrap_or(u32::MAX),
+            parts,
+            data: base64(chunk),
+        };
+        chunks.iter().enumerate().map(piece).collect()
+    }
+}
+
+/// Standard base64, with padding.
+pub fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for three in bytes.chunks(3) {
+        let first = three[0];
+        let second = three.get(1).copied().unwrap_or(0);
+        let third = three.get(2).copied().unwrap_or(0);
+        let all = u32::from(first) << 16 | u32::from(second) << 8 | u32::from(third);
+        let letter = |shift: u32| char::from(LETTERS[(all >> shift & 63) as usize]);
+        text.push(letter(18));
+        text.push(letter(12));
+        text.push(if three.len() > 1 { letter(6) } else { '=' });
+        text.push(if three.len() > 2 { letter(0) } else { '=' });
+    }
+    text
+}
+
 /// One look at the player, as the operating system gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reading {
@@ -34,6 +116,8 @@ pub struct Reading {
     pub duration_ms: u64,
     pub playing: bool,
     pub can_seek: bool,
+    /// The cover, when the player gave one that can be sent.
+    pub art: Option<Art>,
 }
 
 /// Why a command was not done. The names are the `error` codes.
@@ -123,7 +207,7 @@ pub fn state_of(reading: &Reading) -> MediaStatePayload {
         duration_ms: reading.duration_ms,
         playing: reading.playing,
         can_seek: reading.can_seek,
-        art_url: None,
+        art_url: reading.art.as_ref().map(|art| format!("art:{}", art.key)),
     }
 }
 
@@ -158,6 +242,8 @@ pub struct Media {
     /// With the state goes the moment it was made.
     state: watch::Receiver<(u64, Option<(MediaStatePayload, u64)>)>,
     orders: mpsc::Sender<Order>,
+    /// The cover of the newest state that has one.
+    art: Arc<Mutex<Option<Art>>>,
 }
 
 impl Media {
@@ -186,6 +272,16 @@ impl Media {
         Some(state)
     }
 
+    /// The cover a state names as `art:<key>`, while it is still the newest.
+    pub fn art(&self, art_url: &str) -> Option<Art> {
+        let key = art_url.strip_prefix("art:")?;
+        let art = self
+            .art
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        art.as_ref().filter(|art| art.key == key).cloned()
+    }
+
     /// Hand a command to the player. The answer comes when it was tried.
     pub fn order(&self, command: MediaCommandPayload) -> oneshot::Receiver<Result<(), Refused>> {
         let (answer, outcome) = oneshot::channel();
@@ -211,10 +307,20 @@ impl Watcher {
         looked: Result<Option<Reading>, String>,
         now_ms: u64,
         out: &watch::Sender<(u64, Option<(MediaStatePayload, u64)>)>,
+        art: &Mutex<Option<Art>>,
         say: &dyn Fn(&str),
     ) {
         let next = match looked {
-            Ok(Some(reading)) => Some(state_of(&reading)),
+            Ok(Some(reading)) => {
+                // Before the state that names it, so a link always finds it.
+                if let Some(cover) = &reading.art {
+                    let mut kept = art.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if kept.as_ref() != Some(cover) {
+                        *kept = Some(cover.clone());
+                    }
+                }
+                Some(state_of(&reading))
+            }
             // The player went away: say once more what it showed, stopped.
             Ok(None) => match self.sent.take() {
                 Some((last, _)) => {
@@ -263,6 +369,8 @@ pub fn start<P: Player>(
 ) -> Media {
     let (out, state) = watch::channel((0, None));
     let (orders, inbox) = mpsc::channel::<Order>();
+    let art = Arc::new(Mutex::new(None));
+    let kept = Arc::clone(&art);
     let run = move || {
         let mut player = match open() {
             Ok(player) => player,
@@ -281,7 +389,7 @@ pub fn start<P: Player>(
             said: String::new(),
         };
         loop {
-            watcher.take(player.read(), now_ms(), &out, &say);
+            watcher.take(player.read(), now_ms(), &out, &kept, &say);
             match inbox.recv_timeout(every) {
                 Ok((command, answer)) => {
                     let _ = answer.send(player.act(&command));
@@ -295,7 +403,7 @@ pub fn start<P: Player>(
         // Nothing is asked then, and `order` answers that the thread is gone.
         let _ = error;
     }
-    Media { state, orders }
+    Media { state, orders, art }
 }
 
 /// The new position a `seek` or `skip_seconds` asks for, in milliseconds, or
@@ -318,7 +426,6 @@ pub fn target_ms(command: &MediaCommandPayload, now_ms: u64, duration_ms: u64) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
 
     fn reading() -> Reading {
         Reading {
@@ -329,7 +436,69 @@ mod tests {
             duration_ms: 200_000,
             playing: true,
             can_seek: true,
+            art: None,
         }
+    }
+
+    #[test]
+    fn a_cover_is_a_jpeg_or_a_png_named_by_its_bytes_and_cut_into_pieces() {
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        jpeg.resize(ART_PIECE_BYTES * 2 + 5, 7);
+        let art = Art::of(jpeg.clone()).expect("a jpeg");
+        assert_eq!(art.mime, "image/jpeg");
+        assert_eq!(art.key.len(), 16);
+        assert_eq!(
+            Art::of(jpeg.clone()).unwrap().key,
+            art.key,
+            "the same bytes"
+        );
+        let pieces = art.pieces();
+        assert_eq!(pieces.len(), 3);
+        assert!(pieces
+            .iter()
+            .all(|piece| piece.parts == 3 && piece.key == art.key));
+        assert_eq!(pieces[2].part, 2);
+        assert_eq!(pieces[2].data, base64(&[7, 7, 7, 7, 7]));
+        assert!(pieces[0].data.len() < 48 * 1024, "inside a frame");
+
+        assert_eq!(
+            Art::of(vec![0x89, b'P', b'N', b'G', 1]).unwrap().mime,
+            "image/png"
+        );
+        assert_eq!(Art::of(b"GIF89a".to_vec()), None, "not a kind that is sent");
+        jpeg.resize(ART_MAX_BYTES + 1, 7);
+        assert_eq!(Art::of(jpeg), None, "too large");
+    }
+
+    #[test]
+    fn base64_is_the_standard_one() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xFB, 0xFF]), "+/8=");
+    }
+
+    #[test]
+    fn a_state_names_its_cover_and_the_handle_gives_it_out() {
+        let fake = Fake::default();
+        let player = fake.clone();
+        let mut media = start(
+            move || Ok(player),
+            || 0,
+            |_: &str| {},
+            Duration::from_millis(5),
+        );
+        let cover = Art::of(vec![0xFF, 0xD8, 0xFF, 1, 2, 3]).unwrap();
+        *fake.now.lock().unwrap() = Some(Reading {
+            art: Some(cover.clone()),
+            ..reading()
+        });
+        let state = until(|| media.news());
+        let named = state.art_url.expect("the cover is named");
+        assert_eq!(named, format!("art:{}", cover.key));
+        assert_eq!(media.art(&named).unwrap().bytes, cover.bytes);
+        assert_eq!(media.art("art:0000000000000000"), None, "another one");
     }
 
     fn command(kind: MediaCommandKind, value: Option<f64>) -> MediaCommandPayload {

@@ -5,14 +5,16 @@
 //! Only what Windows offers every program is used. Nothing here talks to a
 //! player's own service.
 
-use super::{target_ms, Player, Reading, Refused};
+use super::{target_ms, Art, Player, Reading, Refused, ART_MAX_BYTES};
 use sidething_protocol::{MediaCommandKind, MediaCommandPayload};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionMediaProperties as About,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
+use windows::Storage::Streams::DataReader;
 
 /// Windows counts time in steps of 100 nanoseconds.
 const TICKS_PER_MS: i64 = 10_000;
@@ -22,9 +24,19 @@ const EPOCH_GAP_TICKS: i64 = 116_444_736_000_000_000;
 /// stopped telling, and a guess a day long would be worse than none.
 const TOO_OLD_MS: i64 = 12 * 60 * 60 * 1000;
 
+/// The cover is asked for on the first looks at a track, because players
+/// often give it a moment after the title, and then this often.
+const COVER_EVERY_LOOKS: u32 = 8;
+const COVER_FIRST_LOOKS: u32 = 4;
+
 /// The PC's current media session.
 pub struct Sessions {
     manager: Manager,
+    /// The track the cover below belongs to, as app, title and artist.
+    track: (String, String, String),
+    /// How often this track has been looked at.
+    looks: u32,
+    cover: Option<Art>,
 }
 
 fn told(error: windows::core::Error) -> String {
@@ -49,7 +61,12 @@ impl Sessions {
         let manager = Manager::RequestAsync()
             .and_then(|asked| asked.join())
             .map_err(told)?;
-        Ok(Sessions { manager })
+        Ok(Sessions {
+            manager,
+            track: Default::default(),
+            looks: 0,
+            cover: None,
+        })
     }
 
     /// The session Windows calls the current one. It has none when nothing
@@ -58,7 +75,41 @@ impl Sessions {
         self.manager.GetCurrentSession().ok()
     }
 
-    fn reading(session: &Session) -> windows::core::Result<Reading> {
+    /// The picture the player gave Windows for this track, if it gave one
+    /// that can be sent. Reading it is the slow part of a look.
+    fn cover(about: &About) -> windows::core::Result<Option<Art>> {
+        let stream = about.Thumbnail()?.OpenReadAsync()?.join()?;
+        let size = stream.Size()?;
+        if size == 0 || size > ART_MAX_BYTES as u64 {
+            return Ok(None);
+        }
+        let size = u32::try_from(size).unwrap_or(0);
+        let reader = DataReader::CreateDataReader(&stream)?;
+        let got = reader.LoadAsync(size)?.join()?;
+        let mut bytes = vec![0u8; got as usize];
+        reader.ReadBytes(&mut bytes)?;
+        Ok(Art::of(bytes))
+    }
+
+    /// The cover of the track that plays, asked for only now and then.
+    fn cover_of(&mut self, track: (String, String, String), about: &About) -> Option<Art> {
+        if self.track != track {
+            self.track = track;
+            self.looks = 0;
+            self.cover = None;
+        }
+        if self.looks < COVER_FIRST_LOOKS || self.looks.is_multiple_of(COVER_EVERY_LOOKS) {
+            // No picture, or one that cannot be read, keeps the one before:
+            // a player that is between two tracks has none for a moment.
+            if let Ok(Some(cover)) = Sessions::cover(about) {
+                self.cover = Some(cover);
+            }
+        }
+        self.looks = self.looks.saturating_add(1);
+        self.cover.clone()
+    }
+
+    fn reading(session: &Session) -> windows::core::Result<(Reading, About)> {
         let app_id = session.SourceAppUserModelId()?.to_string_lossy();
         let about = session.TryGetMediaPropertiesAsync()?.join()?;
         let timeline = session.GetTimelineProperties()?;
@@ -79,7 +130,7 @@ impl Sessions {
         if duration_ms > 0 {
             position_ms = position_ms.min(duration_ms);
         }
-        Ok(Reading {
+        let reading = Reading {
             app_id,
             title: about.Title()?.to_string_lossy(),
             artist: about.Artist()?.to_string_lossy(),
@@ -87,7 +138,9 @@ impl Sessions {
             duration_ms,
             playing,
             can_seek,
-        })
+            art: None,
+        };
+        Ok((reading, about))
     }
 }
 
@@ -104,7 +157,16 @@ fn done(tried: windows::core::Result<bool>) -> Result<(), Refused> {
 impl Player for Sessions {
     fn read(&mut self) -> Result<Option<Reading>, String> {
         match self.current() {
-            Some(session) => Sessions::reading(&session).map(Some).map_err(told),
+            Some(session) => {
+                let (mut reading, about) = Sessions::reading(&session).map_err(told)?;
+                let track = (
+                    reading.app_id.clone(),
+                    reading.title.clone(),
+                    reading.artist.clone(),
+                );
+                reading.art = self.cover_of(track, &about);
+                Ok(Some(reading))
+            }
             None => Ok(None),
         }
     }
@@ -126,7 +188,7 @@ impl Player for Sessions {
                     .and_then(|asked| asked.join()),
             ),
             MediaCommandKind::Seek | MediaCommandKind::SkipSeconds => {
-                let now =
+                let (now, _) =
                     Sessions::reading(&session).map_err(|error| Refused::Failed(told(error)))?;
                 if !now.can_seek {
                     return Err(Refused::Unsupported);

@@ -434,6 +434,63 @@ async fn media_passes_both_ways_on_a_trusted_link() {
     );
 }
 
+/// A cover that came whole is served, and the state that names it says
+/// where. One that did not come whole is not named at all.
+#[tokio::test(start_paused = true)]
+async fn a_cover_in_pieces_is_kept_and_named_to_the_ui() {
+    let mut core = Core::start(holding(Some(old()), None), true);
+    let mut agent = core.trusted(&old()).await;
+    core.until(AgentLinkState::Online).await;
+    let mut ui = core.hub.watch();
+    let playing = |art: &str| {
+        json!({
+            "source": "spotify", "app": "Spotify", "title": "Song", "artist": "Band",
+            "position_ms": 5, "duration_ms": 1000, "playing": true, "can_seek": true,
+            "art_url": art,
+        })
+    };
+    let piece = |key: &str, part: u32, data: &str| json!({"key": key, "mime": "image/png", "part": part, "parts": 2, "data": data});
+    let mut told = async |agent: &mut Peer, art: &str| {
+        agent.send("media.state", None, playing(art)).await;
+        loop {
+            let frame: Value = serde_json::from_str(&ui.recv().await.unwrap()).unwrap();
+            if frame["type"] == "media.state" {
+                break frame["payload"].clone();
+            }
+        }
+    };
+
+    let key = "00112233aabbccdd";
+    agent
+        .send("media.art", None, piece(key, 0, "iVBORw=="))
+        .await;
+    agent.send("media.art", None, piece(key, 1, "AQID")).await;
+    let state = told(&mut agent, "art:00112233aabbccdd").await;
+    assert_eq!(state["art_url"], "/art/00112233aabbccdd");
+    let (mime, bytes) = core.hub.cover(key).expect("kept");
+    assert_eq!(mime, "image/png");
+    assert_eq!(&bytes[..], [0x89, b'P', b'N', b'G', 1, 2, 3]);
+
+    // The second piece first: the picture is dropped and not named.
+    let other = "ffffffffffffffff";
+    agent.send("media.art", None, piece(other, 1, "AQID")).await;
+    let state = told(&mut agent, "art:ffffffffffffffff").await;
+    assert_eq!(state.get("art_url"), None, "{state}");
+    assert!(core.hub.cover(other).is_none());
+}
+
+#[test]
+fn base64_is_read_strictly() {
+    assert_eq!(from_base64(""), Some(vec![]));
+    assert_eq!(from_base64("Zg=="), Some(b"f".to_vec()));
+    assert_eq!(from_base64("Zm8="), Some(b"fo".to_vec()));
+    assert_eq!(from_base64("Zm9vYmFy"), Some(b"foobar".to_vec()));
+    assert_eq!(from_base64("+/8="), Some(vec![0xFB, 0xFF]));
+    for bad in ["Zg", "Zg=a", "Z===", "Zm9v=mFy", "Zm9*"] {
+        assert_eq!(from_base64(bad), None, "{bad}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn two_links_never_use_the_same_nonce() {
     let mut core = Core::start(holding(Some(old()), None), true);

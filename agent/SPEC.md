@@ -231,7 +231,14 @@ as the agent writes a token can lose one of the two changes.
   done; `volume` is answered `unsupported` (per-app volume via Core Audio is
   still to come), and so is a seek the player does not offer. A command gets
   5 seconds; one that is still under way then is answered `failed` and may yet
-  be done. `art_url` is not sent yet. `side-agent-setup.exe media` says in one
+  be done. The cover is the picture the player gave Windows, sent as it is
+  (a JPEG or a PNG of at most 512 KiB, anything else is no cover) in
+  `media.art` pieces ahead of the `media.state` that names it, once to each
+  link and again only after another picture. It is asked for on the first
+  four looks at a track, because players give it a moment after the title,
+  and every eighth after that; a look that finds none keeps the one before.
+  Nothing makes it smaller: that would need an image decoder. With covers the
+  agent is over its memory limit (see the footprint log). `side-agent-setup.exe media` says in one
   line what Windows reports, and `media play_pause`, `media next` and
   `media prev` do that once first: the same look and the same calls the agent
   makes, for checking a PC by hand. Checked on the owner's desktop only with
@@ -289,8 +296,8 @@ In use:
 - Tests only: `serde_json` to build and read frames, and two more `tokio` features:
   `macros` for `#[tokio::test]` and `io-util` to read a raw TCP stream to its end.
 
-- `windows` 0.101 (Windows only, `Media_Control` and no default features but
-  `std`): the media sessions are a WinRT API, which `windows-sys` does not
+- `windows` 0.101 (Windows only, `Media_Control`, `Storage_Streams` for the
+  cover's bytes, and no default features but `std`): the media sessions are a WinRT API, which `windows-sys` does not
   have. It costs memory: see the footprint log.
 
 Still to come:

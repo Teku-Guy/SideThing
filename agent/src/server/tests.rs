@@ -692,6 +692,7 @@ impl Deck {
             duration_ms: 60_000,
             playing: false,
             can_seek: true,
+            art: None,
         });
         deck
     }
@@ -755,6 +756,38 @@ async fn a_trusted_link_is_told_what_plays_and_what_changes() {
     assert_eq!(last["payload"]["title"], "Another");
     assert_eq!(last["payload"]["playing"], false);
     assert!(client.is_served().await);
+}
+
+/// A cover goes ahead of the state that names it, once to each link.
+#[tokio::test]
+async fn a_cover_is_sent_in_pieces_before_the_state_that_names_it() {
+    let deck = Deck::with("A video");
+    let mut picture = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    picture.resize(media::ART_PIECE_BYTES + 10, 9);
+    let cover = media::Art::of(picture).unwrap();
+    deck.now.lock().unwrap().as_mut().unwrap().art = Some(cover.clone());
+    let agent = Agent::playing(&deck).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut client = agent.trusted().await;
+
+    let first = client.expect("media.art").await;
+    assert_eq!(first["payload"]["key"], cover.key.as_str());
+    assert_eq!(first["payload"]["mime"], "image/jpeg");
+    assert_eq!(
+        (&first["payload"]["part"], &first["payload"]["parts"]),
+        (&json!(0), &json!(2))
+    );
+    let second = client.expect("media.art").await;
+    assert_eq!(second["payload"]["part"], 1);
+    assert_eq!(second["payload"]["data"], media::base64(&[9; 10]));
+    let state = client.expect("media.state").await;
+    assert_eq!(state["payload"]["art_url"], format!("art:{}", cover.key));
+
+    // The same cover with another title is not sent again.
+    deck.now.lock().unwrap().as_mut().unwrap().title = "Another".to_string();
+    let state = client.expect("media.state").await;
+    assert_eq!(state["payload"]["title"], "Another");
+    assert_eq!(state["payload"]["art_url"], format!("art:{}", cover.key));
 }
 
 /// What plays is for a device that proved the token.

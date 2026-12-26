@@ -23,7 +23,7 @@ getrandom = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_Time"] }
-windows = { version = "0.101", default-features = false, features = ["std", "Media_Control"] }
+windows = { version = "0.101", default-features = false, features = ["std", "Media_Control", "Storage_Streams"] }
 
 [dev-dependencies]
 tokio = { version = "1.55", default-features = false, features = ["macros", "io-util"] }

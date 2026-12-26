@@ -22,11 +22,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::Path;
 use axum::extract::State;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::any;
+use axum::routing::{any, get};
 use axum::Router;
 use tokio::sync::{broadcast, oneshot, Notify};
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
@@ -85,6 +87,31 @@ pub struct Hub {
     media: Mutex<Vec<Playing>>,
     /// Commands on their way to an agent's link, each with its rig.
     orders: broadcast::Sender<(String, MediaCommandPayload)>,
+    /// The last cover pictures the agents sent whole, the newest last.
+    covers: Mutex<Vec<Cover>>,
+}
+
+/// How many covers are kept for each agent.
+const COVERS_KEPT: usize = 4;
+/// A cover larger than this is not kept (PROTOCOL.md).
+pub(crate) const COVER_MAX_BYTES: usize = 512 * 1024;
+
+/// A cover picture an agent sent.
+#[derive(Debug, Clone)]
+struct Cover {
+    rig: String,
+    key: String,
+    mime: &'static str,
+    bytes: Arc<[u8]>,
+}
+
+/// Whether `key` is a cover's name: 16 lowercase hex characters. It goes
+/// into an address, so nothing else may.
+pub(crate) fn is_cover_key(key: &str) -> bool {
+    key.len() == 16
+        && key
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// What one agent last said is playing.
@@ -173,6 +200,7 @@ impl Hub {
             clock_set: Notify::new(),
             media: Mutex::new(Vec::new()),
             orders,
+            covers: Mutex::new(Vec::new()),
         })
     }
 
@@ -215,7 +243,15 @@ impl Hub {
     /// The agent `rig` says this is playing. Every UI is told, as the agent
     /// said it, and a UI that arrives later is told too while the link stays
     /// online.
-    pub fn media_from(&self, rig: &str, state: MediaStatePayload) {
+    pub fn media_from(&self, rig: &str, mut state: MediaStatePayload) {
+        // The agent names its cover `art:<key>`. A UI gets where to fetch it
+        // from here, and nothing when the picture never came whole.
+        state.art_url = state
+            .art_url
+            .as_deref()
+            .and_then(|url| url.strip_prefix("art:"))
+            .filter(|key| self.cover(key).is_some())
+            .map(|key| format!("/art/{key}"));
         {
             let mut media = lock(&self.media);
             media.retain(|playing| playing.rig != rig);
@@ -230,6 +266,41 @@ impl Hub {
                 let _nobody_listening = self.out.send(frame);
             }
         }
+    }
+
+    /// Keep a cover an agent sent whole. Only a JPEG or a PNG under a name
+    /// that fits an address is kept.
+    pub fn keep_cover(&self, rig: &str, key: &str, mime: &str, bytes: Vec<u8>) {
+        let mime = match mime {
+            "image/jpeg" => "image/jpeg",
+            "image/png" => "image/png",
+            _ => return,
+        };
+        if !is_cover_key(key) || bytes.is_empty() || bytes.len() > COVER_MAX_BYTES {
+            return;
+        }
+        let mut covers = lock(&self.covers);
+        covers.retain(|cover| cover.key != key);
+        covers.push(Cover {
+            rig: rig.to_owned(),
+            key: key.to_owned(),
+            mime,
+            bytes: bytes.into(),
+        });
+        // The oldest of this agent's goes when it has too many.
+        while covers.iter().filter(|cover| cover.rig == rig).count() > COVERS_KEPT {
+            let Some(oldest) = covers.iter().position(|cover| cover.rig == rig) else {
+                break;
+            };
+            covers.remove(oldest);
+        }
+    }
+
+    /// The cover with this name, as its kind and its bytes.
+    pub(crate) fn cover(&self, key: &str) -> Option<(&'static str, Arc<[u8]>)> {
+        let covers = lock(&self.covers);
+        let cover = covers.iter().find(|cover| cover.key == key)?;
+        Some((cover.mime, Arc::clone(&cover.bytes)))
     }
 
     /// The commands the UIs give for an agent's player, each with the rig it
@@ -361,6 +432,7 @@ impl Hub {
     pub fn router(self: &Arc<Self>, ui_dir: impl Into<PathBuf>) -> Router {
         Router::new()
             .route("/ws", any(accept_socket))
+            .route("/art/{key}", get(serve_cover))
             .fallback_service(ServeDir::new(ui_dir.into()))
             .with_state(Arc::clone(self))
     }
@@ -650,6 +722,21 @@ impl Hub {
                 None
             }
         }
+    }
+}
+
+/// A cover picture, for the UI's `<img>`. Its name is made from its bytes,
+/// so a browser may keep it for good.
+async fn serve_cover(State(hub): State<Arc<Hub>>, Path(key): Path<String>) -> Response {
+    match hub.cover(&key) {
+        Some((mime, bytes)) => {
+            let headers = [
+                (CONTENT_TYPE, mime),
+                (CACHE_CONTROL, "private, max-age=31536000, immutable"),
+            ];
+            (headers, bytes.to_vec()).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
