@@ -26,7 +26,7 @@ const TOO_OLD_MS: i64 = 12 * 60 * 60 * 1000;
 
 /// The cover is asked for on the first looks at a track, because players
 /// often give it a moment after the title, and then this often.
-const COVER_EVERY_LOOKS: u32 = 8;
+const COVER_EVERY_LOOKS: u32 = 20;
 const COVER_FIRST_LOOKS: u32 = 4;
 
 /// The PC's current media session.
@@ -37,6 +37,26 @@ pub struct Sessions {
     /// How often this track has been looked at.
     looks: u32,
     cover: Option<Art>,
+    /// Looks to go until memory that was only needed once is handed back,
+    /// or none when there is nothing to hand back.
+    settle_in: Option<u32>,
+}
+
+/// Looks after opening the sessions, or reading a new cover, before memory
+/// is handed back: by then what was loaded for it has been used.
+const SETTLE_LOOKS: u32 = 6;
+
+/// Hand the memory this program is not using right now back to Windows.
+/// Opening the media sessions and reading a picture each touch a lot of
+/// memory once; without this it stays counted against the agent for good.
+/// What is needed again is simply given back as it is touched.
+fn settle() {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // SAFETY: the handle is this process's own pseudo handle, which is
+    // always valid, and both sizes at their maximum only ask for a trim.
+    unsafe {
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
 }
 
 fn told(error: windows::core::Error) -> String {
@@ -66,6 +86,7 @@ impl Sessions {
             track: Default::default(),
             looks: 0,
             cover: None,
+            settle_in: Some(SETTLE_LOOKS),
         })
     }
 
@@ -102,6 +123,9 @@ impl Sessions {
             // No picture, or one that cannot be read, keeps the one before:
             // a player that is between two tracks has none for a moment.
             if let Ok(Some(cover)) = Sessions::cover(about) {
+                if self.cover.as_ref() != Some(&cover) {
+                    self.settle_in = Some(SETTLE_LOOKS);
+                }
                 self.cover = Some(cover);
             }
         }
@@ -156,6 +180,13 @@ fn done(tried: windows::core::Result<bool>) -> Result<(), Refused> {
 
 impl Player for Sessions {
     fn read(&mut self) -> Result<Option<Reading>, String> {
+        self.settle_in = match self.settle_in {
+            Some(0) => {
+                settle();
+                None
+            }
+            left => left.map(|looks| looks - 1),
+        };
         match self.current() {
             Some(session) => {
                 let (mut reading, about) = Sessions::reading(&session).map_err(told)?;

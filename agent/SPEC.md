@@ -224,7 +224,12 @@ as the agent writes a token can lose one of the two changes.
   alike. Only what Windows offers every program is used: the agent never talks
   to a player's own service and never signs in anywhere. The rules for the
   frames are under "Media" in PROTOCOL.md. One thread asks Windows every half
-  second and keeps the last state worth sending; each trusted link looks every
+  second, but only while a trusted link is open: the sessions are opened
+  when the first one is trusted and let go when the last one closes, and with
+  them goes what was playing. Three seconds after they are opened, and after
+  each new cover, the agent hands the memory it is not using back to Windows
+  (`SetProcessWorkingSetSize`), because loading them touches some 12 MB once.
+  The thread keeps the last state worth sending; each trusted link looks every
   250 ms whether there is one it has not sent. A playing track's position is
   counted on from when the player last told it, because many players tell only
   when it jumps. `play_pause`, `next`, `prev`, `seek` and `skip_seconds` are
@@ -236,9 +241,8 @@ as the agent writes a token can lose one of the two changes.
   `media.art` pieces ahead of the `media.state` that names it, once to each
   link and again only after another picture. It is asked for on the first
   four looks at a track, because players give it a moment after the title,
-  and every eighth after that; a look that finds none keeps the one before.
-  Nothing makes it smaller: that would need an image decoder. With covers the
-  agent is over its memory limit (see the footprint log). `side-agent-setup.exe media` says in one
+  and every twentieth after that (10 seconds); a look that finds none keeps
+  the one before. Nothing makes it smaller: that would need an image decoder. `side-agent-setup.exe media` says in one
   line what Windows reports, and `media play_pause`, `media next` and
   `media prev` do that once first: the same look and the same calls the agent
   makes, for checking a PC by hand. Checked on the owner's desktop only with
@@ -288,9 +292,9 @@ In use:
   owner's comments, which `toml` would drop. It replaces `toml` in this list.
 - `getrandom` 0.3: the operating system's random source for a new token or nonce. The standard
   library has none. It is in the tree already, through `tungstenite`.
-- `windows-sys` (Windows only, `Win32_System_Time` and `Win32_Networking_WinSock`): the
-  PC's offset from UTC and the exclusive bind, neither of which the standard library
-  gives. `tokio` already brings this version.
+- `windows-sys` (Windows only, `Win32_System_Time`, `Win32_Networking_WinSock` and
+  `Win32_System_Threading`): the PC's offset from UTC, the exclusive bind, and handing
+  the working set back, none of which the standard library gives. `tokio` already brings this version.
 - `hmac` and `sha2` come in through `sidething-protocol`, which computes the proofs;
   the reason is in its SPEC.
 - Tests only: `serde_json` to build and read frames, and two more `tokio` features:

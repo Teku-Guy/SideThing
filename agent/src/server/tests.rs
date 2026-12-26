@@ -300,7 +300,7 @@ impl Agent {
         };
         let mine = player.clone();
         let asked = Duration::from_millis(5);
-        let media = media::start(move || Ok(mine), || NOW_MS, |_: &str| {}, asked);
+        let media = media::start(move || Ok(mine.clone()), || NOW_MS, |_: &str| {}, asked);
         let agent = Agent::start_with(None, waits, None, Some(media)).await;
         *agent.memory.token.lock().unwrap() = Some(TOKEN.to_string());
         agent

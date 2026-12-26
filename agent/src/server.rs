@@ -1590,6 +1590,8 @@ impl Link {
         let mut looking: Option<JoinHandle<Seen>> = None;
         // Each link has its own view of the player, so each is told once.
         let mut media = self.shared.media.clone();
+        // The player is asked only while a trusted link is there to tell.
+        let _watching = media.as_ref().map(Media::watch);
         let mut media_at = Instant::now();
         let mut told_media = false;
         // The cover this link was sent last, as `art:<key>`.

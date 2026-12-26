@@ -10,6 +10,7 @@ use sidething_protocol::{
     MediaArtPayload, MediaCommandKind, MediaCommandPayload, MediaSource, MediaStatePayload,
 };
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -244,6 +245,8 @@ pub struct Media {
     orders: mpsc::Sender<Order>,
     /// The cover of the newest state that has one.
     art: Arc<Mutex<Option<Art>>>,
+    /// How many are watching. The player is asked only while it is not 0.
+    watchers: Arc<AtomicUsize>,
 }
 
 impl Media {
@@ -270,6 +273,13 @@ impl Media {
             };
         }
         Some(state)
+    }
+
+    /// Have the player asked for as long as the answer is held: a trusted
+    /// link holds one.
+    pub fn watch(&self) -> Watching {
+        self.watchers.fetch_add(1, Ordering::SeqCst);
+        Watching(Arc::clone(&self.watchers))
     }
 
     /// The cover a state names as `art:<key>`, while it is still the newest.
@@ -357,12 +367,15 @@ impl Watcher {
     }
 }
 
-/// Start asking a player, on a thread of its own, until every [`Media`] is
-/// dropped. `open` runs on that thread, because Windows ties a media session
-/// to the thread that asked for it. A player that cannot be opened is said
-/// once, and then there is simply never anything playing.
+/// Start a thread that asks a player, until every [`Media`] is dropped. It
+/// asks only while somebody watches (see [`Media::watch`]): the player is
+/// opened when the first watcher comes and let go when the last one leaves,
+/// because holding it costs memory all day for a device that is seldom there.
+/// `open` runs on that thread, because Windows ties a media session to the
+/// thread that asked for it. A player that cannot be opened is said once,
+/// and then nothing plays until the watchers have all left and come again.
 pub fn start<P: Player>(
-    open: impl FnOnce() -> Result<P, String> + Send + 'static,
+    open: impl Fn() -> Result<P, String> + Send + 'static,
     now_ms: impl Fn() -> u64 + Send + 'static,
     say: impl Fn(&str) + Send + 'static,
     every: Duration,
@@ -371,28 +384,44 @@ pub fn start<P: Player>(
     let (orders, inbox) = mpsc::channel::<Order>();
     let art = Arc::new(Mutex::new(None));
     let kept = Arc::clone(&art);
+    let watchers = Arc::new(AtomicUsize::new(0));
+    let watched = Arc::clone(&watchers);
     let run = move || {
-        let mut player = match open() {
-            Ok(player) => player,
-            Err(problem) => {
-                say(&format!("media: not available: {problem}"));
-                // Commands still get an answer, for as long as anyone asks.
-                while let Ok((_, answer)) = inbox.recv() {
-                    let _ = answer.send(Err(Refused::NoPlayer));
-                }
-                return;
-            }
-        };
+        let mut player: Option<P> = None;
+        // Whether opening was tried for the watchers that are there now.
+        let mut tried = false;
         let mut watcher = Watcher {
             sent: None,
             count: 0,
             said: String::new(),
         };
         loop {
-            watcher.take(player.read(), now_ms(), &out, &kept, &say);
+            if watched.load(Ordering::SeqCst) == 0 {
+                // Nobody watches: let the player go, and forget what it said.
+                if player.take().is_some() || watcher.sent.is_some() {
+                    watcher.sent = None;
+                    watcher.count += 1;
+                    out.send_replace((watcher.count, None));
+                    *kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                }
+                tried = false;
+            } else if player.is_none() && !tried {
+                tried = true;
+                match open() {
+                    Ok(opened) => player = Some(opened),
+                    Err(problem) => say(&format!("media: not available: {problem}")),
+                }
+            }
+            if let Some(player) = &mut player {
+                watcher.take(player.read(), now_ms(), &out, &kept, &say);
+            }
             match inbox.recv_timeout(every) {
                 Ok((command, answer)) => {
-                    let _ = answer.send(player.act(&command));
+                    let outcome = match &mut player {
+                        Some(player) => player.act(&command),
+                        None => Err(Refused::NoPlayer),
+                    };
+                    let _ = answer.send(outcome);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -403,7 +432,21 @@ pub fn start<P: Player>(
         // Nothing is asked then, and `order` answers that the thread is gone.
         let _ = error;
     }
-    Media { state, orders, art }
+    Media {
+        state,
+        orders,
+        art,
+        watchers,
+    }
+}
+
+/// While one of these is held, the player is asked.
+pub struct Watching(Arc<AtomicUsize>);
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// The new position a `seek` or `skip_seconds` asks for, in milliseconds, or
@@ -482,13 +525,8 @@ mod tests {
     #[test]
     fn a_state_names_its_cover_and_the_handle_gives_it_out() {
         let fake = Fake::default();
-        let player = fake.clone();
-        let mut media = start(
-            move || Ok(player),
-            || 0,
-            |_: &str| {},
-            Duration::from_millis(5),
-        );
+        let mut media = start(fake.opener(), || 0, |_: &str| {}, Duration::from_millis(5));
+        let _watching = media.watch();
         let cover = Art::of(vec![0xFF, 0xD8, 0xFF, 1, 2, 3]).unwrap();
         *fake.now.lock().unwrap() = Some(Reading {
             art: Some(cover.clone()),
@@ -589,6 +627,19 @@ mod tests {
     struct Fake {
         now: Arc<Mutex<Option<Reading>>>,
         got: Arc<Mutex<Vec<MediaCommandKind>>>,
+        /// How often the thread opened this player.
+        opened: Arc<AtomicUsize>,
+    }
+
+    impl Fake {
+        /// What the thread opens the player with, counting each time.
+        fn opener(&self) -> impl Fn() -> Result<Fake, String> + Send + 'static {
+            let fake = self.clone();
+            move || {
+                fake.opened.fetch_add(1, Ordering::SeqCst);
+                Ok(fake.clone())
+            }
+        }
     }
 
     impl Player for Fake {
@@ -617,9 +668,9 @@ mod tests {
     #[test]
     fn the_thread_reports_a_player_its_changes_and_its_going_away() {
         let fake = Fake::default();
-        let player = fake.clone();
         let quick = Duration::from_millis(5);
-        let mut media = start(move || Ok(player), || 0, |_: &str| {}, quick);
+        let mut media = start(fake.opener(), || 0, |_: &str| {}, quick);
+        let watching = media.watch();
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(media.news(), None, "nothing plays yet");
 
@@ -638,14 +689,32 @@ mod tests {
         *fake.now.lock().unwrap() = None;
         let last = until(|| media.news());
         assert_eq!((last.title.as_str(), last.playing), ("Next", false));
+
+        // With nobody watching the player is let go, and what it said with it.
+        *fake.now.lock().unwrap() = Some(reading());
+        assert_eq!(until(|| media.news()).title, "Song");
+        let opened = fake.opened.load(Ordering::SeqCst);
+        drop(watching);
+        until(|| media.latest(0).is_none().then_some(()));
+        let _again = media.watch();
+        assert_eq!(until(|| media.news()).title, "Song");
+        assert_eq!(
+            fake.opened.load(Ordering::SeqCst),
+            opened + 1,
+            "opened anew"
+        );
     }
 
     #[test]
     fn a_command_reaches_the_player_and_a_refusal_comes_back() {
         let fake = Fake::default();
-        let player = fake.clone();
         let quick = Duration::from_millis(5);
-        let media = start(move || Ok(player), || 0, |_: &str| {}, quick);
+        let media = start(fake.opener(), || 0, |_: &str| {}, quick);
+        // Nobody watches yet: there is no player to give a command to.
+        let early = media.order(command(MediaCommandKind::Next, None));
+        assert_eq!(early.blocking_recv().unwrap(), Err(Refused::NoPlayer));
+        let _watching = media.watch();
+        std::thread::sleep(Duration::from_millis(40));
         let done = media.order(command(MediaCommandKind::Next, None));
         assert_eq!(done.blocking_recv().unwrap(), Ok(()));
         assert_eq!(*fake.got.lock().unwrap(), vec![MediaCommandKind::Next]);
@@ -663,6 +732,8 @@ mod tests {
             move |line: &str| keep.lock().unwrap().push(line.to_string()),
             Duration::from_millis(5),
         );
+        let _watching = media.watch();
+        std::thread::sleep(Duration::from_millis(40));
         let answer = media.order(command(MediaCommandKind::PlayPause, None));
         assert_eq!(answer.blocking_recv().unwrap(), Err(Refused::NoPlayer));
         assert_eq!(said.lock().unwrap().len(), 1);
