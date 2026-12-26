@@ -1,8 +1,9 @@
 import { CoverArt } from "../../components/CoverArt";
-import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
-import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
+import { TrackTimes } from "../../components/TrackTimes";
+import { Transport } from "../../components/Transport";
+import { VolumeFigure } from "../../components/Volume";
+import { isLive, playedShare, sourceLine, titleSize } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -35,8 +36,10 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
         <div className="relative isolate min-w-0 leading-[normal]">
           {/* A soft shade of the sky's own dark (or pale) under the words, so the lights can be bright. */}
           <i aria-hidden="true" className="absolute -inset-x-16 -inset-y-14 -z-10" style={{ backgroundImage: "var(--st-words-scrim)" }} />
-          <div className="truncate text-[14px] font-bold tracking-[1.2px] text-faint uppercase">
-            {sourceLine(media)}
+          {/* The prototype drew no volume here. It stands at the end of the source line, where it moves nothing. */}
+          <div className="flex items-center justify-between gap-6 text-[14px] font-bold text-faint">
+            <span className="min-w-0 truncate tracking-[1.2px] uppercase">{sourceLine(media)}</span>
+            <VolumeFigure media={media} className="flex flex-none items-center gap-1.5 text-sub tabular-nums" icon="text-[18px]" />
           </div>
           <h1 className={`mt-2 pr-1 font-extrabold ${title.size}`}>
             {media.title}
@@ -51,58 +54,11 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
           ) : (
             <>
               <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[26px]" />
-              <div className="relative mt-[7px] flex justify-between text-[16px] leading-5 font-semibold text-sub tabular-nums">
-                <span className="min-w-0 truncate">{longClock(media.positionSec)}</span>
-                <span className="min-w-0 truncate">{longClock(media.durationSec)}</span>
-                <ScrubZone actions={actions} focus={focus} positionSec={media.positionSec} durationSec={media.durationSec} className="-inset-x-2 -top-7 -bottom-1" />
-              </div>
+              <TrackTimes media={media} actions={actions} focus={focus} className="mt-[7px] text-[16px] leading-5 font-semibold text-sub" time="min-w-0 truncate" zone="-inset-x-2 -top-7 -bottom-1" />
             </>
           )}
           <div className={`flex items-center ${live ? "mt-[22px] gap-6" : "mt-[14px] justify-between"}`}>
-            {!live && (
-              <button
-                type="button"
-                aria-label="Back 10 seconds"
-                onClick={() => actions.seekBy(-10)}
-                className={`${ROUND} text-[15px] font-bold text-fg`}
-              >
-                −10
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label="Previous"
-              onClick={() => actions.previousTrack()}
-              className={`${ROUND} text-[22px] text-fg`}
-            >
-              <Icon name="prev" />
-            </button>
-            <button
-              type="button"
-              aria-label={media.playing ? "Pause" : "Play"}
-              onClick={() => actions.togglePlay()}
-              className="grid size-[68px] shrink-0 place-items-center rounded-full bg-acc text-[26px] text-ink shadow-play active:opacity-75"
-            >
-              <Icon name={media.playing ? "pause" : "play"} />
-            </button>
-            <button
-              type="button"
-              aria-label="Next"
-              onClick={() => actions.nextTrack()}
-              className={`${ROUND} text-[22px] text-fg`}
-            >
-              <Icon name="next" />
-            </button>
-            {!live && (
-              <button
-                type="button"
-                aria-label="Forward 10 seconds"
-                onClick={() => actions.seekBy(10)}
-                className={`${ROUND} text-[15px] font-bold text-fg`}
-              >
-                +10
-              </button>
-            )}
+            <Transport media={media} actions={actions} jump={`${ROUND} text-[15px] font-bold text-fg`} step={`${ROUND} text-[22px] text-fg`} play="grid size-[68px] shrink-0 place-items-center rounded-full bg-acc text-[26px] text-ink shadow-play active:opacity-75" tint={false} />
           </div>
         </div>
       </div>

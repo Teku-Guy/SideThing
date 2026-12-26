@@ -1,8 +1,8 @@
-import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { volumeLabel } from "../../components/lines";
-import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
+import { Transport } from "../../components/Transport";
+import { VolumeFigure } from "../../components/Volume";
+import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -28,10 +28,7 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       <div className="my-auto" data-buddy-spot data-buddy-at="bottom-right">
         <div className="flex items-center justify-between gap-6 text-[14px] font-semibold text-sub">
           <span className="min-w-0 truncate tracking-[1.8px] uppercase">{sourceLine(media)}</span>
-          <span className="flex flex-none items-center gap-1.5 tabular-nums" role="img" aria-label={volumeLabel(media)}>
-            <Icon name="vol" className="text-[18px]" />
-            {volumeText(media)}
-          </span>
+          <VolumeFigure media={media} className="flex flex-none items-center gap-1.5 tabular-nums" icon="text-[18px]" />
         </div>
         <h1 className={`mt-3 mr-[88px] pr-1 font-semibold ${title.size}`}>{media.title}</h1>
         <div className="mr-[88px] truncate text-[24px] text-sub">{media.artist}</div>
@@ -40,31 +37,7 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       <div className="relative grid h-[104px] grid-cols-[80px_1fr_80px] items-center">
         <span className="text-[16px] font-semibold tabular-nums">{live ? LIVE : longClock(media.positionSec)}</span>
         <div className="flex items-center justify-center gap-[36px] text-[30px] text-control">
-          {!live && (
-            <button type="button" aria-label="Back 10 seconds" data-press="tint" onClick={() => actions.seekBy(-10)} className={JUMP}>
-              −10
-            </button>
-          )}
-          <button type="button" aria-label="Previous" data-press="tint" onClick={() => actions.previousTrack()} className={SKIP}>
-            <Icon name="prev" />
-          </button>
-          <button
-            type="button"
-            aria-label={media.playing ? "Pause" : "Play"}
-            data-press="tint"
-            onClick={() => actions.togglePlay()}
-            className={`grid size-16 place-items-center text-[40px] text-fg ${PRESSED}`}
-          >
-            <Icon name={media.playing ? "pause" : "play"} />
-          </button>
-          <button type="button" aria-label="Next" data-press="tint" onClick={() => actions.nextTrack()} className={SKIP}>
-            <Icon name="next" />
-          </button>
-          {!live && (
-            <button type="button" aria-label="Forward 10 seconds" data-press="tint" onClick={() => actions.seekBy(10)} className={JUMP}>
-              +10
-            </button>
-          )}
+          <Transport media={media} actions={actions} jump={JUMP} step={SKIP} play={`grid size-16 place-items-center text-[40px] text-fg ${PRESSED}`} tintPlay />
         </div>
         {!live && (
           <>

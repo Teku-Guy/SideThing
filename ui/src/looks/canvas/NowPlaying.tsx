@@ -1,8 +1,8 @@
-import { hasVolume, volumeLabel } from "../../components/lines";
-import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, volumeText } from "../../data/media";
+import { Transport } from "../../components/Transport";
+import { VolumeBar } from "../../components/Volume";
+import { isLive, longClock, playedShare, sourceLine } from "../../data/media";
 import type { Media } from "../../data/types";
 import { LIVE } from "../../data/words";
 import type { Focus } from "../../focus";
@@ -62,30 +62,7 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
           <div className="truncate text-[24px] font-medium text-fg/82">{media.artist}</div>
         </div>
         <div className={`flex flex-none items-center text-[30px] ${live ? "-mr-[15px]" : "-mx-3"}`}>
-          {!live && (
-            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
-              −10
-            </button>
-          )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={STEP}>
-            <Icon name="prev" />
-          </button>
-          <button
-            type="button"
-            aria-label={media.playing ? "Pause" : "Play"}
-            onClick={() => actions.togglePlay()}
-            className="mx-[11px] grid size-[68px] flex-none place-items-center rounded-full bg-fg text-[26px] text-bk active:bg-fg/70"
-          >
-            <Icon name={media.playing ? "pause" : "play"} />
-          </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={STEP}>
-            <Icon name="next" />
-          </button>
-          {!live && (
-            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
-              +10
-            </button>
-          )}
+          <Transport media={media} actions={actions} jump={JUMP} step={STEP} play="mx-[11px] grid size-[68px] flex-none place-items-center rounded-full bg-fg text-[26px] text-bk active:bg-fg/70" />
         </div>
       </div>
       {/* A live stream has no end, so no bar: the words above it stay where they are. */}
@@ -94,14 +71,7 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
         <span>{live ? LIVE : longClock(media.positionSec)}</span>
         {/* Under the scrub zone, which leaves it alone: a tap on the volume never moves the track. */}
         <span data-not-scrub className="inline-flex h-full items-center gap-2 px-4 text-[20px]">
-          <Icon name="vol" />
-          {hasVolume(media) ? (
-            <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
-          ) : (
-            <span role="img" aria-label={volumeLabel(media)} className="w-[72px] text-[16px]">
-              {volumeText(media)}
-            </span>
-          )}
+          <VolumeBar media={media} bar="w-[72px]" unknown="text-[16px]" />
         </span>
         <span>{live ? "" : longClock(media.durationSec)}</span>
         {!live && <ScrubZone actions={actions} focus={focus} positionSec={media.positionSec} durationSec={media.durationSec} className="-inset-x-2 -top-[18px] bottom-0" hint="inset-y-0 left-20 flex items-center" />}

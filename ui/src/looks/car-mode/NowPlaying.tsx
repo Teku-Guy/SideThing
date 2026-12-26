@@ -1,9 +1,9 @@
 import { CoverArt } from "../../components/CoverArt";
-import { hasVolume, volumeLabel } from "../../components/lines";
-import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
 import { ScrubZone } from "../../components/ScrubZone";
-import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
+import { Transport } from "../../components/Transport";
+import { VolumeBar } from "../../components/Volume";
+import { isLive, longClock, playedShare, sourceLine, titleSize } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -41,30 +41,7 @@ export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
           <h1 className={`shrink-0 font-extrabold ${title.size}`}>{media.title}</h1>
           <div className="shrink-0 truncate text-[27px] leading-[34px] font-medium text-sub">{media.artist}</div>
           <div className="mt-auto flex h-[70px] shrink-0 items-center gap-[30px] text-[34px]">
-            {!live && (
-              <button type="button" data-press="tint" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} className={JUMP}>
-                −10
-              </button>
-            )}
-            <button type="button" data-press="tint" aria-label="Previous" onClick={() => actions.previousTrack()} className={SKIP}>
-              <Icon name="prev" />
-            </button>
-            <button
-              type="button"
-              aria-label={media.playing ? "Pause" : "Play"}
-              onClick={() => actions.togglePlay()}
-              className="grid size-[70px] flex-none place-items-center rounded-full bg-acc text-[28px] text-ink active:bg-fg active:text-bk"
-            >
-              <Icon name={media.playing ? "pause" : "play"} />
-            </button>
-            <button type="button" data-press="tint" aria-label="Next" onClick={() => actions.nextTrack()} className={SKIP}>
-              <Icon name="next" />
-            </button>
-            {!live && (
-              <button type="button" data-press="tint" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} className={JUMP}>
-                +10
-              </button>
-            )}
+            <Transport media={media} actions={actions} jump={JUMP} step={SKIP} play="grid size-[70px] flex-none place-items-center rounded-full bg-acc text-[28px] text-ink active:bg-fg active:text-bk" />
           </div>
         </div>
         <CoverArt art={media.art} className="size-[236px] rounded-xl shadow-art" />
@@ -92,14 +69,7 @@ export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
           data-not-scrub
           className={`absolute inset-y-0 left-1/2 -ml-[50px] inline-flex items-center gap-2 text-[20px] text-sub ${scrubbing ? "invisible" : ""}`}
         >
-          <Icon name="vol" />
-          {hasVolume(media) ? (
-            <ProgressBar value={media.volume} label="Volume" className="w-[72px]" />
-          ) : (
-            <span role="img" aria-label={volumeLabel(media)} className="w-[72px] text-[18px]">
-              {volumeText(media)}
-            </span>
-          )}
+          <VolumeBar media={media} bar="w-[72px]" unknown="text-[18px]" />
         </span>
       </div>
       {/* The room is kept in every state, so nothing else moves when the bar does, or when there is none. */}

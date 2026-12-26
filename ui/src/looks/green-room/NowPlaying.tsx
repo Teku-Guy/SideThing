@@ -1,9 +1,10 @@
 import { CoverArt } from "../../components/CoverArt";
 import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
-import { ScrubZone } from "../../components/ScrubZone";
-import { volumeLabel } from "../../components/lines";
-import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
+import { TrackTimes } from "../../components/TrackTimes";
+import { Transport } from "../../components/Transport";
+import { VolumeFigure } from "../../components/Volume";
+import { isLive, playedShare, sourceLine, titleSize } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 
@@ -45,11 +46,7 @@ export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
           ) : (
             <>
               <ProgressBar value={played} label="Track position" selected={focus?.scrubbing} knob className="mt-[30px]" />
-              <div className="relative mt-[7px] flex justify-between text-[16px] font-semibold tabular-nums text-fg/70">
-                <span>{longClock(media.positionSec)}</span>
-                <span>{longClock(media.durationSec)}</span>
-                <ScrubZone actions={actions} focus={focus} positionSec={media.positionSec} durationSec={media.durationSec} className="-inset-x-2 -top-7 -bottom-2" />
-              </div>
+              <TrackTimes media={media} actions={actions} focus={focus} className="mt-[7px] text-[16px] font-semibold text-fg/70" />
             </>
           )}
         </div>
@@ -58,36 +55,10 @@ export function NowPlayingScreen({ media, actions, focus }: ScreenProps) {
       <div className="grid grid-cols-[1fr_auto_1fr] items-center">
         <span />
         <div className="flex items-center gap-[30px] text-[28px]">
-          {!live && (
-            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
-              −10
-            </button>
-          )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={STEP}>
-            <Icon name="prev" />
-          </button>
-          <button
-            type="button"
-            aria-label={media.playing ? "Pause" : "Play"}
-            onClick={() => actions.togglePlay()}
-            className="grid size-16 place-items-center rounded-full bg-fg text-[26px] text-shade active:opacity-75"
-          >
-            <Icon name={media.playing ? "pause" : "play"} />
-          </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={STEP}>
-            <Icon name="next" />
-          </button>
-          {!live && (
-            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
-              +10
-            </button>
-          )}
+          <Transport media={media} actions={actions} jump={JUMP} step={STEP} play="grid size-16 place-items-center rounded-full bg-fg text-[26px] text-shade active:opacity-75" />
         </div>
         {/* The dial sets the volume, so here it is a figure to read, not a bar that asks to be touched. */}
-        <div role="img" aria-label={volumeLabel(media)} className="flex items-center justify-end gap-2 text-[20px] text-fg/70">
-          <Icon name="vol" />
-          <span className="text-[16px] font-semibold tabular-nums">{volumeText(media)}</span>
-        </div>
+        <VolumeFigure media={media} className="flex items-center justify-end gap-2 text-[20px] text-fg/70" figure="text-[16px] font-semibold tabular-nums" />
       </div>
       <div className="h-6" />
     </div>

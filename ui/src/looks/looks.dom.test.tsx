@@ -260,11 +260,8 @@ describe.each(LOOKS.map(({ id }) => id))("%s", (look) => {
       const unknown = show("NowPlaying", { media: { ...SAMPLE.media, volume: 0, volumeKnown: false } }).container.textContent;
       expect(screen.queryByRole("progressbar", { name: "Volume" })).toBeNull();
       expect(unknown).not.toMatch(/(^|\D)0%/);
-      // Aurora writes no volume at all.
-      if (look !== "aurora") {
-        expect(unknown).not.toBe(known);
-        expect(screen.getByRole("img", { name: "Volume not known" })).toBeTruthy();
-      }
+      expect(unknown).not.toBe(known);
+      expect(screen.getByRole("img", { name: "Volume not known" })).toBeTruthy();
     });
 
     it("has nothing to seek with in a live stream, and still plays and pauses", () => {

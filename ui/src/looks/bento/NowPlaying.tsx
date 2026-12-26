@@ -1,9 +1,9 @@
 import { CoverArt } from "../../components/CoverArt";
-import { Icon } from "../../components/Icon";
 import { ProgressBar } from "../../components/ProgressBar";
-import { ScrubZone } from "../../components/ScrubZone";
-import { volumeLabel } from "../../components/lines";
-import { isLive, longClock, playedShare, sourceLine, titleSize, volumeText } from "../../data/media";
+import { TrackTimes } from "../../components/TrackTimes";
+import { Transport } from "../../components/Transport";
+import { VolumeFigure } from "../../components/Volume";
+import { isLive, playedShare, sourceLine, titleSize } from "../../data/media";
 import { LIVE } from "../../data/words";
 import type { ScreenProps } from "../registry";
 import { CARD, GpuCard, LABEL, TimerCard } from "./MiniCard";
@@ -44,58 +44,17 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
           ) : (
             <>
               <ProgressBar value={playedShare(media)} label="Track position" selected={focus?.scrubbing} fill="ok" knob className="mt-7" />
-              <div className="relative mt-[7px] flex justify-between text-[16px] leading-[normal] font-semibold text-sub tabular-nums">
-                <span>{longClock(media.positionSec)}</span>
-                <span>{longClock(media.durationSec)}</span>
-                <ScrubZone
-                  actions={actions}
-                  focus={focus}
-                  positionSec={media.positionSec}
-                  durationSec={media.durationSec}
-                  className="-inset-x-2 -top-7 -bottom-2"
-                  // Between the two times: above the bar the words would run into a long title's artist.
-                  hint="top-[3px] left-1/2 -translate-x-1/2"
-                />
-              </div>
+              {/* The words go between the two times: above the bar they would run into a long title's artist. */}
+              <TrackTimes media={media} actions={actions} focus={focus} className="mt-[7px] text-[16px] leading-[normal] font-semibold text-sub" hint="top-[3px] left-1/2 -translate-x-1/2" />
             </>
           )}
         </div>
       </div>
       <div className="grid min-h-0 grid-cols-[2.7fr_1fr_1fr] gap-2.5">
         <div className={`${CARD} flex items-center justify-between px-4 text-[26px]`}>
-          {live ? (
-            <span className={CONTROL} />
-          ) : (
-            <button type="button" aria-label="Back 10 seconds" onClick={() => actions.seekBy(-10)} data-press="tint" className={JUMP}>
-              −10
-            </button>
-          )}
-          <button type="button" aria-label="Previous" onClick={() => actions.previousTrack()} data-press="tint" className={CONTROL}>
-            <Icon name="prev" />
-          </button>
-          <button
-            type="button"
-            aria-label={media.playing ? "Pause" : "Play"}
-            onClick={() => actions.togglePlay()}
-            className="grid size-16 flex-none place-items-center rounded-full bg-ok text-ink active:bg-ok/75"
-          >
-            <Icon name={media.playing ? "pause" : "play"} />
-          </button>
-          <button type="button" aria-label="Next" onClick={() => actions.nextTrack()} data-press="tint" className={CONTROL}>
-            <Icon name="next" />
-          </button>
-          {live ? (
-            <span className={CONTROL} />
-          ) : (
-            <button type="button" aria-label="Forward 10 seconds" onClick={() => actions.seekBy(10)} data-press="tint" className={JUMP}>
-              +10
-            </button>
-          )}
+          <Transport media={media} actions={actions} jump={JUMP} step={CONTROL} play="grid size-16 flex-none place-items-center rounded-full bg-ok text-ink active:bg-ok/75" whenLive="room" />
           {/* A figure and not a bar: a bar here looks like something to drag. The dial is the volume. */}
-          <div role="img" aria-label={volumeLabel(media)} className="flex w-[68px] flex-none items-center gap-1.5 text-[20px] text-sub">
-            <Icon name="vol" />
-            <span className="text-[16px] font-bold tabular-nums">{volumeText(media)}</span>
-          </div>
+          <VolumeFigure media={media} className="flex w-[68px] flex-none items-center gap-1.5 text-[20px] text-sub" figure="text-[16px] font-bold tabular-nums" />
         </div>
         <TimerCard pomodoro={pomodoro} open={open} />
         <GpuCard stats={stats} open={open} />
