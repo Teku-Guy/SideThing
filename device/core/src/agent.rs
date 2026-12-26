@@ -531,6 +531,10 @@ impl<D: Dial> AgentLink<D> {
                     ..
                 }) => self.hub.media_from(&self.rig, state),
                 Ok(Envelope {
+                    payload: Payload::AudioState(audio),
+                    ..
+                }) => self.hub.audio_from(&self.rig, audio),
+                Ok(Envelope {
                     payload: Payload::MediaArt(piece),
                     ..
                 }) => self.take_cover_piece(piece),

@@ -134,14 +134,6 @@ impl Sessions {
         self.output.as_ref()
     }
 
-    /// How loud the PC's output is set, in hundredths.
-    fn volume(&mut self) -> Option<u8> {
-        let output = self.output()?;
-        // SAFETY: a COM call on an interface this thread holds.
-        let level = unsafe { output.GetMasterVolumeLevelScalar() }.ok()?;
-        Some((level.clamp(0.0, 1.0) * 100.0).round() as u8)
-    }
-
     /// The picture the player gave Windows for this track, if it gave one
     /// that can be sent. Reading it is the slow part of a look.
     fn cover(about: &About) -> windows::core::Result<Option<Art>> {
@@ -209,7 +201,6 @@ impl Sessions {
             playing,
             can_seek,
             art: None,
-            volume_pct: None,
         };
         Ok((reading, about))
     }
@@ -243,14 +234,34 @@ impl Player for Sessions {
                     reading.artist.clone(),
                 );
                 reading.art = self.cover_of(track, &about);
-                reading.volume_pct = self.volume();
                 Ok(Some(reading))
             }
             None => Ok(None),
         }
     }
 
+    /// How loud the PC's output is set, in hundredths.
+    fn volume(&mut self) -> Option<u8> {
+        let output = self.output()?;
+        // SAFETY: a COM call on an interface this thread holds.
+        let level = unsafe { output.GetMasterVolumeLevelScalar() }.ok()?;
+        Some((level.clamp(0.0, 1.0) * 100.0).round() as u8)
+    }
+
     fn act(&mut self, command: &MediaCommandPayload) -> Result<(), Refused> {
+        // The whole PC's volume, as its own volume keys set it. It is the
+        // PC's and not a player's, so it is set with nothing playing too.
+        if command.command == MediaCommandKind::Volume {
+            let level = volume_pct(command).ok_or(Refused::Unsupported)?;
+            self.output = default_output().ok();
+            self.output_looks = 0;
+            let output = self.output.as_ref().ok_or(Refused::Unsupported)?;
+            let level = f32::from(level) / 100.0;
+            // SAFETY: a COM call on an interface this thread holds; the
+            // null pointer says nobody in particular made the change.
+            return unsafe { output.SetMasterVolumeLevelScalar(level, std::ptr::null()) }
+                .map_err(|error| Refused::Failed(told(error)));
+        }
         let session = self.current().ok_or(Refused::NoPlayer)?;
         match command.command {
             MediaCommandKind::PlayPause => done(
@@ -289,18 +300,8 @@ impl Player for Sessions {
                         .and_then(|asked| asked.join()),
                 )
             }
-            // The whole PC's volume, as its own volume keys set it.
-            MediaCommandKind::Volume => {
-                let level = volume_pct(command).ok_or(Refused::Unsupported)?;
-                self.output = default_output().ok();
-                self.output_looks = 0;
-                let output = self.output.as_ref().ok_or(Refused::Unsupported)?;
-                let level = f32::from(level) / 100.0;
-                // SAFETY: a COM call on an interface this thread holds; the
-                // null pointer says nobody in particular made the change.
-                unsafe { output.SetMasterVolumeLevelScalar(level, std::ptr::null()) }
-                    .map_err(|error| Refused::Failed(told(error)))
-            }
+            // Done above, before a player was asked for.
+            MediaCommandKind::Volume => Err(Refused::Unsupported),
         }
     }
 }

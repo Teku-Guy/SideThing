@@ -679,6 +679,8 @@ type Given = (MediaCommandKind, Option<f64>);
 struct Deck {
     now: Arc<Mutex<Option<Reading>>>,
     got: Arc<Mutex<Vec<Given>>>,
+    /// The PC's volume, or none on a PC whose volume nobody can reach.
+    level: Arc<Mutex<Option<u8>>>,
 }
 
 impl Deck {
@@ -693,7 +695,6 @@ impl Deck {
             playing: false,
             can_seek: true,
             art: None,
-            volume_pct: None,
         });
         deck
     }
@@ -703,15 +704,24 @@ impl Player for Deck {
     fn read(&mut self) -> Result<Option<Reading>, String> {
         Ok(self.now.lock().unwrap().clone())
     }
+    fn volume(&mut self) -> Option<u8> {
+        *self.level.lock().unwrap()
+    }
     fn act(&mut self, command: &MediaCommandPayload) -> Result<(), Refused> {
+        if command.command == MediaCommandKind::Volume {
+            let mut level = self.level.lock().unwrap();
+            if level.is_none() {
+                return Err(Refused::Unsupported);
+            }
+            *level = media::volume_pct(command);
+            return Ok(());
+        }
         let mut now = self.now.lock().unwrap();
         let Some(reading) = now.as_mut() else {
             return Err(Refused::NoPlayer);
         };
-        match command.command {
-            MediaCommandKind::Volume => return Err(Refused::Unsupported),
-            MediaCommandKind::PlayPause => reading.playing = !reading.playing,
-            _ => {}
+        if command.command == MediaCommandKind::PlayPause {
+            reading.playing = !reading.playing;
         }
         self.got
             .lock()
@@ -840,6 +850,24 @@ async fn refusal(client: &mut Client) -> (String, String) {
     assert_eq!(error["payload"].get("re"), error.get("re"), "{error}");
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
     (text(&error["payload"]["code"]), text(&error["re"]))
+}
+
+/// The volume is the PC's: it is told and set with nothing playing.
+#[tokio::test]
+async fn the_pcs_volume_is_told_and_set_with_nothing_playing() {
+    let deck = Deck::default();
+    *deck.level.lock().unwrap() = Some(40);
+    let agent = Agent::playing(&deck).await;
+    let mut client = agent.trusted().await;
+    let audio = client.expect("audio.state").await;
+    assert_eq!(audio["payload"]["volume"], 0.4);
+
+    let volume = json!({"source": "pc", "command": "volume", "value": 0.45});
+    client.send("media.command", "v1", None, volume).await;
+    let audio = client.expect("audio.state").await;
+    assert_eq!(audio["payload"]["volume"], 0.45);
+    assert_eq!(*deck.level.lock().unwrap(), Some(45));
+    assert!(client.is_served().await);
 }
 
 /// A command that cannot be done is answered with why, and the link stays.

@@ -119,9 +119,6 @@ pub struct Reading {
     pub can_seek: bool,
     /// The cover, when the player gave one that can be sent.
     pub art: Option<Art>,
-    /// The PC's output volume in hundredths, 0 to 100, when it is known.
-    /// Whole numbers, so a reading that wobbles in its last digit is not news.
-    pub volume_pct: Option<u8>,
 }
 
 /// Why a command was not done. The names are the `error` codes.
@@ -146,7 +143,15 @@ impl Refused {
 pub trait Player {
     /// The current player, or none. An error is a look that failed.
     fn read(&mut self) -> Result<Option<Reading>, String>;
+    /// Do a command. `volume` is the PC's, so it is done with or without a
+    /// player.
     fn act(&mut self, command: &MediaCommandPayload) -> Result<(), Refused>;
+    /// The PC's output volume in hundredths, 0 to 100, or none when nobody
+    /// can tell. Whole numbers, so a level that wobbles in its last digit is
+    /// not news. It is the PC's, so it is asked whether or not anything plays.
+    fn volume(&mut self) -> Option<u8> {
+        None
+    }
 }
 
 /// A PC that is never asked: the agent builds anywhere, and only Windows
@@ -212,9 +217,6 @@ pub fn state_of(reading: &Reading) -> MediaStatePayload {
         playing: reading.playing,
         can_seek: reading.can_seek,
         art_url: reading.art.as_ref().map(|art| format!("art:{}", art.key)),
-        volume: reading
-            .volume_pct
-            .map(|pct| f64::from(pct.min(100)) / 100.0),
     }
 }
 
@@ -255,6 +257,8 @@ pub struct Media {
     /// Counted up with every state, so the same state sent again is seen too.
     /// With the state goes the moment it was made.
     state: watch::Receiver<(u64, Option<(MediaStatePayload, u64)>)>,
+    /// The PC's volume in hundredths, while somebody watches and it is known.
+    volume: watch::Receiver<Option<u8>>,
     orders: mpsc::Sender<Order>,
     /// The cover of the newest state that has one.
     art: Arc<Mutex<Option<Art>>>,
@@ -286,6 +290,21 @@ impl Media {
             };
         }
         Some(state)
+    }
+
+    /// The PC's volume, 0 to 1, when it has not been taken through this
+    /// handle yet.
+    pub fn volume_news(&mut self) -> Option<f64> {
+        if !self.volume.has_changed().unwrap_or(false) {
+            return None;
+        }
+        self.volume_latest()
+    }
+
+    /// The PC's volume, 0 to 1, whether or not it was taken before.
+    pub fn volume_latest(&mut self) -> Option<f64> {
+        let pct = (*self.volume.borrow_and_update())?;
+        Some(f64::from(pct.min(100)) / 100.0)
     }
 
     /// Have the player asked for as long as the answer is held: a trusted
@@ -394,6 +413,7 @@ pub fn start<P: Player>(
     every: Duration,
 ) -> Media {
     let (out, state) = watch::channel((0, None));
+    let (level_out, volume) = watch::channel(None);
     let (orders, inbox) = mpsc::channel::<Order>();
     let art = Arc::new(Mutex::new(None));
     let kept = Arc::clone(&art);
@@ -417,6 +437,7 @@ pub fn start<P: Player>(
                     out.send_replace((watcher.count, None));
                     *kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                 }
+                level_out.send_if_modified(|level| level.take().is_some());
                 tried = false;
             } else if player.is_none() && !tried {
                 tried = true;
@@ -427,6 +448,11 @@ pub fn start<P: Player>(
             }
             if let Some(player) = &mut player {
                 watcher.take(player.read(), now_ms(), &out, &kept, &say);
+                // A level nobody can tell for a moment is not a change: the
+                // last one stays.
+                if let Some(now) = player.volume() {
+                    level_out.send_if_modified(|level| level.replace(now) != Some(now));
+                }
             }
             match inbox.recv_timeout(every) {
                 Ok((command, answer)) => {
@@ -447,6 +473,7 @@ pub fn start<P: Player>(
     }
     Media {
         state,
+        volume,
         orders,
         art,
         watchers,
@@ -493,18 +520,11 @@ mod tests {
             playing: true,
             can_seek: true,
             art: None,
-            volume_pct: None,
         }
     }
 
     #[test]
-    fn the_volume_is_told_in_hundredths_and_a_command_is_kept_in_range() {
-        let loud = Reading {
-            volume_pct: Some(37),
-            ..reading()
-        };
-        assert_eq!(state_of(&loud).volume, Some(0.37));
-        assert_eq!(state_of(&reading()).volume, None);
+    fn a_volume_command_is_kept_in_range() {
         let level = |value| volume_pct(&command(MediaCommandKind::Volume, value));
         assert_eq!(level(Some(0.5)), Some(50));
         assert_eq!(level(Some(0.004)), Some(0));
@@ -512,13 +532,27 @@ mod tests {
         assert_eq!(level(Some(-1.0)), Some(0));
         assert_eq!(level(None), None);
         assert_eq!(level(Some(f64::NAN)), None);
-        // A new level is news like a new title.
-        let before = state_of(&loud);
-        let after = state_of(&Reading {
-            volume_pct: Some(40),
-            ..loud
-        });
-        assert!(is_news(&before, &after, 500));
+    }
+
+    #[test]
+    fn the_pcs_volume_is_told_with_nothing_playing_and_set_without_a_player() {
+        let fake = Fake::default();
+        *fake.level.lock().unwrap() = Some(37);
+        let mut media = start(fake.opener(), || 0, |_: &str| {}, Duration::from_millis(5));
+        assert_eq!(media.volume_latest(), None);
+        let watching = media.watch();
+        assert_eq!(until(|| media.volume_news()), 0.37);
+        // Told once, and then only when it changes.
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(media.volume_news(), None);
+        assert_eq!(media.volume_latest(), Some(0.37));
+        assert!(media.latest(0).is_none());
+        let set = media.order(command(MediaCommandKind::Volume, Some(0.5)));
+        assert_eq!(set.blocking_recv().unwrap(), Ok(()));
+        assert_eq!(until(|| media.volume_news()), 0.5);
+        // Nobody watches: the level is forgotten with the player.
+        drop(watching);
+        until(|| media.volume_latest().is_none().then_some(()));
     }
 
     #[test]
@@ -665,6 +699,8 @@ mod tests {
     struct Fake {
         now: Arc<Mutex<Option<Reading>>>,
         got: Arc<Mutex<Vec<MediaCommandKind>>>,
+        /// The PC's volume, or none on a PC whose volume nobody can reach.
+        level: Arc<Mutex<Option<u8>>>,
         /// How often the thread opened this player.
         opened: Arc<AtomicUsize>,
     }
@@ -686,10 +722,18 @@ mod tests {
         }
         fn act(&mut self, command: &MediaCommandPayload) -> Result<(), Refused> {
             if command.command == MediaCommandKind::Volume {
-                return Err(Refused::Unsupported);
+                let mut level = self.level.lock().unwrap();
+                if level.is_none() {
+                    return Err(Refused::Unsupported);
+                }
+                *level = volume_pct(command);
+                return Ok(());
             }
             self.got.lock().unwrap().push(command.command);
             Ok(())
+        }
+        fn volume(&mut self) -> Option<u8> {
+            *self.level.lock().unwrap()
         }
     }
 

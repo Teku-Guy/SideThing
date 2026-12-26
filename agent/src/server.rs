@@ -11,8 +11,8 @@ use crate::media::{Media, Refused};
 use futures_util::future::{select, Either};
 use futures_util::{SinkExt, StreamExt};
 use sidething_protocol::{
-    proof, AuthChallengePayload, DecodeError, Envelope, ErrorKind, ErrorPayload, HelloPayload,
-    Nonce, PairOfferPayload, Payload, Prover, Source, TimeNowPayload, Token,
+    proof, AudioStatePayload, AuthChallengePayload, DecodeError, Envelope, ErrorKind, ErrorPayload,
+    HelloPayload, Nonce, PairOfferPayload, Payload, Prover, Source, TimeNowPayload, Token,
 };
 use std::collections::VecDeque;
 use std::io;
@@ -1594,12 +1594,27 @@ impl Link {
         let _watching = media.as_ref().map(Media::watch);
         let mut media_at = Instant::now();
         let mut told_media = false;
+        let mut told_volume = false;
         // The cover this link was sent last, as `art:<key>`.
         let mut sent_art: Option<String> = None;
         loop {
             if let Some(player) = &mut media {
                 if Instant::now() >= media_at {
                     media_at = Instant::now() + self.shared.waits.media;
+                    // The PC's volume, whether or not anything plays: what
+                    // it is when the link begins, and then each change.
+                    let volume = if told_volume {
+                        player.volume_news()
+                    } else {
+                        player.volume_latest()
+                    };
+                    if let Some(volume) = volume {
+                        told_volume = true;
+                        let audio = Payload::AudioState(AudioStatePayload { volume });
+                        if self.send(audio, None).await.is_none() {
+                            break;
+                        }
+                    }
                     // A new link is told what plays already; after that,
                     // only what is new.
                     let state = if told_media {

@@ -38,7 +38,9 @@ use sidething_protocol::{
     AgentLinkPayload, AgentLinkState, AgentPairPayload, AttentionReason, DecodeError, Envelope,
     ErrorKind, ErrorPayload, HelloPayload, Payload, PomodoroCommandKind, Source, TimeNowPayload,
 };
-use sidething_protocol::{MediaCommandPayload, MediaStatePayload};
+use sidething_protocol::{
+    AudioStatePayload, MediaCommandKind, MediaCommandPayload, MediaStatePayload,
+};
 
 use crate::clock::Clock;
 use crate::note;
@@ -85,6 +87,9 @@ pub struct Hub {
     /// The last `media.state` of each agent whose link is online, the newest
     /// last.
     media: Mutex<Vec<Playing>>,
+    /// The last volume of each agent whose link is online, as its rig and a
+    /// level from 0 to 1, the newest last.
+    audio: Mutex<Vec<(String, f64)>>,
     /// Commands on their way to an agent's link, each with its rig.
     orders: broadcast::Sender<(String, MediaCommandPayload)>,
     /// The last cover pictures the agents sent whole, the newest last.
@@ -199,6 +204,7 @@ impl Hub {
             time_told_at: AtomicU64::new(0),
             clock_set: Notify::new(),
             media: Mutex::new(Vec::new()),
+            audio: Mutex::new(Vec::new()),
             orders,
             covers: Mutex::new(Vec::new()),
         })
@@ -268,6 +274,27 @@ impl Hub {
         }
     }
 
+    /// The agent `rig` says its PC's volume is this. Every UI is told, and a
+    /// UI that arrives later is told too while the link stays online.
+    pub fn audio_from(&self, rig: &str, audio: AudioStatePayload) {
+        {
+            let mut levels = lock(&self.audio);
+            levels.retain(|(from, _)| from != rig);
+            levels.push((rig.to_owned(), audio.volume));
+        }
+        if self.out.receiver_count() > 0 {
+            if let Some(frame) = self.audio_frame(rig, audio.volume) {
+                let _nobody_listening = self.out.send(frame);
+            }
+        }
+    }
+
+    fn audio_frame(&self, rig: &str, volume: f64) -> Option<String> {
+        let from = Source::Agent(rig.to_owned());
+        let audio = Payload::AudioState(AudioStatePayload { volume });
+        self.frame_from(from, audio, None)
+    }
+
     /// Keep a cover an agent sent whole. Only a JPEG or a PNG under a name
     /// that fits an address is kept.
     pub fn keep_cover(&self, rig: &str, key: &str, mime: &str, bytes: Vec<u8>) {
@@ -311,15 +338,23 @@ impl Hub {
 
     /// Hand a UI's command to the agent whose player the UIs show: the
     /// newest that plays, or else the newest. False when no agent has one.
+    /// The volume is a PC's and not a player's: it goes to that agent when
+    /// it has said its volume, or else to the one that said its volume last.
     fn order_media(&self, command: &MediaCommandPayload) -> bool {
-        let rig = {
+        let shown = {
             let media = lock(&self.media);
             let playing = media.iter().rev().find(|playing| playing.state.playing);
-            match playing.or(media.last()) {
-                Some(playing) => playing.rig.clone(),
-                None => return false,
-            }
+            playing.or(media.last()).map(|playing| playing.rig.clone())
         };
+        let rig = if command.command == MediaCommandKind::Volume {
+            let levels = lock(&self.audio);
+            let heard = |rig: &String| levels.iter().any(|(from, _)| from == rig);
+            let last = levels.last().map(|(from, _)| from.clone());
+            shown.filter(heard).or(last)
+        } else {
+            shown
+        };
+        let Some(rig) = rig else { return false };
         // No link listening means the agent has just gone: nothing to do.
         let _no_link = self.orders.send((rig, command.clone()));
         true
@@ -373,6 +408,7 @@ impl Hub {
         // What a PC played says nothing once its link is not online.
         if state != AgentLinkState::Online {
             lock(&self.media).retain(|playing| playing.rig != rig);
+            lock(&self.audio).retain(|(from, _)| from != rig);
         }
         if self.out.receiver_count() > 0 {
             if let Some(frame) = self.agent_frame(rig, state) {
@@ -527,7 +563,15 @@ impl Hub {
         let media = media
             .into_iter()
             .filter_map(|(rig, state)| self.media_frame(&rig, state));
-        states.chain(media).chain(self.time_frame()).collect()
+        let audio: Vec<_> = lock(&self.audio).clone();
+        let audio = audio
+            .into_iter()
+            .filter_map(|(rig, volume)| self.audio_frame(&rig, volume));
+        states
+            .chain(media)
+            .chain(audio)
+            .chain(self.time_frame())
+            .collect()
     }
 
     /// One browser, from connect to close.
@@ -622,7 +666,10 @@ impl Hub {
             }
             Payload::MediaCommand(command) => {
                 if !self.order_media(command) {
-                    let message = "no PC has said what it plays";
+                    let message = match command.command {
+                        MediaCommandKind::Volume => "no PC has said its volume",
+                        _ => "no PC has said what it plays",
+                    };
                     return Vec::from_iter(self.error("no_player", message, Some(&envelope.id)));
                 }
             }
@@ -1044,7 +1091,6 @@ mod tests {
             playing,
             can_seek: true,
             art_url: None,
-            volume: None,
         }
     }
 
@@ -1105,6 +1151,51 @@ mod tests {
         let (rig, command) = orders.try_recv().expect("the command");
         assert_eq!(rig, "desktop");
         assert_eq!(command.command, sidething_protocol::MediaCommandKind::Next);
+    }
+
+    #[test]
+    fn a_pcs_volume_goes_to_every_ui_and_is_set_with_nothing_playing() {
+        let (hub, _clock) = hub_and_clock();
+        let mut link = Link {
+            greeted: true,
+            logged: 0,
+        };
+        let mut watch = hub.out.subscribe();
+        let mut orders = hub.media_orders();
+        let louder = r#"{"v":0,"type":"media.command","id":"v1","ts":1,"from":"ui","payload":{"source":"pc","command":"volume","value":0.5}}"#;
+
+        // No PC has said its volume: there is nobody to send it to.
+        let refused = hub.handle(&mut link, &mut watch, louder);
+        assert_eq!(json(&refused[0])["payload"]["code"], "no_player");
+
+        hub.set_agent("desktop", AgentLinkState::Online);
+        let _link_frame = watch.try_recv();
+        hub.audio_from("desktop", AudioStatePayload { volume: 0.4 });
+        let told = json(&watch.try_recv().expect("the volume"));
+        assert_eq!(told["type"], "audio.state");
+        assert_eq!(told["from"], "agent:desktop");
+        assert_eq!(told["payload"]["volume"], 0.4);
+
+        // Nothing plays, and the command still reaches the PC.
+        assert!(hub.handle(&mut link, &mut watch, louder).is_empty());
+        let (rig, command) = orders.try_recv().expect("the command");
+        assert_eq!(rig, "desktop");
+        assert_eq!(command.value, Some(0.5));
+
+        // A UI that arrives later is told, until the PC is away.
+        let frames = hub.handle(&mut Link::default(), &mut hub.out.subscribe(), HELLO);
+        let kinds: Vec<_> = frames
+            .iter()
+            .map(|frame| json(frame)["type"].clone())
+            .collect();
+        assert_eq!(kinds, ["pomodoro.state", "agent.link", "audio.state"]);
+        hub.set_agent("desktop", AgentLinkState::Offline);
+        let frames = hub.handle(&mut Link::default(), &mut hub.out.subscribe(), HELLO);
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(
+            json(&hub.handle(&mut link, &mut watch, louder)[0])["payload"]["code"],
+            "no_player"
+        );
     }
 
     #[tokio::test]

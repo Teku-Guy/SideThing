@@ -235,9 +235,11 @@ as the agent writes a token can lose one of the two changes.
   when it jumps. `play_pause`, `next`, `prev`, `seek` and `skip_seconds` are
   done, and so is `volume`: it sets the whole PC's output volume (Core Audio's
   endpoint volume of the default output, the one the PC's volume keys change),
-  never one app's and never the mute. That volume is in every `media.state`
-  in whole percents, and the output is asked for again every 5 seconds in case
-  another became the default. A seek the player does not offer is answered
+  never one app's and never the mute. The volume is the PC's and not a
+  player's, so it is read and set with nothing playing too: it goes out as its
+  own `audio.state` in whole percents, when a link is trusted and at each
+  change, and the output is asked for again every 5 seconds in case another
+  became the default. A seek the player does not offer is answered
   `unsupported`, and so is `volume` when Windows gives no output. A command gets
   5 seconds; one that is still under way then is answered `failed` and may yet
   be done. The cover is the picture the player gave Windows, sent as it is

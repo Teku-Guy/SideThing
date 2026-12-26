@@ -107,7 +107,7 @@ fn try_media(command: Option<MediaCommandKind>) -> Result<String, String> {
         // The player takes a moment to say what it did.
         std::thread::sleep(Duration::from_millis(400));
     }
-    Ok(match player.read()? {
+    let playing = match player.read()? {
         Some(reading) => {
             let cover = match &reading.art {
                 Some(art) => format!(", cover {} KB {}", art.bytes.len() / 1024, art.mime),
@@ -116,6 +116,10 @@ fn try_media(command: Option<MediaCommandKind>) -> Result<String, String> {
             said_of(&media::state_of(&reading)) + &cover
         }
         None => "nothing is playing: no app has told Windows that it plays".to_string(),
+    };
+    Ok(match player.volume() {
+        Some(pct) => format!("{playing}\nPC volume {pct}%"),
+        None => format!("{playing}\nPC volume: Windows gives no sound output"),
     })
 }
 
@@ -133,17 +137,13 @@ fn said_of(state: &MediaStatePayload) -> String {
         artist => format!(" by {artist}"),
     };
     format!(
-        "{}: {:?}{by}, {} at {} of {}{}{}",
+        "{}: {:?}{by}, {} at {} of {}{}",
         state.app,
         state.title,
         if state.playing { "playing" } else { "paused" },
         clock(state.position_ms),
         clock(state.duration_ms),
         if state.can_seek { "" } else { ", cannot seek" },
-        match state.volume {
-            Some(level) => format!(", PC volume {:.0}%", level * 100.0),
-            None => String::new(),
-        },
     )
 }
 
@@ -401,7 +401,6 @@ mod tests {
             playing: true,
             can_seek: false,
             art_url: None,
-            volume: None,
         };
         let said = said_of(&state);
         let expected = "Chrome: \"A video\", playing at 1:05 of 10:00, cannot seek";
