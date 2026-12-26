@@ -146,6 +146,14 @@ describe("from the protocol", () => {
     expect(toSampleData(after(spotify({})), NOW).media.device).toBe("");
   });
 
+  it("takes a cover only when it is the core's own path", () => {
+    const art = (art_url?: string) => toSampleData(after(media({ ...(art_url !== undefined && { art_url }) })), NOW).media.art;
+    expect(art("/art/00112233aabbccdd")).toBe("/art/00112233aabbccdd");
+    expect(art()).toBeUndefined();
+    for (const other of ["art:00112233aabbccdd", "/art/00112233AABBCCDD", "/art/0011", "https://example.com/a.png", '/art/00112233aabbccdd")'])
+      expect(art(other)).toBeUndefined();
+  });
+
   it("does not take a rig's name for anything of its own", () => {
     const { stats, pcOn } = toSampleData(after(link("constructor", "online"), link("__proto__", "online")), NOW);
     expect([stats.pc, pcOn, stats.engines]).toEqual(["Constructor", true, []]);

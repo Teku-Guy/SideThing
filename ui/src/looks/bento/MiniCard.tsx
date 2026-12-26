@@ -41,7 +41,7 @@ export function MusicCard({ media, actions, open }: { media: Media; actions: Pic
   const words = (
     <>
       {track ? (
-        <CoverArt className="size-12 flex-none rounded-[10px]" />
+        <CoverArt art={media.art} className="size-12 flex-none rounded-[10px]" />
       ) : (
         <span aria-hidden="true" className="size-12 flex-none rounded-[10px] bg-chip" />
       )}

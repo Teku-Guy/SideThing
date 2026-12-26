@@ -58,6 +58,9 @@ const history = (value: unknown): number[] =>
     .slice(-MAX_HISTORY)
     .flatMap((one) => measured(one, 100) ?? []);
 
+/** A cover's path as the core writes it. It goes into a style, so nothing else may pass. */
+export const isCoverPath = (value: unknown): value is string => typeof value === "string" && /^\/art\/[0-9a-f]{16}$/.test(value);
+
 function media(value: unknown): Media {
   const from = fields(value);
   const volume = from.volumeKnown === false ? undefined : reading(from.volume, 0, 1);
@@ -72,6 +75,7 @@ function media(value: unknown): Media {
     volume: volume ?? 0,
     ...(volume === undefined && { volumeKnown: false }),
     output: text(from.output),
+    ...(isCoverPath(from.art) && { art: from.art }),
   };
 }
 

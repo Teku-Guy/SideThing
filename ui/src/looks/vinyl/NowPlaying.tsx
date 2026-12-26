@@ -45,7 +45,7 @@ export function NowPlaying({ media, actions, focus }: { media: Media; actions: A
             />
           </div>
           <div className="absolute left-0 top-0 rounded-[6px]" style={{ boxShadow: "var(--st-sleeve-shadow)" }}>
-            <CoverArt className="size-[232px] rounded-[6px]" />
+            <CoverArt art={media.art} className="size-[232px] rounded-[6px]" />
           </div>
         </div>
         <div className="min-w-0 leading-[normal]">

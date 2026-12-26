@@ -67,7 +67,7 @@ export function NowPlaying({ media, pomodoro, actions, focus }: ScreenProps) {
             )}
           </div>
         </div>
-        <CoverArt className="size-[236px] rounded-xl shadow-art" />
+        <CoverArt art={media.art} className="size-[236px] rounded-xl shadow-art" />
       </div>
       <div className="relative mt-auto mb-2 flex h-[26px] items-center justify-between text-[18px] leading-[26px] tabular-nums">
         {live ? (

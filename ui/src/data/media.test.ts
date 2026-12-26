@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasTrack, isLive, longClock, playedShare, sourceLine, titleSize, trackClock, volumeText } from "./media";
+import { coverUrl, hasTrack, isLive, longClock, playedShare, sourceLine, titleSize, trackClock, volumeText } from "./media";
 
 describe("trackClock", () => {
   it("writes minutes and two-digit seconds", () => {
@@ -91,5 +91,16 @@ describe("titleSize", () => {
   it("survives an empty title and an odd limit", () => {
     expect(titleSize("", { ...sizes, max: 0 }).lines).toBe(1);
     expect(titleSize("Night Drive", { ...sizes, max: Number.NaN }).lines).toBe(2);
+  });
+});
+
+describe("coverUrl", () => {
+  it("fetches the cover from the core the page talks to", () => {
+    const art = "/art/00112233aabbccdd";
+    expect(coverUrl(art, "")).toBe(art);
+    expect(coverUrl(art, "?core=1&look=mono")).toBe(art);
+    expect(coverUrl(art, "?core=0")).toBe(art);
+    expect(coverUrl(art, "?core=example.local:8765")).toBe("http://example.local:8765/art/00112233aabbccdd");
+    expect(coverUrl(art, "?core=bad%20host")).toBe(art);
   });
 });

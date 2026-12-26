@@ -30,7 +30,7 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       <div className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
         {/* The buddy stands on the cover itself: the row is taller than the cover when a title takes two lines. */}
         <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.69}>
-          <CoverArt className="size-[236px] rounded-[26px] shadow-art" />
+          <CoverArt art={media.art} className="size-[236px] rounded-[26px] shadow-art" />
         </div>
         <div className="relative isolate min-w-0 leading-[normal]">
           {/* A soft shade of the sky's own dark (or pale) under the words, so the lights can be bright. */}

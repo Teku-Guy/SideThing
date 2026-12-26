@@ -28,7 +28,7 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       <div className="flex-1" />
       {/* The buddy stands on top of the cover, so what it says runs over clear space, not the track. */}
       <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.2} className="grid grid-cols-[216px_1fr] items-center gap-7">
-        <CoverArt className="size-[216px] rounded-[34px] shadow-art" />
+        <CoverArt art={media.art} className="size-[216px] rounded-[34px] shadow-art" />
         <div className="min-w-0">
           <div className="truncate text-[14px] font-bold leading-[1.2] tracking-[1.2px] text-meta uppercase">
             {sourceLine(media)}

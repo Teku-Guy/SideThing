@@ -25,6 +25,16 @@ export function longClock(sec: number): string {
 }
 
 /** True when there is a track to show, playing or paused. A title that is missing or only spaces is no track. */
+/**
+ * Where the page fetches a cover: the core the page talks to. `?core=1`, or no core at all, is the
+ * address the page came from, so the path stands as it is; `?core=<host:port>` is that host.
+ */
+export function coverUrl(art: string, search: string): string {
+  const core = new URLSearchParams(search).get("core");
+  const elsewhere = core !== null && /^[A-Za-z0-9.-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:]+\](:\d{1,5})?$/.test(core) && !/^[01]$/.test(core);
+  return elsewhere ? `http://${core}${art}` : art;
+}
+
 export function hasTrack(media: Pick<Media, "title">): boolean {
   return textOf(media.title) !== "";
 }

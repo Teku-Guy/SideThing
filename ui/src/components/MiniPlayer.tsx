@@ -67,7 +67,7 @@ export function MiniPlayer({
   const live = isLive(media);
   const track = (
     <>
-      <CoverArt className="size-10 flex-none rounded-[4px]" />
+      <CoverArt art={media.art} className="size-10 flex-none rounded-[4px]" />
       <span className="block min-w-0 flex-1 leading-[1.25]">
         <span className="block truncate text-[15px] font-bold">{media.title}</span>
         <span className="block truncate text-[14px] text-fg/70">{media.artist}</span>

@@ -27,7 +27,7 @@ export function NowPlaying({ media, actions, pomodoro, stats, focus, open }: Scr
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_92px] gap-2.5 px-6 pt-2.5 pb-3.5">
       <div className="grid min-h-0 grid-cols-[302px_minmax(0,1fr)] gap-2.5">
-        <CoverArt className="min-h-0 rounded-look shadow-card" />
+        <CoverArt art={media.art} className="min-h-0 rounded-look shadow-card" />
         {/* The buddy sits on the floor of the track's card, in the room under the track's length. The words
             stand a little above the middle, so that its steam or its thoughts stay clear of the time. */}
         <div data-buddy-spot data-buddy-at="bottom-right" className={`${CARD} flex flex-col justify-center px-[22px] pt-2.5 ${title.lines === 2 ? "pb-[42px]" : "pb-[26px]"}`}>

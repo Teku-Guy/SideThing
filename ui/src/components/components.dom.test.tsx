@@ -184,6 +184,13 @@ it("the cover is decoration, in the size it is given", () => {
   expect(container.firstElementChild!.className).toBe("size-10");
 });
 
+it("the cover shows the player's picture over the drawn one, which stays for when it does not load", () => {
+  const { container } = render(<CoverArt className="size-10" art="/art/00112233aabbccdd" />);
+  const cover = container.firstElementChild as HTMLElement;
+  expect(cover.className).toBe("size-10");
+  expect(cover.style.backgroundImage).toBe('url("/art/00112233aabbccdd"), var(--st-cover)');
+});
+
 it("a tile draws the line under its name only when there is something to say", () => {
   const tile = { id: "a", label: "Record", icon: "rec" } as Tile;
   const { rerender } = render(<DeckTile tile={tile} index={0} />);

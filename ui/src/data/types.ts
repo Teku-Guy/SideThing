@@ -20,6 +20,8 @@ export interface Media {
   volumeKnown?: false;
   /** Where the sound comes out, such as "Desktop speakers". */
   output: string;
+  /** The cover's path on the core, `/art/<key>`. Left out when the player gave none: the look's drawn cover stands in. */
+  art?: string;
 }
 
 /** The two kinds of phase, which take turns for as long as the session goes on. */
