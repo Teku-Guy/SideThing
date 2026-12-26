@@ -494,6 +494,13 @@ pub struct MediaStatePayload {
         skip_serializing_if = "Option::is_none"
     )]
     pub art_url: Option<String>,
+    /// The PC's output volume, 0 to 1. Left out when nobody knows it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub volume: Option<f64>,
 }
 
 /// `media.command` payload: ask an agent to drive a player.
@@ -949,6 +956,7 @@ impl Payload {
         };
         match self {
             Self::MediaCommand(command) => finite("media.command value", command.value),
+            Self::MediaState(state) => finite("media.state volume", state.volume),
             Self::EngineStatus(engine) => finite("engine.status tokens_per_s", engine.tokens_per_s),
             Self::StatsSnapshot(stats) => {
                 finite("stats.snapshot cpu.usage_pct", Some(stats.cpu.usage_pct))?;
@@ -973,7 +981,6 @@ impl Payload {
             // Listed, so a new payload with an `f64` is not forgotten.
             Self::Hello(_)
             | Self::InputEvent(_)
-            | Self::MediaState(_)
             | Self::MediaArt(_)
             | Self::DeckLayout(_)
             | Self::ActionRun(_)

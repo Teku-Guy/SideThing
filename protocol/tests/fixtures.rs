@@ -49,13 +49,14 @@ const V1_TYPES: [&str; 21] = [
 /// Payload fields PROTOCOL.md marks optional: every one of them needs a fixture
 /// that carries it and a fixture that leaves it out. Paths are JSON pointers
 /// into the payload object.
-const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 23] = [
+const OPTIONAL_PAYLOAD_FIELDS: [(&str, &str); 24] = [
     ("hello", "/rig"),
     ("hello", "/nonce"),
     ("hello", "/time_ms"),
     ("hello", "/utc_offset_min"),
     ("input.event", "/delta"),
     ("media.state", "/art_url"),
+    ("media.state", "/volume"),
     ("media.command", "/value"),
     ("stats.snapshot", "/cpu/power_w"),
     ("stats.snapshot", "/cpu/temp_c"),

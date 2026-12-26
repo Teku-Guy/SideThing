@@ -209,6 +209,7 @@ pub fn state_of(reading: &Reading) -> MediaStatePayload {
         playing: reading.playing,
         can_seek: reading.can_seek,
         art_url: reading.art.as_ref().map(|art| format!("art:{}", art.key)),
+        volume: None,
     }
 }
 

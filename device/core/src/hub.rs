@@ -1041,6 +1041,7 @@ mod tests {
             playing,
             can_seek: true,
             art_url: None,
+            volume: None,
         }
     }
 

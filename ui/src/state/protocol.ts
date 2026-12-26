@@ -31,6 +31,8 @@ export interface MediaState {
   playing: boolean;
   can_seek: boolean;
   art_url?: string;
+  /** The PC's output volume, 0 to 1. */
+  volume?: number;
 }
 /** One piece of a cover picture. It goes from an agent to the core, never to the UI. */
 export interface MediaArt {
@@ -271,7 +273,7 @@ const PAYLOADS: { [T in MessageType]: Check } = {
   ),
   "media.state": shape<MediaState>(
     { source, app: text, title: text, artist: text, position_ms: count, duration_ms: count, playing: flag, can_seek: flag },
-    { art_url: text },
+    { art_url: text, volume: number },
   ),
   "media.command": shape<MediaCommand>(
     { source, command: oneOf<MediaCommand["command"]>("play_pause", "next", "prev", "seek", "skip_seconds", "volume") },

@@ -397,6 +397,7 @@ mod tests {
             playing: true,
             can_seek: false,
             art_url: None,
+            volume: None,
         };
         let said = said_of(&state);
         let expected = "Chrome: \"A video\", playing at 1:05 of 10:00, cannot seek";

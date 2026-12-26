@@ -53,6 +53,7 @@ fn sample(kind: &MessageType) -> Payload {
             playing: true,
             can_seek: true,
             art_url: None,
+            volume: None,
         }),
         MessageType::MediaCommand => Payload::MediaCommand(MediaCommandPayload {
             source: MediaSource::Pc,

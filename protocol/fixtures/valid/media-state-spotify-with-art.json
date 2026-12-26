@@ -13,6 +13,7 @@
     "duration_ms": 0,
     "playing": false,
     "can_seek": false,
-    "art_url": "https://example.invalid/art.png"
+    "art_url": "https://example.invalid/art.png",
+    "volume": 0.4
   }
 }
