@@ -53,7 +53,6 @@ fn sample(kind: &MessageType) -> Payload {
             playing: true,
             can_seek: true,
             art_url: None,
-            volume: None,
         }),
         MessageType::MediaCommand => Payload::MediaCommand(MediaCommandPayload {
             source: MediaSource::Pc,
@@ -67,6 +66,9 @@ fn sample(kind: &MessageType) -> Payload {
             parts: 2,
             data: "/9j/4AAQ".to_string(),
         }),
+        MessageType::AudioState => {
+            Payload::AudioState(sidething_protocol::AudioStatePayload { volume: 0.4 })
+        }
         MessageType::StatsSnapshot => Payload::StatsSnapshot(stats()),
         MessageType::EngineStatus => Payload::EngineStatus(EngineStatusPayload {
             rig: "desktop".to_string(),

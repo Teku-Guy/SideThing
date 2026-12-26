@@ -22,6 +22,7 @@
         "media.state",
         "media.command",
         "media.art",
+        "audio.state",
         "stats.snapshot",
         "engine.status",
         "deck.layout",

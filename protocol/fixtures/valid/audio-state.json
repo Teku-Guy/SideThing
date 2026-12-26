@@ -1,0 +1,10 @@
+{
+  "v": 0,
+  "type": "audio.state",
+  "id": "r2",
+  "ts": 1766140000132,
+  "from": "agent:desktop",
+  "payload": {
+    "volume": 0.4
+  }
+}

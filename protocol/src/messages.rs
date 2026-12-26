@@ -73,6 +73,8 @@ pub enum MessageType {
     MediaCommand,
     /// `media.art`
     MediaArt,
+    /// `audio.state`
+    AudioState,
     /// `stats.snapshot`
     StatsSnapshot,
     /// `engine.status`
@@ -128,6 +130,7 @@ impl MessageType {
             Self::MediaState => "media.state",
             Self::MediaCommand => "media.command",
             Self::MediaArt => "media.art",
+            Self::AudioState => "audio.state",
             Self::StatsSnapshot => "stats.snapshot",
             Self::EngineStatus => "engine.status",
             Self::DeckLayout => "deck.layout",
@@ -149,13 +152,14 @@ impl MessageType {
     }
 
     /// Every type v1 uses, in the order of the table in PROTOCOL.md.
-    pub fn known() -> [Self; 21] {
+    pub fn known() -> [Self; 22] {
         [
             Self::Hello,
             Self::InputEvent,
             Self::MediaState,
             Self::MediaCommand,
             Self::MediaArt,
+            Self::AudioState,
             Self::StatsSnapshot,
             Self::EngineStatus,
             Self::DeckLayout,
@@ -184,6 +188,7 @@ impl MessageType {
             "media.state" => Self::MediaState,
             "media.command" => Self::MediaCommand,
             "media.art" => Self::MediaArt,
+            "audio.state" => Self::AudioState,
             "stats.snapshot" => Self::StatsSnapshot,
             "engine.status" => Self::EngineStatus,
             "deck.layout" => Self::DeckLayout,
@@ -494,13 +499,6 @@ pub struct MediaStatePayload {
         skip_serializing_if = "Option::is_none"
     )]
     pub art_url: Option<String>,
-    /// The PC's output volume, 0 to 1. Left out when nobody knows it.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub volume: Option<f64>,
 }
 
 /// `media.command` payload: ask an agent to drive a player.
@@ -532,6 +530,13 @@ pub struct MediaArtPayload {
     pub parts: u32,
     /// The piece's bytes in base64.
     pub data: String,
+}
+
+/// `audio.state` payload: how loud a PC's sound output is set.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AudioStatePayload {
+    /// The whole PC's output volume, 0 to 1.
+    pub volume: f64,
 }
 
 /// The `cpu` object of a `stats.snapshot`.
@@ -835,6 +840,7 @@ pub enum Payload {
     MediaState(MediaStatePayload),
     MediaCommand(MediaCommandPayload),
     MediaArt(MediaArtPayload),
+    AudioState(AudioStatePayload),
     StatsSnapshot(StatsSnapshotPayload),
     EngineStatus(EngineStatusPayload),
     DeckLayout(DeckLayoutPayload),
@@ -869,6 +875,7 @@ impl Payload {
             MessageType::MediaState => Self::MediaState(typed(&kind, value)?),
             MessageType::MediaCommand => Self::MediaCommand(typed(&kind, value)?),
             MessageType::MediaArt => Self::MediaArt(typed(&kind, value)?),
+            MessageType::AudioState => Self::AudioState(typed(&kind, value)?),
             MessageType::StatsSnapshot => Self::StatsSnapshot(typed(&kind, value)?),
             MessageType::EngineStatus => Self::EngineStatus(typed(&kind, value)?),
             MessageType::DeckLayout => Self::DeckLayout(typed(&kind, value)?),
@@ -897,6 +904,7 @@ impl Payload {
             Self::MediaState(_) => MessageType::MediaState,
             Self::MediaCommand(_) => MessageType::MediaCommand,
             Self::MediaArt(_) => MessageType::MediaArt,
+            Self::AudioState(_) => MessageType::AudioState,
             Self::StatsSnapshot(_) => MessageType::StatsSnapshot,
             Self::EngineStatus(_) => MessageType::EngineStatus,
             Self::DeckLayout(_) => MessageType::DeckLayout,
@@ -926,6 +934,7 @@ impl Payload {
             Self::MediaState(_) => MessageType::MediaState.wire_name(),
             Self::MediaCommand(_) => MessageType::MediaCommand.wire_name(),
             Self::MediaArt(_) => MessageType::MediaArt.wire_name(),
+            Self::AudioState(_) => MessageType::AudioState.wire_name(),
             Self::StatsSnapshot(_) => MessageType::StatsSnapshot.wire_name(),
             Self::EngineStatus(_) => MessageType::EngineStatus.wire_name(),
             Self::DeckLayout(_) => MessageType::DeckLayout.wire_name(),
@@ -956,7 +965,7 @@ impl Payload {
         };
         match self {
             Self::MediaCommand(command) => finite("media.command value", command.value),
-            Self::MediaState(state) => finite("media.state volume", state.volume),
+            Self::AudioState(audio) => finite("audio.state volume", Some(audio.volume)),
             Self::EngineStatus(engine) => finite("engine.status tokens_per_s", engine.tokens_per_s),
             Self::StatsSnapshot(stats) => {
                 finite("stats.snapshot cpu.usage_pct", Some(stats.cpu.usage_pct))?;
@@ -981,6 +990,7 @@ impl Payload {
             // Listed, so a new payload with an `f64` is not forgotten.
             Self::Hello(_)
             | Self::InputEvent(_)
+            | Self::MediaState(_)
             | Self::MediaArt(_)
             | Self::DeckLayout(_)
             | Self::ActionRun(_)
@@ -1017,6 +1027,7 @@ impl Serialize for Payload {
             Self::MediaState(payload) => payload.serialize(serializer),
             Self::MediaCommand(payload) => payload.serialize(serializer),
             Self::MediaArt(payload) => payload.serialize(serializer),
+            Self::AudioState(payload) => payload.serialize(serializer),
             Self::StatsSnapshot(payload) => payload.serialize(serializer),
             Self::EngineStatus(payload) => payload.serialize(serializer),
             Self::DeckLayout(payload) => payload.serialize(serializer),
