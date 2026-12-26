@@ -114,6 +114,15 @@ A `not_paired` that follows `pairing_failed` or `device_storage` does not replac
 - The first answer to a prompt counts. The core logs and ignores an answer whose `offer` is not the one it is asking about now, so a late press accepts nothing. When its link to the core closes, the UI forgets every prompt; the core sends the ones that are still up after the next `hello`. The core sends no reply to an `agent.pair`: the next `agent.link` shows what happened.
 - The core cannot see whether a button was pressed. It trusts the UI for that, because the UI is the page the core serves itself on the device's loopback address. The `Origin` check on `/ws` keeps other web pages out. It does not keep out another program on the device. When the core listens on any other address than loopback, it ignores `accepted: true`, because a UI on another machine cannot press a button on the device. The prompt then stays up. A UI whose prompt is still there after a yes should say that the pairing has to be accepted on the device, with the core listening on loopback.
 
+## Media
+`media.state` says what one player shows now, and `media.command` drives it. An agent reports the PC's current media session, the one Windows itself would show: the Spotify app, a video in a browser, or any other player that tells Windows what it plays.
+
+- **How often.** On a trusted link the agent sends a `media.state` as soon as there is a player, again whenever the title, the artist, the app, `playing`, `can_seek` or the length changes or the position jumps (a seek), and otherwise every 5 seconds while a player is there. `position_ms` is where the track stood when the frame was made; a reader counts on from there while `playing` is true. While there is no player it sends nothing.
+- **The player went away.** There is no frame for "nothing is playing". When the player closes, the agent sends its last `media.state` once more with `playing: false`, and then nothing until there is a player again.
+- **`source`.** `spotify` when the player is the Spotify app, `pc` for every other player on a PC. `app` is the player's name as a person would say it ("Spotify", "Chrome"). A field the player does not give is an empty string, or `0` for a length nobody knows.
+- **Commands.** `play_pause`, `next` and `prev` take no `value`. `seek` takes the new position in milliseconds, `skip_seconds` the seconds to move by (negative is back). The agent applies a command to the player it last reported, whatever `source` says. It answers only when it could not do it, with an `error` whose `re` is the command's `id`: `no_player` when there is none, `unsupported` when the player or the agent does not offer that command (`volume` for now, and `seek` while `can_seek` is false), `failed` when Windows or the player refused. A command that worked has no answer of its own: the next `media.state` shows it.
+- `art_url` is not sent yet.
+
 ## Time
 The Car Thing has no clock that keeps the time while it is off, and no internet. `time.now` is how it learns the time: `time_ms` is Unix milliseconds, `utc_offset_min` the minutes local time is ahead of UTC right then (negative west of it).
 
