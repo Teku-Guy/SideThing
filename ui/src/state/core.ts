@@ -15,8 +15,13 @@ import { TO_PROTOCOL, toFrame, type Calls, type Outgoing } from "./toProtocol";
  * - the two lengths before a session (no message sets a length, see `toProtocol.ts`). They are shown
  *   and remembered, but the core's session runs its own blocks whatever they say,
  * - the open deck page and the recent tiles, which `Session` has already.
- * The volume is never known: nothing reports it.
+ * The volume is the PC's, as `media.state` says it. A turn of the dial asks for a new level and
+ * shows it at once, for `VOLUME_HOLD_MS`, so the next step of the same turn counts on from it and
+ * not from what the PC said before the first.
  */
+
+/** How long a level the page asked for is shown before what the PC says counts again. */
+export const VOLUME_HOLD_MS = 1500;
 
 /** What the hello says the page's version is. The core only asks that it is not empty. */
 export const UI_VERSION = "0.1.0";
@@ -31,8 +36,10 @@ export interface Local {
   confirmStop: boolean;
   /** The lengths the person set here, or null while they set none. */
   lengths: Lengths | null;
+  /** The volume the page last asked for and when, or null while it asked for none. */
+  volume: { level: number; atMs: number } | null;
 }
-export const NOTHING_LOCAL: Local = { confirmStop: false, lengths: null };
+export const NOTHING_LOCAL: Local = { confirmStop: false, lengths: null, volume: null };
 
 export interface Linked {
   session: Session;
@@ -46,7 +53,7 @@ export const UNLINKED: Linked = { session: NOTHING_YET, local: NOTHING_LOCAL };
  * being away does not make it wrong, and so is what the page owns itself.
  */
 export function closed({ session, local }: Linked): Linked {
-  return { session: { ...NOTHING_YET, time: session.time, page: session.page, recent: session.recent }, local: { ...local, confirmStop: false } };
+  return { session: { ...NOTHING_YET, time: session.time, page: session.page, recent: session.recent }, local: { ...local, confirmStop: false, volume: null } };
 }
 
 /** `ws://<host>/ws` for what `?core=` names: `1` is the host the page came from, anything else a `host:port`. Null when it names nothing usable. */
@@ -65,7 +72,9 @@ export function shownData({ session, local }: Linked, now: number): SampleData {
   let { pomodoro } = data;
   if (pomodoro.state === "setup" && local.lengths) pomodoro = setLengths(pomodoro, local.lengths);
   if (local.confirmStop && inSession(pomodoro)) pomodoro = { ...pomodoro, confirmStop: true };
-  return normalise({ ...data, pomodoro, media: { ...data.media, volume: 0, volumeKnown: false } });
+  // A level asked for a moment ago is the one to show, and to step on from, while the PC knows its volume at all.
+  const asked = local.volume && now - local.volume.atMs < VOLUME_HOLD_MS && data.media.volumeKnown !== false ? { volume: local.volume.level } : {};
+  return normalise({ ...data, pomodoro, media: { ...data.media, ...asked } });
 }
 
 /** True while a tile waits for its answer, so the page looks again sooner. */
@@ -127,6 +136,8 @@ export function called(linked: Linked, call: Call, data: SampleData, now: number
   let next = alone(linked, call, data);
   if (!("send" in mapped)) return { linked: next, send: [], ...("cannot" in mapped && { why: mapped.cannot }) };
   for (const message of mapped.send) {
+    if (message.type === "media.command" && message.payload.command === "volume" && message.payload.value !== undefined)
+      next = { ...next, local: { ...next.local, volume: { level: message.payload.value, atMs: now } } };
     if (message.type !== "action.run") continue;
     const { action_id } = message.payload;
     const tile = deckPages(next.session).flatMap((page) => page.tiles).find((one) => one.action_id === action_id);

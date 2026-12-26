@@ -20,7 +20,7 @@ import { ASK_AFTER_SEC, TURN_SEC } from "./timer";
  * | `hello` | ui -> core | No place needed. The connection sends it first; the core does not answer it |
  * | `input.event` | core -> ui | No. The page hears the keys itself (`input.ts`) |
  * | `input.event` | ui -> core | Not sent. See `toProtocol.ts` |
- * | `media.state` | in | Yes: `media`. `can_seek` only stops a seek from being sent; `art_url` is the cover when it is the core's `/art/<key>` |
+ * | `media.state` | in | Yes: `media`. `can_seek` only stops a seek from being sent; `art_url` is the cover when it is the core's `/art/<key>`; `volume` is the PC's volume, and without it the volume is not known |
  * | `media.command` | out | Yes, but not the volume |
  * | `stats.snapshot` | in | Yes: `stats`. The CPU's `power_w` and `temp_c` have no place |
  * | `engine.status` | in | Yes: `stats.engines`. The token totals have no place |
@@ -274,6 +274,7 @@ function media(session: Session, now: number) {
     positionSec: (state.duration_ms > 0 ? Math.min(position, state.duration_ms) : position) / 1000,
     durationSec: state.duration_ms / 1000,
     playing: state.playing && now < silentAt,
+    ...(typeof state.volume === "number" ? { volume: Math.min(1, Math.max(0, state.volume)) } : { volumeKnown: false as const }),
     ...(isCoverPath(state.art_url) && { art: state.art_url }),
   };
 }

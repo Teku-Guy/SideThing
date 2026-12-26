@@ -66,7 +66,7 @@ function toAsk(shown: Shown): Mapped {
  * | --- | --- |
  * | `togglePlay`, `nextTrack`, `previousTrack` | `media.command` `play_pause`, `next`, `prev` |
  * | `seekBy` | `media.command` `skip_seconds`, unless the player says it cannot seek |
- * | `volumeBy` | None: PROTOCOL.md does not say what `value` means for `volume` |
+ * | `volumeBy` | `media.command` `volume` with the new level, 0 to 1: the level shown plus the step. None while the PC has not said its volume |
  * | `togglePomodoro`, `startSession` | `pomodoro.command` `start` or `pause`. GAP: the core runs its own list of blocks and stops after the last |
  * | `skipPhase` | `pomodoro.command` `skip`, and `start` after it from a pause, because the core stays paused then. GAP: no message puts a skip back, so Back cannot undo it |
  * | `confirmStop` | `pomodoro.command` `reset` |
@@ -87,7 +87,13 @@ export const TO_PROTOCOL: { [K in keyof Calls]: (shown: Shown, ...args: Paramete
     if (mediaShown(shown.session)?.state.can_seek === false) return cannot("the player cannot seek");
     return toPlayer(shown, "skip_seconds", seconds);
   },
-  volumeBy: () => cannot("the protocol does not say what a volume's value means"),
+  volumeBy: (shown, share) => {
+    const { volume, volumeKnown } = shown.data.media;
+    if (volumeKnown === false) return cannot("the PC has not said its volume");
+    // Whole percents, as the PC reports it.
+    const level = Math.round(Math.min(1, Math.max(0, volume + (Number.isFinite(share) ? share : 0))) * 100) / 100;
+    return toPlayer(shown, "volume", level);
+  },
   togglePomodoro: (shown) => toTimer(shown, shown.data.pomodoro.state === "running" ? "pause" : "start"),
   startSession: (shown) => (inSession(shown.data.pomodoro) ? cannot("a session runs already") : toTimer(shown, "start")),
   skipPhase: (shown) => toSkip(shown),

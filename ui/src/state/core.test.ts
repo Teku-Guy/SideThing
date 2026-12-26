@@ -49,15 +49,38 @@ test("what the core sends is what is shown", () => {
 
 test("a closed link forgets the core but not the time, the open page or the recent tiles", () => {
   const before = linkedWith(ONLINE, WORK, DECK, TIME);
-  const { linked } = called({ ...before, local: { confirmStop: true, lengths: { workMin: 50, breakMin: 10 } } }, { name: "runHeldTile", args: ["a"] }, shownData(before, 0), 0);
+  const { linked } = called({ ...before, local: { confirmStop: true, lengths: { workMin: 50, breakMin: 10 }, volume: { level: 0.5, atMs: 0 } } }, { name: "runHeldTile", args: ["a"] }, shownData(before, 0), 0);
   const after = closed(linked);
   expect(after.session.links.size).toBe(0);
   expect(after.session.deck).toBeNull();
   expect(after.session.runs.size).toBe(0);
   expect(after.session.time).toBe(before.session.time);
   expect(after.session.recent).toEqual(["Lights"]);
-  expect(after.local).toEqual({ confirmStop: false, lengths: { workMin: 50, breakMin: 10 } });
+  expect(after.local).toEqual({ confirmStop: false, lengths: { workMin: 50, breakMin: 10 }, volume: null });
   expect(shownData(after, 60_000).clock?.epochMs).toBe(1_800_000_060_000);
+});
+
+test("a turn of the dial asks for a new level, shows it at once and steps on from it", () => {
+  const song = (volume?: number) =>
+    frame("media.state", { source: "spotify", app: "Spotify", title: "Song", artist: "Band", position_ms: 0, duration_ms: 1000, playing: true, can_seek: true, ...(volume !== undefined && { volume }) }, "agent:desktop");
+  const turn = (linked: Linked, now: number) => called(linked, { name: "volumeBy", args: [0.05] }, shownData(linked, now), now);
+  const start = linkedWith(ONLINE, song(0.4));
+  expect(shownData(start, 0).media).toMatchObject({ volume: 0.4 });
+  expect(shownData(start, 0).media.volumeKnown).toBeUndefined();
+
+  const first = turn(start, 100);
+  expect(first.send).toEqual([{ type: "media.command", payload: { source: "spotify", command: "volume", value: 0.45 } }]);
+  expect(shownData(first.linked, 150).media.volume).toBe(0.45);
+  // The PC has not answered yet: the second step counts on from the first.
+  const second = turn(first.linked, 200);
+  expect(second.send[0]!.payload).toMatchObject({ value: 0.5 });
+  // Later, what the PC says is what counts again.
+  expect(shownData(second.linked, 200 + 1500).media.volume).toBe(0.4);
+
+  // A PC that does not say its volume gets no command, and the screens show none.
+  const silent = linkedWith(ONLINE, song());
+  expect(shownData(silent, 0).media.volumeKnown).toBe(false);
+  expect(turn(silent, 0).send).toEqual([]);
 });
 
 test("a call becomes its message", () => {
