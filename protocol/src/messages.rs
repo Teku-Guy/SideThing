@@ -71,6 +71,8 @@ pub enum MessageType {
     MediaState,
     /// `media.command`
     MediaCommand,
+    /// `media.art`
+    MediaArt,
     /// `stats.snapshot`
     StatsSnapshot,
     /// `engine.status`
@@ -125,6 +127,7 @@ impl MessageType {
             Self::InputEvent => "input.event",
             Self::MediaState => "media.state",
             Self::MediaCommand => "media.command",
+            Self::MediaArt => "media.art",
             Self::StatsSnapshot => "stats.snapshot",
             Self::EngineStatus => "engine.status",
             Self::DeckLayout => "deck.layout",
@@ -146,12 +149,13 @@ impl MessageType {
     }
 
     /// Every type v1 uses, in the order of the table in PROTOCOL.md.
-    pub fn known() -> [Self; 20] {
+    pub fn known() -> [Self; 21] {
         [
             Self::Hello,
             Self::InputEvent,
             Self::MediaState,
             Self::MediaCommand,
+            Self::MediaArt,
             Self::StatsSnapshot,
             Self::EngineStatus,
             Self::DeckLayout,
@@ -179,6 +183,7 @@ impl MessageType {
             "input.event" => Self::InputEvent,
             "media.state" => Self::MediaState,
             "media.command" => Self::MediaCommand,
+            "media.art" => Self::MediaArt,
             "stats.snapshot" => Self::StatsSnapshot,
             "engine.status" => Self::EngineStatus,
             "deck.layout" => Self::DeckLayout,
@@ -506,6 +511,22 @@ pub struct MediaCommandPayload {
     pub value: Option<f64>,
 }
 
+/// `media.art` payload: one piece of a cover picture, from an agent to the core.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MediaArtPayload {
+    /// The picture's name, the same in every piece and in the `art_url` of
+    /// the `media.state` that shows it.
+    pub key: String,
+    /// `image/jpeg` or `image/png`.
+    pub mime: String,
+    /// Which piece this is, from 0.
+    pub part: u32,
+    /// How many pieces the picture has.
+    pub parts: u32,
+    /// The piece's bytes in base64.
+    pub data: String,
+}
+
 /// The `cpu` object of a `stats.snapshot`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct CpuStats {
@@ -806,6 +827,7 @@ pub enum Payload {
     InputEvent(InputEventPayload),
     MediaState(MediaStatePayload),
     MediaCommand(MediaCommandPayload),
+    MediaArt(MediaArtPayload),
     StatsSnapshot(StatsSnapshotPayload),
     EngineStatus(EngineStatusPayload),
     DeckLayout(DeckLayoutPayload),
@@ -839,6 +861,7 @@ impl Payload {
             MessageType::InputEvent => Self::InputEvent(typed(&kind, value)?),
             MessageType::MediaState => Self::MediaState(typed(&kind, value)?),
             MessageType::MediaCommand => Self::MediaCommand(typed(&kind, value)?),
+            MessageType::MediaArt => Self::MediaArt(typed(&kind, value)?),
             MessageType::StatsSnapshot => Self::StatsSnapshot(typed(&kind, value)?),
             MessageType::EngineStatus => Self::EngineStatus(typed(&kind, value)?),
             MessageType::DeckLayout => Self::DeckLayout(typed(&kind, value)?),
@@ -866,6 +889,7 @@ impl Payload {
             Self::InputEvent(_) => MessageType::InputEvent,
             Self::MediaState(_) => MessageType::MediaState,
             Self::MediaCommand(_) => MessageType::MediaCommand,
+            Self::MediaArt(_) => MessageType::MediaArt,
             Self::StatsSnapshot(_) => MessageType::StatsSnapshot,
             Self::EngineStatus(_) => MessageType::EngineStatus,
             Self::DeckLayout(_) => MessageType::DeckLayout,
@@ -894,6 +918,7 @@ impl Payload {
             Self::InputEvent(_) => MessageType::InputEvent.wire_name(),
             Self::MediaState(_) => MessageType::MediaState.wire_name(),
             Self::MediaCommand(_) => MessageType::MediaCommand.wire_name(),
+            Self::MediaArt(_) => MessageType::MediaArt.wire_name(),
             Self::StatsSnapshot(_) => MessageType::StatsSnapshot.wire_name(),
             Self::EngineStatus(_) => MessageType::EngineStatus.wire_name(),
             Self::DeckLayout(_) => MessageType::DeckLayout.wire_name(),
@@ -949,6 +974,7 @@ impl Payload {
             Self::Hello(_)
             | Self::InputEvent(_)
             | Self::MediaState(_)
+            | Self::MediaArt(_)
             | Self::DeckLayout(_)
             | Self::ActionRun(_)
             | Self::ActionResult(_)
@@ -983,6 +1009,7 @@ impl Serialize for Payload {
             Self::InputEvent(payload) => payload.serialize(serializer),
             Self::MediaState(payload) => payload.serialize(serializer),
             Self::MediaCommand(payload) => payload.serialize(serializer),
+            Self::MediaArt(payload) => payload.serialize(serializer),
             Self::StatsSnapshot(payload) => payload.serialize(serializer),
             Self::EngineStatus(payload) => payload.serialize(serializer),
             Self::DeckLayout(payload) => payload.serialize(serializer),

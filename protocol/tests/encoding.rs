@@ -59,6 +59,13 @@ fn sample(kind: &MessageType) -> Payload {
             command: MediaCommandKind::Volume,
             value: Some(0.4),
         }),
+        MessageType::MediaArt => Payload::MediaArt(sidething_protocol::MediaArtPayload {
+            key: "0123456789abcdef".to_string(),
+            mime: "image/jpeg".to_string(),
+            part: 0,
+            parts: 2,
+            data: "/9j/4AAQ".to_string(),
+        }),
         MessageType::StatsSnapshot => Payload::StatsSnapshot(stats()),
         MessageType::EngineStatus => Payload::EngineStatus(EngineStatusPayload {
             rig: "desktop".to_string(),

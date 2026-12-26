@@ -21,6 +21,7 @@
         "input.event",
         "media.state",
         "media.command",
+        "media.art",
         "stats.snapshot",
         "engine.status",
         "deck.layout",

@@ -33,11 +33,11 @@ pub use messages::{
     proof, ActionResultPayload, ActionRunPayload, AgentLinkPayload, AgentLinkState,
     AgentPairPayload, AttentionReason, AuthChallengePayload, AuthProofPayload, Control, CpuStats,
     DeckLayoutPayload, DeckPage, DeckTile, EngineKind, EngineStatusPayload, ErrorPayload, GpuStats,
-    HelloPayload, InputAction, InputEventPayload, LiveField, MediaCommandKind, MediaCommandPayload,
-    MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload, PairOfferPayload,
-    Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase, PomodoroStatePayload,
-    PowerCommandKind, PowerCommandPayload, Proof, Prover, RamStats, StatsSnapshotPayload,
-    TimeNowPayload, Token,
+    HelloPayload, InputAction, InputEventPayload, LiveField, MediaArtPayload, MediaCommandKind,
+    MediaCommandPayload, MediaSource, MediaStatePayload, MessageType, Nonce, PairAnswerPayload,
+    PairOfferPayload, Payload, PomodoroCommandKind, PomodoroCommandPayload, PomodoroPhase,
+    PomodoroStatePayload, PowerCommandKind, PowerCommandPayload, Proof, Prover, RamStats,
+    StatsSnapshotPayload, TimeNowPayload, Token,
 };
 
 /// The protocol version this crate speaks, sent as the envelope's `v`. It goes

@@ -1,0 +1,14 @@
+{
+  "v": 0,
+  "type": "media.art",
+  "id": "r1",
+  "ts": 1766140000131,
+  "from": "agent:desktop",
+  "payload": {
+    "key": "0123456789abcdef",
+    "mime": "image/jpeg",
+    "part": 0,
+    "parts": 2,
+    "data": "/9j/4AAQSkZJRg=="
+  }
+}

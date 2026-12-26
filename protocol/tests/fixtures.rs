@@ -22,11 +22,12 @@ const INVALID_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/invalid
 
 /// The message types v1 uses, in the order of the table in protocol/PROTOCOL.md.
 /// `notify` and `companion.mood` are v2, so they belong in `Unknown`, not here.
-const V1_TYPES: [&str; 20] = [
+const V1_TYPES: [&str; 21] = [
     "hello",
     "input.event",
     "media.state",
     "media.command",
+    "media.art",
     "stats.snapshot",
     "engine.status",
     "deck.layout",

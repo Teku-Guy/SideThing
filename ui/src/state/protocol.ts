@@ -32,6 +32,14 @@ export interface MediaState {
   can_seek: boolean;
   art_url?: string;
 }
+/** One piece of a cover picture. It goes from an agent to the core, never to the UI. */
+export interface MediaArt {
+  key: string;
+  mime: string;
+  part: number;
+  parts: number;
+  data: string;
+}
 export interface MediaCommand {
   source: MediaSource;
   command: "play_pause" | "next" | "prev" | "seek" | "skip_seconds" | "volume";
@@ -168,6 +176,7 @@ export interface Payloads {
   "input.event": InputEvent;
   "media.state": MediaState;
   "media.command": MediaCommand;
+  "media.art": MediaArt;
   "stats.snapshot": StatsSnapshot;
   "engine.status": EngineStatus;
   "deck.layout": DeckLayout;
@@ -268,6 +277,7 @@ const PAYLOADS: { [T in MessageType]: Check } = {
     { source, command: oneOf<MediaCommand["command"]>("play_pause", "next", "prev", "seek", "skip_seconds", "volume") },
     { value: number },
   ),
+  "media.art": shape<MediaArt>({ key: text, mime: text, part: count, parts: count, data: text }, {}),
   "stats.snapshot": shape<StatsSnapshot>(
     {
       rig: text,
