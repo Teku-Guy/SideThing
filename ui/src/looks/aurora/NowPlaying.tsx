@@ -30,16 +30,17 @@ export function NowPlaying({ media, actions, focus }: ScreenProps) {
       <div className="flex-1" />
       <div className="grid grid-cols-[236px_minmax(0,1fr)] items-center gap-[30px]">
         {/* The buddy stands on the cover itself: the row is taller than the cover when a title takes two lines. */}
-        <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.69}>
+        <div data-buddy-spot data-buddy-at="above" data-buddy-shift={0.69} className="relative">
           <CoverArt art={media.art} className="size-[236px] rounded-[26px] shadow-art" />
+          {/* The prototype drew no volume here. It hangs under the cover, on the far side from the dial
+              and from the panel the dial brings up, and takes no room, so the cover stays where it was. */}
+          <VolumeFigure media={media} className="absolute inset-x-0 top-full mt-3.5 flex items-center justify-center gap-2 text-[20px] text-sub" figure="text-[16px] font-semibold tabular-nums" />
         </div>
         <div className="relative isolate min-w-0 leading-[normal]">
           {/* A soft shade of the sky's own dark (or pale) under the words, so the lights can be bright. */}
           <i aria-hidden="true" className="absolute -inset-x-16 -inset-y-14 -z-10" style={{ backgroundImage: "var(--st-words-scrim)" }} />
-          {/* The prototype drew no volume here. It stands at the end of the source line, where it moves nothing. */}
-          <div className="flex items-center justify-between gap-6 text-[14px] font-bold text-faint">
-            <span className="min-w-0 truncate tracking-[1.2px] uppercase">{sourceLine(media)}</span>
-            <VolumeFigure media={media} className="flex flex-none items-center gap-1.5 text-sub tabular-nums" icon="text-[18px]" />
+          <div className="truncate text-[14px] font-bold tracking-[1.2px] text-faint uppercase">
+            {sourceLine(media)}
           </div>
           <h1 className={`mt-2 pr-1 font-extrabold ${title.size}`}>
             {media.title}

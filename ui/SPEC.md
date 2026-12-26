@@ -356,7 +356,7 @@ What only one look does:
 - Car Mode: the track bar runs along the bottom edge of the screen. While a phase runs the timer frame is there, so the bar is lifted off the edge and stands between the margins.
 - Liquid: at the lite level no pane of glass has a `backdrop-filter`. A clear blue tint takes its place, denser on the tab bar and the timer's lens (`lg-blur`). At rich the glass bends and blurs what is behind it, but not while something covers the whole screen.
 
-At the lite level no look blurs what is behind a panel. A live stream has no bar, no times and no jumps: it says "Live" (`LIVE` in `data/words.ts`). A volume that is not known has a "–" where its bar or figure is. Every look shows the volume on Now playing. The prototype drew none on Aurora: there it stands at the end of the source line.
+At the lite level no look blurs what is behind a panel. A live stream has no bar, no times and no jumps: it says "Live" (`LIVE` in `data/words.ts`). A volume that is not known has a "–" where its bar or figure is. Every look shows the volume on Now playing. The prototype drew none on Aurora: there it hangs under the cover, on the far side from the dial and from the volume panel.
 
 ### Moments
 
