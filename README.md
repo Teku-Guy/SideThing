@@ -1,6 +1,6 @@
 # Side Thing
 
-Custom software for the Spotify Car Thing. It turns the retired device into a desk companion: now playing, a Pomodoro timer, PC stats and a programmable control deck, driven by its touch screen, dial and buttons, with a small animated buddy on screen.
+Custom software for the Spotify Car Thing. It is being built to turn the retired device into a desk companion: now playing, a Pomodoro timer, PC stats and a programmable control deck, driven by its touch screen, dial and buttons, with a small animated buddy on screen.
 
 ![Illustration of a Car Thing showing Side Thing's now playing screen](docs/img/overview/hero.webp)
 
@@ -18,7 +18,7 @@ The dial, the four top buttons and touch all work the same screens. The UI comes
 
 ![The eight looks](docs/img/overview/looks.webp)
 
-Thirteen buddies, in three versions each, react to what is going on: music, a running timer, a busy model, a hot GPU.
+Thirteen buddies, in three versions each, react to what is going on: music, a running timer, a busy model, a hot GPU (the last two on sample data for now).
 
 ![All 39 buddies](docs/img/overview/buddies.webp)
 
@@ -41,7 +41,7 @@ Side Thing is in development and has no finished release. The new front end and 
 | New front end: eight looks, buddies, settings, timer with presets, countdown and stopwatch | On `feat/frontend-ui`, shown on the device |
 | Now playing from Windows, with cover art, and the PC's volume on the dial | On `feat/frontend-ui`, tried on the device. Seeking in a real player is not tested yet |
 | PC stats, AI engine stats and deck actions | The screens are built and show sample data. The agent does not send these yet |
-| Our own Yocto image | Open pull requests. Nothing has been flashed; development runs on a community Debian image |
+| Our own Yocto image | Open pull requests. Our image has not been flashed yet; development runs on a community Debian image |
 | Phone, voice, companion app | Planned |
 
 ## How it works
@@ -59,7 +59,7 @@ Car Thing                                       Windows PC
 - **Every message is specified first**, in [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) with a JSON schema, and the core and the agent share one Rust crate for it.
 - **A PC has to be paired.** Pairing is opened on the PC and confirmed with a physical press on the device. Both sides then prove they hold the token on every connection.
 - **Memory is a budget.** In a one-minute test on the device on 2026-12-22, before the PC link was added, the core used about 1 MB. Its limit is 15 MB. The agent's measurements are in [`docs/agent-footprint.md`](docs/agent-footprint.md).
-- **Flashing has to be reversible.** The [brick-safety rules](AGENTS.md#brick-safety-hard-rules) ask for two matching backups before any write, and only a person flashes.
+- **Flashing has to be reversible.** The [brick-safety rules](AGENTS.md#brick-safety-hard-rules) ask for two matching backups before the first flash, and only a person flashes.
 
 ## What is in the repo
 
@@ -78,7 +78,7 @@ Start with [docs/architecture.md](docs/architecture.md), then [docs/roadmap.md](
 
 ## Try the UI without a device
 
-The new front end runs in a desktop browser on sample data. You need [Node.js](https://nodejs.org) 22.
+The new front end runs in a desktop browser on sample data. You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```
 git clone -b feat/frontend-ui https://github.com/Teku-Guy/SideThing
