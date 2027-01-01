@@ -30,6 +30,8 @@ There is also an always-on display, a home for the buddy, a settings page, and a
 
 ![Timer setup, a break, light mode, the buddy's home, the always-on display, PC asleep and settings](docs/img/overview/moments.webp)
 
+More images, in full size, and a longer write-up are in [`docs/portfolio`](docs/portfolio).
+
 ## Where it stands
 
 Side Thing is in development and has no finished release. The new front end and the media link are on the [`feat/frontend-ui`](https://github.com/Teku-Guy/SideThing/tree/feat/frontend-ui/ui) branch and are not merged into `main` yet. While they are being developed, the PC serves them to the device over USB.

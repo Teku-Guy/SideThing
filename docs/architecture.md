@@ -30,7 +30,7 @@ This page shows the whole design. The "State" column below says what exists. "Br
 | Concern | Owner | Notes | State |
 | --- | --- | --- | --- |
 | Screens, tiles, buddies | UI: `device/ui` today, `ui` on the branch | Renders state; never talks to agents directly | First version on `main`, the new front end on the branch |
-| Pomodoro | device/core, and the new front end for now | The new front end runs its own timer until the core supports its work and break loop | Core timer on `main`, the new timer on the branch |
+| Pomodoro | device/core, and the new front end for now | The core runs a fixed list of blocks. The new front end runs its own timer for now: an open-ended loop with lengths set on the device | Core timer on `main`, the new timer on the branch |
 | Link to the PCs, pairing | device/core and agent | Token proved by both sides on every link | `main` |
 | Time of day | device/core | The device keeps no time without power, so a linked PC gives it, and the last known time is saved | Set at login on `main`, kept in step and saved on the branch |
 | PC media (Spotify, YouTube and other players), cover art, PC volume | agent | Windows media sessions and Core Audio. No player's own service is used | Branch |
