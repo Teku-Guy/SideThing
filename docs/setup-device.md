@@ -1,6 +1,8 @@
 # Flash the Car Thing and run hello world
 
-Steps 1 and 3 (the backup) have been done on this project's device, from Windows. Steps marked (guess) still need checking.
+The backup (steps 1 and 3), the restore test (step 6) and the Debian flash (step 7) have been done on this project's device, from
+Windows, by 2026-12-21. The restored data read back the same as the backup, and Debian starts. The steps below have not been
+gone through since, so some still say (guess) or "untested". Treat those details as unchecked.
 A person does every step by hand (`AGENTS.md`: "Flashing is done by a human, never by a coding agent").
 
 The [brick-safety rules](../AGENTS.md#brick-safety-hard-rules) apply to everything here. Do the steps in order, and **stop and ask
